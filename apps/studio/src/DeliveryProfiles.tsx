@@ -1736,11 +1736,12 @@ export default function DeliveryProfiles({
   useLayoutEffect(() => {
     const field = frameRateField.current;
     const heading = frameRateHeading.current;
-    if (!revealedFrameRate.current && frameRateEntry?.profileId === selected?.id && field && heading) {
+    // Wait for the sticky stage navigation to mount so the target has its final scroll inset.
+    if (navigationHost !== null && !revealedFrameRate.current && frameRateEntry?.profileId === selected?.id && field && heading) {
       const target = field.matches(":disabled") ? heading : field;
       revealedFrameRate.current = revealDeliverySection(target);
     }
-  }, [frameRateEntry, selected?.id]);
+  }, [frameRateEntry, navigationHost, selected?.id]);
   const captionReviewSection = useRef<HTMLElement>(null);
   const variantReviewEntry = useRef<HTMLAnchorElement>(null);
   const variantReviewBasis = draft && !emptyCustomCut

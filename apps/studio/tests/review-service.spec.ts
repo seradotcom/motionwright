@@ -432,8 +432,10 @@ test("selected review deliverable, language and rational range persist through a
     await expect(openAnchor).toBeFocused();
     await expect(timebase).toHaveValue(previousProfile.id);
 
-    await button(row, "Seek to review time: " + added[0].body).press("Enter");
-    await expect(timebase).toHaveValue(profile.id);
+    const jump = button(row, "Jump to time: " + added[0].body);
+    await jump.press("Enter");
+    await expect(jump).toBeFocused();
+    await expect(timebase).toHaveValue(previousProfile.id);
     await expect(page.locator(".timeline-seek-trigger")).toHaveText("00:10:01");
     expect(await observe("opening and seeking the saved profile do not write to the project")).toEqual(saved);
     expect(applies(service)).toHaveLength(applyCount + 1);

@@ -574,3 +574,31 @@
   justify-self: start;
   min-height: 44px;
 }
+
+.timeline-panel.timeline-with-navigation.timeline-folded {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+  grid-template-rows: auto;
+}
+.timeline-with-navigation .timeline-transport .timeline-fold-toggle.button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+}
+.timeline-folded :is(.timeline-timebase, .timeline-add-marker, .timeline-body, .timeline-navigation)[hidden] {
+  display: none;
+}
+.timeline-folded .timeline-selection-context { flex: 1 1 0; min-width: 0; }
+.timeline-folded .timeline-transport { flex: none; margin-inline-start: auto; }
+.timeline-panel.timeline-folded .timeline-header {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 4px;
+}
+.timeline-folded .timeline-fold-toggle {
+  background: var(--accent-wash);
+  white-space: nowrap;
+}
