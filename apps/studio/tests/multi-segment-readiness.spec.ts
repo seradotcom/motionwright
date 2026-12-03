@@ -375,7 +375,7 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
     } });
   }, { initial: boot, profileId: profile.id, segments, receipt });
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.getByRole("button", { name: "Find saved capture", exact: true }).press("Enter");
@@ -390,6 +390,7 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
   const masterLimit = page.locator("#delivery-master-limit");
   const fromMaster = masterLimit.getByRole("button", { name: "Review scene timing", exact: true });
   await fromMaster.press("Enter");
+  await expect(page.getByRole("button", { name: "Timeline editing actions", exact: true })).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: "Trim scene end", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Back to delivery check", exact: true }).press("Enter");
   await expect(fromMaster).toBeFocused();

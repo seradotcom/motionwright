@@ -183,18 +183,47 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     const base = await service.apply(marked, { type: "set_lock", resource: "scene:" + following.id, kind: "timing", note: "Protect the following scene" });
     const start = Number(scene.start.num) / Number(scene.start.den);
     await service.attachFixturePage(page, base.id);
+    await page.setViewportSize({ width: 320, height: 568 });
     await page.goto("/");
+    page.setDefaultTimeout(8_000);
+    const timelineActions = page.getByRole("button", { name: "Timeline editing actions", exact: true });
+    const trimScene = page.getByRole("button", { name: "Trim scene end", exact: true });
     const positionTrim = async () => {
-      await page.locator(".tree-row").filter({ has: page.getByText(name, { exact: true }) }).click();
+      await expect(page.locator(".command-bar .revision-chip")).toBeVisible();
+      const rail = page.locator(".project-rail");
+      await expect(rail).toBeVisible();
+      const openRail = rail.getByRole("button", { name: "Open project rail", exact: true });
+      const compactRail = await openRail.isVisible();
+      if (compactRail) await openRail.press("Enter");
+      await page.locator(".tree-row").filter({ has: page.getByText(name, { exact: true }) }).click({ timeout: 6_000 });
+      if (compactRail) {
+        const closeRail = page.getByRole("button", { name: "Collapse project rail", exact: true });
+        if (await closeRail.isVisible()) await closeRail.press("Enter");
+      }
       await page.getByTitle("Go to timecode", { exact: true }).click();
       await page.getByLabel("Go to timecode", { exact: true }).fill(String(start + 4) + "s");
       await page.getByRole("button", { name: "Go", exact: true }).click();
-      await page.getByRole("button", { name: "Trim scene end", exact: true }).click({ timeout: 5_000 });
+      if (await timelineActions.isVisible()) {
+        await expect(trimScene).toBeHidden();
+        await timelineActions.press("Enter");
+        await expect(timelineActions).toHaveAttribute("aria-expanded", "true");
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("button", { name: "Split scene", exact: true })).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(trimScene).toBeFocused();
+        await trimScene.press("Enter");
+      } else await trimScene.click({ timeout: 5_000 });
     };
     const dialog = page.getByRole("dialog", { name: "Trim scene end", exact: true });
     await positionTrim();
     await expect(dialog.getByRole("alert")).toContainText("locked");
     expect(await service.history(base.id, base.revision, 8)).toEqual([]);
+    await dialog.getByRole("button", { name: "Close", exact: true }).press("Enter");
+    await expect(trimScene).toBeFocused();
+    await trimScene.press("Escape");
+    await expect(timelineActions).toBeFocused();
+    await expect(timelineActions).toHaveAttribute("aria-expanded", "false");
+    await page.setViewportSize({ width: 1280, height: 900 });
 
     const unlocked = await service.apply(base, { type: "remove_lock", lock_id: base.locks.at(-1)!.id });
     await page.reload();
@@ -280,6 +309,7 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     await page.close();
     await service.close(); await service.start();
     reopenedContext = await browser.newContext({ storageState, viewport });
+    reopenedContext.setDefaultTimeout(8_000);
     const reopened = await reopenedContext.newPage();
     await service.attachFixturePage(reopened, base.id);
     await reopened.goto(studioUrl);
@@ -305,6 +335,7 @@ test("timeline trim previews the ripple and preserves absolute markers through S
     await expect(reopened.getByRole("button", { name: "Compact timeline", exact: true })).toBeVisible();
     await expect(reopened.getByRole("separator", { name: "Resize timeline" })).toHaveAttribute("aria-valuenow", height);
     expect(await service.project(base.id)).toEqual(withNtscClock);
+    await reopened.getByRole("button", { name: "View options", exact: true }).press("Escape");
     await reopened.getByRole("button", { name: "Marker", exact: true }).click();
     await expect(revision).toHaveText("r" + (withNtscClock.revision + 1));
     const atRestoredTime = await service.project(base.id);

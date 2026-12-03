@@ -332,6 +332,9 @@ textarea:focus-visible {
   padding-inline: 6px;
   border-color: transparent;
 }
+.command-project-tools { display: flex; flex: none; align-items: center; gap: 4px; }
+.command-project-tools button { flex: none; }
+
 .command-utilities {
   display: flex;
   align-items: center;
@@ -1855,6 +1858,64 @@ kbd {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.program-preview-metadata:not([hidden]),
+.program-preview-actions:not([hidden]) { display: contents; }
+.program-preview-metadata[hidden],
+.program-preview-actions[hidden] { display: none; }
+
+.preview-wrap[data-compact-program]:has(.safe-frame:not(.no-picture)) {
+  --program-picture-min: 72px;
+}
+[data-compact-program] .preview-toolbar { padding: 0 7px; gap: 4px; }
+[data-compact-program] .preview-mode { gap: 4px; }
+[data-compact-program] .preview-title { flex: none; }
+[data-compact-program] .preview-source { flex: 1 1 0; min-inline-size: 0; font-size: 11px; }
+[data-compact-program] .preview-source > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-compact-program] .preview-source-detail { display: none; }
+.preview-wrap[data-compact-program] .preview-mode :is(.program-change-files, .program-details-toggle) {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+}
+[data-compact-program] .program-details-toggle[aria-expanded="true"] { background: var(--accent-wash); }
+[data-compact-program] .program-preview-metadata:not([hidden]) {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 5px;
+  padding-block: 4px;
+}
+[data-compact-program] .program-preview-actions:not([hidden]) {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-inline-size: 0;
+  padding-block: 4px;
+}
+[data-compact-program] .program-preview-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 4px 8px;
+  min-inline-size: 0;
+}
+[data-compact-program] .program-preview-evidence .preview-evidence {
+  margin-inline-start: 0;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-compact-program] .preview-stage { padding: 3px 6px; }
+[data-compact-program] .preview-footer { padding: 0 7px; }
+[data-compact-program] .program-playback { flex-wrap: nowrap; gap: 4px 7px; }
+
 .preview-wrap:has(> .review-framing) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .preview-wrap:has(.safe-frame:not(.no-picture)) {
   --program-picture-min: 152px;
@@ -4470,6 +4531,48 @@ select:focus {
   .brand-copy { flex-direction: row; align-items: baseline; gap: 8px; }
   .brand-copy strong { font-size: 13px; }
   .primary-workspaces button { font-size: 12px; }
+}
+
+@media (max-width: 430px) {
+  .command-bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "identity identity search" "workspaces actions actions";
+    gap: 4px;
+    padding: 5px 7px;
+  }
+  .command-project { grid-area: identity; gap: 4px; }
+  .command-project .brand { gap: 5px; }
+  .command-project .brand-copy strong { display: none; }
+  .command-project .project-context {
+    flex: none;
+    padding-inline-start: 4px;
+    gap: 4px;
+  }
+  .command-project-tools { margin-inline-start: auto; }
+  .command-project .project-context :is(.saving-state, .offline-chip) > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .command-project .project-context :is(.saving-state, .offline-chip) { padding: 0; }
+  .command-navigation { display: contents; }
+  .command-bar .quick-command-trigger { grid-area: search; }
+  .primary-workspaces { grid-area: workspaces; gap: 2px; }
+  .primary-workspaces button { min-block-size: 44px; min-inline-size: 44px; padding-inline: 4px; }
+  .command-actions { grid-area: actions; justify-content: flex-end; flex-wrap: nowrap; gap: 2px; }
+  .command-utilities { padding: 0; border: 0; }
+  .command-bar :is(.command-library, .command-timeline-toggle, .command-utilities button, .assistant-toggle, .workspace-deliver) {
+    inline-size: 44px;
+    min-inline-size: 44px;
+    block-size: 44px;
+    min-block-size: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .command-bar .workspace-deliver > span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

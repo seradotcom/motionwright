@@ -50,6 +50,7 @@ import {
   FolderOpen,
   GitBranch,
   Image,
+  Info,
   Layers3,
   LockKeyhole,
   MessageSquareText,
@@ -531,13 +532,11 @@ export function PreviewSurface({
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const previewPane = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (!restoringNativeSources) return;
-    const target = sourceLauncher.current ?? previewPane.current;
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    onNativeSourcesRestored?.();
-  }, [restoringNativeSources, onNativeSourcesRestored]);
+  const shortViewport = useCompactLayout("(max-width: 430px) and (max-height: 650px)");
+  const metadataId = useId();
+  const sourceActionsId = useId();
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const pictureScene = sceneAtTimelineTime(project, playhead, undefined, exactPlayhead);
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
   const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead);
@@ -727,20 +726,88 @@ export function PreviewSurface({
       : showingNative ? "Sampled frames"
         : showingHistorical ? "Recovery copy" : null;
 
+  const compactProgram = shortViewport && hasPicture && Boolean(editorialPlayback)
+    && !showingAv && !reviewFraming && !recovery.frame && !recovery.error
+    && !onReturnToJobs && !onReturnToDependencies && !onReturnToReview && !onReturnToFilmTiming;
+  const detailsHidden = compactProgram && !detailsOpen;
+  useLayoutEffect(() => {
+    if (!restoringNativeSources) return;
+    if (detailsHidden) {
+      setDetailsOpen(true);
+      return;
+    }
+    const target = sourceLauncher.current ?? previewPane.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    onNativeSourcesRestored?.();
+  }, [restoringNativeSources, detailsHidden, onNativeSourcesRestored]);
+
+  const programContext = <>
+    <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
+    <span>{timebaseLabel(rate, mode)} (editorial)</span>
+    {!noScene && <>
+      <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
+        {displayReceipt?.kind === "current" ? (
+          <>
+            <CircleCheck size={13} aria-hidden="true" />
+            Segment receipt: {displayReceipt.segment.frame_count} frames (r{displayReceipt.revision}, metadata only)
+          </>
+        ) : displayReceipt?.kind === "stale" ? (
+          <>
+            <CircleDashed size={13} aria-hidden="true" />
+            Stale receipt from r{displayReceipt.revision} (project at r{project.revision})
+          </>
+        ) : displayReceipt?.kind === "other_profile" ? (
+          <>
+            <CircleDashed size={13} aria-hidden="true" />
+            Receipt for {displayReceipt.profileName} (different profile)
+          </>
+        ) : (
+          <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt && displayScene === scene ? "full " : ""}render evidence attached</>
+        )}
+      </span>
+      {(displayReceipt || showingHistorical) && (
+        <button className="button compact" type="button" onClick={() => onInspectRender()}>
+          Inspect receipt in Deliver
+        </button>
+      )}
+    </>}
+  </>;
+
   return (
-    <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1} data-scene-form-saved>
+    <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1} data-scene-form-saved
+      data-compact-program={compactProgram || undefined}
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.key !== "Escape" || !compactProgram || !detailsOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDetailsOpen(false);
+        detailsButton.current?.focus();
+      }}>
       <div className="preview-toolbar">
         <div className="preview-mode">
           <h2 className="preview-title">Program</h2>
-          {onOpenChangeFiles && <div className="program-file-actions">
-            <button type="button" className="button compact program-change-files"
-              aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>Change files</button>
-          </div>}
           <span className="preview-source" role="status" aria-label="Program source">
-            <span>{sourceLabel}</span>
+            {compactProgram ? <>
+              <span aria-hidden="true" title={sourceLabel}>{showingWindow ? "Window preview" : showingNative ? "Native frame" : "Design preview"}</span>
+              <span className="sr-only">{sourceLabel}</span>
+            </> : <span>{sourceLabel}</span>}
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
           </span>
-          <div className="preview-revisions" role="group" aria-label="Program revisions">
+          {onOpenChangeFiles && <div className="program-file-actions">
+            <button type="button" className="button compact program-change-files" aria-label="Change files" title="Change files"
+              aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
+              {compactProgram ? <FileText size={16} aria-hidden="true" /> : "Change files"}
+            </button>
+          </div>}
+          {compactProgram && <button type="button" className="button compact program-details-toggle" ref={detailsButton}
+            aria-label="Program details" title="Program details" aria-expanded={detailsOpen}
+            aria-controls={metadataId + " " + sourceActionsId} onClick={() => setDetailsOpen(open => !open)}>
+            <Info size={16} aria-hidden="true" />
+          </button>}
+          <div className="program-preview-metadata" id={metadataId} hidden={detailsHidden}>
+            {compactProgram && sourceDetail && <span className="preview-source-detail-expanded">{sourceDetail}</span>}
+            <div className="preview-revisions" role="group" aria-label="Program revisions">
             {showingHistorical && recovery.frame &&
               <span className="preview-revision preview-revision-historical">Source r{recovery.frame.sourceRevision}</span>}
             <span className="preview-revision">Project r{project.revision}</span>
@@ -749,7 +816,9 @@ export function PreviewSurface({
             <strong>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</strong>
             <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
           </div>}
+          </div>
         </div>
+        <div className="program-preview-actions" id={sourceActionsId} hidden={detailsHidden}>
         {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to jobs
         </button>}
@@ -861,6 +930,8 @@ export function PreviewSurface({
             </div>}
           </div>
         </details>}
+        {compactProgram && <div className="program-preview-evidence">{programContext}</div>}
+        </div>
       </div>
       {reviewFraming}
       <div className="preview-stage">
@@ -949,35 +1020,7 @@ export function PreviewSurface({
           <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
         </div>}
-        <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
-        <span>{timebaseLabel(rate, mode)} (editorial)</span>
-        {!noScene && <>
-          <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
-            {displayReceipt?.kind === "current" ? (
-              <>
-                <CircleCheck size={13} aria-hidden="true" />
-                Segment receipt: {displayReceipt.segment.frame_count} frames (r{displayReceipt.revision}, metadata only)
-              </>
-            ) : displayReceipt?.kind === "stale" ? (
-              <>
-                <CircleDashed size={13} aria-hidden="true" />
-                Stale receipt from r{displayReceipt.revision} (project at r{project.revision})
-              </>
-            ) : displayReceipt?.kind === "other_profile" ? (
-              <>
-                <CircleDashed size={13} aria-hidden="true" />
-                Receipt for {displayReceipt.profileName} (different profile)
-              </>
-            ) : (
-              <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt && displayScene === scene ? "full " : ""}render evidence attached</>
-            )}
-          </span>
-          {(displayReceipt || showingHistorical) && (
-            <button className="button compact" type="button" onClick={() => onInspectRender()}>
-              Inspect receipt in Deliver
-            </button>
-          )}
-        </>}
+        {!compactProgram && programContext}
       </footer>
       {(recovery.frame || recovery.error) && <div className="preview-recovery-status" aria-label="Preview recovery status"
         style={{ padding: "0.6rem 1rem", borderTop: "1px solid var(--border)", fontSize: "0.78rem", lineHeight: 1.5 }}>
@@ -3434,12 +3477,6 @@ export default function App() {
     && filmTimingNavigation.position.scope === deliveryScope
     && project.deliverables.some(profile => profile.id === filmTimingNavigation.target.profileId)
     && workspace === (filmTimingNavigation.returning ? "Deliver" : "Timeline") ? filmTimingNavigation : null;
-  useLayoutEffect(() => {
-    if (!activeFilmTiming || activeFilmTiming.returning) return;
-    const target = editorShellRef.current?.querySelector<HTMLElement>("[data-film-timing-entry]");
-    target?.focus();
-    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeFilmTiming]);
   useEffect(() => {
     if (filmTimingNavigation && !activeFilmTiming) setFilmTimingNavigation(null);
   }, [filmTimingNavigation, activeFilmTiming]);
@@ -5290,7 +5327,25 @@ export default function App() {
             <span className="branch-chip"><GitBranch size={14} aria-hidden="true" /> {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "main"}</span>
             <output className="revision-chip">r{project.revision}</output>
             <span className={"status-pill status-" + project.state}>{stateLabel(project.state)}</span>
+            {busy && <span className="saving-state" role="status" aria-live="polite" title="Committing project changes">
+              <RefreshCw size={13} className="spin" aria-hidden="true" /><span>Committing</span>
+            </span>}
+            {!online && <span className="offline-chip" title="Network unavailable. Local project editing remains available.">
+              <WifiOff size={13} aria-hidden="true" /><span>Offline</span>
+            </span>}
           </div>
+          {(desktopBridge || optionalTimeline) && <div className="command-project-tools">
+            {desktopBridge && <button type="button" className="button compact command-library"
+              aria-label="Open project library" title="Open project library"
+              disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
+            {optionalTimeline && <button type="button" className="icon-button command-timeline-toggle"
+              aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
+              aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              title={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              onClick={() => setOptionalTimelineOpen(open => !open)}>
+              <PanelBottom size={16} aria-hidden="true" />
+            </button>}
+          </div>}
         </div>
         <div className="command-navigation">
           <button type="button" className="quick-command-trigger" aria-label="Open command palette"
@@ -5305,25 +5360,9 @@ export default function App() {
           </nav>
         </div>
         <div className="command-actions">
-          {desktopBridge && <button type="button" className="button compact command-library"
-            aria-label="Open project library" title="Open project library"
-            disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
-          {busy && <span className="saving-state" role="status" aria-live="polite"><RefreshCw size={13} className="spin" /> Committing</span>}
-          {!online && (
-            <span className="offline-chip" title="Network unavailable. Local project editing remains available.">
-              <WifiOff size={13} aria-hidden="true" /> Offline
-            </span>
-          )}
           {boot.native_sdk.mode !== "tauri" && <span className="sdk-chip">Browser preview</span>}
-          <div className="command-utilities" role="group" aria-label="View controls">
-            {optionalTimeline && <button type="button" className="icon-button"
-              aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
-              aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              title={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              onClick={() => setOptionalTimelineOpen(open => !open)}>
-              <PanelBottom size={16} aria-hidden="true" />
-            </button>}
-            {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <button type="button" className="icon-button"
+          {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <div className="command-utilities" role="group" aria-label="View controls">
+            <button type="button" className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
               aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
               title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
@@ -5334,8 +5373,8 @@ export default function App() {
                 setInspectorOpen(opening);
               }}>
               <PanelRight size={16} aria-hidden="true" />
-            </button>}
-          </div>
+            </button>
+          </div>}
           {!assistantOpen && !activeProposalReview && <button type="button"
             className="button compact assistant-toggle" ref={assistantToggle}
             aria-controls="studio-assistant-panel" aria-expanded={false}
@@ -5623,6 +5662,7 @@ export default function App() {
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
         foldable={workspace === "Timeline" && !activeProposalReview}
+        focusFilmTiming={Boolean(activeFilmTiming && !activeFilmTiming.returning)}
         project={project}
         selectedSceneId={selectedSceneId}
         selectScene={selectScene}
