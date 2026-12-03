@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyChange } from "./api";
 import { fixtureBootstrap } from "./fixture";
 import type { Project } from "./types";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
@@ -64,7 +65,7 @@ describe("MW05-E11-04 original portable material coverage", () => {
     expect(externalFonts.map(issue => issue.label)).toEqual(["Licensed system typeface"]);
     expect(report.blocking.map(issue => issue.kind)).toEqual(["font_copy_permission"]);
     expect(report.blocking[0].label).toBe("Restricted original");
-    expect(externalFonts[0].reason).toMatch(/not a portable original/);
+    expect(externalFonts[0].reason).toContain("Reinstall or relink");
   });
 
   it("requires the exact original allowed font-copy declaration even when use rights are cleared", () => {
@@ -182,6 +183,43 @@ describe("MW05-E11-04 original portable material coverage", () => {
       .toEqual(["launchwright"]);
     expect(report.external.every(issue => !issue.blocks_export)).toBe(true);
     expect(report.expected_unique_blob_count).toBe(1);
+  });
+
+  it("reports external dependencies retained only in a saved branch or its base", async () => {
+    const active = owner();
+    active.locks = [];
+    active.branch_workspaces = [];
+    active.scenes = active.scenes.map(scene => ({ ...scene, renderer: "motion-canvas" }));
+    active.visual_language.fonts = [];
+    active.assets = [{ id: one, name: "Native original", media_type: "application/octet-stream",
+      content_sha256: "f".repeat(64), source_revision: null }];
+    const project = await applyChange(active, { type: "create_branch", name: "Archived cut" });
+    const branch = project.branch_workspaces.find(workspace =>
+      workspace.branch_id === project.branches.find(item => item.name === "Archived cut")?.id)!;
+    branch.current_state.scenes[0].renderer = "blender";
+    branch.base_state.visual_language.fonts = [{
+      family: "Original system typeface", source: "installed:original", rights_status: "cleared",
+    }];
+    branch.current_state.visual_language.fonts = structuredClone(branch.base_state.visual_language.fonts);
+    branch.current_state.production_design ??= { plan: null, heroes: [], capsules: [] };
+    branch.current_state.production_design.capsules = [{
+      id: two, scene_id: branch.current_state.scenes[0].id, source_asset_id: one,
+      source_sha256: "f".repeat(64), label: "Alternate native source",
+      native_editor_hint: "Separate Blender editor", editable_parameters: [],
+      fidelity: { renderer: "blender", renderer_version: "5", visual: "native", temporal: "native",
+        structural: "native", editable: "native", losses: [], evidence_sha256: null },
+    }];
+    const before = structuredClone(project);
+    const report = inspectPortableMaterials(project);
+    expect(report.external.filter(issue => issue.kind === "external_runtime").map(issue => issue.label))
+      .toEqual(["blender", "motion-canvas"]);
+    expect(report.external.filter(issue => issue.kind === "external_editor").map(issue => issue.label))
+      .toEqual(["Separate Blender editor"]);
+    expect(report.external.filter(issue => issue.kind === "external_font").map(issue => issue.label))
+      .toEqual(["Original system typeface"]);
+    expect(report.blocking).toEqual([]);
+    expect(report.expected_unique_blob_count).toBe(1);
+    expect(project).toEqual(before);
   });
 
   it("never accepts a misleading receipt or an invalid digest as verified content", () => {
