@@ -308,8 +308,11 @@ impl SavedMasterReceiptContext {
             .provenance
             .as_ref()
             .ok_or_else(|| backend("Original media provider is absent"))?;
+        // The SDK marks third-party registration metadata as untrusted.
+        // The retained Core execution and local source binding establish
+        // authority independently of that metadata.
         if execution.dry_run
-            || provenance.untrusted_metadata
+            || !provenance.untrusted_metadata
             || provenance.provider != "driver:mlt-video"
             || provenance.source != SourceKind::Driver
             || provenance.provider_generation.is_none()

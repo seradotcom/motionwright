@@ -7,7 +7,8 @@ export type SavedHybridTiming =
 
 export type NativeAvPlayback =
   | {kind:"bytes";bytes:Uint8Array}
-  | {kind:"stream";url:string;sizeBytes:number;sha256:string;savedHybridTiming?:SavedHybridTiming};
+  | {kind:"stream";url:string;sizeBytes:number;sha256:string;savedHybridTiming?:SavedHybridTiming;
+      readSmallSavedMaster?:()=>Promise<Uint8Array>};
 
 export interface NativeAvPlaybackScope {
   project:Pick<Project,"id"|"generation"|"revision">;
@@ -17,8 +18,10 @@ export interface NativeAvPlaybackScope {
   savedHybridFrameCount?:number;
 }
 
+export const MAX_BINARY_REVIEW_BYTES=16*1024*1024;
+
 export function verifiedNativeReviewBytes(data:unknown):Uint8Array {
-  const maximum=16*1024*1024;
+  const maximum=MAX_BINARY_REVIEW_BYTES;
   let bytes:Uint8Array;
   if(data instanceof Uint8Array&&data.byteLength<=maximum)bytes=data;
   else if(data instanceof ArrayBuffer&&data.byteLength<=maximum)bytes=new Uint8Array(data);

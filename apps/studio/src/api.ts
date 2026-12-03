@@ -2,7 +2,7 @@ import { keyframeFitsSceneDuration } from "./canvasMotion";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseSavedMotionContinuationHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory,type SavedMotionContinuationHint} from "./savedMotionCapture";
 import {parseSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
-import { parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
+import { MAX_BINARY_REVIEW_BYTES, parseNativeAvPlayback, verifiedNativeReviewBytes, type NativeAvPlayback } from "./nativeAvMedia";
 import { applyDeliverySettingPropagation } from "./deliveryFamily";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
@@ -3448,10 +3448,27 @@ export async function prepareSavedNativeMuxReview(project:Project,deliverableId:
     request:{project_id:project.id,generation:project.generation,revision:project.revision,
       deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256},
   });
-  return parseNativeAvPlayback(data,{
-    project,exportToken:null,deliverableId,masterSha256:hint.master_sha256,
-    savedHybridFrameCount:hint.fps_num===30&&hint.fps_den===1?hint.frame_count:undefined,
+  const playback = parseNativeAvPlayback(data, {
+    project, exportToken: null, deliverableId, masterSha256: hint.master_sha256,
+    savedHybridFrameCount: hint.fps_num === 30 && hint.fps_den === 1 ? hint.frame_count : undefined,
   });
+  if (playback.kind !== "stream" || !playback.url.startsWith("motionwright-media://localhost/")
+    || playback.sizeBytes > MAX_BINARY_REVIEW_BYTES) return playback;
+  // The original mux reply granted a read-only session token. Reuse it only
+  // for the bounded binary route and recheck the bytes before giving them to the player.
+  const { export_token: reviewToken } = data as { export_token: string };
+  return {
+    ...playback,
+    readSmallSavedMaster: async () => {
+      const bytes = await readVerifiedNativeAvReview(project, reviewToken);
+      if (bytes.byteLength !== playback.sizeBytes) throw new Error("Native media does not match the selected original length.");
+      const media = Uint8Array.from(bytes);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", media));
+      const observed = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+      if (observed !== playback.sha256) throw new Error("Native media does not match the selected original digest.");
+      return media;
+    },
+  };
 }
 
 
