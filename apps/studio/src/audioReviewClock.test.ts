@@ -25,7 +25,7 @@ describe("verified audio review on the saved project clock", () => {
     expect(audioSampleToProject(clock, 1)).toEqual({ num: "1", den: "48000" });
     expect(audioSampleToProject(clock, 48001)).toEqual({ num: "48001", den: "48000" });
     expect(audioSampleToProject(clock, clock.sampleCount)).toEqual({ num: "4", den: "1" });
-    expect(audioMediaToProject(clock, 1.5)).toBe(1.5);
+    expect(audioMediaToProject(clock, 1.5)).toEqual({ num: "3", den: "2" });
     expect(projectToAudioMedia(clock, 1.5)).toBe(1.5);
     expect(project).toEqual(before);
   });
