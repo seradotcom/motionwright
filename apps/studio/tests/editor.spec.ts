@@ -140,7 +140,9 @@ test("theme preference persists without mutating the project revision", async ({
   expect(initialTheme === "dark" || initialTheme === "light").toBeTruthy();
 
   const targetTheme = initialTheme === "dark" ? "light" : "dark";
-  const options = page.locator(".command-project").getByRole("button", { name: "Options", exact: true });
+  const title = page.locator(".command-project").getByRole("heading", { level: 1 });
+  const options = title.getByRole("button", { name: "Options", exact: true });
+  await expect(options).toContainText("Semwright Product Film");
   for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await options.press("Enter");
