@@ -81,15 +81,30 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
     }
   }
 
-  for (const font of sourceRights) {
-    const referenced = font.source.startsWith("asset:")
-      ? originalAssets.get(font.source.slice(6)) : undefined;
-    if (!referenced || !sha256(referenced.content_sha256)) {
+  const retainedStates = [project, ...(project.branch_workspaces ?? []).flatMap(
+    branch => [branch.base_state, branch.current_state],
+  )];
+  const renderers = new Set<string>();
+  const editors = new Map<string, string>();
+  const externalFontIds = new Set<string>();
+  for (const state of retainedStates) {
+    for (const scene of state.scenes) renderers.add(scene.renderer);
+    for (const capsule of state.production_design?.capsules ?? []) {
+      const name = capsule.native_editor_hint.trim();
+      if (name && !editors.has(name.toLowerCase())) editors.set(name.toLowerCase(), name);
+    }
+    for (const font of state.visual_language.fonts) {
+      const referenced = font.source.startsWith("asset:")
+        ? originalAssets.get(font.source.slice(6)) : undefined;
+      if (referenced && sha256(referenced.content_sha256)) continue;
+      const id = font.family + "\u0000" + font.source;
+      if (externalFontIds.has(id)) continue;
+      externalFontIds.add(id);
       issues.push({
-        id: font.family + "\u0000" + font.source,
+        id,
         kind: "external_font",
         label: font.family,
-        reason: "This typeface is a referenced external source, not a portable original in the saved CAS. Reinstall or relink it after import.",
+        reason: "Reinstall or relink this typeface after import. The saved project retains its source reference.",
         blocks_export: false,
       });
     }
@@ -129,7 +144,7 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
 
   // A portable Project records its chosen renderer, but does not bundle the
   // installed renderer/Driver Host, native editor or execution permission.
-  for (const renderer of [...new Set(project.scenes.map(scene => scene.renderer))].sort()) {
+  for (const renderer of renderers) {
     issues.push({
       id: renderer,
       kind: "external_runtime",
@@ -141,12 +156,7 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
 
   // Native capsule source bytes ARE saved as CAS originals, but the external
   // editor named by the author is still not included with those bytes.
-  const editors = new Map<string, string>();
-  for (const capsule of project.production_design?.capsules ?? []) {
-    const name = capsule.native_editor_hint.trim();
-    if (name) editors.set(name.toLowerCase(), name);
-  }
-  for (const [id, label] of [...editors.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [id, label] of editors) {
     issues.push({
       id, kind: "external_editor", label,
       reason: "This is an author-declared native editor hint, not evidence that the editor is installed. The native source is a saved asset; editor software is not included.",
