@@ -118,8 +118,9 @@ credentials**. Zip timestamps/order are fixed for reproducibility.
 The companion independent receiver checker validates the **actual output ZIP**
 against its manifest. This catches any on-disk source mutation between initial
 SHA admission and packaging, rejects additional archive members or symlink
-entries, verifies both original project and media bytes, and confirms the
-embedded Launchwright binding belongs to the original snapshot. The exporter
+entries and verifies both original files. It checks the declared Launchwright
+binding, approval fingerprint, shot assets and claims against the original
+Project snapshot. The exporter
 runs this verification before reporting a candidate ready, while
 `verify_handoff.py` can be invoked separately by a future receiving adapter:
 
