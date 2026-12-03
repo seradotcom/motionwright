@@ -5,6 +5,7 @@ import { inspectCaptionReadability, type CaptionReadabilityReport } from "./capt
 import { isHistoricalCapture, validateRegisteredCaptureRecord, type CaptureSourceRecord } from "./captureSource";
 import { protectedCutOrderIssue, protectedNarrativeCutFindings, reversedProtectedCutRelations } from "./narrativeEditing";
 import { localizedVoiceConflict } from "./localizedVoice";
+import { validateMeasuredData } from "./measuredData";
 import type { DeliverableProfile, Project, RationalTime, Scene } from "./types";
 
 export type ContinuitySeverity = "block" | "review";
@@ -56,6 +57,27 @@ function keptScenes(project:Project,profile:DeliverableProfile):Scene[] {
   if(!included.length)return project.scenes;
   const selected=new Set(included);
   return project.scenes.filter(s=>selected.has(s.id));
+}
+function retainedMeasuredSources(project: Project, profile: DeliverableProfile, retainedIds: ReadonlySet<string>) {
+  const bindings = project.production_design?.measured_bindings;
+  if (!bindings?.length) return [];
+  try { validateMeasuredData(project); }
+  catch { return []; }
+  const tables = new Map(project.production_design?.measured_tables?.map(table => [table.id, table]));
+  const seen = new Set<string>();
+  return bindings.flatMap(binding => {
+    if (!retainedIds.has(binding.scene_id)) return [];
+    const copy = profile.text_overrides[binding.node_id];
+    if (copy !== undefined && binding.baseline.kind === "text" && copy !== binding.baseline.value)
+      return [];
+    const table = tables.get(binding.table_id);
+    const datum = table?.rows.find(row => row.key === binding.datum_key);
+    if (!table || !datum) return [];
+    const key = JSON.stringify([binding.scene_id, table.id, datum.key]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ sceneId: binding.scene_id, table, datum }];
+  });
 }
 export function inspectVariantContinuity(
   project:Project, profile:DeliverableProfile, captionReport?: CaptionReadabilityReport | null,
@@ -128,6 +150,7 @@ export function inspectVariantContinuity(
     const matches = isHistoricalCapture(project, record) ? historicalCaptures : currentCaptures;
     if (!matches.has(record.claim_id)) matches.set(record.claim_id, { sceneId: sourceScene.id, record });
   }
+  const measuredSources = keptClaims.size ? retainedMeasuredSources(project, profile, retainedIds) : [];
   for(const id of [...keptClaims].sort()) {
     const claim=project.brief.claims.find(item=>item.id===id);
     if(!claim){flag("UNKNOWN_CLAIM","block","A retained shot references a missing brief claim.",null,id);continue;}
@@ -142,6 +165,20 @@ export function inspectVariantContinuity(
     if (historicalCapture || currentCapture) continue;
     const reference=claim.source;
     const claimAssetId=reference?.kind==="asset" && !captureAssets.has(reference.asset_id) ? reference.asset_id : null;
+    const measured = claimAssetId ? measuredSources.filter(source => {
+      const shot = shots.get(source.sceneId);
+      return source.table.source_asset_id === claimAssetId
+        && shot?.claim_ids.includes(id) && shot.asset_ids.includes(claimAssetId);
+    }) : [];
+    const firstMeasured = measured[0];
+    if (firstMeasured) {
+      const { sceneId, table, datum } = firstMeasured;
+      const other = measured.length > 1 ? ` The cut retains ${measured.length - 1} other matching measurement references.` : "";
+      flag("CLAIM_MEASURED_SOURCE", "review",
+        `The retained shot uses declared data from ${table.label} v${table.version} · ${datum.label} (${datum.unit}).${other} Review whether the data supports the claim.`,
+        sceneId, id);
+      continue;
+    }
     const trustedAsset=!!claimAssetId && project.assets.some(asset=>
       asset.id===claimAssetId && sourceDigest.test(asset.content_sha256??""));
     const sourceShot=trustedAsset && retained.some(scene=>{
