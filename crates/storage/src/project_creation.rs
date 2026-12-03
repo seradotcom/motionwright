@@ -126,52 +126,7 @@ fn read_creation(
     let Some(stored) = stored else {
         return Ok(None);
     };
-    let json = &stored.result_json;
-    let receipt: CreationReceipt = match serde_json::from_str(json) {
-        Ok(receipt) => receipt,
-        Err(_) if serde_json::from_str::<ApplyOutcome>(json).is_ok() => {
-            return Err(StorageError::RequestReuse);
-        }
-        Err(_) => {
-            return Err(invalid_receipt(
-                "unrecognized or malformed creation receipt",
-            ));
-        }
-    };
-    // Creation has its own revision-zero envelope and no Change event.
-    // A generic apply marker must never upgrade or reinterpret this family.
-    if !stored.is_legacy_marker() {
-        return Err(invalid_receipt(
-            "creation receipt carries a generic apply binding",
-        ));
-    }
-    receipt
-        .intent
-        .validate()
-        .map_err(|_| invalid_receipt("invalid recorded creation intent"))?;
-    if receipt.intent.request_id != intent.request_id
-        || request_digest(&receipt.intent)? != stored.request_sha256
-        || hex::encode(Sha256::digest(receipt.project_json.as_bytes())) != receipt.project_sha256
-    {
-        return Err(invalid_receipt(
-            "inconsistent recorded intent or result digest",
-        ));
-    }
-    let original: Project = serde_json::from_str(&receipt.project_json)
-        .map_err(|_| invalid_receipt("invalid original project JSON"))?;
-    original
-        .validate()
-        .map_err(|_| invalid_receipt("invalid original project document"))?;
-    if original.id != id
-        || original.generation.is_nil()
-        || original.revision != 0
-        || original.title != receipt.intent.title
-    {
-        return Err(invalid_receipt(
-            "inconsistent original creation identity or revision",
-        ));
-    }
-
+    let (saved_intent, original) = decode_creation(&stored, id, intent.request_id)?;
     let current: Option<(String, i64, String, String)> = conn
         .query_row(
             "SELECT generation,revision,title,document_json FROM projects WHERE id=?1",
@@ -204,7 +159,7 @@ fn read_creation(
             "revision-zero head differs from original creation",
         ));
     }
-    if receipt.intent != *intent {
+    if saved_intent != *intent {
         return Err(StorageError::RequestReuse);
     }
     Ok(Some(ProjectCreationOutcome {
@@ -212,6 +167,93 @@ fn read_creation(
         project: original,
         replayed: true,
     }))
+}
+
+fn decode_creation(
+    stored: &super::apply_receipt_binding::StoredApplyReceipt,
+    id: Uuid,
+    request_id: Uuid,
+) -> Result<(ProjectCreationIntent, Project)> {
+    let json = &stored.result_json;
+    let receipt: CreationReceipt = match serde_json::from_str(json) {
+        Ok(receipt) => receipt,
+        Err(_) if serde_json::from_str::<ApplyOutcome>(json).is_ok() => {
+            return Err(StorageError::RequestReuse);
+        }
+        Err(_) => {
+            return Err(invalid_receipt(
+                "unrecognized or malformed creation receipt",
+            ));
+        }
+    };
+    // Creation has its own revision-zero envelope and no Change event.
+    // A generic apply marker must never upgrade or reinterpret this family.
+    if !stored.is_legacy_marker() {
+        return Err(invalid_receipt(
+            "creation receipt carries a generic apply binding",
+        ));
+    }
+    receipt
+        .intent
+        .validate()
+        .map_err(|_| invalid_receipt("invalid recorded creation intent"))?;
+    if receipt.intent.request_id != request_id
+        || project_id(request_id) != id
+        || request_digest(&receipt.intent)? != stored.request_sha256
+        || hex::encode(Sha256::digest(receipt.project_json.as_bytes())) != receipt.project_sha256
+    {
+        return Err(invalid_receipt(
+            "inconsistent recorded intent or result digest",
+        ));
+    }
+    let original: Project = serde_json::from_str(&receipt.project_json)
+        .map_err(|_| invalid_receipt("invalid original project JSON"))?;
+    original
+        .validate()
+        .map_err(|_| invalid_receipt("invalid original project document"))?;
+    if original.id != id
+        || original.generation.is_nil()
+        || original.revision != 0
+        || original.title != receipt.intent.title
+    {
+        return Err(invalid_receipt(
+            "inconsistent original creation identity or revision",
+        ));
+    }
+
+    Ok((receipt.intent, original))
+}
+
+pub(super) fn read_original_project_at_creation(
+    conn: &Connection,
+    current: &Project,
+) -> Result<Option<Project>> {
+    let mut statement = conn.prepare(
+        "SELECT request_id FROM receipts
+         WHERE project_id=?1 AND request_id>='project-create/1:' AND request_id<'project-create/1;'
+         LIMIT 2",
+    )?;
+    let mut keys = statement.query([current.id.to_string()])?;
+    let Some(first) = keys.next()? else {
+        return Ok(None);
+    };
+    let key: String = first.get(0)?;
+    if keys.next()?.is_some() {
+        return Err(invalid_receipt("ambiguous original creation receipt"));
+    }
+    let request_id = key
+        .strip_prefix("project-create/1:")
+        .and_then(|suffix| Uuid::parse_str(suffix).ok())
+        .filter(|id| !id.is_nil() && receipt_key(*id) == key)
+        .ok_or_else(|| invalid_receipt("invalid original creation receipt identity"))?;
+    let stored = super::apply_receipt_binding::read_receipt(conn, current.id, &key)
+        .map_err(|error| error.into_storage_error())?
+        .ok_or_else(|| invalid_receipt("original creation receipt disappeared in snapshot"))?;
+    let (_, original) = decode_creation(&stored, current.id, request_id)?;
+    if current.generation != original.generation {
+        return Err(StorageError::GenerationConflict);
+    }
+    Ok(Some(original))
 }
 
 impl Store {

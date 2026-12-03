@@ -25,6 +25,7 @@ impl SavedMasterExportRequest {
             deliverable_id: self.deliverable_id,
             mux_receipt_id: self.mux_receipt_id,
             expected_master_sha256: self.expected_master_sha256.clone(),
+            source_revision: None,
         }
     }
 }
@@ -39,6 +40,7 @@ pub(crate) fn prepare_saved_delivery(
     if project.id != request.project_id
         || project.generation != request.generation
         || project.revision != request.revision
+        || request.source_revision.is_some()
         || !valid_sha256(&request.expected_master_sha256)
     {
         return Err("Saved MP4 delivery source is no longer current.".into());

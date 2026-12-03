@@ -468,7 +468,103 @@ fn lookup_on_snapshot(
     }
 }
 
+fn read_original_project_at_revision(
+    conn: &Connection,
+    current: &Project,
+    revision: u64,
+) -> Result<Option<Project>> {
+    let sql_revision = i64::try_from(revision)
+        .map_err(|_| DomainError::Invalid("invalid historical project revision".into()))?;
+    let id = current.id;
+    let event: Option<String> = conn
+        .query_row(
+            "SELECT payload_json FROM events WHERE project_id=?1 AND revision=?2 AND kind='change'",
+            params![id.to_string(), sql_revision],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(payload) = event else {
+        return Ok(None);
+    };
+    let request_sha256 = request_digest(id, &serde_json::from_str::<Change>(&payload)?)?;
+
+    // Repeated identical edits can share a request digest. Use the revision
+    // in the small binding to select a candidate before reading its result.
+    // Selection alone conveys no integrity: check_receipt verifies the event,
+    // closed binding and exact result bytes before exposing the document.
+    let mut statement = conn.prepare(
+        "SELECT request_id FROM receipts
+         WHERE project_id=?1 AND request_sha256=?2 AND apply_binding_version=1
+           AND CASE WHEN typeof(apply_binding_json)='text'
+                        AND length(CAST(apply_binding_json AS BLOB))<=?3
+                        AND json_valid(apply_binding_json)=1
+                    THEN json_extract(apply_binding_json, '$.result_revision') END = ?4
+         LIMIT 2",
+    )?;
+    let mut keys = statement.query(params![
+        id.to_string(),
+        request_sha256,
+        MAX_APPLY_BINDING_BYTES as i64,
+        revision.to_string(),
+    ])?;
+    let Some(first) = keys.next()? else {
+        return Ok(None);
+    };
+    let key: String = first.get(0)?;
+    if keys.next()?.is_some() {
+        return Err(StorageError::InvalidApplyReceipt(
+            "ambiguous original project revision".into(),
+        ));
+    }
+    let stored = read_receipt(conn, id, &key)
+        .map_err(ReceiptCheckError::into_storage_error)?
+        .ok_or_else(|| {
+            StorageError::InvalidApplyReceipt("historical receipt disappeared in snapshot".into())
+        })?;
+    let checked = check_receipt(conn, current, &key, &stored)
+        .map_err(ReceiptCheckError::into_storage_error)?;
+    if checked.binding.is_none() || checked.outcome.project.revision != revision {
+        return Err(StorageError::InvalidApplyReceipt(
+            "original result differs from the selected revision".into(),
+        ));
+    }
+    Ok(Some(checked.outcome.project))
+}
+
 impl Store {
+    /// Inspect an original authored snapshot without activating it.
+    ///
+    /// The caller must already have authority for the exact current project.
+    /// A single read transaction checks its head and the saved original.
+    /// Legacy snapshots without verifiable initial or Apply receipts are
+    /// unavailable. This read never replays changes or restores authority.
+    pub fn historical_project(
+        &mut self,
+        id: Uuid,
+        head: &RevisionStamp,
+        source_revision: u64,
+    ) -> Result<Option<Project>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let current = super::load_project_from_row(&tx, id)?;
+        if current.stamp() != *head {
+            return Err(DomainError::Invalid(
+                "project changed before historical inspection".into(),
+            )
+            .into());
+        }
+        let historical = if source_revision >= current.revision {
+            None
+        } else if source_revision == 0 {
+            super::project_creation::read_original_project_at_creation(&tx, &current)?
+        } else {
+            read_original_project_at_revision(&tx, &current, source_revision)?
+        };
+        tx.commit()?;
+        Ok(historical)
+    }
+
     /// Read an original verified apply result from an already admitted Store.
     ///
     /// The caller must independently authorize this Store and project. The full
