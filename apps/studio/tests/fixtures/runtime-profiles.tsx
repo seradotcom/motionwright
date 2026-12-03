@@ -31,6 +31,8 @@ function original(verify:boolean){
 }
 (window as unknown as Record<string,unknown>).__TAURI_INTERNALS__={async invoke(command:string,args:{request:Request}){
   calls.push({command,request:structuredClone(args.request)});sessionStorage.setItem("runtime-fixture-calls",JSON.stringify(calls));
+  if(command==="runtime_profile_inventory"&&sessionStorage.getItem("runtime-fixture-inventory-unavailable"))
+    throw new Error("Synthetic runtime inventory unavailable.");
   if(command==="runtime_profile_inventory")return {schema:"motionwright.runtime-profile-inventory/1",scope:scope(),supported:true,platform,profiles:sessionStorage.getItem("runtime-fixture-original")?[original(false)]:[],alternatives:"Local editing and existing separately authorized connections remain available."};
   if(command==="choose_runtime_profile_bundle"){if(cancelPick){cancelPick=false;return null;}return plan();}
   if(command==="issue_effect_grant"){if(hold)return new Promise(resolve=>{pendingGrants.push(resolve);});return grant;}

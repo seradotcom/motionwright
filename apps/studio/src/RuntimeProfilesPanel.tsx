@@ -9,7 +9,9 @@ const size=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1024**2?`${(bytes/1024)
 const stateLabel:Record<RuntimeInstallation["state"],string>={installed:"Installed · original files verified",copy_completed:"Copy completed · read files to verify current bytes",
   outcome_unknown:"Original outcome unconfirmed",partial_copy:"Partial copy retained",files_unverified:"Current files could not be verified",missing_files:"Original files unavailable",rolled_back:"Rolled back · files preserved"};
 export default function RuntimeProfilesPanel({project,desktop}:{project:Project;desktop:boolean}){
-  const [inventory,setInventory]=useState<RuntimeInventory|null>(null),[plan,setPlan]=useState<RuntimePlan|null>(null);
+  const [inventory,setInventory]=useState<Pick<RuntimeInventory,"supported"|"platform"|"alternatives">|null>(null);
+  const [profiles,setProfiles]=useState<RuntimeInstallation[]>([]);
+  const [plan,setPlan]=useState<RuntimePlan|null>(null);
   const [retained,setRetained]=useState<RuntimeRetention[]>([]),[busy,setBusy]=useState<string|null>(null);
   const [error,setError]=useState<string|null>(null),[note,setNote]=useState<string|null>(null);
   const [retentionReadable,setRetentionReadable]=useState(true);
@@ -24,13 +26,17 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
       setRetentionReadable(false);
     }
   };
+  const acceptInventory=({profiles,supported,platform,alternatives}:RuntimeInventory)=>{
+    setInventory({supported,platform,alternatives});
+    setProfiles(profiles);
+  };
   useLayoutEffect(()=>{
     const current=++epoch.current;
-    setPlan(null);setInventory(null);setError(null);setNote(null);setBusy(null);
+    setPlan(null);setInventory(null);setProfiles([]);setError(null);setNote(null);setBusy(null);
     refreshRetention();
     if(desktop){
       setBusy("Reading local runtime inventory…");
-      void runtimeProfileInventory(project).then(result=>{if(epoch.current===current)setInventory(result);})
+      void runtimeProfileInventory(project).then(result=>{if(epoch.current===current)acceptInventory(result);})
         .catch(e=>{if(epoch.current===current)setError(e instanceof Error?e.message:"Runtime inventory is unavailable.");})
         .finally(()=>{if(epoch.current===current)setBusy(null);});
     }
@@ -40,7 +46,7 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[scope]);
   const updateOriginal=(result:RuntimeInstallation)=>{
-    setInventory(prior=>prior?{...prior,profiles:[...prior.profiles.filter(row=>row.install_id!==result.install_id),result]}:prior);
+    setProfiles(prior=>[...prior.filter(row=>row.install_id!==result.install_id),result]);
   };
   const run=async(label:string,action:(owns:()=>void)=>Promise<void>)=>{
     if(busy)return;
@@ -50,7 +56,7 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     try{await action(owns);}catch(e){if(epoch.current===current)setError(e instanceof Error?e.message:"The runtime operation was not confirmed. Read its original result.");}
     finally{if(epoch.current===current){setBusy(null);refreshRetention();}}
   };
-  const refresh=()=>run("Reading local runtime inventory…",async owns=>{const result=await runtimeProfileInventory(project);owns();setInventory(result);});
+  const refresh=()=>run("Reading local runtime inventory…",async owns=>{const result=await runtimeProfileInventory(project);owns();acceptInventory(result);});
   const choose=()=>run("Inspecting the selected package and its original bytes…",async owns=>{
     setPlan(null);
     const result=await chooseRuntimeProfile(project);owns();setPlan(result);
@@ -61,10 +67,12 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     const result=await installRuntimeProfile(project,plan,owns);owns();setPlan(null);updateOriginal(result);
     setNote("The local copy was installed and its bytes were verified. Configure its paths through your separately authorized Native provider before rendering.");
   });
-  const read=(original:{install_id:string;manifest_sha256:string})=>run("Reading the original runtime files…",async owns=>{
+  const read=(original:Pick<RuntimeInstallation,"install_id"|"manifest_sha256"|"profile">)=>run("Reading the original runtime files…",async owns=>{
     const result=await readOriginalRuntimeProfile(project,original,"read_only");
-    owns();updateOriginal(result);
+    owns();
+    if(result.profile!==original.profile)throw new Error("The original runtime result has a different profile.");
     if(retentionReadable)acknowledgeRuntimeProfileResult(project,result);
+    updateOriginal(result);
     setNote("The original local operation was read.");
   });
   const rollback=(original:RuntimeInstallation)=>run("Rolling back the original installed copy…",async owns=>{
@@ -73,14 +81,18 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
   });
   const copy=(value:string)=>run("Copying the selected runtime value…",async owns=>{await navigator.clipboard.writeText(value);owns();setNote("The selected runtime path or lock digest was copied.");});
   const unknown=retained.filter(runtimeUnconfirmed);
-  const effectBlocked=!retentionReadable||unknown.length>0;
+  const effectBlocked=!retentionReadable||unknown.length>0||!inventory?.supported;
+  const listedInstallations=new Set([...unknown,...profiles].map(row=>row.install_id));
+  const savedOriginals=inventory?[]:retained.filter(row=>
+    row.kind==="install"&&row.state==="acknowledged"&&!listedInstallations.has(row.install_id));
+  const originalReads=[...unknown,...savedOriginals];
   return <section className="runtime-profiles" aria-label="Offline runtime profiles">
     <header><PackageCheck size={18} aria-hidden="true"/><div><h3>Offline runtime profiles</h3>
       <p>Review a local package, install one private copy, or roll back its original installation.</p></div></header>
     <p>A package contains an already prepared Motion Canvas or HyperFrames runtime. Inspection shows its actual file size and fixed destination.
       Installing copies those files without executing them. Provider configuration and render permission remain separate.</p>
     <div className="integration-runtime-actions">
-      <button type="button" className="button" disabled={!desktop||!!busy||!inventory?.supported||effectBlocked}
+      <button type="button" className="button" disabled={!desktop||!!busy||effectBlocked}
         onClick={()=>void choose()}><FolderOpen size={14} aria-hidden="true"/>Choose offline runtime package</button>
       <button type="button" className="button secondary" disabled={!desktop||!!busy} onClick={()=>void refresh()}>
         <RefreshCw size={14} aria-hidden="true"/>Read installed profile inventory</button>
@@ -92,10 +104,11 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     {busy&&<p role="status">{busy}</p>}
     {error&&<p role="alert" className="runtime-profile-error">{error}</p>}
     {note&&<p role="status" className="runtime-profile-note">{note}</p>}
-    {unknown.map(row=><article className="runtime-profile-original" key={row.kind+row.install_id}>
-      <strong>{row.kind==="install"?"Installation":"Rollback"} awaiting its original result</strong>
+    {originalReads.map(row=><article className="runtime-profile-original" key={row.kind+row.install_id}>
+      <strong>{row.state==="acknowledged"?"Saved local installation":
+        row.kind==="install"?"Installation awaiting its original result":"Rollback awaiting its original result"}</strong>
       <code>{row.install_id}</code>
-      <p>{row.state==="prepared"?"The browser retained this preparation before dispatch. It can be discarded only while it remains unsent.":"The request may have completed. Read the original operation before another local effect."}</p>
+      {runtimeUnconfirmed(row)&&<p>{row.state==="prepared"?"The browser retained this preparation before dispatch. It can be discarded only while it remains unsent.":"The request may have completed. Read the original operation before another local effect."}</p>}
       <button type="button" className="button secondary" disabled={!!busy||!desktop} onClick={()=>void read(row)}>Read original runtime outcome</button>
       {row.state==="prepared"&&<button type="button" className="button secondary" disabled={!!busy} onClick={()=>{
         try{epoch.current+=1;discardUnsentRuntimePreparation(project,row);setRetained(readRuntimeRetention(project));setPlan(null);setNote("The unsent preparation was discarded. No runtime effect was repeated.");}catch(e){setError(e instanceof Error?e.message:"Preparation could not be discarded.");}
@@ -111,7 +124,8 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
         The inspection expires after 15 minutes. Rollback preserves this copy in a disabled folder.</p>
       <button type="button" className="button" disabled={!!busy||effectBlocked} onClick={()=>void install()}>Install reviewed local copy</button>
     </article>}
-    {!!inventory?.profiles.length&&<div className="runtime-profile-list" aria-label="Original runtime installations">{inventory.profiles.map(item=><article key={item.install_id}>
+    {!inventory&&profiles.length>0&&<p className="runtime-profile-note">Read the installed profile inventory before choosing or rolling back a copy.</p>}
+    {!!profiles.length&&<div className="runtime-profile-list" aria-label="Original runtime installations">{profiles.map(item=><article key={item.install_id}>
       <div className="runtime-profile-title"><h4>{item.label} {item.version}</h4><span>{stateLabel[item.state]}</span></div>
       <p>{size(item.total_bytes)} · {item.file_count.toLocaleString()} files · <code>{item.install_id}</code></p>
       <dl><div><dt>{item.state==="rolled_back"?"Preserved files":"Installation destination"}</dt><dd><code>{item.state==="rolled_back"?item.disabled_destination:item.destination}</code></dd></div></dl>
