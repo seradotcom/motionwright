@@ -143,8 +143,7 @@ def validate(
     require(isinstance(binding.get("external_id"),str) and binding["external_id"].strip()
             and len(binding["external_id"])<=256,
             "Handoff destination must be one explicit public artifact reference")
-    require(isinstance(binding.get("local_resource"),str)
-            and project["id"] in binding["local_resource"],
+    require(binding.get("local_resource")==f"project:{project['id']}",
             "Handoff local resource is not bound to this specific native project")
     plan=project.get("production_design",{}).get("plan")
     require(isinstance(plan,dict),"A production plan must exist before handoff")

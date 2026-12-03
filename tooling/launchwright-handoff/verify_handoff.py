@@ -89,6 +89,8 @@ def verify_zip(path:Path)->dict:
               binding.get("artifact_sha256")==master["sha256"] and
               binding in original.get("handoffs",[]),
               "Public Launchwright output binding differs from original Project")
+        check(binding.get("local_resource")==f"project:{project['id']}",
+              "Handoff local resource is not bound to this specific native project")
         check(manifest.get("timeline_unchanged") is True,
               "Source timeline preservation was not declared")
         return {"schema":"motionwright.launchwright-receiver-inspection/1",
