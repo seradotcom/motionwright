@@ -1,5 +1,6 @@
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { Change, Project } from "./types";
+import { seconds, type Change, type Project, type RationalTime } from "./types";
+import { graphFrameTime } from "./semanticGraph";
 import { validateSemanticSfx } from "./semanticSfx";
 import {
   readSfxCatalogue,
@@ -16,7 +17,7 @@ import "./semantic-sfx-editor.css";
 type Props = {
   project: Project;
   commit: (change: Change) => Promise<Project>;
-  onSeek: (seconds: number) => void;
+  onSeek: (seconds: number, at?: RationalTime) => void;
   craftPreset?: CraftSoundPreset;
   timelineRequest?: TimelineEditorRequest | null;
   onTimelineRequestHandled?: (nonce: number) => void;
@@ -293,7 +294,8 @@ function SfxOwnerEditor({ project, commit, onSeek, craftPreset, timelineRequest,
                         onClick={() => {
                           if (sourceFrame === null) return;
                           try {
-                            onSeek(sourceFrame / 30);
+                            const at = graphFrameTime(sourceFrame, { num: "30", den: "1" });
+                            onSeek(seconds(at), at);
                             setSeekError(null);
                           } catch (error) {
                             setSeekError(message(error));

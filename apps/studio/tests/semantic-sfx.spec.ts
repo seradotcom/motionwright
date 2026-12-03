@@ -49,7 +49,7 @@ test("opens the exact saved sound event from its Timeline lane and preserves oth
   const scene = fixtureProject.scenes[1];
   const cues: SemanticSfxCue[] = (["impact", "confirmation"] as const).map((event, index) => ({
     schema: SFX_CUE_SCHEMA, id: randomUUID(), scene_id: scene.id, event,
-    anchor: { kind: "scene_start" }, offset_frames: index * 30,
+    anchor: { kind: "scene_start" }, offset_frames: index * 29,
     source_asset_id: source.id, source_sha256: source.content_sha256!,
     source_frames: 30, gain_milli_db: -12000 - index * 1000, attack_frames: 3, release_frames: 6,
     original_source_attestation: "Original synthetic source reference for this browser test.",
@@ -57,7 +57,8 @@ test("opens the exact saved sound event from its Timeline lane and preserves oth
   await page.route("**/src/fixture.ts*", async route => {
     const response = await route.fetch(), body = await response.text();
     await route.fulfill({ response, body: body + "\nfixtureProject.audio.sfx_cues = " + JSON.stringify(cues)
-      + ";\nfixtureBootstrap.project = structuredClone(fixtureProject);\n" });
+      + ";\nfixtureProject.deliverables[0].frame_rate = { num: '25', den: '1' };\n"
+      + "fixtureBootstrap.project = structuredClone(fixtureProject);\n" });
   });
   await page.goto("/");
   const revision = page.locator(".command-bar .revision-chip");
@@ -80,4 +81,14 @@ test("opens the exact saved sound event from its Timeline lane and preserves oth
     await expect(field).toHaveValue(index === 0 ? "-7000" : String(cue.gain_milli_db));
   }
   await expect(revision).toHaveText(sourceRevision);
+
+  await editor.getByRole("button", { name: "Seek to sound event " + cues[1].id, exact: true }).click();
+  await button("Marker").click();
+  await expect(revision).toHaveText("r" + (fixtureProject.revision + 1));
+  const project = await page.evaluate(async () => {
+    const modulePath = "/src/api.ts";
+    return (await (await import(modulePath)).bootstrap()).project as import("../src/types").Project;
+  });
+  expect(project.markers.at(-1)?.at).toEqual({ num: "239", den: "30" });
+  expect(project.audio.sfx_cues).toEqual(cues);
 });
