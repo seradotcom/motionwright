@@ -420,7 +420,7 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
         <span>1920 × 1080 original Canvas · editorial preview only</span></div></div>
       <div className="production-preview-mat">
         {preview.length?<CompositionStudy nodes={preview} width={1920} height={1080}
-          time={localTime} camera={detailCamera} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
+          time={localTime} camera={detailCamera} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
           label={"Planar camera at "+localTime.toFixed(3)+" seconds, selected output profile editorial study"}/>:
           <p role="status">{detailMode&&problem?"Resolve the detail-return source constraints before preview.":"Add a semantic Canvas object to preview the move."}</p>}
       </div>

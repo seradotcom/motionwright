@@ -162,6 +162,19 @@ impl DeliverableProfile {
                 "localized text override is out of bounds".into(),
             ));
         }
+        for (node_id, runs) in &self.text_run_overrides {
+            let copy = self.text_overrides.get(node_id).ok_or_else(|| {
+                DomainError::Invalid(
+                    "Delivery inline formatting requires explicit local text".into(),
+                )
+            })?;
+            let style = crate::NodeStyle {
+                text_runs: runs.clone(),
+                ..Default::default()
+            };
+            style.validate()?;
+            style.validate_text_run_source("text", Some(copy))?;
+        }
         if self
             .adaptation_notes
             .iter()
@@ -327,6 +340,16 @@ pub fn validate_delivery_text_sources_for_scene(
         }
     }
     for node in &scene.nodes {
+        if scene.renderer != crate::RendererKind::MotionCanvas
+            && profile
+                .text_run_overrides
+                .get(&node.id)
+                .is_some_and(|runs| !runs.is_empty())
+        {
+            return Err(DomainError::Invalid(
+                "Delivery inline formatting requires Motion Canvas".into(),
+            ));
+        }
         if let Some(raw) = profile.text_overrides.get(&node.id)
             && let Some((expected, reason)) = protected_delivery_text(project, scene, node.id)
             && raw != expected
@@ -528,6 +551,21 @@ pub(crate) fn validate_deliverable_context(project: &Project) -> Result<()> {
             return Err(DomainError::Invalid(
                 "deliverable text override targets an unknown text node".into(),
             ));
+        }
+
+        if !profile.text_run_overrides.is_empty() {
+            for scene in &project.scenes {
+                for node in &scene.nodes {
+                    if profile.text_run_overrides.contains_key(&node.id)
+                        && protected_delivery_text(project, scene, node.id).is_some()
+                    {
+                        return Err(DomainError::Invalid(
+                            "Delivery inline formatting cannot replace protected source formatting"
+                                .into(),
+                        ));
+                    }
+                }
+            }
         }
 
         let mut last_position = None;
@@ -939,6 +977,17 @@ pub fn variant_dependency_fingerprint(
             serde_json::Value::Null
         }
     });
+    let frame_run_overrides = profile
+        .text_run_overrides
+        .iter()
+        .filter(|(node_id, _)| frame_node_ids.contains(node_id))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    if !frame_run_overrides.is_empty() {
+        frame_inputs["text_run_overrides"] =
+            serde_json::to_value(frame_run_overrides).map_err(|_| {
+                DomainError::Invalid("Delivery inline formatting serialization failed".into())
+            })?;
+    }
     if let Some(recipe) = recipe {
         let scene_ids = scenes.iter().map(|scene| scene.id).collect();
         let intents = recipe.consumed_scene_intents(&scene_ids);
@@ -1862,6 +1911,92 @@ mod tests {
         assert_ne!(
             burned_before.frame_inputs_sha256,
             burned_after.frame_inputs_sha256
+        );
+    }
+
+    #[test]
+    fn delivery_inline_formatting_binds_exact_copy_and_reopens() {
+        let mut project = Project::new("Localized inline copy").unwrap();
+        project
+            .apply_change(&crate::Change::AddScene {
+                name: "Editable scene".into(),
+                objective: "Preserve the source layout".into(),
+                duration_seconds: 3,
+            })
+            .unwrap();
+        let scene_id = project.scenes[0].id;
+        let node_id = Uuid::now_v7();
+        let node = crate::CanvasNode {
+            id: node_id,
+            name: "Headline".into(),
+            kind: "text".into(),
+            parent_id: None,
+            x: 50.0,
+            y: 50.0,
+            width: 400.0,
+            height: 60.0,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            text: Some("Original line".into()),
+            coordinate_space: Default::default(),
+            z_index: 0,
+            style: Default::default(),
+            relations: Vec::new(),
+            property_locks: Default::default(),
+            keyframes: Vec::new(),
+        };
+        project
+            .apply_change(&crate::Change::AddCanvasNode { scene_id, node })
+            .unwrap();
+        let mut profile = project.deliverables[0].clone();
+        let inherited = serde_json::to_value(&profile).unwrap();
+        assert!(inherited.get("text_run_overrides").is_none());
+        assert!(profile.text_run_overrides.is_empty());
+
+        profile.text_run_overrides.insert(
+            node_id,
+            vec![crate::CanvasTextRun {
+                text: "Une idée".into(),
+                weight: Some(600),
+                color: Some("#336699".into()),
+            }],
+        );
+        assert!(profile.validate().is_err());
+        profile.text_overrides.insert(node_id, "Une idée".into());
+        project
+            .apply_change(&crate::Change::UpsertDeliverable {
+                profile: profile.clone(),
+            })
+            .unwrap();
+        let saved = serde_json::to_vec(&project).unwrap();
+        let reopened: Project = serde_json::from_slice(&saved).unwrap();
+        reopened.validate().unwrap();
+        assert_eq!(reopened.deliverables[0], profile);
+        assert_eq!(reopened.scenes[0].id, scene_id);
+        assert_eq!(
+            reopened.scenes[0].nodes[0].text.as_deref(),
+            Some("Original line")
+        );
+
+        profile.text_overrides.insert(node_id, "Autre idée".into());
+        assert!(
+            project
+                .apply_change(&crate::Change::UpsertDeliverable {
+                    profile: profile.clone()
+                })
+                .is_err()
+        );
+        assert_eq!(serde_json::to_vec(&project).unwrap(), saved);
+
+        profile.text_run_overrides.insert(node_id, vec![]);
+        project
+            .apply_change(&crate::Change::UpsertDeliverable { profile })
+            .unwrap();
+        assert!(
+            project.deliverables[0]
+                .text_run_overrides
+                .get(&node_id)
+                .is_some_and(Vec::is_empty)
         );
     }
 

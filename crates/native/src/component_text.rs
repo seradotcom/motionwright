@@ -16,14 +16,20 @@ pub(crate) fn fixed_component_text(
             "Component mapper received non-text content",
         ));
     };
-    if runs.len() != 1 || node.parent_id.is_some() {
+    if node.parent_id.is_some() {
         return Err(Error::new(
             ErrorCode::Unsupported,
-            "Component text requires one run and an unparented source object",
+            "Component text requires an unparented source object",
         ));
     }
-    let source = &runs[0];
-    let lines = source.text.split('\n').collect::<Vec<_>>();
+    let copy = runs.iter().map(|run| run.text.as_str()).collect::<String>();
+    let lines = copy.split('\n').collect::<Vec<_>>();
+    if runs.len() > 1 && lines.len() > 1 {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "Component inline formatting requires one output line",
+        ));
+    }
     if lines.len() > 8
         || lines
             .iter()
@@ -208,10 +214,10 @@ fn emit_fixed_text(
             "Fixed text emitter received non-text content",
         ));
     };
-    let [source] = runs.as_slice() else {
+    let Some(source) = runs.first() else {
         return Err(Error::new(
             ErrorCode::InvalidArgument,
-            "Fixed text emitter requires one projected run",
+            "Fixed text emitter requires projected text",
         ));
     };
     let leaf_count = lines.iter().filter(|line| !line.is_empty()).count();
@@ -239,12 +245,16 @@ fn emit_fixed_text(
             parent: Some(mapped.id.clone()),
             layer: mapped.layer.clone(),
             content: SubjectContent::Text {
-                runs: vec![TextRun {
-                    text: line.into(),
-                    weight: source.weight,
-                    color: source.color.clone(),
-                    emphasis: source.emphasis,
-                }],
+                runs: if lines.len() == 1 {
+                    runs.clone()
+                } else {
+                    vec![TextRun {
+                        text: line.into(),
+                        weight: source.weight,
+                        color: source.color.clone(),
+                        emphasis: source.emphasis,
+                    }]
+                },
                 style: style.clone(),
                 line_height: None,
                 direction: *direction,

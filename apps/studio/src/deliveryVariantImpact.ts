@@ -2,7 +2,9 @@
  * This is advisory change accounting, NOT a native render/cache invalidation
  * oracle, actual media comparison, authorization gate or quality approval.
  */
-import type { DeliverableProfile, Project, RationalTime } from "./types";
+import { sameValue } from "./creativeProduction";
+import { deliveryInlineFormattingConflict } from "./deliveryTextSources";
+import type { CanvasTextRun, DeliverableProfile, Project, RationalTime } from "./types";
 
 export type VariantImpact = "picture" | "sound" | "captions" | "master" | "editorial";
 export type VariantBaseline = "saved" | "parent";
@@ -73,9 +75,14 @@ function overrideSummary(text:string|undefined):string {
   // Do not output private localized copy into logs, evidence or any diff.
   return text===undefined?"Source text":"Explicit copy · "+Array.from(text).length+" code points";
 }
+function inlineFormattingSummary(runs: CanvasTextRun[] | undefined): string {
+  if (runs === undefined) return "Source formatting";
+  return runs.length ? "Inline formatting · " + runs.length + " text runs" : "Base text style";
+}
 function profileBounded(profile:DeliverableProfile):void {
   if(!profile ||
     Object.keys(profile.text_overrides ?? {}).length>MAX_OVERRIDES ||
+    Object.keys(profile.text_run_overrides ?? {}).length>MAX_OVERRIDES ||
     profile.included_scene_ids.length>MAX_SCENES ||
     profile.protected_scene_ids.length>MAX_SCENES ||
     profile.adaptation_notes.length>MAX_NOTES)
@@ -152,7 +159,12 @@ export function inspectVariantImpact(
   const allOverrides=new Set([
     ...Object.keys(candidate.text_overrides ?? {}),
     ...Object.keys(baseline?.text_overrides ?? {}),
+    ...Object.keys(candidate.text_run_overrides ?? {}),
+    ...Object.keys(baseline?.text_run_overrides ?? {}),
   ]);
+  const formattingIssue = deliveryInlineFormattingConflict(candidate)
+    ?? (baseline ? deliveryInlineFormattingConflict(baseline) : null);
+  if (formattingIssue) issue(formattingIssue);
   for(const key of allOverrides){
     if(!nodeRefs.has(key))
       issue("A localized text override refers to an object absent from the current source project.");
@@ -220,8 +232,15 @@ export function inspectVariantImpact(
     // original localized text never appears in the report or CI logs.
     for(const key of [...allOverrides].sort()){
       const a=baseline.text_overrides?.[key],b=candidate.text_overrides?.[key];
-      if(a===b)continue;
       const bound=knownText.get(key);
+      const beforeRuns = baseline.text_run_overrides?.[key], afterRuns = candidate.text_run_overrides?.[key];
+      if (!formattingIssue && !sameValue(beforeRuns, afterRuns)) changes.push({
+        field: "text_run_override:" + key,
+        label: bound ? "Inline formatting: " + asLabel(bound.scene) + " / " + asLabel(bound.node) : "Unresolved text formatting",
+        before: inlineFormattingSummary(beforeRuns), after: inlineFormattingSummary(afterRuns), impacts: picture,
+        note: "Review the text ranges, weight and color in the profile and check the resulting layout.",
+      });
+      if(a===b)continue;
       changes.push({
         field:"text_override:"+key,
         label:bound?"Text: "+asLabel(bound.scene)+" / "+asLabel(bound.node):

@@ -157,6 +157,16 @@ pub fn build_manim_editable_plan(
         .iter()
         .find(|row| row.id == deliverable_id)
         .ok_or_else(|| invalid("Editable deliverable is absent"))?;
+    if scene.nodes.iter().any(|node| {
+        output
+            .text_run_overrides
+            .get(&node.id)
+            .is_some_and(|runs| !runs.is_empty())
+    }) {
+        return Err(reject(
+            "Editable Manim cannot realize delivery inline formatting",
+        ));
+    }
     if !output.included_scene_ids.is_empty() && !output.included_scene_ids.contains(&scene_id) {
         return Err(invalid("Editable scene is excluded from deliverable"));
     }

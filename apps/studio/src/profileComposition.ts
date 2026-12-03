@@ -8,6 +8,7 @@ import { resolveCanvasRelations } from "./canvasFollow";
 import { alignmentScale } from "./canvasAlignment";
 import { nativeGroupOrderIssue } from "./nativeGroupHierarchy";
 import { deliveryTextSourceConflict, protectedDeliveryText } from "./deliveryTextSources";
+import { canvasInlineTextIssue } from "./canvasInlineText";
 import { visualLayoutInset } from "./visualLayout";
 
 /** Additional line breaks follow actual retained box/font geometry, never
@@ -142,8 +143,16 @@ export async function reflowSceneForProfile(project: Project, scene: Scene, prof
     } else if (node.kind === "text" && Object.hasOwn(profile.text_overrides,node.id)) {
       node.text = profile.text_overrides[node.id];
     }
+    const runs = profile.text_run_overrides?.[node.id];
+    if (runs?.length && wrapped && node.text?.includes("\n"))
+      throw new Error("Delivery inline formatting requires one output line; shorten the local wording or use base formatting.");
+    if (runs !== undefined) node.style.text_runs = structuredClone(runs);
     const retained=protectedDeliveryText(project,scene,node.id);
     if(retained && node.text!==retained.value)throw new Error(retained.reason+": "+node.name);
+    if (scene.renderer === "motion-canvas" && node.style.text_runs?.length) {
+      const issue = canvasInlineTextIssue(node.kind, node.text, node.style.text_runs);
+      if (issue) throw new Error(issue + " " + node.name);
+    }
   }
   if (scene.renderer === "motion-canvas") {
     const scaleX = profile.width / 1920, scaleY = profile.height / 1080;

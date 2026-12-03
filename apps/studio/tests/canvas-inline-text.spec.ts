@@ -39,4 +39,44 @@ test("Canvas keeps authored inline formatting on the exact saved text across wor
   await open();
   await expect(color).toHaveText("wright");
   expect(await readStudioProject(page)).toEqual(after);
+
+  const deliver = () => page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await deliver();
+  const profile = after.deliverables[0];
+  await page.locator('[data-profile-id="' + profile.id + '"]').click();
+  const scene = after.scenes.find(scene => scene.nodes.some(node => node.id === target!.id))!;
+  const wording = page.getByRole("textbox", { name: "Delivery text for " + target!.name + " in " + scene.name, exact: true });
+  const entry = page.locator(".delivery-text-entry").filter({ has: wording });
+  const localSelection = entry.getByLabel("Select words to format", { exact: true });
+  const save = page.getByRole("button", { name: "Save profile", exact: true });
+  await wording.fill("Mouvement local");
+  await localSelection.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(10, 15));
+  await entry.getByLabel("Selected text weight", { exact: true }).selectOption("700");
+  await entry.getByLabel("Selected text color", { exact: true }).fill("#336699");
+  await entry.getByRole("button", { name: "Format selected text", exact: true }).click();
+  expect(await readStudioProject(page)).toEqual(after);
+  await save.click();
+  await expect.poll(async () => (await readStudioProject(page)).revision).toBe(after.revision + 1);
+  const saved = await readStudioProject(page);
+  expect(saved.deliverables.find(item => item.id === profile.id)?.text_run_overrides?.[target!.id]).toEqual([
+    { text: "Mouvement ", weight: null, color: null },
+    { text: "local", weight: 700, color: "#336699" },
+  ]);
+  expect(saved.scenes).toEqual(after.scenes);
+
+  await open();
+  await expect(color).toHaveText("wright");
+  await deliver();
+  await page.locator('[data-profile-id="' + profile.id + '"]').click();
+  await expect(wording).toHaveValue("Mouvement local");
+  await expect(entry.getByRole("button", { name: "Clear inline formatting", exact: true })).toBeVisible();
+  await wording.fill("Rewritten local copy");
+  await expect(save).toBeDisabled();
+  expect(await readStudioProject(page)).toEqual(saved);
+  await entry.getByRole("button", { name: /^Use source text for / }).click();
+  await save.click();
+  await expect.poll(async () => (await readStudioProject(page)).revision).toBe(saved.revision + 1);
+  const restored = await readStudioProject(page);
+  expect(restored.deliverables.find(item => item.id === profile.id)).toEqual(profile);
+  expect(restored.scenes).toEqual(after.scenes);
 });

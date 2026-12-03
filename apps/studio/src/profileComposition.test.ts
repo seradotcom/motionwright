@@ -124,6 +124,25 @@ describe("responsive procedural composition in the existing profile path", () =>
     }
     expect(node.x).toBe(120);
   });
+  it("projects the saved local inline formatting without changing the source", async () => {
+    const p = base(), scene = p.scenes[0];
+    const node = structuredClone(fixtureProject.scenes.flatMap(scene => scene.nodes).find(node => node.kind === "text")!);
+    node.parent_id = null;
+    node.text = "Original copy";
+    node.style.text_runs = [{ text: node.text, weight: 700, color: null }];
+    scene.nodes = [node];
+    const localized = "Texte français";
+    const runs = [{ text: "Texte ", weight: null, color: null }, { text: "français", weight: 600, color: "#336699" }];
+    const target = {
+      ...profile(p, 1920, 1080), language: "fr-FR",
+      text_overrides: { [node.id]: localized }, text_run_overrides: { [node.id]: runs },
+    };
+    const projected = await reflowSceneForProfile(p, scene, target);
+    expect(projected.nodes[0].text).toBe(localized);
+    expect(projected.nodes[0].style.text_runs).toEqual(runs);
+    expect(node.style.text_runs).toEqual([{ text: "Original copy", weight: 700, color: null }]);
+  });
+
   it("reports authored localized line height overflow inside the safe area and admits the exact edge", async () => {
     const p = base(), scene = p.scenes[0];
     const original = fixtureProject.scenes.flatMap(candidate => candidate.nodes).find(node => node.kind === "text")!;
@@ -202,6 +221,16 @@ describe("delivery-local Hero copy is realized before the output layout",()=>{
     expect(result.nodes.find(node=>node.id===heading.id)?.text).toBe("Ideas claras para\ntodos");
     const reopened:Project=JSON.parse(JSON.stringify(p));
     expect(await reflowSceneForProfile(reopened,reopened.scenes[0],reopened.deliverables.find(item=>item.id===target.id)!)).toEqual(result);
+    const styled = { ...stored, text_run_overrides: {
+      [heading.id]: [{ text: stored.text_overrides[heading.id], weight: 600, color: null }],
+    } };
+    await expect(reflowSceneForProfile(p, p.scenes[0], styled)).rejects.toThrow(/requires one output line/);
+    expect(await reflowSceneForProfile(p, p.scenes[0], {
+      ...styled, text_run_overrides: { [heading.id]: [] },
+    })).toEqual({
+      ...result,
+      nodes: result.nodes.map(node => node.id === heading.id ? { ...node, style: { ...node.style, text_runs: [] } } : node),
+    });
     expect(p).toEqual(saved);
     expect(heading.text).toBe("An original idea");
   });

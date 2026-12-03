@@ -1,5 +1,6 @@
 import type { DeliverableProfile, Project, Scene } from "./types";
 import { sameValue } from "./creativeProduction";
+import { canvasInlineTextIssue } from "./canvasInlineText";
 
 export interface ProtectedDeliveryText { value: string; reason: string }
 
@@ -25,7 +26,27 @@ export function protectedDeliveryText(project: Project, scene: Scene, nodeId: st
   return null;
 }
 
+export function deliveryInlineFormattingConflict(profile: DeliverableProfile): string | null {
+  const overrides = profile.text_run_overrides;
+  if (overrides === undefined) return null;
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides))
+    return "Delivery inline formatting must be keyed by text object.";
+  for (const [id, runs] of Object.entries(overrides)) {
+    const copy = profile.text_overrides[id];
+    if (typeof copy !== "string") return "Delivery inline formatting requires explicit local text.";
+    const issue = canvasInlineTextIssue("text", copy, runs);
+    if (issue) return issue;
+  }
+  return null;
+}
+
 export function deliveryTextSourceConflict(project: Project, profile: DeliverableProfile, scene?: Scene): string | null {
+  const formattingConflict = deliveryInlineFormattingConflict(profile);
+  if (formattingConflict) return formattingConflict;
+  if (profile.text_run_overrides && project.scenes.some(source =>
+    source.nodes.some(node => Object.hasOwn(profile.text_run_overrides!, node.id)
+      && protectedDeliveryText(project, source, node.id))))
+    return "Delivery inline formatting cannot replace protected source formatting.";
   const scenes = scene ? [scene] : project.scenes.filter(item=>!profile.included_scene_ids.length || profile.included_scene_ids.includes(item.id));
   for (const source of scenes) {
     const hero=project.production_design?.heroes.find(item=>item.scene_id===source.id);
@@ -38,6 +59,8 @@ export function deliveryTextSourceConflict(project: Project, profile: Deliverabl
         return "Attached component evidence disclosure differs from its original source; restore it or explicitly detach before output";
     }
     for (const node of source.nodes) {
+      if (source.renderer !== "motion-canvas" && profile.text_run_overrides?.[node.id]?.length)
+        return "Delivery inline formatting requires Motion Canvas: " + node.name;
       const retained=protectedDeliveryText(project,source,node.id);
       if (retained && Object.hasOwn(profile.text_overrides,node.id) && profile.text_overrides[node.id]!==retained.value)
         return retained.reason+": "+node.name+". Restore the exact source wording or detach the binding before authoring a replacement.";

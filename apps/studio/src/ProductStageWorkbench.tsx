@@ -207,7 +207,7 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
       <div className={"production-preview-mat "+(aspect.height>aspect.width?"portrait":"")}>
         {loading?<p role="status">Preparing stage preview…</p>:
           preview.length?<CompositionStudy nodes={preview} width={aspect.width} height={aspect.height}
-            background={background} time={localTime} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides}
+            background={background} time={localTime} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
             label={"ProductStage "+draft.frame+" "+aspect.label+", original graphic, selected output profile, editorial preview"}/>:
           <p role="status">Declare original-content rights to preview this stage.</p>}
       </div>
