@@ -93,6 +93,11 @@ python3 tooling/launchwright-handoff/export_handoff.py \
   --output /path/to/NEW-motionwright-launchwright-handoff.zip
 ```
 
+For `real_work`, run from a Motionwright source checkout with its pinned Rust
+toolchain and workspace dependencies available locally. The exporter uses
+Cargo in locked, offline mode to validate the exact snapshot with Domain.
+A changed plan needs a new recorded approval before packaging.
+
 The local ZIP includes the full original Project JSON. If the active project
 or a saved branch contains private taste preferences or creative decisions,
 the exporter refuses by default. To include them in the local ZIP, the owner
