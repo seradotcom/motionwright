@@ -5669,7 +5669,7 @@ async fn verify_project_bundle_export(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: project_export::VerifyBundleExportRequest,
-) -> Result<project_export::BundleExportVerification, String> {
+) -> Result<BundleExportResponse, String> {
     let service = state.service.clone();
     let scope = (request.project_id, request.generation, request.revision);
     let result = desktop_owner::spawn_blocking(owner.worker_owner(), move || {

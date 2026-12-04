@@ -1224,8 +1224,9 @@ export async function exportProjectBundle(
       effect_grant: grant.token,
     },
   });
-  if (!result || result.destination !== path) {
-    throw new Error("The export destination could not be confirmed. Inspect the original destination before trying again.");
+  if (!result || result.destination !== path || result.project_id !== project.id
+    || result.generation !== project.generation || result.revision !== project.revision) {
+    throw new Error("The export destination and saved revision could not be confirmed. Inspect the original destination before trying again.");
   }
   return result;
 }
@@ -1233,9 +1234,7 @@ export async function exportProjectBundle(
 export async function verifyProjectBundleExport(project: Project, path: string): Promise<PortableBundleExport> {
   if (!isTauri()) throw new Error("Verifying a portable export requires Motionwright desktop.");
   const request = { project_id: project.id, generation: project.generation, revision: project.revision, path };
-  const result = await invoke<PortableBundleExport & {
-    project_id: string; generation: string; revision: number;
-  }>("verify_project_bundle_export", { request });
+  const result = await invoke<PortableBundleExport>("verify_project_bundle_export", { request });
   if (!result || result.destination !== request.path || result.project_id !== request.project_id
     || result.generation !== request.generation || result.revision !== request.revision
     || !Number.isSafeInteger(result.blob_count) || result.blob_count < 0

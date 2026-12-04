@@ -261,8 +261,11 @@ test("a pending portable restore cannot race source edits or publish into anothe
             request.project_id !== current.id || request.generation !== current.generation || request.revision !== current.revision) {
           throw new Error("Unexpected export request");
         }
+        const replies = state.calls.filter(call => call === "export_project_bundle").length;
         return {
-          destination: "E:/Unrelated project.motionwright",
+          destination: replies === 1 ? "E:/Unrelated project.motionwright" : request.path,
+          project_id: current.id, generation: current.generation,
+          revision: replies === 2 ? current.revision - 1 : current.revision,
           blob_count: new Set(current.assets.map(asset => asset.content_sha256)).size,
           total_blob_bytes: "1024",
         };
@@ -323,6 +326,14 @@ test("a pending portable restore cannot race source edits or publish into anothe
   }).__RESTORE_FIXTURE__.calls.filter(call => call === "issue_effect_grant" || call === "export_project_bundle")))
     .toEqual(["issue_effect_grant", "export_project_bundle"]);
 
+  const exportButton = page.getByRole("button", { name: "Export bundle", exact: true });
+  await exportButton.click();
+  await expect(page.locator(".portable-project .portable-message.error")).toContainText("Inspect the original destination");
+  await expect(page.locator(".portable-project .portable-message.success")).toHaveCount(0);
+  await exportButton.click();
+  await expect(page.locator(".portable-project .portable-message.success"))
+    .toContainText("Saved r" + initial.project.revision);
+
   await page.evaluate(() => Reflect.set(window, "__PAUSE_PORTABLE_EXPORT_GRANT__", true));
   await page.getByRole("button", { name: "Export bundle", exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__RELEASE_PORTABLE_EXPORT_GRANT__")))
@@ -334,7 +345,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
     await new Promise(requestAnimationFrame);
     return (Reflect.get(window, "__RESTORE_FIXTURE__").calls as string[])
       .filter(command => command === "export_project_bundle").length;
-  })).toBe(1);
+  })).toBe(3);
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
