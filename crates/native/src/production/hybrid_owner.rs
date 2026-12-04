@@ -620,6 +620,7 @@ mod tests {
         private(&socket, b"");
         fs::create_dir(&output).unwrap();
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: CONNECTION_SCHEMA.into(),
             executable_sha256: sha256_file(&executable).unwrap(),
             executable,

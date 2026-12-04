@@ -780,6 +780,7 @@ mod tests {
         perms.set_mode(0o700);
         fs::set_permissions(&output_root, perms).unwrap();
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: CONNECTION_SCHEMA.into(),
             executable_sha256: sha256_file(&executable).unwrap(),
             executable,

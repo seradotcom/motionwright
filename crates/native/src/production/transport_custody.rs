@@ -580,6 +580,7 @@ mod tests {
 
     fn connection() -> ProductionConnection {
         ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable: PathBuf::from("client"),
             executable_sha256: "ab".repeat(32),

@@ -29,6 +29,7 @@ enum BindingProfile {
     MltRenderCancel,
     MotionCancel,
     ManimCancel,
+    VoiceAlignment,
 }
 
 impl BindingProfile {
@@ -36,6 +37,7 @@ impl BindingProfile {
         match self {
             Self::MltClose | Self::MltRenderCancel | Self::MotionCancel => "output",
             Self::ManimCancel => "manim-output",
+            Self::VoiceAlignment => "analysis-input",
             Self::Fonts | Self::AudioDerivative => "media",
         }
     }
@@ -45,6 +47,7 @@ impl BindingProfile {
             Self::Fonts | Self::MotionCancel => PROVIDER,
             Self::AudioDerivative | Self::MltClose | Self::MltRenderCancel => AUDIO_PROVIDER,
             Self::ManimCancel => "driver:manim-community",
+            Self::VoiceAlignment => super::voice_alignment::PROVIDER,
         }
     }
 
@@ -62,7 +65,8 @@ impl BindingProfile {
             | (Self::MltClose, MLT_CLOSE)
             | (Self::MltRenderCancel, motionwright_service::MLT_RENDER_CANCEL)
             | (Self::MotionCancel, MOTION_CANCEL)
-            | (Self::ManimCancel, MANIM_CANCEL) => Ok(true),
+            | (Self::ManimCancel, MANIM_CANCEL)
+            | (Self::VoiceAlignment, super::voice_alignment::COMMAND) => Ok(true),
             _ => Err(Error::new(
                 ErrorCode::Unsupported,
                 "Provider-bound command is outside its closed handoff profile",
@@ -78,6 +82,7 @@ impl BindingProfile {
             Self::MltRenderCancel => "motionwright.provider-bound-mlt-render-cancel/1",
             Self::MotionCancel => "motionwright.provider-bound-motion-cancel/1",
             Self::ManimCancel => "motionwright.provider-bound-manim-cancel/1",
+            Self::VoiceAlignment => "motionwright.provider-bound-voice-alignment/1",
         }
     }
 
@@ -89,6 +94,7 @@ impl BindingProfile {
             Self::MltRenderCancel => "provider_bound_mlt_render_cancel",
             Self::MotionCancel => "provider_bound_motion_cancel",
             Self::ManimCancel => "provider_bound_manim_cancel",
+            Self::VoiceAlignment => "provider_bound_voice_alignment",
         }
     }
 
@@ -100,6 +106,7 @@ impl BindingProfile {
             Self::MltRenderCancel => "mlt_render_cancel_qualification",
             Self::MotionCancel => "motion_cancel_qualification",
             Self::ManimCancel => "manim_cancel_qualification",
+            Self::VoiceAlignment => "voice_alignment_qualification",
         }
     }
 
@@ -109,8 +116,21 @@ impl BindingProfile {
                 super::DEFAULT_DEADLINE_SECS
             }
             Self::AudioDerivative | Self::MltClose => super::MLT_DEADLINE_SECS,
+            // The Host child may run for 180 s. Leave the Broker time to verify its original result.
+            Self::VoiceAlignment => 210,
         }
     }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VoiceExecutionRegistration {
+    command: String,
+    pub(super) capsule_sha256: String,
+    pub(super) descriptor_sha256: String,
+    pub(super) provider_version: String,
+    pub(super) capability_version: String,
+    pub(super) catalog_revision: u64,
 }
 
 #[derive(Deserialize)]
@@ -220,7 +240,11 @@ fn decode_observed_mount(
     profile: BindingProfile,
     owner_root: &Path,
     value: &Value,
-) -> NativeResult<(ObservedMount, Option<ObservedAudioPair>)> {
+) -> NativeResult<(
+    ObservedMount,
+    Option<ObservedAudioPair>,
+    Option<VoiceExecutionRegistration>,
+)> {
     let mut data = value.clone();
     let pair = if profile == BindingProfile::AudioDerivative {
         let raw = data
@@ -234,10 +258,29 @@ fn decode_observed_mount(
     } else {
         None
     };
-    // The original font decoder still denies every additional field, including pair.
+    let voice = if profile == BindingProfile::VoiceAlignment {
+        let raw = data
+            .as_object_mut()
+            .and_then(|object| object.remove("voice_execution"))
+            .ok_or_else(|| backend("The voice mount has no execution admission"))?;
+        let voice: VoiceExecutionRegistration = serde_json::from_value(raw)
+            .map_err(|_| backend("Voice execution registration is malformed"))?;
+        if voice.command != super::voice_alignment::COMMAND
+            || !is_sha256(&voice.capsule_sha256)
+            || !is_sha256(&voice.descriptor_sha256)
+            || !identifier(&voice.provider_version)
+            || !identifier(&voice.capability_version)
+            || voice.catalog_revision == 0
+        {
+            return Err(backend("Voice execution registration has invalid identity"));
+        }
+        Some(voice)
+    } else {
+        None
+    };
     let mount = serde_json::from_value(data)
         .map_err(|_| backend("Canonical media mount observation is malformed"))?;
-    Ok((mount, pair))
+    Ok((mount, pair, voice))
 }
 
 // Only this module constructs the binding from an authenticated live response.
@@ -250,6 +293,7 @@ pub(super) struct BoundMediaContext {
     provider_connection: String,
     root: PathBuf,
     audio_pair: Option<ObservedAudioPair>,
+    voice: Option<VoiceExecutionRegistration>,
     original_observation: BrokerResult,
 }
 
@@ -388,7 +432,7 @@ impl BoundMediaContext {
         observed: BrokerResult,
     ) -> NativeResult<Self> {
         validate_core(&observed.value, &observed.request_id, OBSERVE)?;
-        let (mount, audio_pair) =
+        let (mount, audio_pair, voice) =
             decode_observed_mount(profile, owner_root, &observed.value["data"])?;
         if !is_sha256(&connection_identity)
             || !identifier(&mount.binding_ref)
@@ -429,8 +473,24 @@ impl BoundMediaContext {
             provider_connection: mount.connection,
             root: mount.mount.path,
             audio_pair,
+            voice,
             original_observation: observed,
         })
+    }
+
+    pub(super) fn voice_registration(
+        &self,
+    ) -> NativeResult<(&VoiceExecutionRegistration, u64, &str)> {
+        self.voice
+            .as_ref()
+            .map(|voice| {
+                (
+                    voice,
+                    self.provider_generation,
+                    self.provider_connection.as_str(),
+                )
+            })
+            .ok_or_else(|| backend("Voice execution registration is absent"))
     }
 
     pub(super) fn mutation_for(&self, command: &str) -> NativeResult<bool> {
@@ -611,6 +671,17 @@ impl BoundMediaContext {
                     "Bound media Driver result does not match its authenticated execution",
                 ));
             }
+            if let Some(voice) = &self.voice {
+                if provenance.provider_version != voice.provider_version
+                    || provenance.capability_version != voice.capability_version
+                    || provenance.descriptor_sha256 != voice.descriptor_sha256
+                    || provenance.catalog_revision != voice.catalog_revision
+                {
+                    return Err(backend(
+                        "Voice result differs from its admitted registration",
+                    ));
+                }
+            }
             if self.profile == BindingProfile::MltClose
                 && (nested.execution.policy_decision != "allow_after_confirmation"
                     || outer
@@ -640,7 +711,14 @@ impl BoundMediaContext {
         })();
         match checked {
             Ok((result, true)) => Ok(result),
-            Ok((result, false)) if self.profile == BindingProfile::MltClose => Ok(result),
+            Ok((result, false))
+                if matches!(
+                    self.profile,
+                    BindingProfile::MltClose | BindingProfile::VoiceAlignment
+                ) =>
+            {
+                Ok(result)
+            }
             // Core confirmed the same lease and successful effect. Only its
             // current admission expired; do not erase that known completion.
             Ok((_, false)) => Err(Error::new(
@@ -688,6 +766,31 @@ impl BoundMediaContext {
 }
 
 impl ProductionClient {
+    pub(super) async fn bind_voice_alignment(
+        &self,
+        owner_root: &Path,
+    ) -> NativeResult<BoundMediaContext> {
+        let observed = self
+            .observe_bound_media(owner_root, BindingProfile::VoiceAlignment)
+            .await
+            .map_err(|error| {
+                if error.code == ErrorCode::InvalidArgument {
+                    Error::new(
+                        ErrorCode::Unsupported,
+                        "The selected Broker does not expose admitted voice alignment",
+                    )
+                } else {
+                    error
+                }
+            })?;
+        BoundMediaContext::from_observation(
+            BindingProfile::VoiceAlignment,
+            self.connection().identity()?,
+            owner_root,
+            observed,
+        )
+    }
+
     pub(super) async fn bind_mlt_close(&self, generation: u64) -> NativeResult<BoundMediaContext> {
         self.bind_output(BindingProfile::MltClose, generation).await
     }
@@ -747,8 +850,15 @@ impl ProductionClient {
             return Err(invalid("Bound media handoff requires the owner workspace"));
         }
         let mut args = json!({"provider": profile.provider(), "root": profile.root()});
-        if profile == BindingProfile::AudioDerivative {
-            args["pair"] = json!({"version":1,"name":"media-ro-output-rw"});
+        match profile {
+            BindingProfile::AudioDerivative => {
+                args["pair"] = json!({"version":1,"name":"media-ro-output-rw"});
+            }
+            BindingProfile::VoiceAlignment => {
+                args["profile"] =
+                    json!({"version":1,"name":"voice-alignment","require_execution":true});
+            }
+            _ => {}
         }
         self.execute_with_authority(OBSERVE, args, false, Some(core_authority()), None)
             .await

@@ -1416,6 +1416,7 @@ mod tests {
         let executable_sha256 = sha256_file(&executable).unwrap();
         (
             ProductionConnection {
+                voice_alignment: None,
                 schema: CONNECTION_SCHEMA.into(),
                 executable,
                 executable_sha256,

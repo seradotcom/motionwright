@@ -110,6 +110,7 @@ fn connection(directory: &Path, resource: String) -> ProductionConnection {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }
     ProductionConnection {
+        voice_alignment: None,
         schema: CONNECTION_SCHEMA.into(),
         executable_sha256: sha256_file(&executable).unwrap(),
         executable,

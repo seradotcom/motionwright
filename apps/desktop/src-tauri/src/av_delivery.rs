@@ -1476,6 +1476,7 @@ mod tests {
         // Identity-only policy fixture. No connection validation, executable or
         // native dispatcher is run by this contract test.
         let mut connection = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable: owner.path().join("not-executed"),
             executable_sha256: "a".repeat(64),

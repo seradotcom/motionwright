@@ -165,6 +165,7 @@ fn backend_fixture_with_envelope(envelope: &[u8]) -> BackendFixture {
         mount_path: input_path,
     };
     let admission = ObservedAlignmentAdmission {
+        binding: None,
         connection_identity: coordinator.client.connection().identity().unwrap(),
         provider_generation: 17,
         catalog_revision: 1,

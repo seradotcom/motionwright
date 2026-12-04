@@ -21,6 +21,8 @@ Transcript intervals use rational time and stable IDs. A manual edit records man
 
 In Desktop, use **Inspect voice alignment** to check the active original take, the exact approved script, and the selected runtime admission. **Measure and save alignment** appears after inspection confirms that combination. If the result is unconfirmed, use **Refresh alignment result** to read the saved project for the original request.
 
+The selected owner connection can set `voice_alignment` with `input_root` and `source_commit`. Set `input_root` to the existing directory mounted read-only as `analysis-input` by the Broker. Desktop stages the approved original into that same directory only after the dispatch receipt is durable. Set `source_commit` to the 40-character lowercase commit ID recorded for the approved profile source. The Broker must also return an execution binding for the admitted profile; the connection settings alone do not admit it.
+
 Cues also use stable IDs, rational timestamps and explicit evidence. A transcript segment cannot be removed while a cue references it.
 
 ## Mix and metering

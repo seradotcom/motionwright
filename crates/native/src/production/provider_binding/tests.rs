@@ -119,6 +119,87 @@ fn completed(command: &str) -> Value {
 }
 
 #[test]
+fn voice_binding_requires_execution_readiness_and_preserves_registration_at_terminal() {
+    let mut observed = observation();
+    let command = crate::production::voice_alignment::COMMAND;
+    let provider = crate::production::voice_alignment::PROVIDER;
+    observed.value["data"]["provider"] = json!(provider);
+    observed.value["data"]["mount"]["root"] = json!("analysis-input");
+    observed.value["data"]["profile"] = json!({"execution":{"admission":"blocked"}});
+    sync_original(&mut observed.value);
+    let decode = |observed| {
+        BoundMediaContext::from_observation(
+            BindingProfile::VoiceAlignment,
+            "b".repeat(64),
+            &root(),
+            observed,
+        )
+    };
+    assert!(
+        decode(BrokerResult {
+            request_id: observed.request_id.clone(),
+            value: observed.value.clone(),
+        })
+        .is_err()
+    );
+    observed.value["data"]
+        .as_object_mut()
+        .unwrap()
+        .remove("profile");
+    observed.value["data"]["voice_execution"] = json!({
+        "command":command,"capsule_sha256":"d".repeat(64),"descriptor_sha256":"a".repeat(64),
+        "provider_version":"1.0.0","capability_version":"1","catalog_revision":7
+    });
+    sync_original(&mut observed.value);
+    let admitted = decode(observed).unwrap();
+    assert_eq!(
+        admitted.voice_registration().unwrap().0.capsule_sha256,
+        "d".repeat(64)
+    );
+    assert!(admitted.request(INSPECT, json!({})).is_err());
+    let payload = admitted
+        .request(command, json!({"file_name":"example.wav"}))
+        .unwrap();
+    assert_eq!(
+        admitted
+            .transport_budget_secs(EXECUTE, &payload, true)
+            .unwrap(),
+        210
+    );
+
+    let mut result = BrokerResult {
+        request_id: OUTER.into(),
+        value: completed(command)["result"].clone(),
+    };
+    result.value["data"]["result"]["execution"] = execution(provider, SourceKind::Driver, Some(9));
+    result.value["data"]["admission_current"] = json!(false);
+    result.value["data"]["admission_state"] = json!("expired");
+    sync_original(&mut result.value);
+    assert!(admitted.qualify_result(&result, command, true).is_ok());
+
+    for (field, replacement) in [
+        ("descriptor_sha256", json!("f".repeat(64))),
+        ("provider_generation", json!(10)),
+        ("catalog_revision", json!(8)),
+        ("capability_version", json!("2")),
+    ] {
+        let mut wrong = BrokerResult {
+            request_id: OUTER.into(),
+            value: result.value.clone(),
+        };
+        wrong.value["data"]["result"]["execution"]["provenance"][field] = replacement;
+        sync_original(&mut wrong.value);
+        assert!(
+            !admitted
+                .qualify_result(&wrong, command, true)
+                .unwrap_err()
+                .outcome_known,
+            "{field}"
+        );
+    }
+}
+
+#[test]
 fn observation_retains_the_authentic_response_and_does_not_supply_write_authority() {
     let original = observation();
     let bound = binding();
@@ -475,6 +556,7 @@ fn no_dispatch_fixture() -> (
     fs::create_dir(&output_root).unwrap();
     fs::create_dir(&media_root).unwrap();
     let connection = ProductionConnection {
+        voice_alignment: None,
         schema: CONNECTION_SCHEMA.into(),
         executable_sha256: sha256_file(&executable).unwrap(),
         executable,

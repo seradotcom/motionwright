@@ -115,6 +115,7 @@ impl Fixture {
         fs::write(&socket, b"No Broker").unwrap();
         fs::create_dir(&output_root).unwrap();
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: CONNECTION_SCHEMA.into(),
             executable_sha256: hex::encode(Sha256::digest(fs::read(&executable).unwrap())),
             executable,

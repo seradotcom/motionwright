@@ -1164,6 +1164,7 @@ mod desktop_render_tests {
         }
         fs::set_permissions(&output_root, fs::Permissions::from_mode(0o700)).unwrap();
         motionwright_native::production::ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable_sha256: sha(script.as_bytes()),
             executable,

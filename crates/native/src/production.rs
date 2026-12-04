@@ -133,7 +133,9 @@ pub use native_runtime_versions::{NativeRuntimeVersionObservation, NativeRuntime
 pub use recovery::{CrossAppRecoveryReport, RecoveryBlenderProof, StageDisposition};
 pub use renderer_registry::{RendererRegistryObservation, RendererRegistryState};
 pub use renderer_versions::{ManimRuntimeVersionObservation, ManimRuntimeVersionState};
-pub use voice_alignment::{QualifiedVoiceAlignment, VoiceAlignmentIntent};
+pub use voice_alignment::{
+    AdmittedVoiceAlignment, QualifiedVoiceAlignment, VoiceAlignmentIntent, VoiceAlignmentWorkspace,
+};
 
 const CONNECTION_SCHEMA: &str = "motionwright-semwright-connection/1";
 const MAX_CONFIG_BYTES: u64 = 16 * 1024;
@@ -327,6 +329,8 @@ pub struct ProductionConnection {
     pub session_file: PathBuf,
     pub output_root: PathBuf,
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_alignment: Option<VoiceAlignmentWorkspace>,
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -5956,8 +5960,8 @@ impl ProductionCoordinator {
             Some(ReceiptDispatchContext::MltTimeline(dispatch)) => {
                 (None, None, None, None, None, Some(dispatch), None)
             }
-            Some(ReceiptDispatchContext::VoiceAlignment(staging)) => {
-                (None, None, None, None, None, None, Some(staging))
+            Some(ReceiptDispatchContext::VoiceAlignment { staging, binding }) => {
+                (None, binding, None, None, None, None, Some(staging))
             }
             None => (None, None, None, None, None, None, None),
         };
@@ -6200,7 +6204,9 @@ impl ProductionCoordinator {
         }
 
         // Completed/UNKNOWN receipts above retain their original precedence.
-        if command == voice_alignment::COMMAND && voice_staging.is_none() {
+        if command == voice_alignment::COMMAND
+            && (voice_staging.is_none() || (media_binding.is_none() && !cfg!(all(test, unix))))
+        {
             return Err(invalid(
                 "Voice alignment requires the original admission and staged source",
             ));
@@ -6347,7 +6353,9 @@ impl ProductionCoordinator {
                     original_payload["mutation"] = json!(mutation);
                     let historical = bound_error.as_ref().is_some_and(|error| {
                         error.code == ErrorCode::StaleReference && error.outcome_known
-                    });
+                    }) || (command == voice_alignment::COMMAND
+                        && bound_error.is_none()
+                        && original_payload["result"]["data"]["admission_current"] == json!(false));
                     original_payload[binding.qualification_key()] = json!(if historical {
                         "historical"
                     } else if bound_error.is_some() {
@@ -6357,7 +6365,9 @@ impl ProductionCoordinator {
                     });
                     if historical {
                         original_payload["native_completion"] = json!("confirmed");
-                        original_payload["rejected_scope"] = json!("current_admission");
+                        if bound_error.is_some() {
+                            original_payload["rejected_scope"] = json!("current_admission");
+                        }
                     }
                     if let Some(error) = &bound_error {
                         original_payload["error"] = json!(error);
@@ -6565,7 +6575,10 @@ enum ReceiptDispatchContext<'a> {
         audio_analysis::AudioStaging<'a>,
     ),
     Bound(&'a provider_binding::BoundMediaContext),
-    VoiceAlignment(voice_alignment::VoiceAlignmentStaging<'a>),
+    VoiceAlignment {
+        staging: voice_alignment::VoiceAlignmentStaging<'a>,
+        binding: Option<&'a provider_binding::BoundMediaContext>,
+    },
     SavedMaster(saved_media::SavedMasterReceiptContext),
     MotionObservation {
         generation: u64,
@@ -7690,6 +7703,7 @@ mod tests {
         fs::set_permissions(&output, permissions).unwrap();
 
         ProductionConnection {
+            voice_alignment: None,
             schema: CONNECTION_SCHEMA.into(),
             executable_sha256: sha256_file(&executable).unwrap(),
             executable,

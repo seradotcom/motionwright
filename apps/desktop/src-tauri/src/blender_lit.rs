@@ -1136,6 +1136,7 @@ mod tests {
             fs::set_permissions(&output_root, fs::Permissions::from_mode(0o700)).unwrap();
         }
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable,
             executable_sha256: format!("{:x}", Sha256::digest(b"inert local validation fixture")),

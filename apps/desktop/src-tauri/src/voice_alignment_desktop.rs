@@ -3,7 +3,7 @@ use super::{
     desktop_owner::OwnerInvocation, runtime_doctor, selected_connection_path,
 };
 use motionwright_domain::Project;
-use motionwright_native::production::VoiceAlignmentIntent;
+use motionwright_native::production::{AdmittedVoiceAlignment, VoiceAlignmentIntent};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
 use uuid::Uuid;
@@ -78,10 +78,15 @@ struct AlignmentContext {
     connection: ProductionConnection,
     coordinator: ProductionCoordinator,
     intent: VoiceAlignmentIntent,
+    admission: AdmittedVoiceAlignment,
     plan: Plan,
 }
 
-fn context(state: &AppState, selection: Selection) -> Result<AlignmentContext, String> {
+async fn context(
+    owner: &mut OwnerInvocation,
+    state: &AppState,
+    selection: Selection,
+) -> Result<AlignmentContext, String> {
     let project = current_project(state, selection)?;
     let intent = VoiceAlignmentIntent::from_saved_project(&project, selection.request_id)
         .map_err(|error| error.message)?;
@@ -108,12 +113,15 @@ fn context(state: &AppState, selection: Selection) -> Result<AlignmentContext, S
         &state.production_receipt_custody,
     )
     .map_err(|_| "The selected Semwright connection could not be admitted.".to_owned())?;
-    let admission_sha256 = coordinator
-        .voice_alignment_admission_identity()
-        .map_err(|error| error.message)?;
+    owner.finish_phase();
+    let admission = coordinator.admit_voice_alignment().await;
+    owner.begin_phase()?;
+    let current = current_project(state, selection)?;
+    runtime_doctor::require_cli_connection(&state.runtime_connections, &current, &connection)?;
+    let admission = admission.map_err(|error| error.message)?;
     let plan = Plan {
         selection,
-        admission_sha256,
+        admission_sha256: admission.identity().into(),
         voice_track_id: intent.voice_track_id,
         source_sha256: track.source_sha256.clone(),
         script_id: approval.script_id,
@@ -128,12 +136,19 @@ fn context(state: &AppState, selection: Selection) -> Result<AlignmentContext, S
         connection,
         coordinator,
         intent,
+        admission,
         plan,
     })
 }
 
-pub(super) fn preflight(state: &AppState, selection: Selection) -> Result<Plan, String> {
-    context(state, selection).map(|ready| ready.plan)
+pub(super) async fn preflight(
+    mut owner: OwnerInvocation,
+    state: &AppState,
+    selection: Selection,
+) -> Result<Plan, String> {
+    context(&mut owner, state, selection)
+        .await
+        .map(|ready| ready.plan)
 }
 
 pub(super) async fn run(
@@ -161,8 +176,11 @@ pub(super) async fn run(
         connection,
         coordinator,
         intent,
+        admission,
         plan,
-    } = context(state, selection).map_err(not_started)?;
+    } = context(&mut owner, state, selection)
+        .await
+        .map_err(not_started)?;
     if request.expected != plan {
         return Err(not_started(
             "The voice, approval or runtime changed after inspection.".into(),
@@ -191,20 +209,18 @@ pub(super) async fn run(
             project.id,
             &project.stamp(),
             intent,
-            &plan.admission_sha256,
+            admission,
             &cancelled,
         )
         .await
         .map_err(|_| unconfirmed())?;
+    owner.finish_phase();
+    let current_admission = coordinator.admit_voice_alignment().await;
     owner.begin_phase().map_err(|_| unconfirmed())?;
     let current = current_project(state, selection).map_err(|_| unconfirmed())?;
     runtime_doctor::require_cli_connection(&state.runtime_connections, &current, &connection)
         .map_err(|_| unconfirmed())?;
-    if coordinator
-        .voice_alignment_admission_identity()
-        .map_err(|_| unconfirmed())?
-        != plan.admission_sha256
-    {
+    if current_admission.map_err(|_| unconfirmed())?.identity() != plan.admission_sha256 {
         return Err(unconfirmed());
     }
     coordinator

@@ -296,6 +296,7 @@ fn connection(root: &Path, resource: String) -> ProductionConnection {
     )
     .unwrap();
     let connection = ProductionConnection {
+        voice_alignment: None,
         schema: "motionwright-semwright-connection/1".into(),
         executable_sha256: digest(TRANSPORT.as_bytes()),
         executable,
