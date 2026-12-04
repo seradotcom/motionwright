@@ -1,4 +1,5 @@
 import { reviewOfArchivedUnreferencedClaim } from "./claimRetirement";
+import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
 /** Source-bound, non-executable OTIO review contract. The Python bridge
  * verifies external media separately; JSON in Studio is only a proposal. */
 import type { OtioOriginalMediaExportBinding } from "./api";
@@ -219,10 +220,11 @@ export function inspectOtioCutPreview(project:Project, text:string):OtioEditPrev
   if(project.locks?.some(lock=>lock.resource===("project:"+project.id) &&
       ["content","timing"].includes(lock.kind)))
     return invalid("The project is content/timing locked.");
-  for(const op of canonical){
-    if(project.locks?.some(lock=>lock.resource===("scene:"+op.scene_id) &&
-        (lock.kind==="timing" || (op.type==="move_scene" && lock.kind==="content"))))
-      return invalid("The proposed edit targets a locked original scene.");
+  // The Timeline helper replaces the scene roster on this private projection.
+  // Apply the sequence in order because a move or trim can retime other scenes.
+  const projected = { ...project };
+  for (const operation of canonical) {
+    applyGeneralSceneTiming(projected, operation);
   }
   return row as unknown as OtioEditPreview;
 }
