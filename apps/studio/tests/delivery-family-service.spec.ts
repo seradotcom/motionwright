@@ -1,6 +1,6 @@
 import { expect,test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { ScopedChangeService } from "./support/scopedChangeService";
 import { proposalButton as button } from "./support/scopedPaintMotionJourney";
 import type { DeliverableProfile } from "../src/types";
@@ -73,7 +73,10 @@ test("generated profile names skip existing names and retain a valid source refe
     await expect(profileName).toBeFocused();
 
     for (const [index, suffix] of [" variant", " variant 2"].entries()) {
-      await page.locator('button[data-profile-id="' + source.id + '"]').press("Enter");
+      await openDeliveryProfilePicker(page);
+      const sourceProfile = page.locator('button[data-profile-id="' + source.id + '"]');
+      await expect(sourceProfile).toBeVisible();
+      await sourceProfile.press("Enter");
       await (await openDeliveryProfileAction(page, "derive")).press("Enter");
       await expect(revision).toHaveText("r" + (project.revision + 2 + index));
       await expect(profileName).toHaveValue("\u754c".repeat(49) + "\u2026" + suffix);
