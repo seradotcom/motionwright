@@ -3,7 +3,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasTransform, Project, Scene } from "./types";
 import { isCurrentFrameAnnotation, type FrameAnnotation } from "./programFrameAnnotation";
 
-export const MAX_ASSISTANT_EXCHANGE_BYTES = 128 * 1024;
+export const MAX_ASSISTANT_PROPOSAL_BYTES = 128 * 1024;
 export const MAX_ASSISTANT_REFERENCES = 8;
 export type AssistantReference = { sceneId: string; nodeId: string | null; frameAnnotation?: FrameAnnotation };
 export const assistantReferenceTransferType = "application/x-motionwright-reference";
@@ -79,7 +79,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
   const context = {
     schema: "motionwright.assistant-request/1",
     source: sourceFor(project, scene),
-    intention: intention.trim(),
+    intention,
     playhead_seconds: playhead,
     scene: { name: scene.name, objective: scene.objective },
     scope: scope.map(node => ({
@@ -97,12 +97,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
       ...(frameAnnotations.length ? { frame_annotations: "Points use normalized [x, y] from the source frame’s upper left. Use marks as context. Edit only objects in scope." } : {}),
     },
   };
-  if (byteLength(intention) > 4000) throw new Error("Keep the editing instruction within 4000 UTF-8 bytes.");
-  const raw = JSON.stringify(context, null, 2);
-  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error(references.length
-    ? "The request exceeds 128 KiB. Remove a reference or narrow the editing scope."
-    : "The request exceeds 128 KiB. Choose an individual object.");
-  return raw;
+  return JSON.stringify(context, null, 2);
 }
 
 function readTransform(raw: unknown): CanvasTransform {
@@ -118,7 +113,7 @@ function readTransform(raw: unknown): CanvasTransform {
 }
 
 export function readAssistantProposal(raw: string, project: Project, scene: Scene, nodeId: string | null): ScopedChangeDraft {
-  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+  if (byteLength(raw) > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
   let decoded: unknown;
   try { decoded = JSON.parse(raw); }
   catch { throw new Error("Use a complete proposal in valid JSON."); }

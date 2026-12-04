@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, MessageSquareText, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "lucide-react";
-import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
+import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
@@ -241,7 +241,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     setError(null);
     try {
       const raw = createAssistantRequest(project, scene, nodeId, playhead, intention, references);
-      const request = { text: intention.trim(), raw, scene: scene.name, scope: scopeLabel, playhead,
+      const request = { text: intention, raw, scene: scene.name, scope: scopeLabel, playhead,
         revision: project.revision, references: resolvedReferences.map(item => item.label) };
       updateComposer({ intention: "", requests: [...requests, request], references: [] });
       setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
@@ -267,7 +267,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     setReadingFile(file.name);
     setProposalFileError(null);
     try {
-      if (file.size > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+      if (file.size > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
       let raw: string;
       try {
         raw = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
@@ -394,7 +394,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </ul>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
-            <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" maxLength={4000} value={intention} onChange={event => {
+            <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention} onChange={event => {
               const next = event.target.value;
               updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);
