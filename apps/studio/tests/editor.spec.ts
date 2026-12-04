@@ -72,7 +72,7 @@ test("project heading and revision remain visible in compact editor windows", as
   await expect(inspector).toBeFocused();
   await expect(inspectorPanel).toBeHidden();
 
-  const assistant = header.getByRole("button", { name: "Agent", exact: true });
+  const assistant = page.getByRole("navigation", { name: "Workspace tools", exact: true }).getByRole("button", { name: "Agent", exact: true });
   await assistant.focus();
   await page.keyboard.press("Enter");
   const assistantPanel = page.getByRole("complementary", { name: "Agent", exact: true });
@@ -297,7 +297,7 @@ test("settings stays over the current workspace while checking access and changi
   await find("assistant", "Agent");
   await expect(settings.getByRole("radio", { name: requested, exact: true })).toBeChecked();
   await settings.getByRole("button", { name: "Close settings", exact: true }).press("Enter");
-  await page.locator(".command-bar").getByRole("button", { name: "Agent", exact: true }).press("Enter");
+  await page.getByRole("navigation", { name: "Workspace tools", exact: true }).getByRole("button", { name: "Agent", exact: true }).press("Enter");
   await expect(page.locator("main.app-shell")).toHaveAttribute("data-assistant-placement", requested.toLowerCase());
 });
 

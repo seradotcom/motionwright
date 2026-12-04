@@ -18,7 +18,7 @@ const settingsSections = [
 type SettingsSection = (typeof settingsSections)[number]["id"];
 export type SettingsDestination = "Library" | "Portable project";
 
-const assistantPositions = [["left", "Left"], ["right", "Right"], ["floating", "Floating"]] as const;
+const assistantPositions = [["left", "Left"], ["right", "Right"]] as const;
 
 function SettingsAccessCheck({ project, desktopRuntime, kind }: { project: Project; desktopRuntime: boolean; kind: "workflow" | "runtime" }) {
   const [status, setStatus] = useState("");

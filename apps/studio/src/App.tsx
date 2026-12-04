@@ -138,7 +138,7 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock, { AssistantPlacementControl, assistantPositionStyle, assistantWidthKey, assistantWidthMin, emptyAssistantComposer, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
+import AssistantDock, { AssistantPlacementControl, assistantWidthKey, assistantWidthMin, emptyAssistantComposer, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -2866,7 +2866,7 @@ export default function App() {
   const [previewAssistantWidth, setPreviewAssistantWidth] = useState<number>();
   const timelineCorner = useRef<TimelineCornerControls | null>(null);
   const assistantWidth = Math.min(widthLimit, previewAssistantWidth ?? preferredAssistantWidth ?? defaultWidth);
-  const showAssistantResize = movableAssistant && assistantPosition.placement !== "floating" && widthLimit > assistantWidthMin;
+  const showAssistantResize = movableAssistant && widthLimit > assistantWidthMin;
   const saveAssistantWidth = (width: number | undefined) => {
     setPreferredAssistantWidth(width);
     try {
@@ -5602,9 +5602,7 @@ export default function App() {
       data-editor-desk={workspace === "Timeline" && !activeProposalReview ? "" : undefined}
       data-workspace-navigation={workspaceNavigationExpanded ? "expanded" : undefined}
       data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
-      style={movableAssistant ? { ...assistantPositionStyle(assistantPosition),
-        "--assistant-preferred-width": assistantWidth + "px",
-      } as CSSProperties : undefined}>
+      style={movableAssistant ? { "--assistant-preferred-width": assistantWidth + "px" } as CSSProperties : undefined}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
@@ -5692,13 +5690,6 @@ export default function App() {
               <PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />
             </button>
           </div>}
-          {!assistantOpen && !activeProposalReview && <button type="button"
-            className="button compact assistant-toggle" ref={assistantToggle}
-            aria-controls="studio-assistant-panel" aria-expanded={false}
-            aria-label="Agent" data-studio-tooltip="Agent" onClick={openAssistantPanel}>
-            <AssistantEntryIcon />
-            <span className="assistant-label">Agent</span>
-          </button>}
           <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" ? " active" : "")}
             aria-current={workspace === "Deliver" ? "page" : undefined} aria-label="Deliver"
             onClick={() => setWorkspace("Deliver")}>
@@ -5761,6 +5752,15 @@ export default function App() {
         + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
+          {!activeProposalReview && <div className="workspace-agent-entry">
+            <button type="button" className={"assistant-toggle" + (assistantOpen ? " active" : "")} ref={assistantToggle}
+              aria-controls="studio-assistant-panel" aria-expanded={assistantOpen} aria-label="Agent"
+              data-studio-tooltip={assistantOpen ? "Close Agent" : "Open Agent"}
+              onClick={assistantOpen ? closeAssistantPanel : openAssistantPanel}>
+              <AssistantEntryIcon />
+              <span className="workspace-tool-label" aria-hidden="true">Agent</span>
+            </button>
+          </div>}
           <div className="workspace-tool-list">
             {toolWorkspaces.map(({ name, icon: Icon }) => (
               <button type="button" key={name} data-studio-tooltip={name} className={workspace === name ? "active" : ""}
@@ -6020,7 +6020,7 @@ export default function App() {
           setSceneOrderPreview(null);
           setWorkspace("Canvas");
         } : null} />}
-      {showAssistantResize && assistantPosition.placement !== "floating" && workspace === "Timeline" && !activeProposalReview && !activeSceneOrderPreview &&
+      {showAssistantResize && workspace === "Timeline" && !activeProposalReview && !activeSceneOrderPreview &&
         <WorkspaceCornerResize shell={editorShellRef} timeline={timelineCorner} side={assistantPosition.placement}
           width={assistantWidth} minWidth={assistantWidthMin} maxWidth={widthLimit}
           previewWidth={setPreviewAssistantWidth} saveWidth={saveAssistantWidth} />}
