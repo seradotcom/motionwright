@@ -2774,6 +2774,7 @@ export default function App() {
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
+  const compactAgentWorkspace = useCompactLayout("(max-width: 1010px)");
   const [sceneForm, setSceneForm] = useState<{ scope: string; origin?: SceneFormOrigin; proposal?: AssistantSceneProposal } | null>(null);
   const sceneFormReturn = useRef<{ scope: string; origin: SceneFormOrigin; created: boolean } | null>(null);
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
@@ -2882,7 +2883,9 @@ export default function App() {
   }, [assistantOpen, changeFilesRequest, inspectorOpen, proposalReview, compactProgramAssistant, workspace]);
   const editorShellRef = useRef<HTMLElement>(null);
   const [assistantPosition, setAssistantPosition] = useState(readAssistantPosition);
-  const movableAssistant = assistantOpen && !compactProgramAssistant;
+  const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
+  const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
   const { defaultWidth, widthLimit } = useAssistantBounds(editorShellRef, movableAssistant);
   const [preferredAssistantWidth, setPreferredAssistantWidth] = useState(readAssistantWidth);
   const [previewAssistantWidth, setPreviewAssistantWidth] = useState<number>();
@@ -3049,7 +3052,6 @@ export default function App() {
   const [bundleError, setBundleError] = useState<string | null>(null);
   const shellSdkRef = useRef<Bootstrap["native_sdk"] | null>(null);
   const selectionRef = useRef<ProjectSelectionRead | null>(null);
-  const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const lastEditorialPosition = useRef<({ scope: string } & EditorialPosition) | null>(null);
   const savedPagesEditorOrigin = useRef<SavedPagesEditorOrigin | null>(null);
   const savedPagesFocusProject = useRef<Project | null>(null);
@@ -3433,9 +3435,19 @@ export default function App() {
     requestedPanelFocus.current = "assistant";
     setAssistantOpen(true);
   };
+  const chooseWorkspace = (destination: Workspace) => {
+    if (agentAsWorkspace) {
+      setAssistantOpen(false);
+      if (!paletteDestination.current) {
+        paletteDestination.current = "workspace";
+        setWorkspaceFocusRequest(request => request + 1);
+      }
+    }
+    setWorkspace(destination);
+  };
   const openWorkspaceWithHeading = (destination: Workspace) => {
     paletteDestination.current = "workspace";
-    setWorkspace(destination);
+    chooseWorkspace(destination);
     setWorkspaceFocusRequest(request => request + 1);
   };
   const openPortableProject = () => {
@@ -3443,7 +3455,7 @@ export default function App() {
     setFramingReturn(null);
     setBackupExportScope(deliveryScope);
     setPlaying(false);
-    setWorkspace("Deliver");
+    chooseWorkspace("Deliver");
   };
   const openSettingsDestination = (destination: SettingsDestination) => {
     if (destination === "Library") {
@@ -3699,7 +3711,7 @@ export default function App() {
     if (!deliveryScope || !project?.deliverables.some(profile => profile.id === profileId)) return;
     setPlaying(false);
     setProductionOutputRequest({ scope: deliveryScope, profileId, focusHeading });
-    setWorkspace("Deliver");
+    chooseWorkspace("Deliver");
   };
   const activeFrameRateOrigin = frameRateOrigin && workspace === "Deliver" &&
     frameRateOrigin.scope === deliveryScope &&
@@ -5525,7 +5537,7 @@ export default function App() {
       movesFocus: true,
       run: () => {
         paletteDestination.current = "workspace";
-        setWorkspace(name);
+        chooseWorkspace(name);
       },
     })),
     {
@@ -5588,7 +5600,7 @@ export default function App() {
       icon: Clock3, movesFocus: true,
       run: () => {
         paletteDestination.current = "timeline-seek";
-        setWorkspace("Timeline");
+        chooseWorkspace("Timeline");
       },
     },
     {
@@ -5695,7 +5707,7 @@ export default function App() {
             {desktopBridge && <button type="button" className="button compact command-library"
               aria-label="Open project library" data-studio-tooltip="Open project library"
               disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
-            {optionalTimeline && <button type="button" className="icon-button command-timeline-toggle"
+            {optionalTimeline && !agentAsWorkspace && <button type="button" className="icon-button command-timeline-toggle"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
               aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
               data-studio-tooltip={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
@@ -5712,8 +5724,8 @@ export default function App() {
             <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
           </button>
           <nav className="primary-workspaces" aria-label="Editorial workspaces">
-            {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name ? "active" : ""}
-              aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>
+            {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name && !agentAsWorkspace ? "active" : ""}
+              aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined} onClick={() => chooseWorkspace(name)}>
               {name === "Review" && <MessageCheck size={15} aria-hidden="true" />}{name}
             </button>)}
           </nav>
@@ -5734,9 +5746,9 @@ export default function App() {
               <PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />
             </button>
           </div>}
-          <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" ? " active" : "")}
-            aria-current={workspace === "Deliver" ? "page" : undefined} aria-label="Deliver"
-            onClick={() => setWorkspace("Deliver")}>
+          <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" && !agentAsWorkspace ? " active" : "")}
+            aria-current={workspace === "Deliver" && !agentAsWorkspace ? "page" : undefined} aria-label="Deliver"
+            onClick={() => chooseWorkspace("Deliver")}>
             <FileOutput size={15} aria-hidden="true" />
             <span>Deliver</span>
           </button>
@@ -5794,11 +5806,13 @@ export default function App() {
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
         + (assistantOpen ? " assistant-layout" : workspaceOwnsInspector ? " production-layout" : showWorkspaceInspector ? "" : " inspector-collapsed")
         + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}
+        data-agent-workspace={agentAsWorkspace || undefined}
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
           {!activeProposalReview && <div className="workspace-agent-entry">
             <button type="button" className={"assistant-toggle" + (assistantOpen ? " active" : "")} ref={assistantToggle}
               aria-controls="studio-assistant-panel" aria-expanded={assistantOpen} aria-label="Agent"
+              aria-current={agentAsWorkspace ? "page" : undefined}
               data-studio-tooltip={assistantOpen ? "Close Agent" : "Open Agent"}
               onClick={assistantOpen ? closeAssistantPanel : openAssistantPanel}>
               <AssistantEntryIcon />
@@ -5807,9 +5821,9 @@ export default function App() {
           </div>}
           <div className="workspace-tool-list">
             {toolWorkspaces.map(({ name, icon: Icon }) => (
-              <button type="button" key={name} data-studio-tooltip={name} className={workspace === name ? "active" : ""}
-                aria-label={name} aria-current={workspace === name ? "page" : undefined}
-                onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : setWorkspace(name)}>
+              <button type="button" key={name} data-studio-tooltip={name} className={workspace === name && !agentAsWorkspace ? "active" : ""}
+                aria-label={name} aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined}
+                onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : chooseWorkspace(name)}>
                 <Icon size={18} aria-hidden="true" />
                 <span className="workspace-tool-label" aria-hidden="true">{name}</span>
               </button>
@@ -5817,7 +5831,7 @@ export default function App() {
           </div>
           <div className="workspace-utilities">
             <button type="button" aria-label="Activity" data-studio-tooltip="Activity"
-              className={workspace === "Jobs" ? "active" : ""} aria-current={workspace === "Jobs" ? "page" : undefined}
+              className={workspace === "Jobs" && !agentAsWorkspace ? "active" : ""} aria-current={workspace === "Jobs" && !agentAsWorkspace ? "page" : undefined}
               onClick={() => openWorkspaceWithHeading("Jobs")}>
               <Activity size={18} aria-hidden="true" />
               <span className="workspace-tool-label" aria-hidden="true">Activity</span>
@@ -6077,7 +6091,7 @@ export default function App() {
           previewWidth={setPreviewAssistantWidth} saveWidth={saveAssistantWidth} />}
       <Timeline
         key={timelineSelectionScope(project)} cornerControls={timelineCorner}
-        hidden={Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
+        hidden={agentAsWorkspace || Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
         foldable={workspace === "Timeline" && !activeProposalReview}
