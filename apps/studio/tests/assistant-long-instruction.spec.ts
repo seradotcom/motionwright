@@ -56,7 +56,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(instruction).toBeFocused();
 
     const openDownload = dock.getByRole("button", { name: /^Download request 1 for / });
-    const preview = dock.getByRole("list", { name: "Prepared requests", exact: true }).locator("li > p");
+    const history = dock.getByRole("list", { name: "Prepared requests", exact: true });
+    const preview = history.locator("li p");
+    const expand = history.getByRole("button", { name: "Read full request", exact: true });
+    await expect(preview).toHaveCSS("-webkit-line-clamp", "4");
+    await expand.press("Enter");
+    await expect(history.getByRole("button", { name: "Show less", exact: true })).toBeFocused();
+    await expect(preview).toHaveAttribute("data-expanded", "true");
+    await history.getByRole("button", { name: "Show less", exact: true }).press("Enter");
+    await expect(expand).toBeFocused();
     await expect(preview).toHaveCSS("-webkit-line-clamp", "4");
     const first = page.waitForEvent("download");
     await openDownload.click();

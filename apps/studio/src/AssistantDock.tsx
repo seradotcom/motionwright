@@ -65,6 +65,31 @@ const assistantPrepareCopy = {
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
 
+function PreparedRequestText({ text }: { text: string }) {
+  const id = useId();
+  const body = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+
+  useLayoutEffect(() => {
+    const paragraph = body.current;
+    if (expanded || !paragraph) return;
+    const measure = () => setClipped(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [expanded, text]);
+
+  return <div className="assistant-request-content">
+    {(expanded || clipped) && <button type="button" className="button compact assistant-request-expand"
+      aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {expanded ? "Show less" : "Read full request"}
+    </button>}
+    <p id={id} ref={body} className="assistant-request-text" data-expanded={expanded} dir="auto">{text}</p>
+  </div>;
+}
+
 function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HTMLDivElement | null) {
   const viewport = input?.closest<HTMLElement>(".editor-grid.assistant-after-program");
   if (!viewport || !input || !actions) return;
@@ -225,6 +250,24 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const fileErrorId = useId();
   const errorId = useId();
   const instructionInput = useRef<HTMLTextAreaElement>(null);
+  const attachmentPicker = useRef<HTMLDivElement>(null);
+  const attachmentShortcut = useRef<{ text: string; index: number; owner: typeof composerId } | null>(null);
+  const restoreAttachmentFocus = (field = instructionInput.current) => {
+    field?.focus({ preventScroll: true });
+  };
+  const acceptAttachment = (attach: (instruction?: string) => boolean) => {
+    const field = instructionInput.current;
+    const shortcut = attachmentShortcut.current;
+    attachmentShortcut.current = null;
+    const sameDraft = shortcut && shortcut.owner === composerId && field?.value === shortcut.text;
+    const next = sameDraft ? shortcut.text.slice(0, shortcut.index) + shortcut.text.slice(shortcut.index + 1) : undefined;
+    const attached = attach(next);
+    restoreAttachmentFocus(field);
+    if (attached && sameDraft && field) requestAnimationFrame(() => {
+      if (instructionInput.current === field && document.activeElement === field && field.value === next)
+        field.setSelectionRange(shortcut.index, shortcut.index);
+    });
+  };
   const instructionActions = useRef<HTMLDivElement>(null);
   const annotationFocus = useRef(false);
   const takenMedia = useRef<AssistantAssetReference | null>(null);
@@ -334,22 +377,25 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       ? frameAnnotationLabel(reference.frameAnnotation) : resolved?.object?.name ?? resolved?.scene.name ?? reference.label };
   });
   const selectedObject = scene?.nodes.find(item => item.id === selectedNodeId);
-  const addReference = (reference: AssistantReference | null) => {
+  const addReference = (reference: AssistantReference | null, nextInstruction = intention) => {
     const resolved = reference ? resolveAssistantReference(project, reference) : null;
     if (!resolved || !reference) {
       setReferenceNotice({ text: "That scene or layer is unavailable. Drag again from the current project.", visible: true });
-      return;
+      return false;
     }
     const target = { ...reference, label: resolved.object?.name ?? resolved.scene.name };
     if (references.some(reference => !reference.frameAnnotation && reference.sceneId === target.sceneId && reference.nodeId === target.nodeId)) {
       setReferenceNotice({ text: "Selection is already attached." });
-    } else if (referenceCount >= MAX_ASSISTANT_REFERENCES) {
-      setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
-    } else {
-      setConversationHistoryOpen(false);
-      updateComposer({ intention, requests, references: [...references, target] });
-      setReferenceNotice({ text: "Attached " + target.label + "." });
+      return false;
     }
+    if (referenceCount >= MAX_ASSISTANT_REFERENCES) {
+      setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
+      return false;
+    }
+    setConversationHistoryOpen(false);
+    updateComposer({ intention: nextInstruction, requests, references: [...references, target] });
+    setReferenceNotice({ text: "Attached " + target.label + "." });
+    return true;
   };
   useLayoutEffect(() => {
     if (!open || !sceneReferenceReceiver) return;
@@ -383,7 +429,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     };
     return () => { frameAnnotationReceiver.current = null; };
   });
-  const addMediaReference = (reference: AssistantAssetReference) => {
+  const addMediaReference = (reference: AssistantAssetReference, nextInstruction = intention) => {
     const asset = resolveAssistantAsset(project, reference);
     const existing = assetReferences.findIndex(item => item.id === reference.id);
     if (!asset) {
@@ -401,7 +447,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setConversationHistoryOpen(false);
     const next = existing < 0 ? [...assetReferences, reference]
       : assetReferences.map((item, index) => index === existing ? reference : item);
-    updateComposer({ assetReferences: next, historyOpen: false });
+    updateComposer({ intention: nextInstruction, assetReferences: next, historyOpen: false });
     setReferenceNotice({ text: "Attached " + asset.name + " as a media reference." });
     return true;
   };
@@ -650,13 +696,14 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 <span>{request.playhead.toFixed(3)} s</span>
                 <span>r{request.revision}</span>
               </div>
+              <span className="assistant-request-state">Prepared locally</span>
             </div>
             <button className="icon-button assistant-request-download" type="button" data-studio-tooltip="Download request"
               aria-label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)}>
               <Download size={15} aria-hidden="true" />
             </button>
           </div>
-          <p dir="auto">{request.text}</p>
+          <PreparedRequestText text={request.text} />
           {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
             {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
           </ul>}
@@ -761,9 +808,20 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
               disabled={conversations?.loading}
               onFocus={event => revealCompactInstruction(event.currentTarget, instructionActions.current)} onChange={event => {
-              const next = event.target.value;
+              const field = event.currentTarget;
+              const next = field.value;
               updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);
+              const input = event.nativeEvent;
+              const picker = attachmentPicker.current;
+              const trigger = addReferenceButton.current;
+              if (!(input instanceof InputEvent) || input.isComposing || input.inputType !== "insertText"
+                || input.data !== "@" || !picker || !trigger || trigger.disabled) return;
+              const index = field.selectionStart - 1;
+              if (field.selectionStart !== field.selectionEnd || next[index] !== "@"
+                || (index > 0 && !/\s/u.test(next[index - 1]))) return;
+              attachmentShortcut.current = { text: next, index, owner: composerId };
+              picker.showPopover();
             }} onKeyDown={event => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
               event.preventDefault();
@@ -776,16 +834,19 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions" ref={instructionActions}>
             {conversations && attachableMedia.length > 0
-              ? <AgentAttachmentPicker key={composerId} trigger={addReferenceButton} media={attachableMedia} attached={assetReferences}
+              ? <AgentAttachmentPicker key={composerId} trigger={addReferenceButton} popup={attachmentPicker}
+                media={attachableMedia} attached={assetReferences}
                 disabled={conversations.loading || !composerId || composerOwner !== composerId}
-                selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () => {
-                  addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null });
-                  instructionInput.current?.focus();
-                } } : undefined}
-                onAttach={asset => {
-                  addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name });
-                  instructionInput.current?.focus();
-                }} />
+                selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () =>
+                  acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null }, next)),
+                } : undefined}
+                onDismiss={() => {
+                  if (attachmentShortcut.current?.owner === composerId) restoreAttachmentFocus();
+                  else addReferenceButton.current?.focus({ preventScroll: true });
+                }}
+                onClose={() => { attachmentShortcut.current = null; }}
+                onAttach={asset => acceptAttachment(next =>
+                  addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name }, next))} />
               : scene && <button type="button" className="button compact" ref={addReferenceButton}
                 aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
                 aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>

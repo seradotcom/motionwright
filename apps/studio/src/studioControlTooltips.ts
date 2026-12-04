@@ -12,6 +12,12 @@ function controlAt(target: EventTarget | null) {
   return labelFor(element) ? element : null;
 }
 
+function isIconOnlyWorkspaceControl(element: HTMLElement) {
+  const label = element.querySelector(".workspace-tool-label");
+  return (label !== null && label.getClientRects().length === 0)
+    || (element.classList.contains("workspace-navigation-toggle") && element.getAttribute("aria-expanded") === "false");
+}
+
 function labelFor(element: HTMLElement) {
   if (element.hasAttribute("data-suppress-studio-tooltip")) return "";
   return element.dataset.studioTooltip?.trim()
@@ -26,6 +32,7 @@ export function installStudioTooltips() {
   let tooltip: HTMLSpanElement | null = null;
   let showTimer = 0;
   let hideTimer = 0;
+  let hoverPoint: { x: number; y: number } | null = null;
 
   function dismiss() {
     window.clearTimeout(showTimer);
@@ -40,13 +47,15 @@ export function installStudioTooltips() {
     tooltip?.remove();
     tooltip = null;
     anchor = null;
+    hoverPoint = null;
   }
 
-  function queue(next: HTMLElement, delay: number) {
+  function queue(next: HTMLElement, delay: number, pointer?: PointerEvent) {
     window.clearTimeout(hideTimer);
-    if (next === anchor && (tooltip || showTimer)) return;
+    if (next === anchor && (tooltip || showTimer) && (pointer || !hoverPoint)) return;
     dismiss();
     anchor = next;
+    if (pointer && isIconOnlyWorkspaceControl(next)) hoverPoint = { x: pointer.clientX, y: pointer.clientY };
     showTimer = window.setTimeout(() => {
       showTimer = 0;
       const label = labelFor(next);
@@ -69,11 +78,16 @@ export function installStudioTooltips() {
       const host = next.closest("dialog:modal") ?? document.fullscreenElement ?? document.body;
       host.append(tip);
       const size = tip.getBoundingClientRect();
-      const fitsBelow = bounds.bottom + gap + size.height + margin <= window.innerHeight;
-      const preferredTop = fitsBelow ? bounds.bottom + gap : bounds.top - gap - size.height;
+      const point = hoverPoint;
+      const fitsBelow = point ? point.y < size.height + margin + 8
+        : bounds.bottom + gap + size.height + margin <= window.innerHeight;
+      const preferredTop = point ? (fitsBelow ? point.y + 10 : point.y - size.height - 8)
+        : (fitsBelow ? bounds.bottom + gap : bounds.top - gap - size.height);
+      const preferredLeft = point
+        ? (point.x + 12 + size.width + margin <= window.innerWidth ? point.x + 12 : point.x - 12 - size.width)
+        : bounds.left + (bounds.width - size.width) / 2;
       tip.dataset.placement = fitsBelow ? "below" : "above";
-      tip.style.left = Math.max(margin, Math.min(window.innerWidth - size.width - margin,
-        bounds.left + (bounds.width - size.width) / 2)) + "px";
+      tip.style.left = Math.max(margin, Math.min(window.innerWidth - size.width - margin, preferredLeft)) + "px";
       tip.style.top = Math.max(margin, Math.min(window.innerHeight - size.height - margin, preferredTop)) + "px";
       tooltip = tip;
     }, delay);
@@ -87,7 +101,11 @@ export function installStudioTooltips() {
     if (event.pointerType !== "mouse") return;
     if (isOnTip(event.target)) window.clearTimeout(hideTimer);
     const next = controlAt(event.target);
-    if (next) queue(next, hoverDelay);
+    if (next) queue(next, hoverDelay, event);
+  }, events);
+  document.addEventListener("pointermove", event => {
+    if (event.pointerType === "mouse" && showTimer && hoverPoint && event.target instanceof Node && anchor?.contains(event.target))
+      hoverPoint = { x: event.clientX, y: event.clientY };
   }, events);
   document.addEventListener("pointerout", event => {
     if (!anchor || event.pointerType !== "mouse") return;

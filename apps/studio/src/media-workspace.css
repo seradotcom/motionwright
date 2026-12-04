@@ -126,6 +126,9 @@
 .media-asset-filename > span { min-inline-size: 0; white-space: pre; }
 .media-file-tail { flex: none; max-inline-size: calc(100% - 18px); }
 .media-asset-label > span, .media-note { color: var(--muted); font-size: 12px; }
+.media-asset-meta { display: flex; min-inline-size: 0; gap: 8px; }
+.media-asset-meta > span { flex: none; }
+.media-asset-meta > bdi { overflow: hidden; text-overflow: ellipsis; }
 .media-detail {
   min-inline-size: 0;
   display: grid;
@@ -169,6 +172,9 @@
 .media-asset-group h3 { margin:0 4px; font-size:12px; color:var(--muted); font-weight:650; }
 .media-asset-group :is(.media-contact-sheet,.media-typed-rows) { min-inline-size:0; display:grid; gap:5px; list-style:none; padding:0; margin:0; }
 .media-asset-group .media-contact-sheet { grid-template-columns:repeat(auto-fill,minmax(min(100%,122px),1fr)); }
+@container (min-width: 860px) {
+  .media-asset-group .media-contact-sheet { grid-template-columns:repeat(auto-fill,minmax(min(100%,148px),1fr)); }
+}
 .media-asset-tile { grid-template-columns:minmax(0,1fr); gap:5px; padding:4px; }
 .media-asset-thumbnail {
   position: relative;
@@ -189,6 +195,21 @@
   block-size: 100%;
   object-fit: contain;
 }
+.media-asset-cover { position: relative; min-inline-size: 0; }
+.media-video-indicator {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block-end: 4px;
+  display: grid;
+  place-items: center;
+  inline-size: 23px;
+  block-size: 23px;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  background: var(--surface-1);
+  color: var(--text);
+}
+.media-asset-cover:not(:has(img)) .media-video-indicator { display: none; }
 .media-detail-poster { border-radius: var(--control-radius); }
 .media-asset-tile .media-asset-label { padding:1px 3px 4px; }
 .media-typed-rows .media-asset-row { min-block-size:44px; padding-block:4px; }
@@ -215,7 +236,7 @@
   border-block-start: 1px solid var(--border-soft);
 }
 .media-detail dl > div:last-child { border-block-end: 1px solid var(--border-soft); }
-.media-detail .media-file-type { font: .75rem var(--font-mono); }
+.media-detail .media-file-type { font-size: .75rem; }
 .media-detail :is(.media-preview-launcher, .media-dependency-launcher, .media-back, .media-missing-original .button) {
   min-block-size: 44px;
 }
