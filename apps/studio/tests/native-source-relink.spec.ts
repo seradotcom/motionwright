@@ -60,6 +60,7 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await exactButton("Back to Media").click();
   await expect(mediaSource).toBeFocused();
   await expect(search).toHaveValue("native-demo");
+  await exactButton("Show timeline").press("Enter");
   await expect(clock).toHaveText(cutEndTime);
 
   await exactButton("Timeline").click();
