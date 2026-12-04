@@ -814,6 +814,10 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   const stages = page.getByRole("navigation", { name: "Delivery sections", exact: true });
   const portableStage = stages.getByRole("link", { name: "Portable project", exact: true });
   const heading = backup.getByRole("heading", { name: "Portable project", exact: true });
+  const headingIsUncovered = () => heading.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  });
   const revision = page.locator(".command-bar .revision-chip");
   const pane = page.locator(".workspace-scroll.deliver-view");
   const original = await revision.innerText();
@@ -825,17 +829,19 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   await expect(portableStage).toHaveAttribute("aria-current", "location");
   await expect(heading).toBeInViewport();
   const notice = page.locator(".project-format-notice");
-  const openBackup = notice.getByRole("button", { name: "Open backup export", exact: true });
+  const openBackup = notice.getByRole("button", { name: "Back up project", exact: true });
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await canvas.click();
-    await expect(notice.getByRole("status")).toContainText("Editing upgrades this project.");
+    await expect(notice.getByRole("status")).toHaveText("Editing upgrades the project format.");
+    if (width <= 390) expect((await openBackup.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await expect(openBackup).toBeInViewport({ ratio: 1 });
     await expect.poll(() => notice.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     if (width === 390) await notice.screenshot({ path: testInfo.outputPath("backup-notice-390.png") });
     await openBackup.press("Enter");
     await expect(backup).toBeFocused();
     await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect.poll(headingIsUncovered).toBe(true);
     await expect(backup.getByText(/Open this project in the desktop app to export or import a bundle/)).toBeInViewport();
     await expect(stages).toBeInViewport({ ratio: 1 });
     await expect(portableStage).toHaveAttribute("aria-current", "location");
@@ -846,6 +852,7 @@ test("legacy backup opens Portable project and delivery forms reflow without los
     await expect(stages.getByRole("link", { name: "Export", exact: true })).toHaveAttribute("aria-current", "location");
     await portableStage.press("Enter");
     await expect(backup).toBeFocused();
+    await expect.poll(headingIsUncovered).toBe(true);
     await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toContainText(profile.name);
     await expect(revision).toHaveText(original);
     await expect.poll(() => pane.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -860,7 +867,7 @@ test("legacy backup opens Portable project and delivery forms reflow without los
     await expect(control).toBeInViewport({ ratio: 1 });
   }
   await canvas.click();
-  await page.getByRole("button", { name: "Open backup export", exact: true }).press("Enter");
+  await openBackup.press("Enter");
   await expect(backup).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath("portable-project-390.png") });
 });

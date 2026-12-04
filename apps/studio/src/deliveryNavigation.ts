@@ -98,8 +98,8 @@ export function deliveryStickyInset(viewport: Element): number {
 export function revealDeliverySection(target: HTMLElement, focusTarget: HTMLElement = target): boolean {
   const viewport = target.closest<HTMLElement>(".workspace-scroll");
   if (!viewport) return false;
-  const customization = focusTarget.closest<HTMLDetailsElement>("details.delivery-profile-customization");
-  if (customization) customization.open = true;
+  const disclosure = focusTarget.closest<HTMLDetailsElement>("details[data-delivery-disclosure]");
+  if (disclosure) disclosure.open = true;
   const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0, deliveryStickyInset(viewport));
   viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
     - viewport.getBoundingClientRect().top - inset, behavior: "auto" });

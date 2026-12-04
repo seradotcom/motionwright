@@ -951,15 +951,22 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 
 .project-format-notice {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   padding: 4px clamp(8px, 2vw, 14px);
   background: color-mix(in oklab, var(--warning) 8%, var(--surface-1));
   border-block-end: 1px solid color-mix(in oklab, var(--warning) 22%, var(--border-soft));
 }
+.project-format-notice:has(> svg) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .project-format-notice > svg { color: var(--warning); }
-.project-format-notice p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.35; }
+.project-format-notice > :is(p, span) {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .project-format-notice .button {
   min-block-size: 30px;
   gap: 6px;
@@ -970,7 +977,7 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 .project-format-notice .button:hover { background: var(--tool-hover); }
 @media (max-width: 440px) {
   .project-format-notice { gap: 6px; }
-  .project-format-notice .button { padding-inline: 5px; }
+  .project-format-notice > .button.compact { min-block-size: 44px; padding-inline: 5px; }
   .project-format-notice .button svg { display: none; }
 }
 
@@ -6691,9 +6698,20 @@ select:focus {
 .delivery-render-settings label { display: grid; gap: 3px; color: var(--muted); }
 .delivery-render-settings input { inline-size: 100%; min-inline-size: 0; padding: 5px 7px;
   color: var(--text); background: var(--field-fill); border: 1px solid var(--field-border-state, var(--field-border)); border-radius: 6px; }
-.delivery-runtime-checks {
+.delivery-runtime-checks,
+.delivery-media-verification {
   border-block-start: 1px solid var(--border-soft);
 }
+.delivery-media-verification > summary,
+.delivery-mp4-settings > summary,
+.delivery-export-next .button { min-block-size: 44px; }
+.delivery-mp4-settings > summary[hidden] { display: none; }
+.delivery-export-next {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.delivery-export-next p { margin: 0; color: var(--muted); }
 .delivery-runtime-checks > summary,
 .delivery-render-actions > a {
   min-block-size: 44px;

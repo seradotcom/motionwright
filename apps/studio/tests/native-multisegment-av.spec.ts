@@ -657,6 +657,11 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
 
   const delivery = page.getByRole("region", { name: "Verified native MP4 delivery" });
   const exportButton = delivery.getByRole("button", { name: "Export verified MP4" });
+  const exportOptions = delivery.locator(".delivery-mp4-settings");
+  const openExportOptions = async () => {
+    if (await exportOptions.getAttribute("open") === null) await exportOptions.locator(":scope > summary").press("Enter");
+  };
+  if (captioned) await openExportOptions();
   await expect(exportButton).toBeDisabled();
   await page.getByLabel("Verified MP4 export path").fill("/tmp/motionwright-test-multi.mp4");
   if (captioned) {
@@ -701,9 +706,11 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
   await expect(exportButton).toBeDisabled();
   await saveFixtureRecipe(page);
   await expect(receipt).toContainText("Earlier revision");
+  await openExportOptions();
   await expect(exportButton).toBeDisabled();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openExportOptions();
   await page.getByLabel("Verified MP4 export path").fill("/tmp/stale-original-must-not-export.mp4");
   await expect(receipt).toContainText("Earlier revision");
   await expect(exportButton).toBeDisabled();
