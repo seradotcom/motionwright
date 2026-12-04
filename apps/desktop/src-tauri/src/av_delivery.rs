@@ -5,6 +5,7 @@ pub(crate) use destination::PreparedMasterDestination;
 use destination::{STAGED_MEDIA, STAGED_PROOF};
 pub(crate) use saved_delivery::{SavedMasterExportRequest, prepare_saved_delivery};
 
+use crate::asset_preview::MAX_BROWSER_REVIEW_BYTES;
 use motionwright_domain::{Project, RevisionStamp};
 use motionwright_native::production::{
     AudioAnalysisLane, MltAvMasterEvidence, MltMultisegmentAvMasterEvidence, ProductionConnection,
@@ -26,9 +27,6 @@ use std::{
 use uuid::Uuid;
 
 const MAX_MASTER_BYTES: u64 = 1024 * 1024 * 1024;
-/// Small-file review only. Long masters are delivered via streaming disk copy,
-/// never piped wholesale through WebView IPC.
-pub const MAX_BROWSER_REVIEW_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_DELIVERY_HANDLES: usize = 32;
 const MAX_DESTINATION_BYTES: usize = 2048;
 
