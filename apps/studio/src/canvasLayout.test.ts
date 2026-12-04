@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewCanvasLayout } from "./canvasLayout";
+import { layoutTemplates, previewCanvasLayout, visualRoundSummary } from "./canvasLayout";
 import { fixtureProject } from "./fixture";
 import type { CanvasLayout, CanvasNode, Scene } from "./types";
 
@@ -29,6 +29,15 @@ describe("bounded visual layout source previews", () => {
     expect([comparison[0].width, sequence[0].width, focus[0].width]).toEqual([768, 480, 1008]);
     expect(focus[3]).toEqual(before.nodes[3]);
     expect(scene).toEqual(before);
+  });
+
+  it("distinguishes budget omissions from arrangements already present in the original", () => {
+    expect(visualRoundSummary(2, 2, 2)).toBe(
+      "2 of 2 visual candidate slots used. This round is closed. 1 strategy was left out by the chosen candidate limit.");
+    expect(visualRoundSummary(2, 2, 3)).toBe(
+      "2 of 2 visual candidate slots used. This round is closed. 1 strategy already matched the saved composition.");
+    expect(visualRoundSummary(3, 3, 3)).toBe("3 of 3 visual candidate slots used. This round is closed.");
+    expect(new Set(Object.values(layoutTemplates).map(strategy => strategy.reviewRisk)).size).toBe(3);
   });
 
   it("does not preview a foreign beat or objects owned by a saved relation", () => {

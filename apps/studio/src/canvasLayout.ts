@@ -1,10 +1,35 @@
 import type { CanvasLayout, CanvasLayoutTemplate, CanvasNode, Proposal, Scene } from "./types";
 
 export const layoutTemplates = {
-  comparison: { title: "Parallel comparison", rationale: "Give the first two objects equal prominence and place supporting context below." },
-  sequence: { title: "Three-part sequence", rationale: "Read the three objects from left to right in distinct stages." },
-  focus: { title: "Focal object with context", rationale: "Give the first object the main field and stack two supporting objects beside it." },
-} satisfies Record<CanvasLayoutTemplate, { title: string; rationale: string }>;
+  comparison: {
+    title: "Parallel comparison",
+    rationale: "Give the first two objects equal prominence and place supporting context below.",
+    reviewRisk: "Check whether equal visual weight could be read as equal measured value.",
+  },
+  sequence: {
+    title: "Three-part sequence",
+    rationale: "Read the three objects from left to right in distinct stages.",
+    reviewRisk: "Check whether the reading order implies timing or causality beyond the authored beat.",
+  },
+  focus: {
+    title: "Focal object with context",
+    rationale: "Give the first object the main field and stack two supporting objects beside it.",
+    reviewRisk: "Check whether the supporting objects remain legible beside the main one.",
+  },
+} satisfies Record<CanvasLayoutTemplate, { title: string; rationale: string; reviewRisk: string }>;
+
+export function visualRoundSummary(limit: number, saved: number, inspected: number): string {
+  const parts = [`${saved} of ${limit} visual candidate slots used. This round is closed.`];
+  const limited = Object.keys(layoutTemplates).length - inspected;
+  const unchanged = inspected - saved;
+  if (limited > 0) parts.push(limited === 1
+    ? "1 strategy was left out by the chosen candidate limit."
+    : `${limited} strategies were left out by the chosen candidate limit.`);
+  if (unchanged > 0) parts.push(unchanged === 1
+    ? "1 strategy already matched the saved composition."
+    : `${unchanged} strategies already matched the saved composition.`);
+  return parts.join(" ");
+}
 
 const slots = {
   comparison: [[100, 100, 780, 640], [1040, 100, 780, 640], [630, 800, 660, 180]],
