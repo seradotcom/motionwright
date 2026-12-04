@@ -115,8 +115,7 @@ for (const kind of ["asset", "voice"] as const) {
       } };
     }, initial);
     await page.goto("/");
-    await expect(page.locator(".sdk-chip")).toHaveText("Desktop");
-    await expect(page.locator(".sdk-chip")).not.toContainText("connected");
+    await expect(page.getByRole("button", { name: "Open project library", exact: true })).toBeVisible();
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r12");
     const openingReads = await page.evaluate(() => (window as unknown as {
       __MUTATION_FIXTURE__: { calls: string[] };

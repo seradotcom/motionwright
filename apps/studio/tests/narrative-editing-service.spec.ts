@@ -107,6 +107,10 @@ test("compact Narrative keeps keyboard focus and timing allocation inside the wo
     await button(page, "Narrative").press("Enter");
     await expect(page.getByRole("heading", { name: "Narrative", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(button(page, "Open storyboard")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(button(page, "Add blank scene")).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("textbox", { name: "Narrative premise", exact: true })).toBeFocused();
 
     const allocation = page.getByRole("region", { name: "Editorial timing allocation", exact: true });
