@@ -500,6 +500,7 @@ impl ProjectBackup {
                     &event.change,
                     Change::SetTasteProfile { profile: Some(_) }
                         | Change::RecordCreativeDecision { .. }
+                        | Change::SelectStoryOrderWithReason { .. }
                         | Change::ApplyBrandCampaign { .. }
                 )
             })
@@ -1683,6 +1684,54 @@ mod tests {
     use super::*;
     use motionwright_domain::Asset;
     use rusqlite::types::Value;
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn a_private_story_choice_in_the_journal_alone_blocks_publication() {
+        let change = Change::SelectStoryOrderWithReason {
+            proposal_set_id: Uuid::now_v7(),
+            proposal_id: Uuid::now_v7(),
+            decision_id: Uuid::now_v7(),
+            author: "Fixture editor".into(),
+            rationale: "An original private reason retained only in the journal.".into(),
+            rejected: vec![],
+        };
+        let mut project = Project::new("Story with an older decision").unwrap();
+        project.commit_revision(1, &change).unwrap();
+        assert!(!project.includes_private_creative_state());
+        let events = vec![ProjectEvent {
+            revision: 1,
+            change,
+            created_at: "2026-01-01T00:00:00Z".into(),
+        }];
+        let payload_sha256 = backup_digest(
+            PROJECT_BACKUP_FORMAT_VERSION,
+            STORAGE_SCHEMA_VERSION,
+            &project,
+            &events,
+        )
+        .unwrap();
+        let backup = ProjectBackup {
+            format_version: PROJECT_BACKUP_FORMAT_VERSION,
+            source_storage_schema: STORAGE_SCHEMA_VERSION,
+            exported_at: events[0].created_at.clone(),
+            project,
+            events,
+            payload_sha256,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let destination = directory.path().join("public-story");
+        let export = PreparedProjectBundleExport {
+            backup,
+            blob_root: directory.path().to_path_buf(),
+        };
+        assert!(matches!(
+            export.publish_with_admission(&destination, &StructuralBundleAdmission),
+            Err(StorageError::PrivateCreativeExportRequiresConsent)
+        ));
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn portable_prefix_does_not_truncate_hash_or_byte_count() {

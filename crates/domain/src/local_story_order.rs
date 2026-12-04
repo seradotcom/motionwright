@@ -1,6 +1,7 @@
 use crate::{
-    Branch, BranchWorkspace, Change, CreativeEdit, DomainError, LocalStoryOrderSource, Project,
-    ProposalSet, Result, UtcTimestamp,
+    Branch, BranchWorkspace, Change, CreativeDecision, CreativeEdit, DomainError,
+    LocalStoryOrderSource, Project, ProposalSet, Result, StoryOrderChoice, StoryOrderRejection,
+    UtcTimestamp,
 };
 use uuid::Uuid;
 
@@ -71,6 +72,66 @@ impl Project {
             let mut projected = self.clone();
             projected.apply_change(&movement)?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn select_story_order_with_reason(
+        &mut self,
+        set_id: Uuid,
+        proposal_id: Uuid,
+        decision_id: Uuid,
+        author: &str,
+        rationale: &str,
+        rejected: &[StoryOrderRejection],
+    ) -> Result<()> {
+        let offer = self
+            .proposal_sets
+            .iter()
+            .find(|offer| offer.id == set_id)
+            .ok_or_else(|| DomainError::NotFound(format!("proposal-set:{set_id}")))?;
+        let source = offer.story_order_source.as_ref().ok_or_else(|| {
+            DomainError::Invalid("the proposal set has no local story source".into())
+        })?;
+        if offer.selected.is_some() {
+            return Err(DomainError::Invalid(
+                "the local story order is already selected".into(),
+            ));
+        }
+        if rejected.len() > 2
+            || rejected.iter().any(|rejection| {
+                !offer
+                    .proposals
+                    .iter()
+                    .any(|proposal| proposal.id == rejection.proposal_id)
+            })
+        {
+            return Err(DomainError::Invalid(
+                "a rejected order does not belong to this offer".into(),
+            ));
+        }
+        let picked = offer
+            .proposals
+            .iter()
+            .find(|proposal| proposal.id == proposal_id)
+            .ok_or_else(|| DomainError::NotFound(format!("proposal:{proposal_id}")))?;
+        let decision = CreativeDecision {
+            id: decision_id,
+            scene_id: source.scene_id,
+            author: author.to_owned(),
+            decision: format!("Selected story order: {}", picked.title),
+            rationale: rationale.to_owned(),
+            story_order_choice: Some(StoryOrderChoice {
+                proposal_set_id: set_id,
+                proposal_id,
+                source_revision: self.revision,
+                rejected: rejected.to_vec(),
+            }),
+        };
+        let mut candidate = self.clone();
+        candidate.select_saved_proposal(set_id, proposal_id)?;
+        candidate.append_creative_decision(&decision)?;
+        candidate.validate()?;
+        *self = candidate;
         Ok(())
     }
 

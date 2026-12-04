@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import ModelContextInspector from "./ModelContextInspector";
 import LocalStoryExploration from "./LocalStoryExploration";
 import StoryOrderBranchDraft from "./StoryOrderBranchDraft";
+import StoryOrderDecision, { storyChoiceIntentPending } from "./StoryOrderDecision";
 import type { Change, Project, ProposalSet, Scene } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
@@ -38,6 +39,7 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
 }) {
   const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
   const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
+  const [retainedChoice, setRetainedChoice] = useState<string | null>(null);
   const savedSets = useMemo(() => visibleProposalSets(project.proposal_sets, scene), [project.proposal_sets, scene]);
   const requested = choice?.scope === scope ? savedSets.find(item => item.set.id === choice.setId) : undefined;
   const activeSet = requested ?? savedSets.find(item => item.set.scope.kind !== "project") ?? savedSets[0];
@@ -52,6 +54,11 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
 
   const proposalSet = activeSet?.set;
   const stale = !!proposalSet && proposalSet.base_revision + 1 !== project.revision;
+  const localDecision = !!offer && !!proposalSet?.story_order_source &&
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const decisionScope = JSON.stringify([scope, proposalSet?.id, project.revision]);
+  const decisionPending = !!proposalSet && localDecision &&
+    (retainedChoice === decisionScope || storyChoiceIntentPending(project, proposalSet));
   return (
     <div className="workspace-scroll alternatives-view">
       <header className="workspace-heading">
@@ -97,8 +104,11 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
               <div className="proposal-footer">
                 <span>{proposal.edits.length} typed edit{proposal.edits.length === 1 ? "" : "s"}</span>
                 <button type="button" className="button compact"
-                  disabled={stale || selected}
-                  onClick={() => commit({ type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: proposal.id })}>
+                  disabled={stale || selected || decisionPending}
+                  onClick={() => {
+                    if (localDecision && storyChoiceIntentPending(project, proposalSet)) return;
+                    void commit({ type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: proposal.id });
+                  }}>
                   {selected ? "Selected" : "Select for review"}
                 </button>
               </div>
@@ -106,6 +116,8 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
           );
         })}
       </div>
+      {localDecision && offer && <StoryOrderDecision key={JSON.stringify([scope, proposalSet.id])}
+        project={project} set={proposalSet} commit={offer} onRetained={() => setRetainedChoice(decisionScope)} />}
       {offer && proposalSet.story_order_source && proposalSet.selected &&
         typeof window !== "undefined" && "__TAURI_INTERNALS__" in window &&
         <StoryOrderBranchDraft key={JSON.stringify([scope, proposalSet.id, proposalSet.selected])}

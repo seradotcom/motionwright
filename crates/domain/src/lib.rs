@@ -1164,6 +1164,30 @@ impl Project {
         Ok(())
     }
 
+    fn select_saved_proposal(&mut self, set_id: Uuid, proposal_id: Uuid) -> Result<()> {
+        let set_index = self
+            .proposal_sets
+            .iter()
+            .position(|set| set.id == set_id)
+            .ok_or_else(|| DomainError::NotFound(format!("proposal-set:{set_id}")))?;
+        let set = &self.proposal_sets[set_index];
+        if set.base_revision.checked_add(1) != Some(self.revision) {
+            return Err(DomainError::Invalid(
+                "proposal set is stale for the current project revision".into(),
+            ));
+        }
+        if !set
+            .proposals
+            .iter()
+            .any(|proposal| proposal.id == proposal_id)
+        {
+            return Err(DomainError::NotFound(format!("proposal:{proposal_id}")));
+        }
+        self.validate_proposal_set_targets(set, true)?;
+        self.proposal_sets[set_index].selected = Some(proposal_id);
+        Ok(())
+    }
+
     fn validate_model_invocation_targets(&self, receipt: &ModelInvocationReceipt) -> Result<()> {
         receipt.validate()?;
         if receipt.base_revision != self.revision {
@@ -1670,15 +1694,12 @@ impl Project {
                 self.production_design.taste_profile = profile.clone();
             }
             Change::RecordCreativeDecision { decision } => {
-                self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
-                if self.production_design.project_decisions.len() >= 256 {
+                if decision.story_order_choice.is_some() {
                     return Err(DomainError::Invalid(
-                        "creative decision budget exceeded".into(),
+                        "record a story choice with its selection".into(),
                     ));
                 }
-                self.production_design
-                    .project_decisions
-                    .push(decision.clone());
+                self.append_creative_decision(decision)?;
             }
             Change::RegisterCaptureSource { record } => self.register_capture_source(record)?,
             Change::RegisterCreativeEvaluator { bundle } => {
@@ -3006,30 +3027,22 @@ impl Project {
             Change::SelectProposal {
                 proposal_set_id,
                 proposal_id,
-            } => {
-                let set_index = self
-                    .proposal_sets
-                    .iter()
-                    .position(|set| set.id == *proposal_set_id)
-                    .ok_or_else(|| {
-                        DomainError::NotFound(format!("proposal-set:{proposal_set_id}"))
-                    })?;
-                let set = &self.proposal_sets[set_index];
-                if set.base_revision.saturating_add(1) != self.revision {
-                    return Err(DomainError::Invalid(
-                        "proposal set is stale for the current project revision".into(),
-                    ));
-                }
-                if !set
-                    .proposals
-                    .iter()
-                    .any(|proposal| proposal.id == *proposal_id)
-                {
-                    return Err(DomainError::NotFound(format!("proposal:{proposal_id}")));
-                }
-                self.validate_proposal_set_targets(set, true)?;
-                self.proposal_sets[set_index].selected = Some(*proposal_id);
-            }
+            } => self.select_saved_proposal(*proposal_set_id, *proposal_id)?,
+            Change::SelectStoryOrderWithReason {
+                proposal_set_id,
+                proposal_id,
+                decision_id,
+                author,
+                rationale,
+                rejected,
+            } => self.select_story_order_with_reason(
+                *proposal_set_id,
+                *proposal_id,
+                *decision_id,
+                author,
+                rationale,
+                rejected,
+            )?,
             Change::UpsertExtension { extension } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
                 extension.validate()?;
@@ -3650,6 +3663,15 @@ pub enum Change {
     SelectProposal {
         proposal_set_id: Uuid,
         proposal_id: Uuid,
+    },
+    SelectStoryOrderWithReason {
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
+        decision_id: Uuid,
+        author: String,
+        rationale: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rejected: Vec<StoryOrderRejection>,
     },
     MaterializeStoryOrder {
         proposal_set_id: Uuid,

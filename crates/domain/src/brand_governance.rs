@@ -16,6 +16,20 @@ impl Project {
                     || private(&workspace.current_state.production_design)
             })
     }
+
+    pub(crate) fn append_creative_decision(&mut self, decision: &CreativeDecision) -> Result<()> {
+        self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+        if self.production_design.project_decisions.len() >= 256 {
+            return Err(DomainError::Invalid(
+                "creative decision budget exceeded".into(),
+            ));
+        }
+        decision.validate(&self.scenes)?;
+        self.production_design
+            .project_decisions
+            .push(decision.clone());
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,12 +176,57 @@ pub struct CreativeDecision {
     pub author: String,
     pub decision: String,
     pub rationale: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_order_choice: Option<StoryOrderChoice>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoryOrderChoice {
+    pub proposal_set_id: Uuid,
+    pub proposal_id: Uuid,
+    pub source_revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected: Vec<StoryOrderRejection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoryOrderRejection {
+    pub proposal_id: Uuid,
+    pub rationale: String,
+}
+
 impl CreativeDecision {
     fn validate(&self, scenes: &[Scene]) -> Result<()> {
         design_text(&self.author, 160, "decision author")?;
         design_text(&self.decision, 1000, "creative decision")?;
         design_text(&self.rationale, 2000, "decision rationale")?;
+        if let Some(choice) = &self.story_order_choice {
+            let mut seen = std::collections::HashSet::from([choice.proposal_id]);
+            if self.id.is_nil()
+                || choice.proposal_set_id.is_nil()
+                || choice.proposal_id.is_nil()
+                || choice.source_revision == 0
+                || choice.rejected.len() > 2
+            {
+                return Err(DomainError::Invalid(
+                    "invalid story order choice anchor".into(),
+                ));
+            }
+            for rejection in &choice.rejected {
+                if rejection.proposal_id.is_nil() || !seen.insert(rejection.proposal_id) {
+                    return Err(DomainError::Invalid(
+                        "invalid rejected story order identity".into(),
+                    ));
+                }
+                design_text(
+                    &rejection.rationale,
+                    2000,
+                    "story order rejection rationale",
+                )?;
+            }
+        }
         if !scenes.iter().any(|scene| scene.id == self.scene_id) {
             return Err(DomainError::Invalid(
                 "creative decision targets missing scene".into(),
