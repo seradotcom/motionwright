@@ -466,6 +466,7 @@ export default function DeliveryProfiles({
   scene,
   playhead,
   onOpenCanvas,
+  onAddScene,
   onReviewFilmTiming,
   renderResume,
   savedRenderResume,
@@ -502,6 +503,7 @@ export default function DeliveryProfiles({
   scene: Project["scenes"][number] | null;
   playhead: number;
   onOpenCanvas: OpenDeliveryCanvas;
+  onAddScene?: () => void;
   onReviewFilmTiming?: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
   savedRenderResume?: DeliverySavedRenderResume;
@@ -641,6 +643,7 @@ export default function DeliveryProfiles({
   const [busy, setBusy] = useState<"save" | "remove" | "caption" | "otio" | "render" | "preflight" | "multi-source" | "recheck-render" | "master" | "multi-master" | "export-master" | "verify-media" | "recover-capture" | "continue-capture" | "hybrid-preflight" | "hybrid-render" | "new" | null>(null);
   const projectionDetailId = useId();
   const filmCheckButton = useRef<HTMLButtonElement>(null);
+  const emptyCutAction = useRef<HTMLButtonElement>(null);
   const sceneSetupHeading = useRef<HTMLHeadingElement>(null);
   const saveSceneSetup = useRef<HTMLButtonElement>(null);
   const sceneSetupOrigin = useRef<string | null>(null);
@@ -792,9 +795,11 @@ export default function DeliveryProfiles({
     return (names.has("text") || names.has("ink")) &&
       (names.has("background") || names.has("surface"));
   }, [project.visual_language.palette]);
+  const emptyCut = project.scenes.length === 0;
   const renderReady = Boolean(
     desktopMode &&
     selected &&
+    !emptyCut &&
     !profileDraftBlocked &&
     !recipeDraftBlocked &&
     renderIntentsComplete &&
@@ -1142,12 +1147,13 @@ export default function DeliveryProfiles({
       : savedBlocker ? openOriginalRender.current ?? savedAttemptRetry.current : null;
     if (dissolveAction && section) revealDeliverySection(section, dissolveAction);
     else if (recovery && recovery.getAttribute("aria-disabled") !== "true") revealDeliverySection(recovery);
+    else if (section && emptyCutAction.current) revealDeliverySection(section, emptyCutAction.current);
     else if (check && !check.disabled && check.getAttribute("aria-disabled") !== "true") revealDeliverySection(check);
     else if (reviewingFilmProfile && section) revealDeliverySection(section, section.querySelector("h2") ?? section);
     if (reviewingFilmProfile) setFilmProfileReviewScope(null);
   };
   const jumpToDeliveryStage = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
-    if (reviewingFilmProfile && id === "delivery-render") {
+    if ((reviewingFilmProfile || emptyCut) && id === "delivery-render") {
       goToFilmCheck(event);
       return;
     }
@@ -1840,9 +1846,10 @@ export default function DeliveryProfiles({
     const originalAction = renderResume.motionRequestId ? openOriginalRender.current : null;
     const filmCheck = filmCheckButton.current;
     const repairAction = renderResume.focusFilmCheck && filmCheck && !filmCheck.disabled ? filmCheck : null;
+    const firstScene = !stage && renderResume.section !== "hybrid" ? emptyCutAction.current : null;
     const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
     const heading = renderResume.focusRenderHeading ? destination?.querySelector<HTMLElement>("h2") : null;
-    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? heading ?? destination)) {
+    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? firstScene ?? heading ?? destination)) {
       renderResume.onResumed();
     }
   }, [renderResume, checkSavedAttempt, navigationHost, savedAttempt]);
@@ -2453,12 +2460,18 @@ export default function DeliveryProfiles({
             <section ref={renderSection} className="caption-export-panel" id="delivery-render" tabIndex={-1} aria-label="Native Motion Canvas production">
               <header>
                 <div>
-                  <h2 tabIndex={-1}>Render the cut</h2>
+                  <h2 tabIndex={-1} data-scene-form-saved>Render the cut</h2>
                 </div>
                 {onReturnToNativeInspection && <button type="button" className="button compact" onClick={onReturnToNativeInspection}>
                   Back to Native inspection
                 </button>}
               </header>
+
+              {emptyCut && onAddScene && <div className="delivery-scene-setup">
+                <p id="delivery-empty-cut">Add the first scene before preparing a render.</p>
+                <button ref={emptyCutAction} type="button" className="button button-primary compact" data-scene-form-launcher
+                  aria-describedby="delivery-empty-cut" onClick={onAddScene}>Add a scene</button>
+              </div>}
 
               {dissolveDraftBlocked && <div className="delivery-scene-setup">
                 <p id="delivery-dissolve-blocking">{dissolveDraft.unconfirmed
@@ -2480,7 +2493,8 @@ export default function DeliveryProfiles({
               </div>}
               <div className="delivery-render-controls">
                 <div className="delivery-render-status" role="status" aria-atomic="true">
-                  {!(dissolveDraftBlocked && (showHybridReadiness || firstRenderGate.code === "FILM_PREFLIGHT_REQUIRED"))
+                  {!(emptyCut && onAddScene)
+                    && !(dissolveDraftBlocked && (showHybridReadiness || firstRenderGate.code === "FILM_PREFLIGHT_REQUIRED"))
                     && !useProjectionReason && !(missingSavedSceneIntents > 0 && firstRenderGate.code === "SCENE_INTENT_INCOMPLETE")
                     && (!firstRenderReady || (admissionReady && !renderError && !originalRender && !currentMotion)) && (
                     <div className={"delivery-truth-note " + (firstRenderReady ? "" : "warning")}
@@ -2611,7 +2625,7 @@ export default function DeliveryProfiles({
                     <div><strong>Render could not continue</strong><p>{renderError}</p></div>
                   </div>
                 )}
-                <div className="delivery-editor-actions delivery-render-actions">
+                {!emptyCut && <div className="delivery-editor-actions delivery-render-actions">
                   <button
                     ref={filmCheckButton}
                     type="button"
@@ -2646,7 +2660,7 @@ export default function DeliveryProfiles({
                   )}
                   {canOpenMaster && <a className="button button-primary" href="#delivery-master"
                     onClick={jumpToDeliverySection}>Open Master</a>}
-                </div>
+                </div>}
                 {desktopMode && <details className="delivery-runtime-checks detail-disclosure">
                   <summary><ChevronRight size={14} aria-hidden="true" />Runtime checks</summary>
                   <button type="button" className="button compact" disabled={runtimeProbeBusy || busy !== null}
@@ -2664,7 +2678,7 @@ export default function DeliveryProfiles({
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This profile uses an explicitly approved crop. Replan is the default for alternate aspect ratios.</div>
               )}
 
-              {motionScenes.length === 0 && (
+              {motionScenes.length === 0 && (!emptyCut || !onAddScene) && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
               )}
               {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}

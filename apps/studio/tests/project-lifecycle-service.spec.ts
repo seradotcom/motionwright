@@ -125,6 +125,25 @@ test("first-use native keyboard sequence submits one exact creation from the tit
   expect(calls(service, "issue_project_creation_grant")).toHaveLength(1);
   expect(calls(service, "create_project")).toHaveLength(1);
   expect(await creationCopies(page)).toEqual([]);
+
+  await button(page, "Deliver").press("Enter");
+  await page.getByRole("link", { name: "Prepare render", exact: true }).press("Enter");
+  const render = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  const addScene = button(render, "Add a scene");
+  await expect(addScene).toBeFocused();
+  await expect(button(render, "Check Film projection")).toHaveCount(0);
+  await addScene.press("Enter");
+  const sceneName = page.getByLabel("New scene name", { exact: true });
+  await expect(sceneName).toBeFocused();
+  await sceneName.press("Escape");
+  await expect(addScene).toBeFocused();
+  await revision(page, 0);
+  await addScene.press("Enter");
+  await sceneName.fill("Opening shot");
+  await button(page.locator(".add-scene-form"), "Add").press("Enter");
+  await revision(page, 1);
+  await expect(render.getByRole("heading", { name: "Render the cut", exact: true })).toBeFocused();
+  expect((await service.project(index.items[0].id)).scenes).toMatchObject([{ name: "Opening shot", nodes: [] }]);
 });
 
 test("empty library creates exact intent, edits Brief and Canvas through several revisions and reopens the same decisions", async ({ page, lifecycle }, testInfo) => {
