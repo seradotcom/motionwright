@@ -9952,3 +9952,80 @@ select:focus {
   .program-annotation-form { gap: 3px; padding-block: 5px; }
   .program-annotation-form .program-annotation-error { padding-block: 0; }
 }
+
+.app-shell > .timeline-panel {
+  border-block-start: 1px solid var(--resize-timeline-edge, var(--border));
+  border-start-start-radius: 10px;
+  border-start-end-radius: 10px;
+}
+.app-shell > .timeline-panel > .timeline-header {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+.app-shell[data-assistant-placement="left"] .editor-grid > .workspace-inspector:not([hidden]) {
+  border-inline-end: 1px solid var(--resize-agent-edge, var(--border));
+}
+.app-shell[data-assistant-placement="right"] .editor-grid > .workspace-inspector:not([hidden]) {
+  border-inline-start: 1px solid var(--resize-agent-edge, var(--border));
+}
+
+.app-shell .timeline-resize-handle {
+  inset-inline: 0;
+  width: auto;
+  translate: none;
+}
+.app-shell[data-assistant-placement] .assistant-width-resize {
+  inset-block: 0;
+  z-index: 4;
+}
+.app-shell > .workspace-corner-resize {
+  position: absolute;
+  z-index: 20;
+  left: var(--junction-x);
+  top: var(--junction-y);
+  translate: -50% -50%;
+  inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  touch-action: none;
+  cursor: move;
+}
+.app-shell > .workspace-corner-resize[hidden] { display: none; }
+.app-shell :is(.workspace-corner-resize, .timeline-resize-handle, .assistant-width-resize):is(:hover, :active, :focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.app-shell :is(.timeline-resize-handle, .assistant-width-resize)::before,
+.app-shell :is(.timeline-resize-handle, .assistant-width-resize)::after { content: none; }
+
+.app-shell:has(:is(.timeline-resize-handle, .workspace-corner-resize)[data-resizing]) {
+  --resize-timeline-edge: var(--focus);
+}
+.app-shell:has(:is(.assistant-width-resize, .workspace-corner-resize)[data-resizing]) {
+  --resize-agent-edge: var(--focus);
+}
+.app-shell:has(:is(.timeline-resize-handle, .workspace-corner-resize):focus-visible:not([data-resizing])) > .timeline-panel {
+  border-block-start-style: dashed;
+}
+.app-shell[data-assistant-placement="left"]:has(:is(.assistant-width-resize, .workspace-corner-resize):focus-visible:not([data-resizing])) .editor-grid > .workspace-inspector:not([hidden]) {
+  border-inline-end-style: dashed;
+}
+.app-shell[data-assistant-placement="right"]:has(:is(.assistant-width-resize, .workspace-corner-resize):focus-visible:not([data-resizing])) .editor-grid > .workspace-inspector:not([hidden]) {
+  border-inline-start-style: dashed;
+}
+@media (pointer: coarse) {
+  .app-shell > .workspace-corner-resize { inline-size: 44px; min-block-size: 44px; }
+}
+@media (forced-colors: active) {
+  .app-shell:has(:is(.timeline-resize-handle, .workspace-corner-resize)[data-resizing]) > .timeline-panel {
+    border-block-start-color: Highlight;
+  }
+  .app-shell[data-assistant-placement="left"]:has(:is(.assistant-width-resize, .workspace-corner-resize)[data-resizing]) .editor-grid > .workspace-inspector:not([hidden]) {
+    border-inline-end-color: Highlight;
+  }
+  .app-shell[data-assistant-placement="right"]:has(:is(.assistant-width-resize, .workspace-corner-resize)[data-resizing]) .editor-grid > .workspace-inspector:not([hidden]) {
+    border-inline-start-color: Highlight;
+  }
+}
