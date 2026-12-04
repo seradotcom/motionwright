@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { sameValue } from "./creativeProduction";
 import { previewCreativePatch } from "./api";
-import { canvasLayoutObjects, layoutTemplates, previewCanvasLayout } from "./canvasLayout";
+import { canvasLayoutObjects, layoutTemplates, previewCanvasLayout, visualRoundSummary } from "./canvasLayout";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { seconds } from "./types";
@@ -19,6 +19,7 @@ export function VisualProposalPreview({ project, scene, layout, title }: {
   }, [scene, layout]);
   const beat = scene.beats.find(item => item.id === layout.beat_id);
   if (prepared.issue || !beat) return <p role="status">{prepared.issue ?? "Saved beat unavailable."}</p>;
+  const changedObjects = prepared.nodes.filter((node, index) => !sameValue(node, scene.nodes[index])).length;
   const palette = project.visual_language.palette;
   const background = palette.find(token => ["surface", "background"].includes(token.name.toLowerCase()))?.value ?? "#0F1216";
   return <figure>
@@ -26,6 +27,12 @@ export function VisualProposalPreview({ project, scene, layout, title }: {
     <SceneCompositionStudy scene={scene} nodes={prepared.nodes} time={seconds(beat.start)} exactTime={beat.start}
       cameraReframes={project.production_design?.camera_reframes} frameRate={project.deliverables[0]?.frame_rate}
       background={background} ink={inheritedTextInk(palette)} label={title + " source composition"} />
+    <dl>
+      <div><dt>Beat objective</dt><dd>{beat.objective}</dd></div>
+      <div><dt>Review risk</dt><dd>{layoutTemplates[layout.template].reviewRisk}</dd></div>
+      <div><dt>Authoring scope</dt><dd>Motion Canvas · {layout.node_ids.length} retained objects · static composition</dd></div>
+      <div><dt>Estimated work</dt><dd>{changedObjects} existing object transform changes. Finishing time is unmeasured.</dd></div>
+    </dl>
   </figure>;
 }
 
@@ -52,8 +59,10 @@ export default function LocalCanvasExploration({ project, scene, offer, onSaved 
     setStatus(null);
     try {
       const proposals: Proposal[] = [];
+      let inspected = 0;
       for (const template of templates) {
         if (proposals.length === round.limit) break;
+        inspected++;
         const layout = { scene_id: scene.id, beat_id: beat.id, node_ids: round.nodeIds, template };
         const projected = previewCanvasLayout(scene, layout);
         if (sameValue(projected, scene.nodes)) continue;
@@ -85,7 +94,7 @@ export default function LocalCanvasExploration({ project, scene, offer, onSaved 
         || saved.revision !== project.revision + 1 || !sameValue(saved.proposal_sets.find(item => item.id === set.id), set))
         throw new Error("The saved visual proposals could not be confirmed.");
       onSaved(set.id);
-      setStatus({ error: false, message: set.proposals.length + " of " + round.limit + " visual candidate slots used. This round is closed." });
+      setStatus({ error: false, message: visualRoundSummary(round.limit, set.proposals.length, inspected) });
     } catch (reason) {
       setStatus({ error: true, message: reason instanceof Error ? reason.message : String(reason) });
     } finally {

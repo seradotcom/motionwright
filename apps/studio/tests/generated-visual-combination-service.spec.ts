@@ -67,7 +67,7 @@ test("combines two generated visual strategies from one propagation beat and reo
     await page.locator(".tree-row").filter({ has: page.getByText(scene.name, { exact: true }) }).click();
     await button("Alternatives").click();
 
-    async function generateAndMaterialize(title: string, name: string) {
+    async function generateAndMaterialize(title: string, name: string, limit: 2 | 3, risk: string) {
       const round = page.getByRole("region", { name: "Local visual exploration", exact: true });
       const generate = round.getByRole("button", { name: "Generate and save visual alternatives", exact: true });
       await expect(generate).toHaveCount(0);
@@ -76,12 +76,18 @@ test("combines two generated visual strategies from one propagation beat and reo
       await round.getByLabel("Featured object", { exact: true }).selectOption(objects[0].id);
       await round.getByLabel("Second object", { exact: true }).selectOption(objects[1].id);
       await round.getByLabel("Supporting object", { exact: true }).selectOption(objects[2].id);
+      await round.getByLabel("Visual candidate limit", { exact: true }).selectOption(String(limit));
       await generate.click();
-      await expect(round).toContainText("3 of 3 visual candidate slots used");
+      await expect(round).toContainText(limit + " of " + limit + " visual candidate slots used");
+      if (limit === 2) await expect(round).toContainText("1 strategy was left out by the chosen candidate limit.");
       await expect(generate).toHaveCount(0);
       const alternative = page.locator("article.stored-alternative").filter({
         has: page.getByRole("heading", { name: title, exact: true }),
       });
+      await expect(alternative).toContainText(beat.objective);
+      await expect(alternative).toContainText(risk);
+      await expect(alternative).toContainText("Motion Canvas · 3 retained objects · static composition");
+      await expect(alternative).toContainText("3 existing object transform changes. Finishing time is unmeasured.");
       await alternative.getByRole("button", { name: "Select for review", exact: true }).click();
       const branch = page.getByRole("region", { name: "Selected layout branch", exact: true });
       await branch.getByLabel("Layout branch name", { exact: true }).fill(name);
@@ -93,10 +99,14 @@ test("combines two generated visual strategies from one propagation beat and reo
       return head.branches.find(item => item.name === name)!;
     }
 
-    const focus = await generateAndMaterialize("Focal object with context", "Focus on the emitter");
-    const sequence = await generateAndMaterialize("Three-part sequence", "Trace the three stages");
+    const focus = await generateAndMaterialize("Focal object with context", "Focus on the emitter", 3,
+      "Check whether the supporting objects remain legible beside the main one.");
+    const sequence = await generateAndMaterialize("Three-part sequence", "Trace the three stages", 2,
+      "Check whether the reading order implies timing or causality beyond the authored beat.");
     const sources = await service.project(before.id);
     expect(sources.revision).toBe(before.revision + 6);
+    expect(sources.proposal_sets.slice(-2).map(set => [set.search_budget.candidates, set.proposals.length]))
+      .toEqual([[3, 3], [2, 2]]);
     expect(sources.scenes).toEqual(before.scenes);
     expect(sources.audio).toEqual(before.audio);
     const focusState = sources.branch_workspaces.find(workspace => workspace.branch_id === focus.id)!.current_state;
