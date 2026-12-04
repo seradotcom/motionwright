@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "@playwright/test";
 
 test("Deliver comparison shows exactly the saved profile and never mutates the project",async ({page}, info)=>{
@@ -10,11 +10,13 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   await expect(overview).toContainText("1920 × 1080");
   await expect(overview).toContainText("30 fps");
   await expect(overview).toContainText("AAC");
-  await expect(overview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
+  const preview = page.getByRole("figure", { name: "Profile preview", exact: true });
+  await expect(preview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
   const profiles = page.getByRole("list", { name: "Delivery profile index" });
   await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
   await expect(overview).toContainText("1080 × 1920");
-  await expect(overview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1080 1920");
+  await expect(preview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1080 1920");
+  await expect(preview).toBeInViewport();
   for (const width of [1440, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(overview.getByText("No output verified", { exact: true })).toBeInViewport();
@@ -66,7 +68,10 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
   for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const expectedProfile = width === 390 ? "Vertical 9:16" : "Master 16:9";
-    if (width === 390) await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
+    if (width === 390) {
+      await openDeliveryProfilePicker(page);
+      await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
+    }
     await framing.getByRole("button", { name: "Open in Canvas", exact: true }).press("Enter");
     const canvas = page.locator(".canvas-workspace");
     await expect(canvas.locator(".canvas-toolbar")).toBeFocused();
@@ -105,6 +110,55 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
       .toHaveAttribute("viewBox", width === 390 ? "0 0 1080 1920" : "0 0 1920 1080");
     await expect(page.locator(".revision-chip").first()).toHaveText(before);
     if (width === 390) await page.screenshot({ path: info.outputPath("framing-return-390.png") });
+  }
+});
+
+test("the saved profile preview follows all delivery stages", async ({ browser, baseURL }, info) => {
+  for (const width of [320, 390, 900, 1440]) {
+    const page = await browser.newPage({
+      baseURL, viewport: { width, height: width <= 390 ? 568 : 900 },
+      colorScheme: width === 1440 ? "dark" : "light",
+      forcedColors: width === 390 ? "active" : "none",
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Deliver", exact: true }).click();
+    const stages = page.getByRole("navigation", { name: "Delivery sections", exact: true });
+    const revision = page.locator(".command-bar .revision-chip");
+    const before = await revision.innerText();
+    const profiles = page.getByRole("list", { name: "Delivery profile index", exact: true });
+    const picker = page.getByRole("button", { name: "Profiles", exact: true });
+    const preview = page.getByRole("figure", { name: "Profile preview", exact: true });
+    const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
+    await expect(preview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    if (width <= 390) {
+      await expect(prepare).toBeInViewport({ ratio: 1 });
+      await expect(profiles).toBeHidden();
+      await picker.press("Enter");
+      await expect(profiles.getByRole("button", { name: /^Master 16:9/ })).toBeFocused();
+    }
+    await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
+    if (width <= 390) {
+      await expect(picker).toBeFocused();
+      await expect(profiles).toBeHidden();
+      await picker.press("Enter");
+      await expect(profiles.getByRole("button", { name: /^Vertical 9:16/ })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(picker).toBeFocused();
+      await expect(profiles).toBeHidden();
+    }
+    if (width === 320 || width === 1440) await page.screenshot({ path: info.outputPath("delivery-profile-" + width + ".png") });
+    for (const stage of ["Profile", "Render", "Master", "Export", "Portable project"]) {
+      const link = stages.getByRole("link", { name: stage, exact: true });
+      await link.press("Enter");
+      await expect(link).toHaveAttribute("aria-current", "location");
+      const currentPreview = stage === "Portable project"
+        ? page.getByRole("figure", { name: "Project reference", exact: true }) : preview;
+      await expect(currentPreview).toBeInViewport({ ratio: 1 });
+      await expect(currentPreview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1080 1920");
+      await expect(revision).toHaveText(before);
+    }
+    await page.close();
   }
 });
 

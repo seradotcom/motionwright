@@ -1,5 +1,6 @@
 import { ChevronRight, PanelsLeftRight } from "./studioIcons";
-import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type Ref } from "react";
+import { createPortal } from "react-dom";
+import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from "react";
 import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
@@ -28,10 +29,14 @@ function aspectLabel(width: number, height: number) {
 }
 
 export default function DeliveryFramingComparison({
-  outputStatus, audioFormat, onInspectImpact, impactLauncherRef, impactBasis, ...props
+  outputStatus, audioFormat, onInspectImpact, impactLauncherRef, impactBasis, previewHost, portable, profilePicker, profileSelector, ...props
 }: Props & {
   outputStatus: string;
   audioFormat: string;
+  previewHost?: HTMLElement | null;
+  portable?: boolean;
+  profilePicker?: ReactNode;
+  profileSelector?: ReactNode;
   onInspectImpact?: MouseEventHandler<HTMLAnchorElement>;
   impactLauncherRef?: Ref<HTMLAnchorElement>;
   impactBasis?: "saved" | "parent";
@@ -46,7 +51,22 @@ export default function DeliveryFramingComparison({
   const framesPerSecond = Number(active.frame_rate.num) / Number(active.frame_rate.den);
   const frameRate = framesPerSecond.toLocaleString(undefined, { maximumFractionDigits: 3 });
 
+  const preview = <figure className="delivery-profile-preview" aria-label={portable ? "Project reference" : "Profile preview"}>
+    {previewScene && !images.error && images.status !== "loading"
+      ? <ProfileCompositionStudy project={project} scene={previewScene} profile={active}
+        time={scenePreviewTime(previewScene, playhead)} label={active.name + " saved framing preview"}
+        imageSources={images.images} compact />
+      : <p role="status">{images.status === "loading" && previewScene ? "Loading saved framing…"
+        : images.error && previewScene ? "Original captures unavailable"
+          : canvasScene ? "Scene excluded from this profile" : "Framing preview unavailable"}</p>}
+    <figcaption><strong>{portable ? project.title : active.name}</strong>
+      <span>{portable ? "Project reference" : "Profile preview"}</span>
+    </figcaption>
+    {profilePicker}
+  </figure>;
+
   return <div className="delivery-framing-tools">
+    {previewHost && createPortal(<>{preview}{profileSelector}</>, previewHost)}
     <section className="delivery-profile-overview" aria-label="Saved profile overview">
       <div className="delivery-overview-facts">
         <dl>
@@ -61,30 +81,22 @@ export default function DeliveryFramingComparison({
             onClick={onInspectImpact}>{impactBasis === "parent" ? "Compare with parent profile" : "Review draft changes"}</a>
         </div>}
       </div>
-      {(!open || !canCompare) && <figure className="delivery-profile-preview">
-        {previewScene && !images.error && images.status !== "loading"
-          ? <ProfileCompositionStudy project={project} scene={previewScene} profile={active}
-            time={scenePreviewTime(previewScene, playhead)} label={active.name + " saved framing preview"}
-            imageSources={images.images} compact />
-          : <p role="status">{images.status === "loading" && previewScene ? "Loading saved framing…"
-            : images.error && previewScene ? "Original captures unavailable"
-              : canvasScene ? "Scene excluded from this profile" : "Framing preview unavailable"}</p>}
-        <figcaption>Saved framing{previewScene && <span>{previewScene.name}</span>}</figcaption>
-      </figure>}
+      {previewHost === undefined && (!open || !canCompare) && preview}
     </section>
     {canCompare && <details className="delivery-framing-comparison detail-disclosure" open={open}
       onToggle={event => setOpen(event.currentTarget.open)}>
       <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare output framing</summary>
       {open && (canvasScene
         ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, canvasScene.id])}
-          {...props} scene={canvasScene} images={images}/>
+          {...props} scene={canvasScene} images={images} previewHost={previewHost}/>
         : <p className="production-help">Select a Canvas scene to compare its framing.</p>)}
     </details>}
   </div>;
 }
 
-function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, images }: Props & {
+function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, images, previewHost }: Props & {
   scene: Scene;
+  previewHost?: HTMLElement | null;
   images: ReturnType<typeof useSceneCaptureSourceImages>;
 }) {
   const limit = lastFramingTime(seconds(scene.duration));
@@ -93,8 +105,8 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (resume && heading.current && revealDeliverySection(heading.current)) resume.onResumed();
-  }, [resume]);
+    if (resume && previewHost !== null && heading.current && revealDeliverySection(heading.current)) resume.onResumed();
+  }, [previewHost, resume]);
   const time = Math.min(sceneTime, limit);
   const alternatives = project.deliverables.filter(profile => profile.id !== active.id);
   const comparison = alternatives.find(profile => profile.id === comparisonId)

@@ -69,6 +69,63 @@
   overflow-wrap: anywhere;
 }
 .delivery-profile-preview figcaption span { font-size: 11px; }
+.delivery-preview-host .delivery-profile-preview {
+  position: sticky;
+  inset-block-start: calc(var(--delivery-navigation-size, 56px) + 8px);
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+.delivery-preview-host .delivery-profile-preview .framing-preview-mat {
+  block-size: clamp(96px, 18vh, 175px);
+  background: var(--bg);
+}
+.delivery-preview-host .delivery-profile-preview figcaption { margin: 0; }
+.delivery-preview-host .delivery-profile-preview figcaption strong { color: var(--text); }
+.delivery-profile-chooser-trigger { display: none; }
+@container (max-width: 800px) {
+  .delivery-preview-host .delivery-profile-preview {
+    position: static;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    min-block-size: 46px;
+    padding: 3px 6px;
+  }
+  .delivery-preview-host .delivery-profile-preview .framing-preview-mat { block-size: 40px; padding: 2px; }
+  .delivery-preview-host .delivery-profile-preview figcaption { min-inline-size: 0; }
+  .delivery-preview-host .delivery-profile-preview figcaption > * {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .delivery-preview-host .delivery-profile-preview > p {
+    font-size: 10px;
+    line-height: 1;
+  }
+}
+@media (max-width: 720px) {
+  .delivery-profile-chooser-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-block-size: 44px;
+  }
+  .delivery-preview-host > .delivery-profile-selector {
+    position: absolute;
+    inset: calc(100% + 3px) 0 auto;
+    margin-block-start: 0;
+    max-block-size: min(46vh, 310px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 12px 26px color-mix(in srgb, var(--text) 18%, transparent);
+    border: 1px solid var(--border);
+  }
+  .delivery-preview-host > .delivery-profile-selector[hidden] { display: none; }
+}
 .delivery-profile-preview p {
   margin: 0;
   color: var(--muted);

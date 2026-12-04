@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "./studioIcons";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { createPortal } from "react-dom";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
@@ -459,6 +459,9 @@ export interface DeliveryFrameRateEntry {
 
 export default function DeliveryProfiles({
   navigationHost,
+  previewHost,
+  compactProfiles,
+  useProfileRail,
   project,
   scene,
   playhead,
@@ -492,6 +495,9 @@ export default function DeliveryProfiles({
   currentProjectState,
 }: {
   navigationHost?: HTMLElement | null;
+  previewHost?: HTMLElement | null;
+  compactProfiles?: boolean;
+  useProfileRail?: boolean;
   project: Project;
   scene: Project["scenes"][number] | null;
   playhead: number;
@@ -543,6 +549,23 @@ export default function DeliveryProfiles({
   }, [noteNativeInput, onSelectProfile]);
   const selected = project.deliverables.find((profile) => profile.id === selectedId) ?? project.deliverables[0] ?? null;
   const [showProfileActions, setShowProfileActions] = useState(false);
+  const [showProfilePicker, setShowProfilePicker] = useState(false);
+  const compactProfilePicker = Boolean(previewHost && compactProfiles && selected);
+  const profilesInPreview = Boolean(previewHost && selected && (compactProfiles || useProfileRail));
+  const profilePickerId = useId();
+  const profilePickerLauncher = useRef<HTMLButtonElement>(null);
+  const profileSelectorRef = useRef<HTMLElement>(null);
+  const closeProfilePicker = () => {
+    setShowProfilePicker(false);
+    setShowProfileActions(false);
+    profilePickerLauncher.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!compactProfilePicker) setShowProfilePicker(false);
+    else if (showProfilePicker) {
+      profileSelectorRef.current?.querySelector<HTMLElement>('button[data-profile-id][aria-pressed="true"]')?.focus();
+    }
+  }, [compactProfilePicker, showProfilePicker]);
   const [profileCreationFocus, setProfileCreationFocus] = useState<{
     profileId: string; launcher: HTMLButtonElement; allowBody: boolean;
   } | null>(null);
@@ -1718,20 +1741,23 @@ export default function DeliveryProfiles({
     setProfileCreationFocus(null);
     if (document.activeElement !== launcher && !(allowBody && !launcher.isConnected && document.activeElement === document.body)) return;
     const input = profileNameInput.current;
-    if (input && revealDeliverySection(input)) setShowProfileActions(false);
+    if (input && revealDeliverySection(input)) {
+      setShowProfileActions(false);
+      setShowProfilePicker(false);
+    }
   }, [profileCreationFocus, selected?.id]);
   const fromJobs = Boolean(onReturnToJobs);
   useLayoutEffect(() => {
-    if (fromJobs && !savedRenderResume && profileHeading.current) revealDeliverySection(profileHeading.current);
-  }, [fromJobs, savedRenderResume]);
+    if (navigationHost !== null && fromJobs && !savedRenderResume && profileHeading.current) revealDeliverySection(profileHeading.current);
+  }, [fromJobs, navigationHost, savedRenderResume]);
   const audioTargetsSection = useRef<HTMLElement>(null);
   const revealedAudioTargets = useRef(false);
   useLayoutEffect(() => {
     const section = audioTargetsSection.current;
-    if (!revealedAudioTargets.current && audioTargetsEntry?.profileId === selected?.id && section) {
+    if (navigationHost !== null && !revealedAudioTargets.current && audioTargetsEntry?.profileId === selected?.id && section) {
       revealedAudioTargets.current = revealDeliverySection(section);
     }
-  }, [audioTargetsEntry, selected?.id]);
+  }, [audioTargetsEntry, navigationHost, selected?.id]);
   const frameRateField = useRef<HTMLSelectElement>(null);
   const frameRateHeading = useRef<HTMLHeadingElement>(null);
   const revealedFrameRate = useRef(false);
@@ -1775,7 +1801,7 @@ export default function DeliveryProfiles({
     }
   };
   useLayoutEffect(() => {
-    if (!renderResume) return;
+    if (!renderResume || navigationHost === null) return;
     const stage = renderResume.filmTiming?.stage;
     const timingAction = stage ? document.getElementById(stage + "-review-timing") : null;
     const target = stage ? document.getElementById(stage + "-limit") ?? document.getElementById(stage)
@@ -1789,7 +1815,7 @@ export default function DeliveryProfiles({
     if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? heading ?? destination)) {
       renderResume.onResumed();
     }
-  }, [renderResume, checkSavedAttempt, savedAttempt]);
+  }, [renderResume, checkSavedAttempt, navigationHost, savedAttempt]);
   useLayoutEffect(() => {
     if (!sceneSetupReturn) return;
     const { receipt, scope, launcher } = sceneSetupReturn;
@@ -1805,7 +1831,7 @@ export default function DeliveryProfiles({
 
   useEffect(() => {
     const nav = sectionNav.current;
-    const viewport = nav?.closest(".workspace-scroll");
+    const viewport = nav?.closest<HTMLElement>(".workspace-scroll");
     if (!nav || !viewport) return;
     const links = [...nav.querySelectorAll<HTMLAnchorElement>("a")];
     const sections = links.map(link => document.getElementById(link.hash.slice(1)));
@@ -1814,12 +1840,15 @@ export default function DeliveryProfiles({
       frame = 0;
       const navRect = nav.getBoundingClientRect();
       const bounds = viewport.getBoundingClientRect();
+      if (previewHost) viewport.style.setProperty("--delivery-navigation-size", navRect.height + "px");
+      const stickyInset = deliveryStickyInset(viewport);
       const atEnd = viewport.scrollTop > 0 && viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
-      const current = sections.slice().reverse().find(section => {
+      const focusedSection = atEnd ? sections.find(section => section === document.activeElement) : null;
+      const current = focusedSection ?? sections.slice().reverse().find(section => {
         if (!section) return false;
         const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
         const top = section.getBoundingClientRect().top;
-        const edge = Math.max(navRect.bottom + 8, bounds.top + margin) + 3;
+        const edge = Math.max(navRect.bottom + 8, bounds.top + margin, bounds.top + stickyInset) + 3;
         return top <= edge || (atEnd && top < bounds.bottom - 8);
       });
       setActiveSection(current?.id ?? "delivery-profile-settings");
@@ -1830,6 +1859,7 @@ export default function DeliveryProfiles({
     const resize = new ResizeObserver(schedule);
     resize.observe(viewport);
     resize.observe(nav);
+    if (previewHost) resize.observe(previewHost);
     const workbench = viewport.querySelector(".delivery-profile-workbench");
     if (workbench) resize.observe(workbench);
     for (const section of sections) if (section) resize.observe(section);
@@ -1840,7 +1870,7 @@ export default function DeliveryProfiles({
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [selected?.id, masterSection, navigationHost]);
+  }, [selected?.id, masterSection, navigationHost, previewHost]);
 
   const reviewReturn = onReturnToReview && <button type="button" className="button compact delivery-review-return"
     onClick={onReturnToReview}>Back to Review</button>;
@@ -1852,77 +1882,95 @@ export default function DeliveryProfiles({
   const navigation = <nav ref={sectionNav} className="delivery-section-nav" aria-label="Delivery sections">
     {deliverySections.map(([label, id]) => <a key={id} href={"#" + id}
       aria-label={id === "delivery-portable-project" ? label : undefined}
-      aria-current={activeSection === id ? "location" : undefined} onClick={event => jumpToDeliveryStage(event, id)}>
-      {id === "delivery-portable-project" ? <><span className="delivery-portable-full">{label}</span><span className="delivery-portable-short" aria-hidden="true">Portable</span></> : label}
+      aria-current={activeSection === id ? "location" : undefined} onClick={event => {
+        jumpToDeliveryStage(event, id);
+        if (event.defaultPrevented) {
+          setActiveSection(id);
+          setShowProfileActions(false);
+          setShowProfilePicker(false);
+        }
+      }}>
+      {id === "delivery-portable-project" ? <><span className="delivery-portable-full">{label}</span><span className="delivery-portable-short" aria-hidden="true">Bundle</span></> : label}
     </a>)}
   </nav>;
+
+  const profileSelector = (
+    <aside ref={profileSelectorRef} className="delivery-profile-selector" aria-label="Output profiles"
+      id={selected ? profilePickerId : "delivery-profile-settings"} tabIndex={selected ? undefined : -1}
+      hidden={compactProfilePicker && !showProfilePicker}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || (!showProfileActions && !showProfilePicker)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (showProfileActions) {
+          setShowProfileActions(false);
+          manageProfiles.current?.focus({ preventScroll: true });
+        } else closeProfilePicker();
+      }}>
+      <header className="delivery-profile-heading">
+        <h3>Output profiles</h3>
+        {manageExistingProfiles ? <button ref={manageProfiles} key="manage" type="button" className="button compact"
+          aria-expanded={showProfileActions} aria-controls={profileActionsId}
+          onClick={() => setShowProfileActions(open => !open)}>Manage profiles</button>
+          : <button key="first" type="button" className="button compact" aria-disabled={profileActionsBlocked}
+            aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+            onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>}
+      </header>
+      {!selected && reviewReturn}
+      {manageExistingProfiles && selected && <div id={profileActionsId} className="delivery-profile-actions" hidden={!showProfileActions}>
+        <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+          aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+          onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>
+        <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+          aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
+          onClick={event => deriveProfile(event.currentTarget)}>
+          <Copy size={14} aria-hidden="true" />Create variant of {selected.name}
+        </button>
+      </div>}
+      {profileCreationError && <div ref={profileCreationAlert} id={profileCreationAlertId}
+        className="portable-message error delivery-profile-create-error" role="alert">
+        <strong>Output profile could not be saved</strong><span>{profileCreationError}</span>
+      </div>}
+      <div className="delivery-profile-index" role="list" aria-label="Delivery profile index">
+        {project.deliverables.map((profile) => (
+          <div role="listitem" key={profile.id}>
+            <button
+              type="button"
+              data-profile-id={profile.id}
+              aria-pressed={profile.id === selected?.id}
+              className={profile.id === selected?.id ? "delivery-profile-row selected" : "delivery-profile-row"}
+              onClick={() => {
+                setSelectedId(profile.id);
+                if (compactProfilePicker) closeProfilePicker();
+              }}
+            >
+              <span className="delivery-format-icon" aria-hidden="true">
+                <span className="format-frame" style={{
+                  width: Math.max(5, 20 * Math.min(1, profile.width / profile.height)),
+                  height: Math.max(5, 20 * Math.min(1, profile.height / profile.width)),
+                }} />
+              </span>
+              <span className="delivery-profile-row-copy">
+                <strong>{profile.name}</strong>
+                <span className="delivery-profile-meta">
+                  <span>{profile.width} × {profile.height}</span><span>{codecLabel[profile.video_codec]}</span>
+                  {profile.language.toLowerCase() !== "en" && <span>{profile.language.toUpperCase()}</span>}
+                </span>
+              </span>
+            </button>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
 
   return (
     <section className="delivery-profile-workbench" aria-label="Delivery profiles" onKeyDown={containRecipeKeyboard}>
       {navigationHost ? createPortal(navigation, navigationHost) : navigationHost === undefined && selected ? navigation : null}
       <RetainedProfileDrafts project={project} />
 
-      <div className="delivery-profile-layout">
-        <aside className="delivery-profile-selector" aria-label="Output profiles"
-          id={selected ? undefined : "delivery-profile-settings"} tabIndex={selected ? undefined : -1} onKeyDown={event => {
-          if (event.key !== "Escape" || !showProfileActions) return;
-          event.preventDefault();
-          event.stopPropagation();
-          setShowProfileActions(false);
-          manageProfiles.current?.focus({ preventScroll: true });
-        }}>
-          <header className="delivery-profile-heading">
-            <h3>Output profiles</h3>
-            {manageExistingProfiles ? <button ref={manageProfiles} key="manage" type="button" className="button compact"
-              aria-expanded={showProfileActions} aria-controls={profileActionsId}
-              onClick={() => setShowProfileActions(open => !open)}>Manage profiles</button>
-              : <button key="first" type="button" className="button compact" aria-disabled={profileActionsBlocked}
-                aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
-                onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>}
-          </header>
-          {!selected && reviewReturn}
-          {manageExistingProfiles && selected && <div id={profileActionsId} className="delivery-profile-actions" hidden={!showProfileActions}>
-            <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
-              aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
-              onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>
-            <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
-              aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
-              onClick={event => deriveProfile(event.currentTarget)}>
-              <Copy size={14} aria-hidden="true" />Create variant of {selected.name}
-            </button>
-          </div>}
-          {profileCreationError && <div ref={profileCreationAlert} id={profileCreationAlertId}
-            className="portable-message error delivery-profile-create-error" role="alert">
-            <strong>Output profile could not be saved</strong><span>{profileCreationError}</span>
-          </div>}
-          <div className="delivery-profile-index" role="list" aria-label="Delivery profile index">
-            {project.deliverables.map((profile) => (
-              <div role="listitem" key={profile.id}>
-                <button
-                  type="button"
-                  data-profile-id={profile.id}
-                  aria-pressed={profile.id === selected?.id}
-                  className={profile.id === selected?.id ? "delivery-profile-row selected" : "delivery-profile-row"}
-                  onClick={() => setSelectedId(profile.id)}
-                >
-                  <span className="delivery-format-icon" aria-hidden="true">
-                    <span className="format-frame" style={{
-                      width: Math.max(5, 20 * Math.min(1, profile.width / profile.height)),
-                      height: Math.max(5, 20 * Math.min(1, profile.height / profile.width)),
-                    }} />
-                  </span>
-                  <span className="delivery-profile-row-copy">
-                    <strong>{profile.name}</strong>
-                    <span className="delivery-profile-meta">
-                      <span>{profile.width} × {profile.height}</span><span>{codecLabel[profile.video_codec]}</span>
-                      {profile.language.toLowerCase() !== "en" && <span>{profile.language.toUpperCase()}</span>}
-                    </span>
-                  </span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </aside>
+      <div className={"delivery-profile-layout" + (profilesInPreview ? " profiles-in-preview" : "")}>
+        {!profilesInPreview && profileSelector}
 
         {draft && selected && (
           <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
@@ -1958,6 +2006,16 @@ export default function DeliveryProfiles({
 
             <DeliveryFramingComparison project={project} active={selected} scene={scene}
               playhead={playhead} resume={framingResume} outputStatus={outputStatus}
+              previewHost={previewHost} portable={activeSection === "delivery-portable-project"}
+              profileSelector={profilesInPreview ? profileSelector : undefined}
+              profilePicker={compactProfilePicker && <button type="button" className="button compact delivery-profile-chooser-trigger"
+                ref={profilePickerLauncher} aria-controls={profilePickerId} aria-expanded={showProfilePicker}
+                onClick={() => showProfilePicker ? closeProfilePicker() : setShowProfilePicker(true)} onKeyDown={event => {
+                  if (event.key !== "Escape" || !showProfilePicker) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeProfilePicker();
+                }}>Profiles <ChevronRight size={13} aria-hidden="true" /></button>}
               onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
               onInspectImpact={variantReviewBasis ? openVariantReview : undefined}
               impactBasis={variantReviewBasis}

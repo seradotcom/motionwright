@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { Change, Project } from "../src/types";
@@ -439,8 +440,8 @@ test("selected review deliverable, language and rational range persist through a
     await expect(page.locator(".timeline-seek-trigger")).toHaveText("00:10:01");
     const commands = page.locator(".command-bar");
     await button(commands, "Deliver").press("Enter");
-    const deliveryProfile = page.getByRole("list", { name: "Delivery profile index", exact: true })
-      .locator('button[data-profile-id="' + profile.id + '"]');
+    await openDeliveryProfilePicker(page);
+    const deliveryProfile = page.locator('.delivery-profile-index button[data-profile-id="' + profile.id + '"]');
     await deliveryProfile.press("Enter");
     await expect(deliveryProfile).toHaveAttribute("aria-pressed", "true");
     await button(commands, "Review").press("Enter");

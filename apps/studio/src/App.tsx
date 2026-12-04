@@ -1511,18 +1511,36 @@ function DeliverView({
   const portableSection = useRef<HTMLElement>(null);
   const deliveryView = useRef<HTMLDivElement>(null);
   const [deliveryNavigationHost, setDeliveryNavigationHost] = useState<HTMLDivElement | null>(null);
+  const [deliveryPreviewHost, setDeliveryPreviewHost] = useState<HTMLDivElement | null>(null);
+  const compactDeliveryProfiles = useCompactLayout("(max-width: 720px)");
+  const [deliveryPreviewStacked, setDeliveryPreviewStacked] = useState<boolean | null>(null);
   useLayoutEffect(() => {
-    if (onRevealBackup && deliveryNavigationHost && portableSection.current && revealDeliverySection(portableSection.current)) {
-      onRevealBackup();
-    }
-  }, [deliveryNavigationHost, onRevealBackup]);
+    const viewport = deliveryView.current;
+    if (!viewport || !deliveryPreviewHost) return;
+    const update = () => setDeliveryPreviewStacked(
+      getComputedStyle(deliveryPreviewHost).getPropertyValue("--delivery-preview-stacked").trim() === "1");
+    const resize = new ResizeObserver(update);
+    resize.observe(viewport);
+    update();
+    return () => resize.disconnect();
+  }, [deliveryPreviewHost]);
   useLayoutEffect(() => {
-    if (!onRevealReviewHandoff || !deliveryNavigationHost) return;
-    const surface = deliveryView.current;
-    const target = surface?.querySelector<HTMLElement>("#delivery-export")
-      ?? surface?.querySelector<HTMLElement>("#delivery-profile-settings");
-    if (target && revealDeliverySection(target)) onRevealReviewHandoff();
-  }, [deliveryNavigationHost, onRevealReviewHandoff]);
+    if (!onRevealBackup || !deliveryNavigationHost || deliveryPreviewStacked === null) return;
+    const frame = requestAnimationFrame(() => {
+      if (portableSection.current && revealDeliverySection(portableSection.current)) onRevealBackup();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deliveryNavigationHost, deliveryPreviewStacked, onRevealBackup]);
+  useLayoutEffect(() => {
+    if (!onRevealReviewHandoff || !deliveryNavigationHost || deliveryPreviewStacked === null) return;
+    const frame = requestAnimationFrame(() => {
+      const surface = deliveryView.current;
+      const target = surface?.querySelector<HTMLElement>("#delivery-export")
+        ?? surface?.querySelector<HTMLElement>("#delivery-profile-settings");
+      if (target && revealDeliverySection(target)) onRevealReviewHandoff();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [deliveryNavigationHost, deliveryPreviewStacked, onRevealReviewHandoff]);
   const [bundleInspection, setBundleInspection] = useState<{
     path: string;
     plan: PortableBundlePlan;
@@ -1709,7 +1727,10 @@ function DeliverView({
       </header>
 
       <div ref={setDeliveryNavigationHost} className="delivery-navigation-host" />
-      <DeliveryProfiles navigationHost={deliveryNavigationHost} project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+      <div ref={setDeliveryPreviewHost} className="delivery-preview-host" />
+      <DeliveryProfiles navigationHost={deliveryPreviewStacked === null ? null : deliveryNavigationHost}
+        previewHost={deliveryPreviewStacked === null ? null : deliveryPreviewHost}
+        compactProfiles={compactDeliveryProfiles} useProfileRail={deliveryPreviewStacked === false} project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
         onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}

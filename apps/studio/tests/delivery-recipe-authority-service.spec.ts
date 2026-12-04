@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -51,8 +52,10 @@ async function revision(page: Page, value: number) {
 }
 async function open(page: Page, group: Group, profile: DeliverableProfile) {
   await button(page, group === "film" ? "Deliver" : "Audio").click();
-  if (group === "film") await page.locator(".delivery-profile-row").filter({ hasText: profile.name }).click();
-  else {
+  if (group === "film") {
+    await openDeliveryProfilePicker(page);
+    await page.locator(".delivery-profile-row").filter({ hasText: profile.name }).click();
+  } else {
     const panel = page.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
     const toggle = panel.getByRole("button", { name: "Edit original source mix", exact: true });
     if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
@@ -261,7 +264,7 @@ test("all three bus automation envelopes save together, reopen and continue on t
     await expect(reviewTargets).toBeVisible();
     await reviewTargets.press("Enter");
     await expect(targets).toBeFocused();
-    const profileRow = page.getByRole("list", { name: "Delivery profile index" }).getByRole("button", { name: /Portrait audio delivery/ });
+    const profileRow = page.locator(".delivery-profile-index button").filter({ hasText: "Portrait audio delivery" });
     await expect(profileRow).toHaveAttribute("aria-pressed", "true");
     await loudness.fill("-");
     await button(page, "Back to original mix").press("Enter");
@@ -289,7 +292,7 @@ test("all three bus automation envelopes save together, reopen and continue on t
     await expect(clock).toHaveText(originalTime);
     await page.screenshot({ path: info.outputPath("audio-targets-return-390.png") });
     await button(page, "Deliver").click();
-    await expect(page.getByRole("list", { name: "Delivery profile index" }).locator("button").filter({ hasText: base.profile.name }))
+    await expect(page.locator(".delivery-profile-index button").filter({ hasText: base.profile.name }))
       .toHaveAttribute("aria-pressed", "true");
     await open(page, "mix", profile);
 

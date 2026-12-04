@@ -846,7 +846,7 @@ test("legacy backup opens Portable project and delivery forms reflow without los
     await expect(stages.getByRole("link", { name: "Export", exact: true })).toHaveAttribute("aria-current", "location");
     await portableStage.press("Enter");
     await expect(backup).toBeFocused();
-    await expect(selectedProfile).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toContainText(profile.name);
     await expect(revision).toHaveText(original);
     await expect.poll(() => pane.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
   }

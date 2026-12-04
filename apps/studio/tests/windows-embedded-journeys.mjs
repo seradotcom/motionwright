@@ -248,8 +248,7 @@ async function checkNarrationComparison(page, check) {
   await targetsLink.press("Enter");
   const targets = page.getByRole("region", { name: "Delivery audio targets", exact: true });
   await check(targets).toBeFocused();
-  const profiles = page.getByRole("list", { name: "Delivery profile index", exact: true });
-  await check(profiles.locator('button[aria-pressed="true"]')).toHaveAttribute("data-profile-id", profileId);
+  await check(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", profileId);
   await targets.getByLabel("Integrated loudness target (LUFS)", { exact: true }).fill("-16");
   await button(targets, "Save audio targets").press("Enter");
   const targetsRevision = "r" + (Number(currentRevision.slice(1)) + 1);
@@ -413,8 +412,9 @@ try {
   await button(timeline, "Edit output frame rate").press("Enter");
   const frameRate = page.getByRole("combobox", { name: "Frame rate", exact: true });
   await check(frameRate).toBeFocused();
-  const profiles = page.getByRole("list", { name: "Delivery profile index", exact: true });
-  await check(profiles.locator('button[aria-pressed="true"]')).toHaveAttribute("data-profile-id", previewProfile);
+  await check(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", previewProfile);
+  const profilePicker = button(page, "Profiles");
+  if (await profilePicker.isVisible()) await profilePicker.press("Enter");
   const profileTools = page.getByRole("complementary", { name: "Output profiles", exact: true });
   const manageProfiles = button(profileTools, "Manage profiles");
   await manageProfiles.press("Enter");
@@ -423,6 +423,10 @@ try {
   await check(profileTools.getByRole("button", { name: /^Create variant of / })).toBeVisible();
   await createProfile.press("Escape");
   await check(manageProfiles).toBeFocused();
+  if (await profilePicker.isVisible()) {
+    await manageProfiles.press("Escape");
+    await check(profilePicker).toBeFocused();
+  }
   const profileName = page.getByRole("textbox", { name: "Profile name", exact: true });
   const savedProfileName = await profileName.inputValue();
   await profileName.fill(savedProfileName + " draft");

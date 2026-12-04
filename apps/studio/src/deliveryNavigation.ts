@@ -86,12 +86,19 @@ export function lastFramingTime(duration: number): number {
   return Math.max(0, Math.floor((duration - .001) * 1000) / 1000);
 }
 
+export function deliveryStickyInset(viewport: Element): number {
+  const navigation = viewport.querySelector(".delivery-section-nav");
+  if (!navigation) return 0;
+  const preview = viewport.querySelector(".delivery-preview-host");
+  const previewHeight = preview && getComputedStyle(preview).getPropertyValue("--delivery-preview-stacked").trim() === "1"
+    ? preview.getBoundingClientRect().height : 0;
+  return navigation.getBoundingClientRect().height + previewHeight + 8;
+}
+
 export function revealDeliverySection(target: HTMLElement, focusTarget: HTMLElement = target): boolean {
   const viewport = target.closest<HTMLElement>(".workspace-scroll");
   if (!viewport) return false;
-  const stickyNav = viewport.querySelector(".delivery-section-nav");
-  const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0,
-    stickyNav ? stickyNav.getBoundingClientRect().height + 8 : 0);
+  const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0, deliveryStickyInset(viewport));
   viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
     - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
   focusTarget.focus({ preventScroll: true });
