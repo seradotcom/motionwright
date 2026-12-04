@@ -1173,6 +1173,7 @@ export async function previewInstalledOtioMediaCut(
   }).catch(reason => rethrowOtioBridgeError(reason, project, "preview"));
   if (!response || response.input_profile !== (received === undefined
         ? "metadata-preserving-otio" : "kdenlive-otio-pair")
+      || typeof response.edited_otio_sha256 !== "string"
       || !/^[0-9a-f]{64}$/.test(response.edited_otio_sha256)
       || (received === undefined ? response.received_otio_sha256 !== null
         : typeof response.received_otio_sha256 !== "string"

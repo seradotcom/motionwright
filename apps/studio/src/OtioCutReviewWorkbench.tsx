@@ -13,8 +13,6 @@ import {
   type OtioEditPreview, type OtioOwnerCutReview,
 } from "./otioCutReview";
 
-/** A review station inside the existing Deliver work surface, not an NLE or
- * an external-file executor. A source-verified Python bridge precedes it. */
 function retainBridgeAttempt(current: OtioBridgeUnsettled[], original: OtioBridgeUnsettled) {
   const sameOperation = (item: OtioBridgeUnsettled) => item.project_id === original.project_id
     && item.generation === original.generation && item.operation === original.operation;
@@ -22,6 +20,13 @@ function retainBridgeAttempt(current: OtioBridgeUnsettled[], original: OtioBridg
   return [...current.filter(item => !sameOperation(item)), original];
 }
 
+interface InspectedCutFiles {
+  edited: { name: string; sha256: string };
+  initial?: { name: string; sha256: string };
+}
+
+/** A review station inside the existing Deliver work surface, not an NLE or
+ * an external-file executor. A source-verified Python bridge precedes it. */
 export default function OtioCutReviewWorkbench({
   project, commit, busy, desktopMode,
 }:{
@@ -32,7 +37,9 @@ export default function OtioCutReviewWorkbench({
   const latest=useRef(scope);latest.current=scope;
   const [raw,setRaw]=useState("");
   const [confirmedCut, setConfirmedCut] = useState<{ scope: string; revision: number } | null>(null);
-  const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview}|null>(null);
+  const [selected,setSelected]=useState<{
+    scope: string; preview: OtioEditPreview; inspectedFiles?: InspectedCutFiles;
+  }|null>(null);
   const [reviewer,setReviewer]=useState("");
   const [rationale,setRationale]=useState("");
   const [losses,setLosses]=useState(false);
@@ -222,12 +229,16 @@ export default function OtioCutReviewWorkbench({
         cutOrigin==="kdenlive"?receivedCut:undefined,()=>requireCurrentBridgeSelection(selectedScope,attempt));
       if(latest.current!==selectedScope||fileAttempt.current!==attempt)return;
       const preview=inspectOtioCutPreview(project,JSON.stringify(returned.preview));
+      const inspectedFiles: InspectedCutFiles = {
+        edited: {name: editedCut.trim(), sha256: returned.edited_otio_sha256},
+        ...(returned.received_otio_sha256 === null ? {} : {
+          initial: {name: receivedCut.trim(), sha256: returned.received_otio_sha256},
+        }),
+      };
       setRaw(JSON.stringify(preview));
-      setSelected({scope:selectedScope,preview});
+      setSelected({scope:selectedScope,preview,inspectedFiles});
       setStatus("The installed bridge verified "+returned.media_refs_verified+
-        " original media reference(s) against this saved source. Review the proposed cut and every property loss before your one explicit Save. No media or editor was imported."+
-        (returned.input_profile==="kdenlive-otio-pair"
-          ?" The initial and edited Kdenlive file hashes are retained in this review; editor execution and visual approval remain unverified.":""));
+        " original media reference(s) against this saved source. Review the proposed cut and property losses before saving.");
     }catch(reason){
       if(reason instanceof OtioBridgeUnsettledError){
         retainBridge(reason.original);
@@ -263,10 +274,12 @@ export default function OtioCutReviewWorkbench({
   const inspect=()=>{
     if(operationBusy)return;
     fileAttempt.current++;
+    const inspectedFiles=selected?.scope===scope && raw===JSON.stringify(selected.preview)
+      ? selected.inspectedFiles : undefined;
     setError(null);setStatus(null);setSelected(null);
     try {
       const preview=inspectOtioCutPreview(project,raw);
-      setSelected({scope,preview});
+      setSelected({scope,preview,inspectedFiles});
       setLosses(false);setAnchors(false);
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
@@ -582,6 +595,16 @@ export default function OtioCutReviewWorkbench({
           {selected.preview.missing_references_retained} missing reference(s). Media bytes are not imported here.
         </span>
       </div>
+      {selected.inspectedFiles&&<dl className="otio-cut-source-files" aria-label="Inspected OTIO source files">
+        <dt>Source project file SHA-256</dt>
+        <dd><code>{selected.preview.source_project_sha256}</code></dd>
+        {selected.inspectedFiles.initial&&<>
+          <dt>Initial Kdenlive export · {selected.inspectedFiles.initial.name} · SHA-256</dt>
+          <dd><code>{selected.inspectedFiles.initial.sha256}</code></dd>
+        </>}
+        <dt>Edited OTIO export · {selected.inspectedFiles.edited.name} · SHA-256</dt>
+        <dd><code>{selected.inspectedFiles.edited.sha256}</code></dd>
+      </dl>}
       <ol className="otio-cut-order" aria-label="Proposed final scene order">
         {selected.preview.proposed_scene_order.map((id,index)=><li key={id}>
           <span className="mono">{String(index+1).padStart(2,"0")}</span>
