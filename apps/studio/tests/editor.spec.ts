@@ -935,7 +935,7 @@ test("delivery variants keep lineage, replan alternate aspect ratios and require
 });
 
 test("audio workspace keeps measurement claims honest and versions mix intent", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
   await page.getByRole("button", { name: "Audio", exact: true }).click();
 
@@ -949,6 +949,8 @@ test("audio workspace keeps measurement claims honest and versions mix intent", 
 
   const before = await page.locator(".revision-chip").first().innerText();
   const sections = page.getByRole("navigation", { name: "Audio sections", exact: true });
+  await expect(sections.getByRole("button", { name: "Original mix", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(sections.getByText("Mix", { exact: true })).toBeVisible();
   for (const [name, title] of [["Sound effects", "Sound events"], ["Voice and transcript", "Voice and transcript"], ["Original mix", "Original mix"]]) {
     await sections.getByRole("button", { name, exact: true }).press("Enter");
     const heading = page.getByRole("heading", { name: title, exact: true });

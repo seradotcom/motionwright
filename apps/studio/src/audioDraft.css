@@ -29,7 +29,8 @@
   font-weight: 620;
 }
 .audio-section-nav button:hover { background: var(--tool-hover); }
-.audio-section-nav svg { color: var(--muted); }
+.audio-section-nav svg { color: var(--muted); flex: none; }
+.audio-section-short-label { display: none; }
 .audio-section { min-inline-size: 0; padding-block-end: 14px; }
 .audio-section + .audio-section {
   padding-inline: 12px;
@@ -45,8 +46,26 @@
 }
 .audio-section-heading:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 2px; }
 @container (max-width: 430px) {
-  .audio-section-nav { padding-inline: 6px; gap: 2px; }
-  .audio-section-nav button { padding-inline: 5px; font-size: 11px; }
+  .audio-section-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-block-size: 51px;
+    gap: 2px;
+    padding: 3px 6px;
+  }
+  .audio-section-nav button {
+    justify-content: center;
+    gap: 4px;
+    min-inline-size: 0;
+    min-block-size: 44px;
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .audio-section-nav button:focus-visible { outline-offset: -2px; }
+  .audio-section-label { display: none; }
+  .audio-section-short-label { display: inline; }
+}
+@container (max-width: 256px) {
   .audio-section-nav svg { display: none; }
 }
 

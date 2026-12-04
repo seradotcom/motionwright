@@ -55,9 +55,9 @@ type Commit = (change: Change) => Promise<void>;
 
 const WAVEFORM_PAGE_SIZE = 192;
 const audioSections = [
-  { id: "voice", label: "Voice and transcript", heading: "#audio-voice-heading", icon: Mic },
-  { id: "effects", label: "Sound effects", heading: '[data-craft-audio-target="sound-events"]', icon: Volume2 },
-  { id: "mix", label: "Original mix", heading: "#audio-mix-heading", icon: SlidersHorizontal },
+  { id: "voice", label: "Voice and transcript", shortLabel: "Voice", heading: "#audio-voice-heading", icon: Mic },
+  { id: "effects", label: "Sound effects", shortLabel: "Effects", heading: '[data-craft-audio-target="sound-events"]', icon: Volume2 },
+  { id: "mix", label: "Original mix", shortLabel: "Mix", heading: "#audio-mix-heading", icon: SlidersHorizontal },
 ] as const;
 
 const valueOf = (time: RationalTime) => Number(time.num) / Number(time.den);
@@ -774,12 +774,16 @@ function AudioWorkspaceEditor({
       </header>
       {craftContext && <CraftSourceBar context={craftContext} />}
       <nav className="audio-section-nav" aria-label="Audio sections">
-        {audioSections.map(({ id, label, heading, icon: Icon }) =>
-          <button type="button" key={id} aria-controls={"audio-" + id + "-section"} onClick={() => {
+        {audioSections.map(({ id, label, shortLabel, heading, icon: Icon }) =>
+          <button type="button" key={id} aria-label={label} aria-controls={"audio-" + id + "-section"} onClick={() => {
             const destination = workspace.current?.querySelector<HTMLElement>(heading);
             destination?.focus({ preventScroll: true });
             destination?.scrollIntoView({ block: "start", inline: "nearest" });
-          }}><Icon size={15} aria-hidden="true" />{label}</button>
+          }}>
+            <Icon size={15} aria-hidden="true" />
+            <span className="audio-section-label">{label}</span>
+            <span className="audio-section-short-label">{shortLabel}</span>
+          </button>
         )}
       </nav>
       <section className="audio-section" id="audio-voice-section" aria-labelledby="audio-voice-heading">
