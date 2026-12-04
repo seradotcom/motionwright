@@ -386,6 +386,36 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await scope.selectOption("object:" + target.id);
     await expect(fileReview).toBeEnabled();
 
+    await button(changeFiles, "Done").press("Enter");
+    const programFiles = page.getByRole("region", { name: "Program preview", exact: true })
+      .getByRole("button", { name: "Change files", exact: true });
+    const selectScene = async (id: string) => {
+      const row = page.locator('[data-project-scene-id="' + id + '"]');
+      await row.press("Enter");
+      await expect(row).toHaveAttribute("aria-pressed", "true");
+    };
+    const openPaste = async () => {
+      await programFiles.press("Enter");
+      await expect(changeFiles.getByRole("heading", { name: "Change files", exact: true })).toBeFocused();
+      if (!await pasted.isVisible()) await changeFiles.getByText("Paste change text", { exact: true }).press("Enter");
+    };
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const independent = initial.scenes.find(item => item.id !== scene.id)!;
+    await selectScene(independent.id);
+    await openPaste();
+    await expect(pasted).toHaveValue("");
+    await expect(fileReview).toHaveCount(0);
+    await pasted.fill("A separate unfinished change.");
+    await button(changeFiles, "Done").press("Enter");
+    await expect(programFiles).toBeFocused();
+    await selectScene(scene.id);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPaste();
+    await expect(pasted).toHaveValue(pastedDraft);
+    await expect(fileReview).toBeEnabled();
+    await expect(fileReview).toHaveAccessibleDescription(/reviewed-proposal\.json/);
+    expect((await service.project(initial.id)).revision).toBe(initial.revision);
+
     await pick("unreadable-proposal.json", Buffer.from([0xc3, 0x28]));
     const invalidFile = changeFiles.getByRole("alert").filter({ hasText: "Choose a readable UTF-8 proposal file." });
     await expect(invalidFile).toContainText("unreadable-proposal.json");

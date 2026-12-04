@@ -199,12 +199,16 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await expect(narrative.locator(".narrative-scene-context")).toContainText(scene.name);
     const objective = narrative.getByRole("textbox", { name: "Scene objective", exact: true });
     await objective.fill("A separate local draft.");
-    await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
+    const tools = page.getByRole("navigation", { name: "Workspace tools", exact: true });
+    const openAgent = () => button(tools, "Agent").press("Enter");
+    await openAgent();
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
     const composer = agent.getByLabel("Editing instruction", { exact: true });
     await composer.fill(instruction);
-    await button(narrative, "Open storyboard").press("Enter");
+    await button(tools, "Storyboard").press("Enter");
     await expect(storyboard).toBeVisible();
+    await expect(agent).toBeHidden();
+    await openAgent();
     await expect(composer).toHaveValue(instruction);
     await button(agent, "Prepare request").click();
 
@@ -252,6 +256,7 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     const newer = await service.project(base.id);
     await objective.fill("A separate local draft.");
     await button(narrative, "Open storyboard").press("Enter");
+    await openAgent();
     await button(agent, "Change files").click();
     await expect(comparison).toContainText("Previously reviewed at r" + base.revision);
     await expect(comparison).toContainText(proposedObjective);

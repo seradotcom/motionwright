@@ -478,7 +478,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(requestReview).toBeFocused();
   await expect(paste).toHaveValue(rawProposal);
   await expect(dock.locator(".assistant-edit-scope > summary")).toContainText("ProductHeroReveal / body");
-  await expect(dock.getByText("1.250 s", { exact: false })).toBeVisible();
+  await expect(files.getByText("1.250 s", { exact: true })).toBeVisible();
   await requestReview.press("Enter");
   await expect(review.getByLabel("Patch rationale")).toHaveValue("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Replace draft with Agent proposal", exact: true }).click();

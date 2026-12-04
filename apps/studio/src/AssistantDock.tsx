@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, Layers, Link2, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, MessageSquare, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
@@ -33,6 +33,8 @@ interface Props {
   initialComposer: AssistantComposer;
   conversations?: AgentConversations;
   onComposerChange: (next: AssistantComposer) => void;
+  changeFilesDraft: ChangeFilesDraft;
+  onChangeFilesDraft: (fields: Partial<ChangeFilesDraft>) => void;
   onClose: () => void;
   onOpenFiles: (launcher: HTMLButtonElement) => void;
   onCloseFiles: () => void;
@@ -48,6 +50,9 @@ interface Props {
 
 type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null; target: ExchangeTarget };
+type EditingScope = AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null };
+type ChangeFilesDraft = { scope?: EditingScope; rawProposal: string; proposalFile: ProposalFile | null };
+const emptyChangeFilesDraft: ChangeFilesDraft = { rawProposal: "", proposalFile: null };
 type ObjectiveReview = { proposal: AssistantObjectiveProposal; saved: string };
 const assistantPrepareCopy = {
   short: "Prepare",
@@ -71,23 +76,37 @@ function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HT
   }
 }
 
-type AgentDockProps = Omit<Props, "composerId" | "initialComposer" | "onComposerChange" | "conversations"> & {
+type AgentDockProps = Omit<Props, "composerId" | "initialComposer" | "onComposerChange" | "conversations"
+  | "changeFilesDraft" | "onChangeFilesDraft"> & {
   proposalScope: string | null;
   persistent: boolean;
 };
 
 export default function AgentDock({ proposalScope, persistent, ...props }: AgentDockProps) {
   const conversations = useAgentConversations(timelineSelectionScope(props.project), props.open, persistent);
+  const [changeFilesDrafts, setChangeFilesDrafts] = useState(() => new Map<string, ChangeFilesDraft>());
+  const changeFilesDraft = proposalScope ? changeFilesDrafts.get(proposalScope) ?? emptyChangeFilesDraft : emptyChangeFilesDraft;
+  const updateChangeFilesDraft = (fields: Partial<ChangeFilesDraft>) => {
+    if (!proposalScope) return;
+    setChangeFilesDrafts(previous => {
+      const next = new Map(previous);
+      const draft = { ...(previous.get(proposalScope) ?? emptyChangeFilesDraft), ...fields };
+      if (draft.scope || draft.rawProposal || draft.proposalFile) next.set(proposalScope, draft);
+      else next.delete(proposalScope);
+      return next;
+    });
+  };
   return <AssistantDock key={proposalScope} {...props} composerId={conversations.id} initialComposer={conversations.composer}
-    onComposerChange={conversations.update} conversations={persistent ? conversations : undefined} />;
+    onComposerChange={conversations.update} conversations={persistent ? conversations : undefined}
+    changeFilesDraft={changeFilesDraft} onChangeFilesDraft={updateChangeFilesDraft} />;
 }
 
 function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
-  mediaPickup, onMediaPicked,
+  mediaPickup, onMediaPicked, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
   onOpenConversation, resumeConversation, onConversationResumed }: Props) {
-  const [scope, setScope] = useState<AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null }>();
+  const { scope, rawProposal, proposalFile } = changeFilesDraft;
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
   const [objectiveReview, setObjectiveReview] = useState<ObjectiveReview | null>(null);
@@ -185,12 +204,10 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     onComposerChange(next);
     setComposer(next);
   };
-  const [rawProposal, setRawProposal] = useState("");
   const filesDialog = useRef<HTMLDialogElement>(null);
   const filesHeading = useRef<HTMLHeadingElement>(null);
   const returnToFileAction = useRef<HTMLButtonElement | null>(null);
   const planningReviewLauncher = useRef<HTMLButtonElement | null>(null);
-  const [proposalFile, setProposalFile] = useState<ProposalFile | null>(null);
   const [readingFile, setReadingFile] = useState<string | null>(null);
   const [error, setError] = useState<{ field: "instruction" | "proposal"; message: string } | null>(null);
   const [proposalFileError, setProposalFileError] = useState<string | null>(null);
@@ -297,11 +314,14 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     }
   }, [filesVisible, proposalFile]);
   const changeScope = (value: string) => {
-    setScope(value === "selection" || value === "objective" || value === "new-scene" || value === "scene-order" ? value : { nodeId: value === "scene" ? null : value.slice(7) });
+    onChangeFilesDraft({ scope: value === "selection" || value === "objective" || value === "new-scene" || value === "scene-order"
+      ? value : { nodeId: value === "scene" ? null : value.slice(7) } });
     setError(null);
   };
   const scopeLabel = planningTarget === "new-scene" ? "New blank scene" : planningTarget === "scene-order" ? "Scene order" : objectiveEditing ? "Scene objective"
     : nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
+  const editableSceneScope = Boolean(scene && (scene.nodes.length > 0 || onUseObjective || onUsePlanning));
+  const scopeSource = planningTarget ? project.title : scene?.name;
   const resolvedReferences = references.map(reference => {
     const resolved = resolveAssistantReference(project, reference);
     return { reference, available: Boolean(resolved), label: reference.frameAnnotation
@@ -426,7 +446,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     if (!filesVisible || !scopeAvailable) return;
     const read = Symbol();
     fileRead.current = read;
-    setProposalFile(null);
+    onChangeFilesDraft({ proposalFile: null });
     setReadingFile(file.name);
     setProposalFileError(null);
     setObjectiveReview(null);
@@ -446,7 +466,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       else if (scene) readAssistantProposal(raw, project, scene, nodeId);
       else return;
       focusAcceptedFile.current = document.activeElement === proposalFileButton.current;
-      setProposalFile({ name: file.name, raw, revision: project.revision, nodeId, target: exchangeTarget });
+      onChangeFilesDraft({ proposalFile: { name: file.name, raw, revision: project.revision, nodeId, target: exchangeTarget } });
     } catch (reason) {
       if (fileRead.current === read) {
         const detail = reason instanceof Error ? reason.message : "Check the file and try again.";
@@ -540,7 +560,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       historyButton.current?.focus();
     }}>
     <header className="inspector-heading">
-      {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
+      {placementControl ?? <h2 className="assistant-heading-title" aria-label="Agent">
+        <AssistantAI size={16} aria-hidden="true" /><span className="assistant-title-copy">
+          <span>Agent</span><bdi>{project.title}</bdi>
+        </span>
+      </h2>}
       <div className="assistant-header-actions">
         {conversations && <button type="button" className="icon-button" aria-label="New conversation"
           data-studio-tooltip="New conversation" disabled={conversations.loading} onClick={() => {
@@ -587,10 +611,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} onOpenConversation={onOpenConversation} />}
     </nav>}
     <div className="assistant-fields">
-      {hasEditingContext && !conversationPlanVisible && <div className="assistant-source">
-        <strong>{planningTarget ? project.title : scene?.name}</strong>
-        <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
-      </div>}
       <div className="sr-only" role="status">{preparedNotice}</div>
       {resumeMissing && <p className="assistant-conversation-notice" role="status">The selected conversation is no longer available.</p>}
       {conversations?.loadFailed && <p className="assistant-conversation-notice" role="status">Saved conversations could not be opened.</p>}
@@ -671,9 +691,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       </ul>}
       {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
       {hasEditingContext && !conversationPlanVisible && <>
-        {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
-          {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
-        </p>}
         <form className="assistant-composer-frame" data-reference-drop={referenceDrop || undefined}
           onDragOver={event => {
             if (!event.dataTransfer.types.includes(assistantReferenceTransferType)) return;
@@ -689,7 +706,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             addReference(readAssistantReferenceDrag(event.dataTransfer, project));
           }} onSubmit={event => { event.preventDefault(); prepare(); }}>
           {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
-          {scene && (scene.nodes.length > 0 || onUsePlanning) && <details className="assistant-edit-scope" onKeyDown={event => {
+          {editableSceneScope && <details className="assistant-edit-scope" onKeyDown={event => {
             if (event.key !== "Escape" || !event.currentTarget.open || event.nativeEvent.isComposing) return;
             event.preventDefault();
             event.stopPropagation();
@@ -699,10 +716,18 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <summary data-studio-tooltip={scopeLabel}>
               <span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={15} aria-hidden="true" />
             </summary>
-            <div className="assistant-edit-scope-options">{scopePicker}</div>
+            <div className="assistant-edit-scope-options">
+              <p className="assistant-scope-source">
+                <bdi>{scopeSource}</bdi>
+                {!planningTarget && <span>{sceneTime.toFixed(3)} s</span>}
+                <span>r{project.revision}</span>
+              </p>
+              {scopePicker}
+            </div>
           </details>}
-          {scene && scene.nodes.length > 0 && !scopeAvailable && <p className="production-help assistant-request-help" role="status">
-            Choose an available editing scope to prepare a request.
+          {!editableSceneScope && planningTarget && <strong className="assistant-static-scope">{scopeLabel}</strong>}
+          {scene && !scopeAvailable && <p className="production-help assistant-request-help" role="status">
+            {editableSceneScope ? "Choose an available editing scope to prepare a request." : "Add an object in Canvas to prepare a request."}
           </p>}
           {resolvedReferences.length > 0 && <ul ref={referenceList} className="assistant-project-references" aria-label="Project references">
             {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.frameAnnotation?.id ?? reference.sceneId + ":" + reference.nodeId}>
@@ -720,7 +745,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               onClick={() => updateComposer({ brand: undefined })}><X size={14} aria-hidden="true" /></button>
           </div>}
           <div className="production-field">
-            <label htmlFor={instructionId}>Editing instruction</label>
+            <label className="sr-only" htmlFor={instructionId}>Editing instruction</label>
             <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
               disabled={conversations?.loading}
               onFocus={event => revealCompactInstruction(event.currentTarget, instructionActions.current)} onChange={event => {
@@ -735,7 +760,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             aria-describedby={error?.field === "instruction" ? instructionHelpId + " " + errorId : instructionHelpId}
             placeholder="Describe a change to the cut" />
           </div>
-          <p id={instructionHelpId} className="assistant-prepare-help">{assistantPrepareCopy.guidance}</p>
+          <p id={instructionHelpId} className="sr-only">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions" ref={instructionActions}>
             {scene && <button type="button" className="button compact" ref={addReferenceButton}
@@ -758,11 +783,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </form>
         <div className="production-button-row assistant-context-actions">
           {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <button type="button" className="button compact" aria-haspopup="dialog"
-            onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}
+            onClick={event => onOpenFiles(event.currentTarget)}><FileDiff size={15} aria-hidden="true" /> Change files</button>}
           {scene && exchangeTarget === "objects" && <button type="button" className="button compact" disabled={busy || reviewing}
-            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>}
+            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}><Layers size={15} aria-hidden="true" /> Open scoped changes</button>}
           {scene && <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
-            onClick={() => onOpenReview(nodeId)}>Review comments</button>}
+            onClick={() => onOpenReview(nodeId)}><MessageSquare size={15} aria-hidden="true" /> Review comments</button>}
         </div>
       </>}
       <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
@@ -778,8 +803,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       </header>
       <div className="assistant-change-file-body">
         {scene || planningTarget ? <div className="assistant-change-scope">
-          <strong>{planningTarget ? project.title : scene?.name}</strong>
-          <div><span>{scopeLabel}</span><span>r{project.revision}</span></div>
+          <strong>{scopeSource}</strong>
+          <div>
+            <span>{scopeLabel}</span>
+            {!planningTarget && <span>{sceneTime.toFixed(3)} s</span>}
+            <span>r{project.revision}</span>
+          </div>
         </div>
           : <p className="production-help">Select a scene to review its changes.</p>}
         {!reviewingPlanning && scene && (scene.nodes.length > 0 || onUsePlanning) ? <details className="assistant-paste-exchange">
@@ -856,7 +885,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 <label htmlFor={pastedContentsId}>Change file contents</label>
                 <textarea id={pastedContentsId} ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal}
                   onChange={event => {
-                    setRawProposal(event.target.value);
+                    onChangeFilesDraft({ rawProposal: event.target.value });
                     setObjectiveReview(null);
                     setObjectiveError(null);
                     setReviewedPlan(null);
@@ -972,8 +1001,9 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
   return width;
 }
 
-export function AssistantPlacementControl({ current, shell, panelRef, onChange }: {
+export function AssistantPlacementControl({ current, projectTitle, shell, panelRef, onChange }: {
   current: AssistantPosition;
+  projectTitle?: string;
   shell: HTMLElement | null;
   panelRef: RefObject<HTMLElement | null>;
   onChange: (position: AssistantPosition) => void;
@@ -1059,7 +1089,9 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
       onClick={event => {
         if (event.detail && suppressClick.current) { suppressClick.current = false; return; }
         setOpen(value => !value);
-      }}><AssistantAI size={16} aria-hidden="true" /> <span>Agent</span> <ChevronDown size={14} aria-hidden="true" /></button></h2>
+      }}><AssistantAI size={16} aria-hidden="true" /><span className="assistant-title-copy">
+        <span>Agent</span>{projectTitle && <bdi>{projectTitle}</bdi>}
+      </span><ChevronDown size={14} aria-hidden="true" /></button></h2>
     {open && <div id={menu} role="group" aria-label="Agent position" className="assistant-placement-choices">
       {positions.map(({ value, label, icon: Icon }) => <button type="button" key={value}
         aria-pressed={current.placement === value} onClick={() => {
