@@ -636,6 +636,59 @@ async fn impossible_ctc_target_rejects_before_staging_dispatch_or_receipt() {
     );
 }
 
+#[tokio::test]
+async fn voice_input_is_not_staged_if_the_project_advances_before_dispatch_admission() {
+    let mut f = backend_fixture();
+    let project_id = f.project.id;
+    let expected = f.prepared.expected.clone();
+    let peer_stamp = expected.clone();
+    let database = f.temp.path().join("motionwright.sqlite3");
+    let input_root = f.admission.native_input.mount_path.clone();
+    let request_id = Uuid::new_v4();
+    let intent = VoiceAlignmentIntent {
+        request_id,
+        ..f.prepared.intent
+    };
+    f.coordinator.before_dispatch_admission = Some(std::sync::Arc::new(move || {
+        let peer = StudioService::open(&database).unwrap();
+        peer.apply(
+            project_id,
+            &peer_stamp,
+            "peer-edit-before-voice-dispatch",
+            &Change::RenameProject {
+                title: "Peer committed before voice dispatch".into(),
+            },
+        )
+        .unwrap();
+    }));
+
+    let result = f
+        .coordinator
+        .prepare_voice_alignment_with_admission(
+            project_id,
+            &expected,
+            intent,
+            f.admission,
+            &AtomicBool::new(false),
+        )
+        .await;
+    assert!(result.is_err());
+    assert_eq!(
+        f.coordinator.service.project(project_id).unwrap().revision,
+        f.project.revision + 1,
+    );
+    assert!(!input_root.join(format!("{request_id}.wav")).exists());
+    assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
+    assert!(!f.counter.exists());
+    assert!(
+        f.coordinator
+            .service
+            .latest_production_receipt(project_id, &request_id.to_string())
+            .unwrap()
+            .is_none()
+    );
+}
+
 #[test]
 fn invalid_runtime_job_identifiers_never_qualify() {
     for job_id in [
