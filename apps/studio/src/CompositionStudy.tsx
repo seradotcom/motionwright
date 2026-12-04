@@ -8,6 +8,31 @@ import { canvasBlendStyle } from "./canvasBlend";
 import { resolveCanvasRelations, type FollowClock } from "./canvasFollow";
 function safePaint(value: string | null, fallback: string): string { return value && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value) ? value : fallback; }
 
+function editorialWorldParentLinks(nodes: CanvasNode[]): Set<string> {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const links = new Set<string>();
+  if (byId.size !== nodes.length) return links;
+
+  // A link between drawable objects organizes the editor. Its saved project
+  // geometry paints in scene order. Only skip that link in the study's group
+  // check when the complete chain stays in drawable project coordinates.
+  const isWorldDrawable = (node: CanvasNode) => node.coordinate_space === "project_pixels" &&
+    ["circle", "rectangle", "shape", "text"].includes(node.kind);
+  for (const node of nodes) {
+    if (node.parent_id === null || !isWorldDrawable(node)) continue;
+    const seen = new Set([node.id]);
+    let parentId: string | null = node.parent_id;
+    while (parentId !== null) {
+      const parent = byId.get(parentId);
+      if (!parent || !isWorldDrawable(parent) || seen.has(parent.id)) break;
+      seen.add(parent.id);
+      parentId = parent.parent_id;
+    }
+    if (parentId === null) links.add(node.id);
+  }
+  return links;
+}
+
 /** A DOM/SVG editorial study. Raster/native evidence is shown by the existing native frame stage. */
 export default function CompositionStudy({ nodes, width=1920, height=1080, time, background, label, ink=null, textOverrides, imageSources, camera, relationClock, titleSpecimen, viewBox, thumbnail = false }: {
   nodes: CanvasNode[]; width?:number; height?:number; time:number; background:string; label:string; ink?:string|null;
@@ -20,7 +45,11 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
   const prefix = "study-clip-" + useId().replace(/[^a-zA-Z0-9_-]/g, "_");
   const clipGroups = nodes.filter(node => node.kind === "clip_group" && isStaticNativeGroup(node));
   const clipIds = new Map(clipGroups.map((group, index) => [group.id, prefix + "-" + index]));
-  const hierarchyIssue = nativeGroupOrderIssue({nodes});
+  const nativeHierarchyIssue = nativeGroupOrderIssue({ nodes });
+  const worldParentLinks = nativeHierarchyIssue ? editorialWorldParentLinks(nodes) : new Set<string>();
+  const hierarchyIssue = worldParentLinks.size
+    ? nativeGroupOrderIssue({ nodes: nodes.map(node => worldParentLinks.has(node.id) ? { ...node, parent_id: null } : node) })
+    : nativeHierarchyIssue;
   const alignment = resolveCanvasRelations(nodes, undefined, false, relationClock);
   if (hierarchyIssue) return !thumbnail ? <p className="production-error" role="alert" aria-label={label + " hierarchy unavailable"}>
     The saved hierarchy cannot be displayed: {hierarchyIssue} No flattened fallback was drawn.</p> : null;
@@ -34,7 +63,9 @@ export default function CompositionStudy({ nodes, width=1920, height=1080, time,
     role={thumbnail ? undefined : "img"} aria-label={thumbnail ? undefined : label} style={{isolation:"isolate"}}
     data-camera-center-x={camera?.center_x} data-camera-center-y={camera?.center_y}
     data-camera-zoom={camera?.zoom} data-camera-rotation={camera?.rotation_deg}>
-    {nodes.some(node => node.parent_id !== null) && <desc>Static Group descendants retain saved world coordinates and every ancestor's rectangular Clip plane. Native Film defines authoritative transforms and relations.</desc>}
+    {worldParentLinks.size > 0 && <desc>Links between drawable objects preserve their saved project coordinates and layer order. Native Film requires Group or Clip ancestors.</desc>}
+    {nodes.some(node => node.parent_id !== null && !worldParentLinks.has(node.id)) &&
+      <desc>Static Group descendants retain saved world coordinates and every ancestor's rectangular Clip plane. Native Film defines authoritative transforms and relations.</desc>}
     {alignment.participants.size > 0 && <desc>{alignment.issue ? "Authored relation unresolved: " + alignment.issue : "Authored static alignment or Follow resolved for this editorial study, not native glyph or pixel evidence."}</desc>}
     <defs>{clipGroups.map(group => {
       const ancestors = staticNativeGroupAncestors(group, {nodes});
