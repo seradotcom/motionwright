@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef } from "react";
-import type { AssistantBrandReference, AssistantReference } from "./assistantExchange";
+import type { AssistantBrandReference, AssistantPlanningProposal, AssistantReference } from "./assistantExchange";
 
 type ComposerReference = AssistantReference & { label: string };
 type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
@@ -7,6 +7,7 @@ type PreparedRequest = { text: string; raw: string; scene: string; scope: string
 export type AssistantComposer = {
   intention: string; requests: PreparedRequest[]; references: ComposerReference[];
   historyOpen?: boolean; brand?: AssistantBrandReference;
+  planningProposals?: Array<{ id: string; proposal: AssistantPlanningProposal }>;
 };
 
 const emptyComposer: AssistantComposer = { intention: "", requests: [], references: [] };
@@ -117,7 +118,7 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
         owner.failures.delete(id);
         if (latest.savedAt === next.savedAt && latest.composer.intention === next.composer.intention
           && latest.composer.requests === next.composer.requests && latest.composer.references === next.composer.references
-          && latest.composer.brand === next.composer.brand) break;
+          && latest.composer.brand === next.composer.brand && latest.composer.planningProposals === next.composer.planningProposals) break;
         next = owner.conversations.get(id);
       }
     } catch {
@@ -134,7 +135,8 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     const before = session.conversations.get(active.id);
     if (!before) return;
     const changed = before.composer.intention !== composer.intention || before.composer.requests !== composer.requests
-      || before.composer.references !== composer.references || before.composer.brand !== composer.brand;
+      || before.composer.references !== composer.references || before.composer.brand !== composer.brand
+      || before.composer.planningProposals !== composer.planningProposals;
     if (changed) session.lastActivity = Math.max(Date.now(), session.lastActivity + 1);
     session.conversations.set(active.id, { ...before, composer, savedAt: changed ? session.lastActivity : before.savedAt });
     if (changed) void persist(session, active.id);
