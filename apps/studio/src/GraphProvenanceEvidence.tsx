@@ -16,7 +16,19 @@ export default function GraphProvenanceEvidence({ graph }: { graph: CanonicalPro
         {provenanceExplanation(reason, graph.inputs.find(input => input.asset === reason.asset))}
       </li>)}
     </ul>}
-    {graph.view.unknown_frontier && <p>Some dependency evidence is unavailable within this scope.</p>}
+    {!!graph.dependency_causes?.paths.length && <section aria-label="Dependency causes">
+      {graph.dependency_causes.paths.map((path, index) => <div key={index}>
+        <ol aria-label={"Dependency path " + (index + 1)}>
+          {path.inputs.map(input => <li key={input.asset}>
+            <strong>{input.label}</strong> · Used {input.used_revision}
+            {input.observed_revision && <> · Observed {input.observed_revision}</>}
+          </li>)}
+        </ol>
+        <p>{provenanceExplanation(path.reason, path.inputs.find(input => input.asset === path.reason.asset))}</p>
+      </div>)}
+    </section>}
+    {(graph.view.unknown_frontier || graph.dependency_causes?.incomplete)
+      && <p>Some dependency evidence is unavailable within this scope.</p>}
     {graph.view.truncated && <p>The result reached the derivative limit.</p>}
   </>;
 }
