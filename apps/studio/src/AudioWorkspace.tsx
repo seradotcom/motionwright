@@ -470,7 +470,7 @@ type AudioWorkspaceProps = {
   narrationBaseline: NarrationReviewBaseline | null;
   onNarrationBaseline: (baseline: NarrationReviewBaseline) => void;
   onTimelineRequestHandled?: (nonce: number) => void;
-  audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number) => void };
+  audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void; project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; onSeek: (seconds: number, at?: RationalTime) => void };
 
 function AudioRetainedDrafts({ project, visibleTakeId, draftTakeId }: {
   project: Project; visibleTakeId: string | null; draftTakeId: string | null | undefined;

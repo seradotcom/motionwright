@@ -5,7 +5,7 @@ import SemanticSfxEditor from "./SemanticSfxEditor";
 
 // Existing Audio workspace entry point; Project receipts come from the shared mutation gate.
 export default function SemanticSfxWorkbench({ project, commit, onSeek, timingRate, timingMode, craftPreset, focusCueId, onCueFocused }: {
-  project: Project; commit: (change: Change) => Promise<Project>; onSeek: (seconds: number) => void;
+  project: Project; commit: (change: Change) => Promise<Project>; onSeek: (seconds: number, at: RationalTime) => void;
   timingRate: RationalTime;
   timingMode: TimecodeMode;
   craftPreset?: CraftSoundPreset;
