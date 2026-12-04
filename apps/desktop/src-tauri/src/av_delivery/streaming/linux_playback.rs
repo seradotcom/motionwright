@@ -615,11 +615,14 @@ mod tests {
     use std::{fs, thread};
 
     #[test]
-    #[ignore = "requires an X11 display and a large synthetic H.264/AAC fixture"]
+    #[ignore = "requires X11 and large synthetic H.264/AAC and PCM WAV fixtures"]
     fn large_original_uses_retained_ranges_in_the_gtk_player() {
         gtk::init().unwrap();
         let path = std::env::var_os("MOTIONWRIGHT_GTK_TEST_MP4").expect("synthetic test MP4");
+        let wav = std::env::var_os("MOTIONWRIGHT_GTK_TEST_WAV").expect("synthetic test WAV");
         let bytes = fs::read(&path).unwrap();
+        let wav_size = fs::metadata(&wav).unwrap().len();
+        assert!(wav_size > MAX_BROWSER_REVIEW_BYTES && wav_size <= 24 * 1024 * 1024);
         assert!(bytes.len() as u64 > MAX_BROWSER_REVIEW_BYTES);
         assert!(bytes.len() <= 24 * 1024 * 1024);
         let root = tempfile::tempdir().unwrap();
@@ -692,16 +695,14 @@ mod tests {
             std::path::Path::new(&path),
             "video/mp4",
         );
-        if let Some(wav) = std::env::var_os("MOTIONWRIGHT_GTK_TEST_WAV") {
-            let latest = service.project(original.project_id).unwrap();
-            assert_asset_playback(
-                &service,
-                &streams,
-                latest,
-                std::path::Path::new(&wav),
-                "audio/wav",
-            );
-        }
+        let latest = service.project(original.project_id).unwrap();
+        assert_asset_playback(
+            &service,
+            &streams,
+            latest,
+            std::path::Path::new(&wav),
+            "audio/wav",
+        );
     }
 
     fn assert_asset_playback(
