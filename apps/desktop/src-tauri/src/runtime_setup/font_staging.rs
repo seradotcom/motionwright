@@ -284,7 +284,7 @@ impl RuntimeConnectionRegistry {
         };
         selected.schema_version = REGISTRY_WITH_FONT_STAGING_SCHEMA;
         selected.font_staging = Some(declaration.clone());
-        self.write_saved_reference(selected)?;
+        self.write_saved_reference(selected, || Ok(()))?;
         live.insert(project_id, LiveFontStaging { declaration, root });
         Ok(())
     }
