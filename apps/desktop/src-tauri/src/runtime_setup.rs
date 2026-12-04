@@ -6,6 +6,7 @@ mod font_staging;
 
 pub(crate) use font_staging::ResolvedFontStaging;
 
+use motionwright_native::production::ProductionConnection;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::{
@@ -204,6 +205,24 @@ impl RuntimeConnectionRegistry {
             // fallback. It never creates a local font staging declaration.
             None => std::env::var_os("MOTIONWRIGHT_SEMWRIGHT_CONNECTION").map(PathBuf::from),
         })
+    }
+
+    pub(crate) fn matches_connection(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        path: &Path,
+        identity: &str,
+    ) -> bool {
+        let selected = || {
+            self.resolve(project_id, generation)
+                .is_ok_and(|current| current.as_deref() == Some(path))
+        };
+        selected()
+            && ProductionConnection::load(path)
+                .and_then(|connection| connection.identity())
+                .is_ok_and(|current| current == identity)
+            && selected()
     }
 
     fn read_saved_reference(
@@ -418,6 +437,47 @@ impl RuntimeConnectionRegistry {
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    #[test]
+    fn runtime_probe_observation_expires_when_selected_path_or_content_changes() {
+        let fixture = font_staging::tests::Fixture::new();
+        let identity = fixture.connection.identity().unwrap();
+        let still_current = || {
+            fixture.registry.matches_connection(
+                fixture.project,
+                fixture.generation,
+                &fixture.connection_file,
+                &identity,
+            )
+        };
+        assert!(still_current());
+
+        let mut changed = fixture.connection.clone();
+        changed.output_root = fixture.media.clone();
+        fs::write(
+            &fixture.connection_file,
+            serde_json::to_vec(&changed).unwrap(),
+        )
+        .unwrap();
+        assert!(!still_current());
+
+        fs::write(
+            &fixture.connection_file,
+            serde_json::to_vec(&fixture.connection).unwrap(),
+        )
+        .unwrap();
+        assert!(still_current());
+
+        let replacement = fixture.connection_file.with_file_name("replacement.json");
+        fs::copy(&fixture.connection_file, &replacement).unwrap();
+        fixture
+            .registry
+            .remember_verified(fixture.project, fixture.generation, &replacement)
+            .unwrap();
+        assert!(!still_current());
+        assert!(fixture.registry.clear_saved(fixture.project).unwrap());
+        assert!(!still_current());
+    }
 
     #[test]
     fn saved_reference_is_project_and_generation_scoped_and_survives_reopen() {

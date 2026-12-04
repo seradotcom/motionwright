@@ -336,25 +336,25 @@ impl RuntimeConnectionRegistry {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::fs;
     use tempfile::TempDir;
 
-    struct Fixture {
+    pub(in crate::runtime_setup) struct Fixture {
         // Retain the directory on every target; Windows tests also inspect it.
         _temp: TempDir,
-        registry: RuntimeConnectionRegistry,
-        project: Uuid,
-        generation: Uuid,
-        connection_file: PathBuf,
-        connection: ProductionConnection,
-        media: PathBuf,
+        pub(in crate::runtime_setup) registry: RuntimeConnectionRegistry,
+        pub(in crate::runtime_setup) project: Uuid,
+        pub(in crate::runtime_setup) generation: Uuid,
+        pub(in crate::runtime_setup) connection_file: PathBuf,
+        pub(in crate::runtime_setup) connection: ProductionConnection,
+        pub(in crate::runtime_setup) media: PathBuf,
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(in crate::runtime_setup) fn new() -> Self {
             let temp = TempDir::new().unwrap();
             // Keep the native drive spelling on Windows. The canonical backend
             // rejects verbatim/UNC roots rather than quietly changing policy.
