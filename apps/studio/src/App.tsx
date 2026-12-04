@@ -2502,7 +2502,7 @@ export default function App() {
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera} />;
       case "Alternatives":
-        return <RichAlternativesView project={project} scene={selectedScene} commit={commit} />;
+        return <RichAlternativesView project={project} scene={selectedScene} commit={commit} offer={commitCamera} />;
       case "Changes":
         return <ChangesWorkspace key={[project.id, project.generation, project.active_branch].join(":")}
           project={project} commit={commit} commitBranch={commitCamera} busy={busy} />;

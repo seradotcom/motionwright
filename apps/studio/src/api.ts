@@ -2015,7 +2015,7 @@ export async function previewBranchCombination(project: Project, input: BranchCo
   return invoke<unknown>("preview_branch_combination", { request });
 }
 
-function preflightSceneReorderDissolves(project: Project, change: Extract<Change, { type: "move_scene" }>): void {
+export function preflightSceneReorderDissolves(project: Project, change: Extract<Change, { type: "move_scene" }>): void {
   if (!project.production_design?.delivery_recipes) return;
   const affected = project.deliverables.flatMap(profile => {
     // A fixed output cut keeps its listed order and scene durations.
