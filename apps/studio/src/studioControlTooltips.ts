@@ -13,6 +13,7 @@ function controlAt(target: EventTarget | null) {
 }
 
 function labelFor(element: HTMLElement) {
+  if (element.hasAttribute("data-suppress-studio-tooltip")) return "";
   return element.dataset.studioTooltip?.trim()
     || (!element.textContent?.trim() ? element.getAttribute("aria-label") ?? "" : "");
 }

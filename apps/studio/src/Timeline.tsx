@@ -189,39 +189,69 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
   </div>;
 }
 
-function TimelineResizeHandle({ controls, height, min, max, onResize }: {
-  controls: string; height: number; min: number; max: number; onResize: (height?: number) => void;
+function TimelineResizeHandle({ controls, height, min, max, onPreview, onResize }: {
+  controls: string;
+  height: number;
+  min: number;
+  max: number;
+  onPreview: (height?: number) => void;
+  onResize: (height?: number) => void;
 }) {
   const drag = useRef<{ pointerId: number; y: number; height: number } | null>(null);
-  const [previewHeight, setPreviewHeight] = useState<number>();
   const bound = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
-  const current = bound(previewHeight ?? height);
+  const current = bound(height);
+
+  const cancel = (target: HTMLDivElement) => {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    delete target.dataset.resizing;
+    onPreview();
+    if (target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId);
+  };
+  useLayoutEffect(() => () => onPreview(), [onPreview]);
+
   return <div role="separator" tabIndex={0} aria-label="Resize timeline" aria-controls={controls}
     aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max}
     aria-valuenow={current} aria-valuetext={current + " pixels"}
+    aria-description="Drag or use Up and Down to resize. Double-click to reset."
     className="timeline-resize-handle"
-    data-studio-tooltip="Drag or use Up and Down to resize. Double-click to reset."
     onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0 || min === max) return;
+      if (!event.isPrimary || event.button !== 0 || min === max || drag.current) return;
       event.preventDefault();
-      event.currentTarget.focus();
-      event.currentTarget.setPointerCapture(event.pointerId);
+      const target = event.currentTarget;
+      target.focus({ preventScroll: true });
+      target.setPointerCapture(event.pointerId);
+      target.dataset.resizing = "";
       drag.current = { pointerId: event.pointerId, y: event.clientY, height: current };
     }}
     onPointerMove={event => {
       const active = drag.current;
+      if (active?.pointerId === event.pointerId) onPreview(bound(active.height + active.y - event.clientY));
+    }}
+    onPointerUp={event => {
+      const active = drag.current;
       if (active?.pointerId !== event.pointerId) return;
       const next = bound(active.height + active.y - event.clientY);
-      setPreviewHeight(next);
-      onResize(next);
+      cancel(event.currentTarget);
+      if (next !== active.height) onResize(next);
+    }}
+    onPointerCancel={event => {
+      if (drag.current?.pointerId === event.pointerId) cancel(event.currentTarget);
     }}
     onLostPointerCapture={event => {
-      if (drag.current?.pointerId !== event.pointerId) return;
-      drag.current = null;
-      setPreviewHeight(undefined);
+      if (drag.current?.pointerId === event.pointerId) cancel(event.currentTarget);
     }}
+    onBlur={event => cancel(event.currentTarget)}
     onDoubleClick={() => onResize()}
     onKeyDown={event => {
+      if (event.key === "Escape" && drag.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        cancel(event.currentTarget);
+        return;
+      }
+      if (drag.current) return;
       const step = event.shiftKey ? 48 : 16;
       const destinations: Record<string, number> = {
         ArrowUp: current + step, ArrowDown: current - step, Home: min, End: max,
@@ -264,7 +294,16 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
 
 export type TimelineReviewNavigation = { at: RationalTime } | { time: number };
 
+export type TimelineCornerControls = {
+  height: number;
+  min: number;
+  max: number;
+  preview: (next?: number) => void;
+  save: (next?: number) => void;
+};
+
 export default function Timeline({
+  cornerControls,
   hidden = false,
   foldable = false,
   focusFilmTiming = false,
@@ -298,6 +337,7 @@ export default function Timeline({
   reviewSeek,
   onReviewSeekApplied,
 }: {
+  cornerControls?: React.RefObject<TimelineCornerControls | null>;
   hidden?: boolean;
   foldable?: boolean;
   focusFilmTiming?: boolean;
@@ -452,6 +492,7 @@ export default function Timeline({
   const focusedSavedClip = useRef<HTMLButtonElement | null>(null);
   const [returnNotice, setReturnNotice] = useState("");
   const [panelHeight, setPanelHeight] = useState(280);
+  const [previewHeight, setPreviewHeight] = useState<number>();
   const [usefulPanelHeight, setUsefulPanelHeight] = useState(MIN_TIMELINE_HEIGHT);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [availableHeight, setAvailableHeight] = useState(MAX_TIMELINE_HEIGHT);
@@ -515,8 +556,17 @@ export default function Timeline({
   const narrowEditToolbar = viewportWidth <= 374;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
   const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
-  const requestedHeight = view.height === undefined ? undefined
-    : Math.max(minPanelHeight, Math.min(maxPanelHeight, view.height));
+  const boundHeight = (next: number) => Math.max(minPanelHeight, Math.min(maxPanelHeight, Math.round(next)));
+  const measuredHeight = previewHeight ?? view.height;
+  const requestedHeight = measuredHeight === undefined ? undefined : boundHeight(measuredHeight);
+  const saveTimelineHeight = (height?: number) => setView(current => ({ ...current, height: height === undefined ? undefined : boundHeight(height) }));
+  useLayoutEffect(() => {
+    if (!cornerControls || hidden || folded) return;
+    cornerControls.current = {
+      height: panelHeight, min: minPanelHeight, max: maxPanelHeight, preview: setPreviewHeight, save: saveTimelineHeight,
+    };
+    return () => { cornerControls.current = null; };
+  });
   const [viewWarning, setViewWarning] = useState(initialView.warning);
   const area = useRef<HTMLDivElement>(null);
   const [pixels, setPixels] = useState(1000);
@@ -957,7 +1007,7 @@ export default function Timeline({
       style={folded ? undefined : { minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
       <span className="sr-only timeline-scrub-status" role="status">{scrubbing ? timelineCopyEn.previewing : ""}</span>
       {!folded && <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
-        onResize={height => setView(current => ({ ...current, height }))} />}
+        onPreview={setPreviewHeight} onResize={saveTimelineHeight} />}
       <div className="timeline-header">
         <h2 className="timeline-title" ref={heading} tabIndex={-1}>
           <Film size={15} aria-hidden="true" />

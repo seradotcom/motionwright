@@ -14,7 +14,8 @@ import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineClipTimingTarget } from "./timelineSelection";
-import Timeline, { EditorPlaybackControls, type TimelineReviewNavigation } from "./Timeline";
+import Timeline, { EditorPlaybackControls, type TimelineCornerControls, type TimelineReviewNavigation } from "./Timeline";
+import { WorkspaceCornerResize } from "./WorkspaceCornerResize";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { addTimelineTime, projectTimelineDuration, projectTimelineEnd, sceneAtTimelineTime, stepTimelineFrame, subtractTimelineTime } from "./timelineNavigation";
@@ -2121,6 +2122,7 @@ function PanelResizeHandle({ width, onPreview, onResize, min = PROJECT_RAIL_MIN_
     const active = drag.current;
     if (!active) return;
     drag.current = null;
+    delete target.dataset.resizing;
     onPreview(undefined);
     if (target.hasPointerCapture(active.pointerId)) target.releasePointerCapture(active.pointerId);
   }
@@ -2128,13 +2130,14 @@ function PanelResizeHandle({ width, onPreview, onResize, min = PROJECT_RAIL_MIN_
   return <div ref={grip} role="separator" tabIndex={0} aria-label={label}
     aria-controls={controls} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max}
     aria-valuenow={width} aria-valuetext={width + " pixels"} className={className}
-    data-studio-tooltip="Drag or use Left and Right to resize. Enter or double-click to reset."
+    aria-description="Drag or use Left and Right to resize. Enter or double-click to reset."
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
       event.preventDefault();
       const target = event.currentTarget;
       target.focus({ preventScroll: true });
       target.setPointerCapture(event.pointerId);
+      target.dataset.resizing = "";
       drag.current = { pointerId: event.pointerId, x: event.clientX, width,
         direction: direction(target) };
     }}
@@ -2778,6 +2781,7 @@ export default function App() {
   const { defaultWidth, widthLimit } = useAssistantBounds(editorShellRef, movableAssistant);
   const [preferredAssistantWidth, setPreferredAssistantWidth] = useState(readAssistantWidth);
   const [previewAssistantWidth, setPreviewAssistantWidth] = useState<number>();
+  const timelineCorner = useRef<TimelineCornerControls | null>(null);
   const assistantWidth = Math.min(widthLimit, previewAssistantWidth ?? preferredAssistantWidth ?? defaultWidth);
   const showAssistantResize = movableAssistant && assistantPosition.placement !== "floating" && widthLimit > assistantWidthMin;
   const saveAssistantWidth = (width: number | undefined) => {
@@ -5869,8 +5873,12 @@ export default function App() {
           setSceneOrderPreview(null);
           setWorkspace("Canvas");
         } : null} />}
+      {showAssistantResize && assistantPosition.placement !== "floating" && workspace === "Timeline" && !activeProposalReview && !activeSceneOrderPreview &&
+        <WorkspaceCornerResize shell={editorShellRef} timeline={timelineCorner} side={assistantPosition.placement}
+          width={assistantWidth} minWidth={assistantWidthMin} maxWidth={widthLimit}
+          previewWidth={setPreviewAssistantWidth} saveWidth={saveAssistantWidth} />}
       <Timeline
-        key={timelineSelectionScope(project)}
+        key={timelineSelectionScope(project)} cornerControls={timelineCorner}
         hidden={Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
