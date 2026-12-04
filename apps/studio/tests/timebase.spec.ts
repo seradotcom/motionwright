@@ -393,7 +393,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
       const nav = await stages.boundingBox();
       return field && nav ? field.y - nav.y - nav.height : -1;
     }).toBeGreaterThan(0);
-    await expect(profileIndex.getByRole("button", { name: /PAL editorial/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toContainText("PAL editorial");
   };
   await openFormat();
   await expect(frameRate).toHaveValue("25/1");
@@ -413,7 +413,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(programClock).toHaveText("00:02:12");
   await page.screenshot({ path: info.outputPath("timeline-output-rate-390.png") });
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await expect(profileIndex.getByRole("button", { name: /Master 16:9/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toContainText("Master 16:9");
 });
 
 test("drop-frame timecode is a deliberate display mode, not inferred by fractional fps", async ({ page }) => {

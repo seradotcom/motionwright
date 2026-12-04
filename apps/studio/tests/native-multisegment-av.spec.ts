@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import type { Page as RecipeFixturePage } from "@playwright/test";
@@ -477,6 +478,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
     await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "acknowledged"; });
     await recheckAttempt.press("Enter");
+    await openDeliveryProfilePicker(page);
     const alternateProfile = page.getByRole("button", { name: new RegExp(alternate.name) });
     await alternateProfile.click();
     await expect(page.getByText("Original profile: " + profile.name, { exact: true })).toBeVisible();
@@ -497,13 +499,14 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     expect(await page.evaluate(() => Reflect.get(window, "__MULTI_AV__").statusReads)).toEqual(["mc:original"]);
     await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
     await expect(start).toBeFocused();
-    await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", alternate.id);
     await page.evaluate(() => { Reflect.get(window, "__MULTI_AV__").receiptState = "terminal"; });
     await recheckAttempt.press("Enter");
     await expect(page.getByRole("button", { name: "Check Film projection", exact: true })).toBeDisabled();
     await expect(page.getByRole("region", { name: "Native Motion Canvas production", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Render native segments", exact: true })).toBeDisabled();
 
+    await openDeliveryProfilePicker(page);
     const originalProfile = page.getByRole("list", { name: "Delivery profile index" })
       .locator('button[data-profile-id="' + profile.id + '"]');
     await originalProfile.press("Enter");
@@ -540,7 +543,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
     const back = page.getByRole("button", { name: "Back to jobs", exact: true });
     await expect(find).toBeFocused();
     await expect(find).toBeInViewport();
-    await expect(originalProfile).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", profile.id);
     for (const mode of ["wrong-receipt", "wrong-request"] as const) {
       await page.evaluate(mode => { Reflect.get(window, "__MULTI_AV__").inventoryCase = mode; }, mode);
       await find.press("Enter");

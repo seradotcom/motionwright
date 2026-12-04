@@ -5935,8 +5935,46 @@ select:focus {
 }
 .workspace-scroll.deliver-view {
   container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 224px) minmax(0, 940px);
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  justify-content: center;
+  column-gap: 16px;
   background: var(--surface-1);
   padding-block-start: 0;
+}
+.deliver-view > :is(.workspace-heading, .delivery-navigation-host) {
+  grid-column: 1 / -1;
+  inline-size: 100%;
+}
+.deliver-view > :not(.workspace-heading, .delivery-navigation-host, .delivery-preview-host) {
+  grid-column: 2;
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.delivery-preview-host {
+  grid-column: 1;
+  grid-row: 3 / span 4;
+  align-self: stretch;
+  min-inline-size: 0;
+}
+.delivery-profile-layout.profiles-in-preview { grid-template-columns: minmax(0, 1fr); }
+.delivery-preview-host > .delivery-profile-selector { position: static; margin-block-start: 8px; }
+.delivery-preview-host:empty { display: none; }
+@container (max-width: 800px) {
+  .deliver-view > :not(.workspace-heading, .delivery-navigation-host) { grid-column: 1 / -1; }
+  .deliver-view > .delivery-preview-host {
+    --delivery-preview-stacked: 1;
+    position: sticky;
+    z-index: 2;
+    grid-row: auto;
+    inset-block-start: var(--delivery-navigation-size, 56px);
+    padding-block-end: 4px;
+    background: var(--surface-1);
+  }
+  .deliver-view > .delivery-navigation-host { margin-block-end: 0; }
 }
 .deliver-view > .workspace-heading {
   margin-block: 0;
@@ -6219,8 +6257,13 @@ select:focus {
 }
 .delivery-portable-short { display: none; }
 @container (max-width: 335px) {
-  .delivery-navigation-host .delivery-section-nav { gap: 2px; }
-  .delivery-navigation-host .delivery-section-nav a { min-inline-size: 44px; padding-inline: 6px; }
+  .delivery-navigation-host .delivery-section-nav {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .delivery-navigation-host .delivery-section-nav a { min-inline-size: 0; padding-inline: 2px; }
   .delivery-navigation-host .delivery-portable-full { display: none; }
   .delivery-navigation-host .delivery-portable-short { display: inline; }
 }

@@ -5,6 +5,7 @@
  * Captures contain every file present after verified EOF/exit0/signal-null;
  * the sealed ZIP still requires extraction and fresh-process readback later.
  */
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -77,7 +78,10 @@ async function revision(page: Page, expected: number) {
 async function film(page: Page, profile?: DeliverableProfile) {
   await button(page, "Deliver").click();
   await expect(page.getByRole("region", { name: "Delivery profiles", exact: true })).toBeVisible();
-  if (profile) await page.locator(".delivery-profile-row").filter({ hasText: profile.name }).click();
+  if (profile) {
+    await openDeliveryProfilePicker(page);
+    await page.locator(".delivery-profile-row").filter({ hasText: profile.name }).click();
+  }
   return page.getByRole("region", { name: "Scene intent draft review", exact: true });
 }
 async function mix(page: Page, profile?: DeliverableProfile) {

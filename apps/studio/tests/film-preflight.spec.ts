@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import type { Page as RecipeFixturePage } from "@playwright/test";
@@ -261,6 +262,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openDeliveryProfilePicker(page);
   await page.getByRole("list", { name: "Delivery profile index" }).getByRole("button", { name: new RegExp(profile.name) }).click();
   for (const [scene, role, archetype] of [
     [boot.project.scenes[0], "hook", "statement"],
@@ -331,8 +333,7 @@ test("unsupported Film projection prevents native dispatch for unchanged inputs"
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Back to Render", exact: true }).press("Enter");
-  await expect(page.getByRole("list", { name: "Delivery profile index" })
-    .getByRole("button", { name: new RegExp(profile.name) })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", profile.id);
   const checkFilm = page.getByRole("button", { name: "Check Film projection" });
   await expect(checkFilm).toBeFocused();
   await expect(checkFilm).toBeInViewport({ ratio: 1 });

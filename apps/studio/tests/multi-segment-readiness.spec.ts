@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import { defaultOriginalMix } from "../src/deliveryRecipe";
@@ -219,8 +220,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(report).toContainText("480 exact frames");
   await expect(sourceError).toHaveCount(0);
   await expect(assemble).toBeDisabled();
-  const profileIndex = page.getByRole("list", { name: "Delivery profile index" });
-  const activeProfile = profileIndex.locator('button[data-profile-id="' + profile.id + '"]');
+  const activeProfile = page.locator('.delivery-profile-index button[data-profile-id="' + profile.id + '"]');
   const revision = page.locator(".command-bar .revision-chip");
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));
 
@@ -288,9 +288,11 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(savedCheck).toHaveCount(0);
   expect(await page.evaluate(() => Reflect.get(window, "__FILM_READS__"))).toEqual([boot.project.revision + 1, boot.project.revision + 2]);
 
+  await openDeliveryProfilePicker(page);
   const alternateProfile = page.getByRole("list", { name: "Delivery profile index" }).getByRole("button").nth(1);
+  const alternateProfileId = await alternateProfile.getAttribute("data-profile-id");
   await alternateProfile.press("Space");
-  await expect(alternateProfile).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", alternateProfileId!);
   await expect(region).toHaveCount(0);
   await expect(report).toHaveCount(0);
 });

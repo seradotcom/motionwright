@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 test("palette navigates workspaces without mutating the shared project", async ({ page }, info) => {
@@ -250,9 +251,10 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   await expect(page.getByRole("heading", { name: "Deliver", exact: true })).toBeFocused();
   const profiles = page.getByRole("list", { name: "Delivery profile index" });
   const verticalProfile = profiles.getByRole("button", { name: /^Vertical 9:16/ });
-  await verticalProfile.press("Enter");
-  await expect(verticalProfile).toHaveAttribute("aria-pressed", "true");
+  await openDeliveryProfilePicker(page);
   const vertical = await verticalProfile.getAttribute("data-profile-id");
+  await verticalProfile.press("Enter");
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toHaveAttribute("data-profile-id", vertical!);
   expect(vertical).toBeTruthy();
   expect(vertical).not.toBe(previewProfile);
   await page.getByRole("button", { name: "Timeline", exact: true }).press("Enter");
@@ -262,8 +264,9 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   const render = page.getByRole("heading", { name: "Render the cut", exact: true });
   await expect(render).toBeFocused();
   await expect(render).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("list", { name: "Delivery profile index" }).locator('button[aria-pressed="true"]'))
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]"))
     .toHaveAttribute("data-profile-id", vertical!);
+  await page.getByRole("button", { name: "Show timeline", exact: true }).press("Enter");
   await expect(clock).toHaveText(current);
 
   await page.getByRole("button", { name: "Brief", exact: true }).press("Enter");
@@ -276,6 +279,8 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   await expect(title).toBeFocused();
+  const showTimeline = page.getByRole("button", { name: "Show timeline", exact: true });
+  if (await showTimeline.isVisible()) await showTimeline.press("Enter");
   await expect(clock).toHaveText(current);
   await expect(page.locator(".revision-chip")).toHaveText(revision);
 }
