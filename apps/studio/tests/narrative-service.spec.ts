@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { narrativeEditChange } from "../src/narrativeEditing";
 import type { Change, Project } from "../src/types";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
@@ -115,24 +117,52 @@ test("Narrative drafts survive actual workspace navigation/reload; separate prem
   const service = await setup(page, info), observations: Record<string, unknown> = {};
   let final: Project | undefined, primary: Failure | undefined;
   try {
-    const initial = (await service.fixtureBootstrap()).project; observations.initial = initial;
+    const fixture = (await service.fixtureBootstrap()).project;
+    const bound = await service.apply(fixture, {
+      type: "add_narrative_beat", label: "Document the evidence trail",
+      objective: "Supply a concrete reason", audience_takeaway: "The source is inspectable",
+      claim_ids: [], preferred_duration: null,
+    });
+    const initial = await service.apply(bound, narrativeEditChange(bound, {
+      kind: "upsert_binding", binding: {
+        id: randomUUID(), beat_id: bound.narrative.beats.at(-1)!.id,
+        target: { kind: "scene", scene_id: bound.scenes[0].id },
+      },
+    }));
+    observations.initial = initial;
+    final = initial;
+    const originalApplyCount = applies(service).length;
     await attach(page, service, initial);
     const rawPremise = "  End-to-end project narrative\nPreserve this author spacing  \n";
     const rawObjective = "  End-to-end selected scene objective\nPreserve until explicit commit  \n";
     await premise(page).fill(rawPremise); await objective(page).fill(rawObjective);
+    const premiseDiff = page.getByRole("region", { name: "Narrative premise change review", exact: true });
+    const objectiveDiff = page.getByRole("region", { name: "Scene objective change review", exact: true });
+    await expect(premiseDiff).toContainText("r" + initial.revision);
+    await expect(premiseDiff.getByTestId("concept-edit-saved")).toHaveText("(empty)");
+    await expect(premiseDiff.getByTestId("concept-edit-proposed")).toHaveText(rawPremise);
+    await expect(objectiveDiff).toContainText(initial.scenes[0].name);
+    await expect(objectiveDiff.getByTestId("concept-edit-saved")).toHaveText(initial.scenes[0].objective);
+    await expect(objectiveDiff.getByTestId("concept-edit-proposed")).toHaveText(rawObjective.trim());
+    await expect(objectiveDiff).not.toContainText(rawPremise.trim());
+    await expect(objectiveDiff.getByRole("list", { name: "Saved references" })).toContainText("Document the evidence trail");
+    await expect(premiseDiff).not.toContainText("Document the evidence trail");
     await button(page, "Timeline").click(); await openNarrative(page);
     await expect(premise(page)).toHaveValue(rawPremise); await expect(objective(page)).toHaveValue(rawObjective);
     await page.reload(); await openNarrative(page);
     await expect(premise(page)).toHaveValue(rawPremise); await expect(objective(page)).toHaveValue(rawObjective);
-    expect(await service.project(initial.id)).toEqual(initial); expect(applies(service)).toHaveLength(0);
+    expect(await service.project(initial.id)).toEqual(initial); expect(applies(service)).toHaveLength(originalApplyCount);
     await button(page, "Commit premise").click(); await revision(page, initial.revision + 1);
     await expect(unconfirmed(page)).toHaveCount(0);
     await expect(objective(page)).toHaveValue(rawObjective);
     const premiseSaved = await service.project(initial.id);
     expect(premiseSaved.narrative.premise).toBe(rawPremise);
     expect(premiseSaved.scenes.map(scene => scene.objective)).toEqual(initial.scenes.map(scene => scene.objective));
+    await expect(premiseDiff).toHaveCount(0);
+    await expect(objectiveDiff).toContainText("r" + premiseSaved.revision);
     await button(page, "Commit objective").click(); await revision(page, initial.revision + 2);
     await expect(unconfirmed(page, "objective")).toHaveCount(0);
+    await expect(objectiveDiff).toHaveCount(0);
     final = await service.project(initial.id);
     expect(final.scenes[0].objective).toBe(rawObjective.trim());
     expect(final.scenes.slice(1)).toEqual(initial.scenes.slice(1));
@@ -142,13 +172,13 @@ test("Narrative drafts survive actual workspace navigation/reload; separate prem
       { type: "set_narrative_premise", premise: rawPremise },
       { type: "update_scene_objective", scene_id: initial.scenes[0].id, objective: rawObjective.trim() },
     ]);
-    expect(applies(service)).toHaveLength(2);
+    expect(applies(service)).toHaveLength(originalApplyCount + 2);
     await page.screenshot({ path: info.outputPath("narrative-saved-fields.png"), fullPage: true });
     await service.close(); await service.start(); await page.reload(); await openNarrative(page);
     await expect(premise(page)).toHaveValue(rawPremise); await expect(objective(page)).toHaveValue(rawObjective.trim());
     expect(await service.project(initial.id)).toEqual(final);
     expect(await service.history(initial.id, initial.revision)).toEqual(events);
-    expect(applies(service)).toHaveLength(2); observations.journal = events;
+    expect(applies(service)).toHaveLength(originalApplyCount + 2); observations.journal = events;
   } catch (reason) { primary = { reason }; }
   finally { await finish(page, info, service, [], final, observations, [], primary); }
 });
