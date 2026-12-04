@@ -49,7 +49,7 @@ test("v0.1 owner sees explicit UNKNOWN recovery path without any automatic retry
     };
   }, { boot, job: projection });
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   const warning = page.getByLabel("Unconfirmed native render recovery");
   await expect(warning).toContainText("Original native render outcome is unknown");
   await expect(warning).toContainText("Do not automatically start a replacement render");
@@ -69,6 +69,6 @@ test("v0.1 owner sees explicit UNKNOWN recovery path without any automatic retry
 
 test("browser-only owner Jobs has no fabricated recovery warning", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(page.getByLabel("Unconfirmed native render recovery")).toHaveCount(0);
 });

@@ -162,6 +162,43 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
 });
 
 
+test("activity and settings remain reachable while the workspace list scrolls", async ({ page }) => {
+  for (const viewport of [{ width: 900, height: 560 }, { width: 390, height: 640 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    const revision = await page.locator(".command-bar .revision-chip").innerText();
+    const nav = page.getByRole("navigation", { name: "Workspace tools" });
+    const list = nav.locator(".workspace-tool-list");
+    const activity = nav.getByRole("button", { name: "Activity", exact: true });
+    const settings = nav.getByRole("button", { name: "Open settings", exact: true });
+    if (viewport.width === 900) await page.getByRole("button", { name: "Expand workspace navigation" }).press("Enter");
+    await page.getByRole("button", { name: "Deliver", exact: true }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Deliver", exact: true })).toBeVisible();
+    const position = await activity.boundingBox();
+    await list.evaluate(node => {
+      if (getComputedStyle(node).flexDirection === "row") node.scrollLeft = node.scrollWidth;
+      else node.scrollTop = node.scrollHeight;
+    });
+    await expect.poll(() => list.evaluate(node => node.scrollTop + node.scrollLeft)).toBeGreaterThan(0);
+    expect(await activity.boundingBox()).toEqual(position);
+    await expect(activity).toBeInViewport({ ratio: 1 });
+    await expect(settings).toBeInViewport({ ratio: 1 });
+
+    await settings.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    await expect(dialog.getByRole("searchbox", { name: "Search settings" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Deliver", exact: true })).toBeVisible();
+
+    await activity.press("Enter");
+    await expect(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
+    await expect(activity).toHaveAttribute("aria-current", "page");
+    await expect(settings).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
+  }
+});
+
 test("settings stays over the current workspace while checking access and changing Assistant placement", async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
@@ -739,7 +776,7 @@ test("canvas hierarchy style relations and safe removal are versioned", async ({
 
 test("production jobs workspace never fabricates runtime evidence in browser demo mode", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
 
   await expect(page.getByRole("region", { name: "Production jobs" })).toBeVisible();
   await expect(page.getByText("Saved job receipts", { exact: true })).toBeVisible();
@@ -1245,7 +1282,7 @@ test("desktop job receipts reread active jobs and preserve explicit manual refre
     };
   }, { initialBoot: boot, initialJob: job });
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
 
   const ledger = page.getByRole("table", { name: "Canonical production job receipts" });
   const readError = page.getByRole("alert").filter({ hasText: "Job receipts could not be read." });
