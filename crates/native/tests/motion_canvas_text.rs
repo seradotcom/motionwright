@@ -161,7 +161,12 @@ fn authored_lines_do_not_silently_shrink_native_glyph_boxes() {
     let (project, _, profile_id, options) = fixture("Uno\nDos", 104.0);
     let failure = build_motion_canvas_segments(&project, profile_id, &options).unwrap_err();
     assert_eq!(failure.code, ErrorCode::Unsupported);
-    assert!(failure.message.contains("glyph boxes"));
+    assert_eq!(
+        failure.message,
+        "Layer \"Text with authored breaks\" needs at least 110 px of height. Increase H in Canvas to fit the authored lines."
+    );
+    let (project, _, profile_id, options) = fixture("Uno\nDos", 110.0);
+    assert!(build_motion_canvas_segments(&project, profile_id, &options).is_ok());
 }
 
 #[test]

@@ -26,6 +26,7 @@ const grant = { token: "cccccccc-3333-4333-8333-cccccccccccc" };
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
   async invoke(command: string, args: { request: Request }) {
     records.push({ command, request: structuredClone(args.request) });
+    if (command === "hyperframes_render_admission") return { ...args.request, blocked: null };
     if (command === "native_hyperframes_source") return source(project);
     if (command === "issue_effect_grant") {
       if (!holdGrant) return grant;

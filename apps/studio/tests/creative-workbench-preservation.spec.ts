@@ -16,8 +16,16 @@ const sourceA = JSON.stringify([{ key: "latency", label: "Observed latency", mil
 const assetA = "00000000-0000-4000-8000-000000000091", assetB = "00000000-0000-4000-8000-000000000092";
 const tableA = "00000000-0000-4000-8000-000000000093", tableB = "00000000-0000-4000-8000-000000000094";
 const requests = (page: Page) => page.evaluate(() => window.__CREATIVE_AUTHORITY__.requests());
+async function revealProceduralPlacement(page: Page) {
+  if (await page.getByLabel(inputs.procedural, { exact: true }).isHidden()) {
+    await page.getByRole("group", { name: "Field settings", exact: true })
+      .getByText("Placement", { exact: true }).click();
+  }
+}
 async function open(page: Page, kind: Kind) {
-  await openProductionTool(page, labels[kind]); await expect(page.getByLabel(inputs[kind], { exact: true })).toBeVisible();
+  await openProductionTool(page, labels[kind]);
+  if (kind === "procedural") await revealProceduralPlacement(page);
+  await expect(page.getByLabel(inputs[kind], { exact: true })).toBeVisible();
 }
 async function valid(page: Page, kind: Kind) {
   if (kind === "stage") { await page.getByLabel("ProductStage rights attestation").fill("Original interface authored for this controlled fixture."); await page.getByLabel(inputs.stage).fill("Clear workflow"); }
@@ -44,6 +52,7 @@ for (const kind of kinds) {
     const field = page.getByLabel(inputs[kind], { exact: true }); await field.fill(rawValues[kind]);
     await openProductionTool(page, "Production plan"); await open(page, kind); await expect(field).toHaveValue(rawValues[kind]);
     await page.evaluate(id => window.__CREATIVE_AUTHORITY__.selectScene(id), initial.scenes[1].id);
+    if (kind === "procedural") await revealProceduralPlacement(page);
     await expect(field).not.toHaveValue(rawValues[kind]); await field.fill(kind === "procedural" ? "#bbccdd" : "Scene B input");
     await page.evaluate(id => window.__CREATIVE_AUTHORITY__.selectScene(id), initial.scenes[0].id); await expect(field).toHaveValue(rawValues[kind]);
     await page.evaluate(() => window.__CREATIVE_AUTHORITY__.unmount()); await page.evaluate(() => window.__CREATIVE_AUTHORITY__.mount());
@@ -56,6 +65,7 @@ for (const kind of kinds) {
       await open(page, kind); const initial = await page.evaluate(() => window.__CREATIVE_AUTHORITY__.project());
       const field = page.getByLabel(inputs[kind], { exact: true }); await field.fill(rawValues[kind]);
       await page.evaluate(({ identity, value }) => window.__CREATIVE_AUTHORITY__.setIdentity(identity, value), { identity, value: initial[identity] + "-other" });
+      if (kind === "procedural") await revealProceduralPlacement(page);
       await expect(field).not.toHaveValue(rawValues[kind]); await field.fill(kind === "procedural" ? "#ddeeff" : "Independent owner");
       await page.evaluate(({ identity, value }) => window.__CREATIVE_AUTHORITY__.setIdentity(identity, value), { identity, value: initial[identity] });
       await expect(field).toHaveValue(rawValues[kind]); expect(await requests(page)).toEqual([]);
