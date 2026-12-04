@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useRef } from "react";
+import type { Project } from "./types";
 import type { AssistantAssetReference, AssistantBrandReference, AssistantPlanningProposal, AssistantReference } from "./assistantExchange";
 
 type ComposerReference = AssistantReference & { label: string };
@@ -9,6 +10,16 @@ export type AssistantComposer = {
   historyOpen?: boolean; brand?: AssistantBrandReference;
   assetReferences?: AssistantAssetReference[];
   planningProposals?: Array<{ id: string; proposal: AssistantPlanningProposal }>;
+};
+
+type ConversationProject = Pick<Project, "id" | "generation" | "active_branch">;
+export type AgentConversationLink = { id: string; project: ConversationProject };
+export type SavedAgentConversation = {
+  link: AgentConversationLink;
+  title: string;
+  draft: string;
+  requests: Array<Pick<PreparedRequest, "text" | "scene" | "scope" | "revision">>;
+  proposals: string[];
 };
 
 const emptyComposer: AssistantComposer = { intention: "", requests: [], references: [] };
@@ -40,12 +51,24 @@ function openConversationStore(): Promise<IDBDatabase> {
   });
 }
 
-async function loadConversations(scope: string) {
+async function loadConversations(range: IDBKeyRange | string) {
   const database = await openConversationStore();
   try {
     return await new Promise<Conversation[]>((resolve, reject) => {
       const transaction = database.transaction(storeName);
-      const read = transaction.objectStore(storeName).index("scope").getAll(IDBKeyRange.only(scope));
+      const read = transaction.objectStore(storeName).index("scope").getAll(range);
+      transaction.oncomplete = () => resolve(read.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally { database.close(); }
+}
+
+async function loadConversation(id: string): Promise<Conversation | undefined> {
+  const database = await openConversationStore();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(storeName);
+      const read = transaction.objectStore(storeName).get(id);
       transaction.oncomplete = () => resolve(read.result);
       transaction.onabort = () => reject(transaction.error);
     });
@@ -78,6 +101,24 @@ function createConversation(scope: string, composer = emptyComposer): Conversati
 function conversationTitle(composer: AssistantComposer) {
   const text = composer.requests[0]?.text ?? composer.intention;
   return text.trim().replace(/\s+/g, " ").slice(0, 90) || "New conversation";
+}
+
+export async function readProjectAgentConversations(project: Pick<Project, "id" | "generation">): Promise<SavedAgentConversation[]> {
+  const prefix = JSON.stringify([project.id, project.generation]).slice(0, -1) + ",";
+  const rows = await loadConversations(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+  return rows.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).flatMap(row => {
+    const scope: unknown = JSON.parse(row.scope);
+    if (!Array.isArray(scope) || scope.length !== 3 || scope[0] !== project.id ||
+        scope[1] !== project.generation || typeof scope[2] !== "string") return [];
+    const { intention, requests, planningProposals } = row.composer;
+    return [{
+      link: { id: row.id, project: { id: project.id, generation: project.generation, active_branch: scope[2] } },
+      title: conversationTitle(row.composer),
+      draft: intention,
+      requests: requests.map(({ text, scene, scope, revision }) => ({ text, scene, scope, revision })),
+      proposals: planningProposals?.map(({ proposal }) => proposal.kind === "new-scene" ? proposal.name : "Scene order proposal") ?? [],
+    }];
+  });
 }
 
 export function useAgentConversations(scope: string | null, open: boolean, persistent: boolean) {
@@ -162,8 +203,22 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     redraw();
   }
 
+  async function resume(id: string, selected: () => boolean) {
+    if (!persistent || !scope || !session) return false;
+    const saved = await loadConversation(id);
+    if (saved?.scope !== scope || !selected()) return false;
+    const local = session.conversations.get(id);
+    if (!local || (saved.version > local.version && !session.saving.has(id) && !session.failures.has(id))) {
+      session.conversations.set(id, saved);
+    }
+    session.activeId = id;
+    session.lastActivity = Math.max(session.lastActivity, saved.savedAt);
+    redraw();
+    return true;
+  }
+
   return {
-    id: active?.id ?? null, composer: active?.composer ?? emptyComposer, update, start, select,
+    id: active?.id ?? null, composer: active?.composer ?? emptyComposer, update, start, select, resume,
     loading: open && !session,
     loadFailed: Boolean(session?.loadFailed),
     writeStatus: active && session ? (session.saving.has(active.id) ? "saving" : session.failures.get(active.id) ?? (active.version > 0 ? "saved" : null)) : null,
