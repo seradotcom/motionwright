@@ -56,6 +56,28 @@ test("saves one bounded local story round and reopens an exact selected strategy
 
     const lock = locked.locks.find(item => item.resource === "scene:" + focus.id && item.kind === "timing")!;
     saved = await service.apply(locked, { type: "remove_lock", lock_id: lock.id });
+    saved = await service.apply(saved, {
+      type: "set_lock", resource: "project:" + saved.id, kind: "content", note: "Protect recorded creative decisions",
+    });
+    await page.reload();
+    await prepare();
+    await generate.click();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (saved.revision + 1));
+    saved = await service.project(saved.id);
+    const blockedWrites = writes();
+    const blockedReason = page.getByRole("region", { name: "Private story decision" });
+    await blockedReason.getByText("Select with a private reason", { exact: true }).click();
+    await blockedReason.getByLabel("Story strategy", { exact: true }).selectOption(saved.proposal_sets.at(-1)!.proposals[0].id);
+    await blockedReason.getByLabel("Decision author", { exact: true }).fill("Fixture editor");
+    await blockedReason.getByLabel("Reason for the choice", { exact: true }).fill("Protect the written decision.");
+    await expect(blockedReason.getByRole("status")).toHaveText("The project content lock protects private decisions.");
+    await expect(blockedReason.getByRole("button", { name: "Save reason and select", exact: true })).toBeDisabled();
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith("motionwright.story-choice/1/")))).toEqual([]);
+    expect(writes()).toBe(blockedWrites);
+    expect(await service.project(saved.id)).toEqual(saved);
+    const projectResource = "project:" + saved.id;
+    const decisionLock = saved.locks.find(item => item.resource === projectResource && item.kind === "content")!;
+    saved = await service.apply(saved, { type: "remove_lock", lock_id: decisionLock.id });
     const before = saved;
     await page.reload();
     await prepare();
