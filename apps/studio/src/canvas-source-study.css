@@ -131,6 +131,8 @@
     flex: none;
     overflow: visible;
   }
+
+  .canvas-property-scroll { overflow: visible; }
 }
 
 @media (forced-colors: active) {

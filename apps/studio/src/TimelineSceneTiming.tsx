@@ -2,7 +2,7 @@ import { Scissors } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { observeSceneTimingReceipt, previewSceneSplit, previewSceneTrim, previewSceneTrimReverse, projectHistoryRecent } from "./api";
 import type { SceneSplitPreview, SceneTrimPreview, SceneTrimReversePreview } from "./api";
-import { formatBeatTime } from "./sceneBeatTiming";
+import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import { finishSceneTiming, readSceneTimingAttempts, retainSceneTiming, sameSceneTime } from "./sceneTimingDraft";
 import type { SceneTimingAttempt } from "./sceneTimingDraft";
 import { formatEditorTimecode, formatFrameTimecode, parseEditorSeekTime, projectFrameIndex } from "./timecode";
@@ -506,7 +506,7 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
               <ul>
                 {soundStarts.map(cue => <li key={cue.id}>
                   <span>{cue.name}</span>
-                  <span>{formatTimingDuration({ num: String(cue.onset), den: "30" }, rate, mode)}</span>
+                  <span>{formatTimingDuration(parseBeatTime(cue.onset + "/30"), rate, mode)}</span>
                 </li>)}
               </ul>
             </details>}

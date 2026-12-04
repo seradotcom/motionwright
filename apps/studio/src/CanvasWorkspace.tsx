@@ -1758,6 +1758,7 @@ export default function CanvasWorkspace({
         <aside className="canvas-properties" aria-label="Canvas properties"
           onChangeCapture={() => { localInteractionVersion.current += 1; }}>
           <div className="canvas-panel-heading">{selecting ? "Selection" : "Object"}</div>
+          <div className="canvas-property-scroll">
           {!selecting && distilledSource && distilledInstance && <section className="canvas-distillation-source" aria-label="Distilled component source">
             <strong>{distilledSource.input.label}</strong>
             <span>{project.scenes.find(item => item.id === distilledInstance.sample_scene_id)?.name ?? "Frozen variation"} (source r{distilledSource.input.source_revision})</span>
@@ -2081,6 +2082,7 @@ export default function CanvasWorkspace({
             project={project} scene={scene} profile={profile}
             sceneTime={scenePlayhead} onSelectNode={selectNode}
           />
+          </div>
           </div>
         </aside>
       </div>
