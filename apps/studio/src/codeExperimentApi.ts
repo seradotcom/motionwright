@@ -120,11 +120,12 @@ export async function installCodeExperiment(report: CodeExperimentReport): Promi
   const receipt = await invoke<CodeInstallationReceipt | null>("install_code_experiment", {
     request: { plan_id: plan.plan_id, source_sha256: plan.source_sha256, result_sha256: candidate.result_sha256 },
   });
-  if (receipt && (!matchesInstallationScope(receipt, plan.plan_id, plan.expected) ||
+  if (receipt === null) return null;
+  if (!receipt || receipt.revoked !== false || !matchesInstallationScope(receipt, plan.plan_id, plan.expected) ||
       receipt.revision !== plan.expected.revision || receipt.source_sha256 !== plan.source_sha256 ||
       receipt.result_sha256 !== candidate.result_sha256 || receipt.method !== plan.method ||
       receipt.version !== plan.method_version || receipt.units !== plan.units ||
-      receipt.coverage !== plan.coverage || !sameItems(receipt.limitations, plan.limitations))) {
+      receipt.coverage !== plan.coverage || !sameItems(receipt.limitations, plan.limitations)) {
     throw new Error("The returned installation receipt does not match the reviewed experiment.");
   }
   return receipt;
