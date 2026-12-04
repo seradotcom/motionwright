@@ -221,6 +221,60 @@ fn new_offers_cannot_preselect_a_candidate_but_old_selections_reopen() {
 }
 
 #[test]
+fn historical_scene_orders_keep_their_original_roster_after_scene_edits() {
+    let (mut project, mut set) = authored_set();
+    let extra_scene = Change::AddScene {
+        name: "Context".into(),
+        objective: "Show the context".into(),
+        duration_seconds: 4,
+    };
+    project.apply_change(&extra_scene).unwrap();
+    let current: Vec<_> = project.scenes.iter().map(|scene| scene.id).collect();
+    let reversed: Vec<_> = current.iter().copied().rev().collect();
+    set.scope = ProposalScope::Project;
+    set.proposals[0].edits = vec![CreativeEdit::SceneOrder {
+        scene_ids: current.clone(),
+    }];
+    set.proposals[1].edits = vec![CreativeEdit::SceneOrder {
+        scene_ids: reversed,
+    }];
+    let offered = Change::AddProposalSet {
+        proposal_set: set.clone(),
+    };
+    project.apply_change(&offered).unwrap();
+    project.commit_revision(1, &offered).unwrap();
+    let mut cannot_select = project.clone();
+    cannot_select.apply_change(&extra_scene).unwrap();
+    assert!(
+        cannot_select
+            .apply_change(&Change::SelectProposal {
+                proposal_set_id: set.id,
+                proposal_id: set.proposals[1].id,
+            })
+            .is_err()
+    );
+
+    project.apply_change(&extra_scene).unwrap();
+    project.commit_revision(2, &extra_scene).unwrap();
+    let bytes = serde_json::to_vec(&project).unwrap();
+    let reopened: Project = serde_json::from_slice(&bytes).unwrap();
+    reopened.validate().unwrap();
+    assert_eq!(reopened.scenes.len(), 3);
+    assert_eq!(reopened.proposal_sets, [set.clone()]);
+
+    let mut invalid_offer = set;
+    invalid_offer.id = Uuid::now_v7();
+    invalid_offer.base_revision = project.revision;
+    assert!(
+        project
+            .apply_change(&Change::AddProposalSet {
+                proposal_set: invalid_offer,
+            })
+            .is_err()
+    );
+}
+
+#[test]
 fn new_proposal_sets_reject_relabelled_strategies_without_invalidating_history() {
     let (mut project, mut set) = authored_set();
     set.proposals[1] = Proposal {
