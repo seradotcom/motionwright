@@ -1,4 +1,4 @@
-import type { CanvasKeyframe, CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty, RationalTime } from "./types";
+import type { CanvasKeyframe, CanvasNode, CanvasTransform, MotionInterpolation, MotionProperty, NodeProperty, RationalTime } from "./types";
 import { seconds } from "./types";
 
 /** Literal shape orientation; exact motion admission owns channel timing. */
@@ -55,4 +55,11 @@ export function previewTransform(node: CanvasNode, playhead: number): CanvasTran
     }
   }
   return output;
+}
+
+export function motionPropertyLock(property: MotionProperty): NodeProperty {
+  if (property === "x" || property === "y") return "position";
+  if (property === "width" || property === "height") return "size";
+  if (property === "rotation_deg") return "rotation";
+  return "opacity";
 }

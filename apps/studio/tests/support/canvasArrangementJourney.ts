@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { proposalButton as button, readStudioProject } from "./scopedPaintMotionJourney";
 import type { Project } from "../../src/types";
 
-export async function createArrangementScene(page: Page) {
+export async function createArrangementScene(page: Page, { attachCamera = true }: { attachCamera?: boolean } = {}) {
   const revision = page.locator(".command-bar .revision-chip");
   let expected = Number((await revision.innerText()).replace("r", ""));
   const saved = async () => { expected++; await expect(revision).toHaveText("r" + expected); };
@@ -35,14 +35,16 @@ export async function createArrangementScene(page: Page) {
     }
   }
   const source = await readStudioProject(page), scene = source.scenes.find(item => item.name === name)!;
-  await button(page, "Production").click();
-  await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
-  await openProductionTool(page, "Camera");
-  for (const [label,value] of [["Start center X","960"],["Start center Y","540"],["End center X","978"],
-    ["End center Y","548"],["Camera duration frames","90"]])
-    await page.getByLabel(label, { exact: true }).fill(value);
-  await button(page, "Attach camera reframe").click(); await saved();
-  await button(page, "Canvas").click();
+  if (attachCamera) {
+    await button(page, "Production").click();
+    await page.getByLabel("Production working scene", { exact: true }).selectOption(scene.id);
+    await openProductionTool(page, "Camera");
+    for (const [label,value] of [["Start center X","960"],["Start center Y","540"],["End center X","978"],
+      ["End center Y","548"],["Camera duration frames","90"]])
+      await page.getByLabel(label, { exact: true }).fill(value);
+    await button(page, "Attach camera reframe").click(); await saved();
+    await button(page, "Canvas").click();
+  }
   return { ids, sceneId: scene.id, name, revision: expected };
 }
 

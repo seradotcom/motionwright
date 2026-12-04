@@ -5,10 +5,12 @@ import type { TimelineView } from "./timelineNavigation";
 export type TimelineBeatTimingTarget = { operation: "trim" } | { operation: "move"; start?: RationalTime };
 export type TimelineTranscriptTimingTarget = { operation: "move" | "trim"; start?: RationalTime; revision: number };
 export type TimelineSoundMoveTarget = { start?: RationalTime; revision: number };
+export type TimelineObjectTimingTarget = { operation: "move" | "fit"; start?: RationalTime; revision: number };
 export type TimelineClipTimingTarget =
   | { kind: "beat"; target: TimelineBeatTimingTarget }
   | { kind: "transcript"; target: TimelineTranscriptTimingTarget }
-  | { kind: "sfx"; target: TimelineSoundMoveTarget };
+  | { kind: "sfx"; target: TimelineSoundMoveTarget }
+  | { kind: "object"; target: TimelineObjectTimingTarget };
 
 export interface TimelineEditorRequest {
   nonce: number;
@@ -18,6 +20,7 @@ export interface TimelineEditorRequest {
   beatTiming?: TimelineBeatTimingTarget;
   transcriptTiming?: TimelineTranscriptTimingTarget;
   soundMove?: TimelineSoundMoveTarget;
+  objectTiming?: TimelineObjectTimingTarget;
 }
 
 export interface TimelineViewPosition {
