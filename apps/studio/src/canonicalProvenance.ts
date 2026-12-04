@@ -243,12 +243,16 @@ function parseCanonicalProvenance(project: Project, subject: string, result: unk
   const exactGeneration = observedGeneration === project.generation
     || (observedGeneration == null && view?.asset?.latest_revision === null
       && view.asset.knowledge?.freshness === "unknown" && report?.inputs?.length === 0);
-  const exactHead = subject !== project.id || view?.asset?.knowledge?.freshness !== "current"
-    || report?.subject_revision === String(project.revision);
+  const observedRevision = report?.subject_revision;
+  const projectRevision = typeof observedRevision === "string" ? Number(observedRevision) : NaN;
+  const savedProjectRevision = subject !== project.id || (observedRevision == null
+    ? view?.asset?.knowledge?.freshness !== "current"
+    : Number.isSafeInteger(projectRevision) && projectRevision >= 0
+      && projectRevision <= project.revision && String(projectRevision) === observedRevision);
   const exactMaster = !savedMaster || (response?.source_revision === savedMaster.sourceRevision
     && report?.subject_revision === String(savedMaster.sourceRevision)
     && report?.subject_generation === project.generation && report.subject_sha256 === savedMaster.sha256);
-  if (response?.project_id !== project.id || response.generation !== project.generation || !exactHead || !exactMaster
+  if (response?.project_id !== project.id || response.generation !== project.generation || !savedProjectRevision || !exactMaster
     || response.revision !== project.revision || response.subject !== subject || !exactGeneration
     || typeof response.graph_project !== "string" || !/^prj_[a-f0-9]{32}$/.test(response.graph_project)
     || report?.schema !== "semwright.native-graph-provenance/1" || !view

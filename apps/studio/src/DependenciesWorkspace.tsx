@@ -64,6 +64,8 @@ export default function DependenciesWorkspace({
   const [graphMessage, setGraphMessage] = useState<string | null>(null);
   const graphRecordKey = "motionwright.project-graph/" + project.id + "/" + project.generation;
   const graphRevision = String(project.revision);
+  const observedProjectRevision = graphSubject === project.id ? graph?.subject_revision : null;
+  const earlierGraphRevision = observedProjectRevision != null && observedProjectRevision !== graphRevision;
   const [graphPending, setGraphPending] = useState(() => pendingGraphRecord(graphRecordKey, graphRevision));
 
   useEffect(() => {
@@ -179,7 +181,7 @@ export default function DependenciesWorkspace({
           </p>
         </div>
         <span className="status-pill status-unknown">
-          GRAPH · {graph?.view.asset.knowledge.freshness.toUpperCase() ?? "UNKNOWN"}
+          GRAPH · {earlierGraphRevision ? "EARLIER REVISION" : graph?.view.asset.knowledge.freshness.toUpperCase() ?? "UNKNOWN"}
         </span>
       </header>
       <section className="asset-audit" aria-label="Canonical Graph provenance">
@@ -204,6 +206,7 @@ export default function DependenciesWorkspace({
         </div>
         {(graphMessage || (graphPending && graphSubject === project.id)) &&
           <p role="status">{graphMessage ?? projectGraphUnconfirmed}</p>}
+        {earlierGraphRevision && <p>Recorded project r{observedProjectRevision} · Saved project r{graphRevision}</p>}
         {graph && <GraphProvenanceEvidence graph={graph} />}
       </section>
       <section className="asset-audit" aria-label="Local asset SHA-256 integrity">
