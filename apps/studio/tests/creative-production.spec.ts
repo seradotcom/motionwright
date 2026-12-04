@@ -798,7 +798,11 @@ test("Program annotations prepare exact frame context while keeping the Assistan
   await button("Save changes").click();
   await expect(button("Comment on frame")).toBeFocused();
   await page.setViewportSize({ width: 390, height: 844 });
-  await button("Frame annotation tools").press("Enter");
+  const tools = button("Frame annotation tools");
+  await tools.press("Enter");
+  await program.getByRole("heading", { name: "Program", exact: true }).click();
+  await expect(tools).toHaveAttribute("aria-expanded", "false");
+  await tools.press("Enter");
   await button("Draw on frame").press("Enter");
   await drawing.press("Enter");
   await drawing.press("ArrowRight");
