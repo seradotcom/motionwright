@@ -3,6 +3,7 @@ import ClaimSourceEditor, { type ClaimReviewEntry } from "./ClaimSourceEditor";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";
 import { bootstrap, projectHistory } from "./api";
+import { ProjectMutationNotStartedError } from "./projectMutation";
 import {
   acknowledgeBriefSubmission, BRIEF_DRAFT_STORAGE_PREFIX, BRIEF_FIELD_LABELS, BRIEF_FIELDS, briefDraftConflicts, briefDraftHasWork,
   briefDraftScope, briefDraftStorageKey, briefFieldHasInput, briefGroupFields, briefGroupHasChanges, briefSubmissionMatches,
@@ -179,17 +180,19 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
     if (JSON.stringify(next) !== JSON.stringify(draftRef.current)) replace(next);
     return matches;
   }
-  function publishReply(attempt: BriefSubmission, writerId: string, intentId: string, diagnostic?: string) {
+  function publishReply(attempt: BriefSubmission, writerId: string, intentId: string,
+    failure?: { diagnostic: string; notSent: boolean }) {
     const cached = liveDrafts.get(scope);
     if (!cached || cached.sessionId !== writerId || cached.draft.pending?.intentId !== intentId
       || !briefPendingMatches(cached.draft.pending, attempt)) return;
-    if (diagnostic === undefined) {
+    if (!failure) {
       // This in-memory fact came from the original throwing coordinator call.
       // It is not serialized into recovery and is never replay authority.
       cached.originalReply = { submission: attempt, sessionId: writerId, intentId };
     } else {
       delete cached.originalReply;
-      cached.draft = retainBriefUncertainReply(cached.draft, attempt, diagnostic);
+      cached.draft = failure.notSent ? markBriefNotSent(cached.draft, attempt, failure.diagnostic)
+        : retainBriefUncertainReply(cached.draft, attempt, failure.diagnostic);
       try {
         writeBriefRecovery(window.localStorage, {
           schema: "motionwright.brief-recovery/1", scope, sessionId: cached.sessionId,
@@ -197,7 +200,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
         });
       } catch (reason) {
         cached.recoveryError = (reason instanceof Error ? reason.message : String(reason))
-          + " The unconfirmed outcome remains in this editor; its earlier recovery copy was not reclassified.";
+          + " Your inputs remain in this editor. The earlier recovery copy could not be updated.";
       }
     }
     liveDrafts.set(scope, cached);
@@ -215,8 +218,11 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       draftRef.current = cached.draft; setDraft(cached.draft);
       originalReply.current = cached.originalReply ?? null;
       if (cached.recoveryError) setBackupError(cached.recoveryError);
-      if (cached.draft.pending?.diagnostic && !cached.originalReply)
-        setError(cached.draft.pending.diagnostic + " The Brief outcome remains unconfirmed; inspect the saved state before a separate intent.");
+      if (cached.draft.pending?.diagnostic && !cached.originalReply) {
+        const { diagnostic, outcome } = cached.draft.pending;
+        setError(outcome === "NOT_SENT" ? diagnostic
+          : diagnostic + " The Brief outcome remains unconfirmed; inspect the saved state before a separate intent.");
+      }
       observe(projectRef.current);
     };
     liveDrafts.get(scope)!.notify = receiveOutcome;
@@ -270,8 +276,12 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       await commit(attempt.change);
       publishReply(attempt, writerId, intentId);
     } catch (reason) {
-      // Retain the result before any local custody failure or workspace unmount.
-      publishReply(attempt, writerId, intentId, reason instanceof Error ? reason.message : String(reason));
+      // Only a coordinator admission failure proves the operation was never called.
+      const notSent = reason instanceof ProjectMutationNotStartedError;
+      if (notSent) submitted.current = null;
+      publishReply(attempt, writerId, intentId, {
+        diagnostic: reason instanceof Error ? reason.message : String(reason), notSent,
+      });
     } finally {
       inFlight.current = false;
       if (mounted.current) setPending(false);
@@ -406,7 +416,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
     {notice && <p className="production-notice" role="status">{notice}</p>}
     {error && <p className="production-error" role="alert">{error}</p>}
     {draft.pending?.outcome === "NOT_SENT" && <p role="status" aria-label="Brief change not sent">
-      The last Brief preparation was not sent. Retry local backup, then save explicitly when ready.
+      {backupError ? "The last change was not sent. Retry local backup before saving." : "The last change was not sent."}
     </p>}
     {briefHasUnconfirmedSubmission(draft) && draft.pending && <section className="production-notice brief-unconfirmed" role="region" aria-label="Unconfirmed brief submission">
       <strong>Unconfirmed Brief change from r{draft.pending.revision}</strong>
