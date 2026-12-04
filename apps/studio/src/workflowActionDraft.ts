@@ -186,10 +186,59 @@ const fixedFields = ["record.name", "record.intent", "record.capture", "record.h
 export function workflowCandidateField(id: string, field: "inputs" | "slug"): string {
   return "candidate:" + encodeURIComponent(bounded(id, 1024)) + ":" + field;
 }
+const proposalInputName = /^[A-Za-z0-9_-]{1,80}$/;
+const proposalInputKinds = ["string", "number", "integer", "boolean", "object", "array"] as const;
+type WorkflowProposalInput = { name: string; kind: typeof proposalInputKinds[number]; secret: boolean };
+
+export function readWorkflowProposalInputs(value: unknown): WorkflowProposalInput[] | null {
+  // The public ProposalInput descriptor omits defaults. The canonical planner
+  // still decides which inputs it requires and applies the Recipe defaults.
+  if (!Array.isArray(value) || value.length > 64) return null;
+  const seen = new Set<string>();
+  const inputs: WorkflowProposalInput[] = [];
+  for (const input of value) {
+    if (!record(input) || Object.keys(input).length !== 3 || typeof input.name !== "string"
+      || !proposalInputName.test(input.name) || seen.has(input.name) || typeof input.secret !== "boolean") return null;
+    const kind = proposalInputKinds.find(kind => kind === input.kind);
+    if (!kind) return null;
+    seen.add(input.name);
+    inputs.push({ name: input.name, kind, secret: input.secret });
+  }
+  return inputs;
+}
+
+export function workflowProposalField(id: string, name: string): string {
+  if (!proposalInputName.test(name)) throw new Error("The proposal input name is invalid.");
+  return "proposal:" + encodeURIComponent(bounded(id, 1024)) + ":" + name;
+}
+
+export function prepareWorkflowProposalInputs(draft: WorkflowDraft, proposalId: string, inputs: readonly WorkflowProposalInput[]) {
+  const authored: [string, unknown][] = [];
+  const fields: string[] = [];
+  for (const input of inputs) {
+    if (input.secret) continue;
+    const field = workflowProposalField(proposalId, input.name);
+    const raw = workflowRaw(draft, field);
+    if (!raw.trim()) continue;
+    let value: unknown;
+    try { value = JSON.parse(raw); }
+    catch { throw new Error(input.name + " needs a complete JSON value."); }
+    const kind = Array.isArray(value) ? "array" : record(value) ? "object" : typeof value;
+    const valid = input.kind === "integer" ? typeof value === "number" && Number.isSafeInteger(value)
+      : value !== null && kind === input.kind;
+    if (!valid) throw new Error(input.name + " needs a JSON " + input.kind + ".");
+    authored.push([input.name, value]);
+    fields.push(field);
+  }
+  return { inputs: readWorkflowArguments(Object.fromEntries(authored)), fields };
+}
+
 function fieldAllowed(key: string): boolean {
   if (fixedFields.includes(key)) return true;
-  const match = /^candidate:([^:]+):(inputs|slug)$/.exec(key);
-  try { return !!match && encodeURIComponent(bounded(decodeURIComponent(match[1]), 1024)) === match[1]; } catch { return false; }
+  const candidate = /^candidate:([^:]+):(inputs|slug)$/.exec(key);
+  const proposal = /^proposal:([^:]+):([A-Za-z0-9_-]{1,80})$/.exec(key);
+  const id = (candidate ?? proposal)?.[1];
+  try { return !!id && encodeURIComponent(bounded(decodeURIComponent(id), 1024)) === id; } catch { return false; }
 }
 function checkScope(scope: string): string[] {
   const value: unknown = JSON.parse(scope);

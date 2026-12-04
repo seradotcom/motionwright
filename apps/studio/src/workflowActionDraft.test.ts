@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { fixtureProject } from "./fixture";
 import { prepareWorkflowCompletionRead, acknowledgeStoredWorkflowCompletion, acknowledgeWorkflowSubmission, adoptWorkflowDraft, assertWorkflowResponse, closeKnownWorkflowAttempt, decodeWorkflowDraft,
   editWorkflowField, exportWorkflowDraft, forkWorkflowWriter, guardWorkflowDispatch, importWorkflowDraft, openWorkflowSession,
-  persistWorkflowSession, prepareWorkflowSubmission, readWorkflowArguments, readWorkflowFailure, readWorkflowPayload, readWorkflowRequestId,
+  persistWorkflowSession, prepareWorkflowProposalInputs, prepareWorkflowSubmission, readWorkflowArguments, readWorkflowFailure,
+  readWorkflowPayload, readWorkflowProposalInputs, readWorkflowRequestId,
   requireWorkflowCustody, restoreWorkflowCopy, retainWorkflowFailure, retryWorkflowCustody, WORKFLOW_ERROR_CODES, WorkflowNotDispatchedError,
   workflowCandidateField, workflowCommand, workflowCopies, workflowCopyKey, workflowDiagnostic, workflowGrantToken, workflowPointerKey,
-  workflowRaw, workflowScope } from "./workflowActionDraft";
+  workflowProposalField, workflowRaw, workflowScope } from "./workflowActionDraft";
 import type { WorkflowActionFailure, WorkflowActionResponse, WorkflowActionPayload, WorkflowSubmission } from "./workflowActionDraft";
 import type { Project } from "./types";
 
@@ -37,6 +38,33 @@ function world() {
   const session = openWorkflowSession(project, storage, pointers);
   return { project, storage, pointers, session };
 }
+it("plans only declared non-secret inputs with exact JSON values, retaining the omitted defaults", () => {
+  const { session } = world();
+  const descriptor = readWorkflowProposalInputs([
+    { name: "text", kind: "string", secret: false },
+    { name: "gain", kind: "number", secret: false },
+    { name: "count", kind: "integer", secret: false },
+    { name: "enabled", kind: "boolean", secret: false },
+    { name: "options", kind: "object", secret: false },
+    { name: "items", kind: "array", secret: false },
+    { name: "omitted", kind: "object", secret: false },
+    { name: "credential", kind: "string", secret: true },
+  ])!;
+  const values = { text: "", gain: -0.5, count: 0, enabled: false, options: { mode: "review" }, items: [1] };
+  for (const [key, value] of Object.entries(values))
+    editWorkflowField(session, workflowProposalField("proposal:b", key), JSON.stringify(value));
+  editWorkflowField(session, workflowProposalField("proposal:b", "credential"), '"excluded-synthetic-value"');
+  editWorkflowField(session, workflowProposalField("other-proposal", "text"), '"other proposal value"');
+  expect(prepareWorkflowProposalInputs(session.draft, "proposal:b", descriptor)).toEqual({
+    inputs: values, fields: Object.keys(values).map(key => workflowProposalField("proposal:b", key)),
+  });
+  expect(readWorkflowProposalInputs([descriptor[0], descriptor[0]])).toBeNull();
+  expect(readWorkflowProposalInputs([{ name: "secret", kind: "string" }])).toBeNull();
+
+  editWorkflowField(session, workflowProposalField("proposal:b", "options"), '{"unsafe":1e500}');
+  expect(() => prepareWorkflowProposalInputs(session.draft, "proposal:b", descriptor)).toThrow("exact finite JSON");
+});
+
 function prepare(w: ReturnType<typeof world>, action: WorkflowActionPayload["action"] = "compile", args = { name: "Original candidate", trace_ids: ["trace-A"], description: "Original description" }) {
   editWorkflowField(w.session, "compile.name", "  Original candidate  ");
   editWorkflowField(w.session, "compile.description", "Original description");

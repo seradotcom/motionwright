@@ -50,7 +50,11 @@ function overview(): WorkflowOverview {
       { id: "candidate-B", name: "Candidate Beta", static_verified: false, successful_replays: 0, status: "valid" },
       ...(promotionEvidence.duplicate ? [{ id: "candidate-A", name: "Duplicate candidate", ...gates }] : [])] },
     patterns: { patterns: [] }, suggestions: { suggestions: [{ suggestion_id: "suggestion-A", suggested_name: "Suggestion Alpha" }] },
-    proposals: { proposals: [{ id: "proposal-A", suggested_name: "Proposal Alpha" }] }, promotions: { promotions: [] } };
+    proposals: { proposals: [{ id: "proposal-A", suggested_name: "Proposal Alpha", inputs: [
+      { name: "step1_text", kind: "string", secret: false },
+      { name: "iterations", kind: "integer", secret: false },
+      { name: "private_parameter", kind: "string", secret: true },
+    ] }] }, promotions: { promotions: [] } };
 }
 function grantValue(grant: WorkflowFixtureGrant) {
   return { token: id(700 + grant.index), effect: grant.request.effect, project_id: grant.request.project_id,
