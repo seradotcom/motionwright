@@ -109,7 +109,7 @@ const responseFor = (record: RecordedPreflight, marker: string): ModelRequestPre
     fallback_provider: null,
     studio_network_dispatch_supported: false,
     network_dispatched: false,
-    fingerprint_sha256: "component-test-" + marker,
+    fingerprint_sha256: "a".repeat(64),
   };
 };
 
