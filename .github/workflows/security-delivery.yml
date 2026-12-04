@@ -815,7 +815,7 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-domain --lib voice_cut:: -- --test-threads=1
           cargo test --locked --jobs 2 -p motionwright-domain --lib delivery:: -- --test-threads=1
           cargo test --locked --jobs 2 -p motionwright-domain --lib delivery_recipe:: -- --test-threads=1
-          cargo test --no-fail-fast --locked --jobs 2 -p motionwright-native --test original_mix --test saved_original_mix -- --test-threads=1
+          cargo test --no-fail-fast --locked --jobs 2 -p motionwright-native --test original_mix --test saved_original_mix --test retained_voice_alignment -- --test-threads=1
           cargo test --no-fail-fast --locked --jobs 2 -p motionwright-service --test delivery_recipe_persistence --test music_cut_persistence -- --test-threads=1
           cargo test --locked --jobs 2 -p motionwright-native --lib mlt_av_audio::tests::reviewed_full_voice_cut_copies_only_scene_pcm_after_sqlite_reopen -- --exact --test-threads=1
           cargo test --locked --jobs 2 -p motionwright-native --lib production::audio_analysis::tests:: -- --test-threads=1
