@@ -100,7 +100,16 @@ When both a verified Motion Canvas segment and the corresponding MLT H.264/AAC m
 
 ## Bounded in-app native AV review
 
-The desktop may read a previously authenticated Semwright H.264/AAC MP4 into WebView media memory **only** on explicit user request, using the session export token and a source/project revision match. Rust tests verify exact SHA-256 source bytes, invalid ftyp, stale project, source tampering and 16 MiB cap; synthetic Chromium tests confirm read-only token-only IPC and opt-in UI flow, but do not claim actual decoder compatibility. See [native AV review](native-av-review.md). Larger masters remain available through streaming verified MP4 export.
+The desktop reads a previously authenticated Semwright H.264/AAC MP4 on explicit user request, using a source-bound readback handle. Rust tests cover the original bytes and SHA-256, invalid MP4 headers, stale project revisions, tampering, and the 16 MiB cap on inline review. Synthetic Chromium exercises the opt-in IPC flow. Larger saved originals on Linux use the native player and bounded reads. See [native AV review](native-av-review.md).
+
+To observe a large saved original in an already admitted Linux AppImage extraction, use the local readback mode in the isolated desktop session.
+
+```sh
+python3 -B tooling/linux_installed_aac31.py --verify-retained-large-master \
+  --request "$REQUEST" --local-readback-request-sha256 "$REQUEST_SHA256"
+```
+
+The request binds the extracted AppRun and Desktop binary by digest, the prepared profile and owner connection, and the saved project, generation, revision, and deliverable. Its `retained_large_master` object has `receipt_id`, `sha256`, `size`, and `seek_seconds`. The observer binds the actual Desktop process before using the player and rechecks the original receipt pair and file after process closure. The installed result records the observed seek and advancing position with zero render dispatches.
 
 ## Portable MP4 SHA-256 proof and offline verification
 
