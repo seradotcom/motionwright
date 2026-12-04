@@ -3924,7 +3924,12 @@ mod tests {
             let mut draft = keys.clone();
             match invalid {
                 0 => draft.push(draft[0].clone()),
-                1 => draft[11].at = rejected.scenes[0].duration,
+                1 => {
+                    draft[11].at = rejected.scenes[0]
+                        .duration
+                        .checked_add(RationalTime::ONE)
+                        .unwrap()
+                }
                 2 => draft[11].value = 1.1,
                 3 => {
                     rejected.scenes[0].nodes[0]
@@ -4391,7 +4396,7 @@ mod tests {
                 .apply_change(&Change::SetCanvasPositionKeyframe {
                     scene_id,
                     node_id,
-                    at: whole_seconds(4),
+                    at: whole_seconds(5),
                     x: 12.0,
                     y: 24.0,
                     interpolation: MotionInterpolation::Linear,
@@ -4514,19 +4519,32 @@ mod tests {
             .unwrap_err();
         assert!(matches!(locked, DomainError::Locked(_)));
 
+        let terminal = CanvasKeyframe {
+            at: whole_seconds(5),
+            property: MotionProperty::X,
+            value: 100.0,
+            interpolation: MotionInterpolation::Linear,
+        };
         let outside = project
             .apply_change(&Change::SetCanvasKeyframe {
                 scene_id,
                 node_id,
                 keyframe: CanvasKeyframe {
-                    at: whole_seconds(5),
-                    property: MotionProperty::X,
-                    value: 100.0,
-                    interpolation: MotionInterpolation::Linear,
+                    at: whole_seconds(6),
+                    ..terminal.clone()
                 },
             })
             .unwrap_err();
         assert!(matches!(outside, DomainError::Invalid(_)));
+        assert!(project.scenes[0].nodes[0].keyframes.is_empty());
+        project
+            .apply_change(&Change::SetCanvasKeyframe {
+                scene_id,
+                node_id,
+                keyframe: terminal.clone(),
+            })
+            .unwrap();
+        assert_eq!(project.scenes[0].nodes[0].keyframes, vec![terminal]);
     }
 
     #[test]
@@ -4561,11 +4579,19 @@ mod tests {
         let error = project
             .apply_change(&Change::SetSceneDuration {
                 scene_id,
-                duration: whole_seconds(4),
+                duration: whole_seconds(3),
             })
             .unwrap_err();
         assert!(matches!(error, DomainError::Invalid(_)));
         assert_eq!(project.scenes[0].duration, whole_seconds(5));
+        project
+            .apply_change(&Change::SetSceneDuration {
+                scene_id,
+                duration: whole_seconds(4),
+            })
+            .unwrap();
+        assert_eq!(project.scenes[0].duration, whole_seconds(4));
+        assert_eq!(project.scenes[0].nodes[0].keyframes[0].at, whole_seconds(4));
     }
 
     #[test]
