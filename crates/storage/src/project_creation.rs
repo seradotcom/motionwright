@@ -1,5 +1,5 @@
 use super::{ApplyOutcome, Result, StorageError, Store};
-use motionwright_domain::{DomainError, Project, ProjectTemplate};
+use motionwright_domain::{Brief, DomainError, Project, ProjectTemplate};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,6 +18,35 @@ pub struct ProjectCreationIntent {
         deserialize_with = "template_when_present"
     )]
     pub template: Option<ProjectTemplate>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "brief_when_present"
+    )]
+    pub initial_brief: Option<InitialProjectBrief>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InitialProjectBrief {
+    pub objective: String,
+    pub audience: String,
+}
+
+impl InitialProjectBrief {
+    fn as_brief(&self) -> Brief {
+        Brief {
+            objective: self.objective.clone(),
+            audience: self.audience.clone(),
+            ..Brief::default()
+        }
+    }
+}
+
+fn brief_when_present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<InitialProjectBrief>, D::Error> {
+    InitialProjectBrief::deserialize(deserializer).map(Some)
 }
 
 fn template_when_present<'de, D: serde::Deserializer<'de>>(
@@ -66,6 +95,21 @@ impl ProjectCreationIntent {
         if self.title.trim().is_empty() || self.title.len() > 200 {
             return Err(DomainError::Invalid("project title is out of bounds".into()).into());
         }
+        if let Some(brief) = &self.initial_brief {
+            if self.template.is_some() {
+                return Err(DomainError::Invalid(
+                    "an example cannot include an initial brief".into(),
+                )
+                .into());
+            }
+            if brief.objective.trim().is_empty() && brief.audience.trim().is_empty() {
+                return Err(DomainError::Invalid(
+                    "an initial brief needs an objective or audience".into(),
+                )
+                .into());
+            }
+            brief.as_brief().validate()?;
+        }
         Ok(())
     }
 }
@@ -88,13 +132,19 @@ fn receipt_key(request_id: Uuid) -> String {
 
 fn request_digest(intent: &ProjectCreationIntent) -> Result<String> {
     // Preserve the exact digest of every legacy blank-project request.
-    let bytes = match intent.template {
-        None => serde_json::to_vec(&(
+    let bytes = match (&intent.initial_brief, intent.template) {
+        (Some(brief), _) => serde_json::to_vec(&(
+            "motionwright.project-creation-request/3",
+            intent.request_id,
+            &intent.title,
+            brief,
+        ))?,
+        (None, None) => serde_json::to_vec(&(
             "motionwright.project-creation-request/1",
             intent.request_id,
             &intent.title,
         ))?,
-        Some(template) => serde_json::to_vec(&(
+        (None, Some(template)) => serde_json::to_vec(&(
             "motionwright.project-creation-request/2",
             intent.request_id,
             &intent.title,
@@ -215,6 +265,11 @@ fn decode_creation(
         || original.generation.is_nil()
         || original.revision != 0
         || original.title != receipt.intent.title
+        || receipt
+            .intent
+            .initial_brief
+            .as_ref()
+            .is_some_and(|brief| original.brief != brief.as_brief())
     {
         return Err(invalid_receipt(
             "inconsistent original creation identity or revision",
@@ -289,6 +344,9 @@ impl Store {
         // Project::new initializes independent branch/profile identifiers;
         // none are derived from or reference its initial random project ID.
         project.id = id;
+        if let Some(brief) = &intent.initial_brief {
+            project.brief = brief.as_brief();
+        }
         project.validate()?;
         let project_json = serde_json::to_string(&project)?;
         let receipt = CreationReceipt {
@@ -355,6 +413,7 @@ mod tests {
     fn intent(title: &str) -> ProjectCreationIntent {
         ProjectCreationIntent {
             template: None,
+            initial_brief: None,
             request_id: Uuid::now_v7(),
             title: title.into(),
         }
@@ -749,6 +808,7 @@ mod tests {
         let left_request = intent("Left input");
         let right_request = ProjectCreationIntent {
             template: None,
+            initial_brief: None,
             request_id: left_request.request_id,
             title: "Right input".into(),
         };

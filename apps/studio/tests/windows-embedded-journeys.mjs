@@ -976,6 +976,29 @@ try {
   await check(savedPages.getByText("Revision " + (orderRevision + 1), { exact: true })).toBeVisible();
   await check(button(savedPages, "View nodes of Saved hierarchy")).toBeVisible();
   console.log("windows-studio-scene-order=PASS");
+
+  await button(page, "Open project library").press("Enter");
+  const briefTitle = "Opening brief";
+  const briefObjective = "Show the assembly in one take.\nKeep the workbench visible.";
+  const briefAudience = "New operators";
+  await projectLibrary.getByLabel("Project title", { exact: true }).fill(briefTitle);
+  await button(projectLibrary, "Start with a brief").press("Enter");
+  await projectLibrary.getByLabel("Objective", { exact: true }).fill(briefObjective);
+  await projectLibrary.getByLabel("Audience", { exact: true }).fill(briefAudience);
+  await button(projectLibrary, "Create project").press("Enter");
+  await check(projectLibrary).toBeHidden();
+  const briefHeading = page.getByRole("heading", { name: "Project brief", exact: true });
+  await check(briefHeading).toBeFocused();
+  await check(revision).toHaveText("r0");
+  const objectiveInput = page.getByLabel("Production objective", { exact: true });
+  await check(objectiveInput).toHaveValue(briefObjective);
+  await check(page.getByLabel("Audience", { exact: true })).toHaveValue(briefAudience);
+  await page.reload();
+  await check(revision).toHaveText("r0");
+  await button(page, "Brief").press("Enter");
+  await check(objectiveInput).toHaveValue(briefObjective);
+  await check(page.getByLabel("Audience", { exact: true })).toHaveValue(briefAudience);
+  console.log("windows-studio-create-with-brief=PASS");
 } finally {
   await browser.close();
 }

@@ -101,7 +101,7 @@ import {
   forgetProjectSelection, listProjectLibrary,
   readProjectSelection, rememberOpenedProject, type ProjectSelectionRead,
   createProjectWithRetainedIntent, discardProjectCreationCopy, readProjectCreations,
-  recoverRetainedProjectCreation, PROJECT_CREATION_PREFIX, type ProjectCreationCopy,
+  recoverRetainedProjectCreation, PROJECT_CREATION_PREFIX, type InitialProjectBrief, type ProjectCreationCopy,
 } from "./projectLibrary";
 import {
   applyChange,
@@ -3282,7 +3282,7 @@ export default function App() {
     if (warning) setLibraryNotice(previous => [previous, warning].filter(Boolean).join(" "));
   }, []);
 
-  const createLibraryProject = useCallback(async (title: string, template?: "motion-study-v1"): Promise<Project> => {
+  const createLibraryProject = useCallback(async (title: string, template?: "motion-study-v1", brief?: InitialProjectBrief): Promise<Project> => {
     const nativeSdk = bootRef.current?.native_sdk ?? shellSdkRef.current;
     if (!nativeSdk) throw new Error("Studio information is not ready. Retry opening the library.");
     const saved = readProjectSelection();
@@ -3292,7 +3292,7 @@ export default function App() {
       const opened = await mutationGate.current.create<Project>(bootRef.current?.project ?? null,
         () => bootRef.current?.project ?? null,
         async () => {
-          observed = await createProjectWithRetainedIntent(title, undefined, undefined, template);
+          observed = await createProjectWithRetainedIntent(title, undefined, undefined, template, brief);
           // The receipt is the original r0. Read current authority separately,
           // including revisions authored after the creation transaction.
           const current = await openSavedProjectView(observed.outcome.project.id, "editor");
@@ -4279,8 +4279,10 @@ export default function App() {
     <ProjectLibraryDialog key="project-library" open={libraryOpen}
       currentProjectId={view ? projectViewId(view) : null} currentProject={project}
       focusRetainedImports={focusRetainedImports}
-      onClose={createdProjectId => {
-        createdProjectFocus.current = createdProjectId ?? null;
+      onClose={(createdProjectId, openBrief) => {
+        const showBrief = openBrief && createdProjectId && bootRef.current?.project.id === createdProjectId;
+        createdProjectFocus.current = showBrief ? null : createdProjectId ?? null;
+        if (showBrief) openWorkspaceWithHeading("Brief");
         setLibraryOpen(false);
         setFocusRetainedImports(false);
       }}

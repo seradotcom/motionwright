@@ -156,7 +156,13 @@ function openedProject(value: unknown, id: string): Project {
 }
 
 export type ProjectTemplate = "motion-study-v1";
-export interface ProjectCreationIntent { request_id: string; title: string; template?: ProjectTemplate; }
+export type InitialProjectBrief = { objective: string; audience: string };
+export interface ProjectCreationIntent {
+  request_id: string;
+  title: string;
+  template?: ProjectTemplate;
+  initial_brief?: InitialProjectBrief;
+}
 export interface ProjectCreationOutcome { request_id: string; project: Project; replayed: boolean; }
 export interface RetainedProjectCreation {
   schema: "motionwright.project-creation-intent/1";
@@ -178,25 +184,40 @@ export type ProjectCreationInvoke = (
 ) => Promise<unknown>;
 export const PROJECT_CREATION_PREFIX = "motionwright.project-creation.intent.v1:";
 const MAX_CREATION_COPIES = 128;
-const MAX_CREATION_BYTES = 4_096;
+const MAX_CREATION_BYTES = 64 * 1024;
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const creationInvoke: ProjectCreationInvoke = (command, args) => invoke(command, args);
 
 function creationStorage(): ProjectCreationStorage {
   try { return window.localStorage; }
-  catch { throw new Error("The creation request cannot be retained locally. Keep the title and restore local storage before creating a project."); }
+  catch { throw new Error("The creation request cannot be retained locally. Keep your input and restore local storage before creating a project."); }
 }
 
 function creationIntent(value: unknown): ProjectCreationIntent {
   const withTemplate = record(value) && Object.prototype.hasOwnProperty.call(value, "template");
-  if (!record(value) || !exactKeys(value, withTemplate ? ["request_id", "title", "template"] : ["request_id", "title"])
+  const withBrief = record(value) && Object.prototype.hasOwnProperty.call(value, "initial_brief");
+  if (!record(value) || !exactKeys(value, ["request_id", "title",
+    ...(withTemplate ? ["template"] : []), ...(withBrief ? ["initial_brief"] : [])])
       || (withTemplate && value.template !== "motion-study-v1") || typeof value.title !== "string"
       || !value.title.trim() || new TextEncoder().encode(value.title).length > 200) {
     throw new Error("A creation request needs its original title of at most 200 bytes.");
   }
   const id = projectId(value.request_id);
   if (id === NIL_UUID) throw new Error("A creation request needs a non-nil operation identity.");
-  return { request_id: id, title: value.title, ...(withTemplate ? { template: "motion-study-v1" as const } : {}) };
+  const brief = value.initial_brief;
+  let initialBrief: InitialProjectBrief | undefined;
+  if (withBrief) {
+    const bytes = (text: string) => new TextEncoder().encode(text).length;
+    if (withTemplate) throw new Error("The editable example already has a brief.");
+    if (!record(brief) || !exactKeys(brief, ["objective", "audience"])
+        || typeof brief.objective !== "string" || typeof brief.audience !== "string"
+        || (!brief.objective.trim() && !brief.audience.trim()) || bytes(brief.objective) > 8000 || bytes(brief.audience) > 2000) {
+      throw new Error("Enter an objective or audience. The objective can use up to 8000 bytes and the audience up to 2000.");
+    }
+    initialBrief = { objective: brief.objective, audience: brief.audience };
+  }
+  return { request_id: id, title: value.title, ...(withTemplate ? { template: "motion-study-v1" as const } : {}),
+    ...(initialBrief ? { initial_brief: initialBrief } : {}) };
 }
 
 function decodeCreation(key: string, raw: string): RetainedProjectCreation {
@@ -248,6 +269,11 @@ function creationOutcome(value: unknown, intent: ProjectCreationIntent): Project
   if (original.id === NIL_UUID || original.generation === NIL_UUID || original.revision !== 0 || original.title !== intent.title) {
     throw new Error("The original creation result has an inconsistent identity, title or revision. No current project was replaced.");
   }
+  if (intent.initial_brief && (!record(original.brief)
+    || original.brief.objective !== intent.initial_brief.objective || original.brief.audience !== intent.initial_brief.audience
+    || [original.brief.constraints, original.brief.exclusions, original.brief.claims].some(items => !Array.isArray(items) || items.length !== 0))) {
+    throw new Error("The original project brief differs from the retained request. Check the original creation.");
+  }
   return { request_id: intent.request_id, project: original, replayed: value.replayed };
 }
 
@@ -272,12 +298,14 @@ export async function createProjectWithRetainedIntent(
   call: ProjectCreationInvoke = creationInvoke,
   storage: ProjectCreationStorage = creationStorage(),
   template?: ProjectTemplate,
+  initialBrief?: InitialProjectBrief,
 ): Promise<{ outcome: ProjectCreationOutcome; copy: ProjectCreationCopy; warning: string | null }> {
   const existing = readProjectCreations(storage);
   if (existing.limited || existing.copies.some(copy => !copy.value || copy.value.phase === "unconfirmed")) {
     throw new Error("Review the retained creation request before creating another project. Existing projects remain available.");
   }
-  const intent = creationIntent({ request_id: crypto.randomUUID(), title, ...(template ? { template } : {}) });
+  const intent = creationIntent({ request_id: crypto.randomUUID(), title, ...(template ? { template } : {}),
+    ...(initialBrief ? { initial_brief: initialBrief } : {}) });
   const key = PROJECT_CREATION_PREFIX + intent.request_id;
   const value: RetainedProjectCreation = { schema: "motionwright.project-creation-intent/1", intent,
     createdAt: Date.now(), phase: "unconfirmed", projectId: null };

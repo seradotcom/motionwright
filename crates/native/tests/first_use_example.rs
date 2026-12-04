@@ -28,6 +28,7 @@ mod first_use_tests {
             request_id: Uuid::new_v4(),
             title: "Editable local motion study".into(),
             template: Some(ProjectTemplate::MotionStudyV1),
+            initial_brief: None,
         }
     }
     fn create(service: &StudioService, request: &ProjectCreationIntent) -> Project {

@@ -82,7 +82,8 @@ describe("retained project creation at the UI transport boundary", () => {
   }
   function result(intent: ProjectCreationIntent) {
     return { request_id: intent.request_id, replayed: false,
-      project: { ...project(C), title: intent.title, revision: 0 } };
+      project: { ...project(C), title: intent.title, revision: 0, ...(intent.initial_brief
+        ? { brief: { ...intent.initial_brief, constraints: [], exclusions: [], claims: [] } } : {}) } };
   }
 
   it("retains the example selection before its grant and recovers the same original after a lost response", async () => {
@@ -115,16 +116,19 @@ describe("retained project creation at the UI transport boundary", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
-  it("retains the exact original intent before both IPCs and does not share mutable grant arguments", async () => {
+  it("retains the exact original intent and brief before both IPCs and keeps mutable grant arguments separate", async () => {
     const storage = new SelectionMemoryStorage();
+    const brief = { objective: "  Explain why the settings change.\nShow the preview.  ", audience: "Studio editors" };
     const call = vi.fn<ProjectCreationInvoke>(async (command, args) => {
       const retained = readProjectCreations(storage).copies;
       expect(retained).toHaveLength(1);
       expect(retained[0].value!.phase).toBe("unconfirmed");
       expect(retained[0].value!.intent.title).toBe("  The original title  ");
+      expect(retained[0].value!.intent.initial_brief).toEqual(brief);
       if (command === "issue_project_creation_grant") {
         expect(args.request).toEqual(retained[0].value!.intent);
         (args.request as ProjectCreationIntent).title = "Synthetic transport mutation";
+        (args.request as ProjectCreationIntent).initial_brief!.objective = "A different objective";
         return grant();
       }
       expect(command).toBe("create_project");
@@ -132,7 +136,8 @@ describe("retained project creation at the UI transport boundary", () => {
       expect(sent.intent).toEqual(retained[0].value!.intent); expect(sent.effect_grant).toBe(A);
       return result(sent.intent);
     });
-    const created = await createProjectWithRetainedIntent("  The original title  ", call, storage);
+    const created = await createProjectWithRetainedIntent("  The original title  ", call, storage, undefined, brief);
+    expect(created.outcome.project.brief).toMatchObject(brief);
     expect(call.mock.calls.map(([command]) => command)).toEqual(["issue_project_creation_grant", "create_project"]);
     expect(created.outcome.project.title).toBe("  The original title  ");
     expect(created.outcome.project.revision).toBe(0);

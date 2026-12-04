@@ -90,7 +90,7 @@ pub use production::{
     ProductionJobSnapshot, ProductionReceipt, ProductionReceiptInput, ProductionReceiptWatermark,
     voice_alignment_receipt_sha256_v1,
 };
-pub use project_creation::{ProjectCreationIntent, ProjectCreationOutcome};
+pub use project_creation::{InitialProjectBrief, ProjectCreationIntent, ProjectCreationOutcome};
 pub use project_projection::{
     MAX_NODE_PAGE_ITEMS, MAX_PROJECTION_RESPONSE_BYTES, MAX_SCENE_PAGE_ITEMS, NodePage,
     NodePageCursor, ProjectionError, ProjectionHead, ProjectionIdentity, ProjectionResult,

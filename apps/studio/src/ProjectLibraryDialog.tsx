@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "./studioIcons";
+import { ChevronDown, Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "./studioIcons";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -9,6 +9,7 @@ import {
   type ProjectLibraryPage,
   type ProjectLibrarySummary,
   type ProjectCreationCopy,
+  type InitialProjectBrief,
   type ProjectTemplate,
 } from "./projectLibrary";
 import type { Project, PortableBundlePlan } from "./types";
@@ -21,13 +22,13 @@ export interface ProjectLibraryDialogProps {
   open: boolean;
   currentProjectId: string | null;
   currentProject?: Project | null;
-  onClose: (createdProjectId?: string) => void;
+  onClose: (createdProjectId?: string, openBrief?: boolean) => void;
   onList: (request: ListProjectsRequest) => Promise<ProjectLibraryPage>;
   /** Resolve only after the existing App coordinator has admitted this identity. */
   onOpen: (projectId: string) => Promise<Pick<Project, "id">>;
   onBrowse?: (projectId: string) => Promise<Pick<Project, "id">>;
   /** Omit until creation is supported by the reviewed desktop authority. */
-  onCreate?: (title: string, template?: ProjectTemplate) => Promise<Project>;
+  onCreate?: (title: string, template?: ProjectTemplate, brief?: InitialProjectBrief) => Promise<Project>;
   creationCopies?: ProjectCreationCopy[];
   creationLimited?: boolean;
   creationError?: string | null;
@@ -96,6 +97,7 @@ export function ProjectLibraryDialog({
   const descriptionId = useId();
   const createId = useId();
   const createHintId = useId();
+  const createBriefId = useId();
   const savedOpenErrorId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -152,6 +154,14 @@ export function ProjectLibraryDialog({
   const [closeNotice, setCloseNotice] = useState<string | null>(null);
   const [bundleRecoveryResults, setBundleRecoveryResults] = useState<Record<string, { message: string; error?: true }>>({});
   const [newTitle, setNewTitle] = useState("");
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [creationBrief, setCreationBrief] = useState<InitialProjectBrief>({ objective: "", audience: "" });
+  const briefInputVersion = useRef(0);
+  const hasBrief = Boolean(creationBrief.objective.trim() || creationBrief.audience.trim());
+  const editCreationBrief = (field: keyof InitialProjectBrief, value: string) => {
+    briefInputVersion.current++;
+    setCreationBrief(current => ({ ...current, [field]: value }));
+  };
   const [bundlePath, setBundlePath] = useState("");
   const [bundleInspectionError, setBundleInspectionError] = useState<string | null>(null);
   const [inspectedBundle, setInspectedBundle] = useState<{ path: string; plan: PortableBundlePlan } | null>(null);
@@ -313,6 +323,8 @@ export function ProjectLibraryDialog({
     if (!create || operationRef.current) return;
     const submittedTitle = example && !newTitle.trim() ? "Motion study" : newTitle;
     const submittedInputVersion = titleInputVersion.current;
+    const submittedBriefVersion = briefInputVersion.current;
+    const submittedBrief = !example && hasBrief ? creationBrief : undefined;
     if (!submittedTitle.trim() || new TextEncoder().encode(submittedTitle).length > 200) {
       setOperationError(!submittedTitle.trim()
         ? "Enter a project title."
@@ -329,13 +341,17 @@ export function ProjectLibraryDialog({
       && operationRequest.current === request;
     let createdProjectId: string | null = null;
     try {
-      const project = await create(submittedTitle, example ? "motion-study-v1" : undefined);
+      const project = await create(submittedTitle, example ? "motion-study-v1" : undefined, submittedBrief);
       if (!current()) return;
       if (!project.id) {
         throw new Error("The accepted project has no identity. Recover the original request; no automatic retry was made.");
       }
       createdProjectId = project.id;
       if (titleInputVersion.current === submittedInputVersion) setNewTitle(value => value === submittedTitle ? "" : value);
+      if (submittedBrief && briefInputVersion.current === submittedBriefVersion) {
+        setCreationBrief({ objective: "", audience: "" });
+        setBriefOpen(false);
+      }
     } catch (reason) {
       if (current()) setOperationError(`Couldn’t create the project. ${errorMessage(reason)}`);
     } finally {
@@ -345,21 +361,37 @@ export function ProjectLibraryDialog({
         setCloseNotice(null);
       }
     }
-    if (createdProjectId && current()) callbacks.current.onClose(createdProjectId);
+    if (createdProjectId && current()) callbacks.current.onClose(createdProjectId, Boolean(submittedBrief));
   }
 
   async function recoverCreation(copy: ProjectCreationCopy) {
     if (!onRecoverCreation || !copy.value || operationRef.current) return;
     const startedSession = session.current;
     const request = ++operationRequest.current;
-    operationRef.current = { kind: "recover", title: copy.value.intent.title };
+    const recoveredIntent = copy.value.intent;
+    const submittedTitleVersion = titleInputVersion.current;
+    const submittedBriefVersion = briefInputVersion.current;
+    operationRef.current = { kind: "recover", title: recoveredIntent.title };
     setOpening(operationRef.current); setOperationError(null); setCloseNotice(null);
     const current = () => visibleRef.current && session.current === startedSession && operationRequest.current === request;
-    let accepted = false;
-    try { accepted = (await onRecoverCreation(copy)) !== null; }
+    let recovered: Project | null = null;
+    try { recovered = await onRecoverCreation(copy); }
     catch (reason) { if (current()) setOperationError("The original creation could not be reconciled. " + errorMessage(reason)); }
     finally { if (current()) { operationRef.current = null; setOpening(null); } }
-    if (accepted && current()) callbacks.current.onClose();
+    if (recovered && current()) {
+      const brief = recoveredIntent.initial_brief;
+      if (!brief) {
+        callbacks.current.onClose();
+        return;
+      }
+      if (titleInputVersion.current === submittedTitleVersion && newTitle === recoveredIntent.title) setNewTitle("");
+      if (briefInputVersion.current === submittedBriefVersion
+          && creationBrief.objective === brief.objective && creationBrief.audience === brief.audience) {
+        setCreationBrief({ objective: "", audience: "" });
+        setBriefOpen(false);
+      }
+      callbacks.current.onClose(recovered.id, true);
+    }
   }
 
   async function bundleOperation(kind: BundleAction, copy?: BundleImportCopy) {
@@ -724,6 +756,18 @@ export function ProjectLibraryDialog({
             <input ref={projectTitleRef} id={createId} value={newTitle} autoComplete="off"
               aria-describedby={createHintId} onChange={event => { titleInputVersion.current++; setNewTitle(event.target.value); }} />
             <p id={createHintId}>Choose a short name you can recognize later.</p>
+            <button type="button" className="project-library-brief-toggle" aria-expanded={briefOpen} aria-controls={createBriefId}
+              onClick={() => setBriefOpen(value => !value)}>
+              <ChevronDown size={15} aria-hidden="true" /> {hasBrief ? "Initial brief" : "Start with a brief"}
+            </button>
+            <div id={createBriefId} className="project-library-brief" hidden={!briefOpen}>
+              <label htmlFor={createBriefId + "-objective"}>Objective</label>
+              <textarea id={createBriefId + "-objective"} rows={3} value={creationBrief.objective}
+                onChange={event => editCreationBrief("objective", event.target.value)} />
+              <label htmlFor={createBriefId + "-audience"}>Audience</label>
+              <input id={createBriefId + "-audience"} value={creationBrief.audience}
+                onChange={event => editCreationBrief("audience", event.target.value)} />
+            </div>
             <button type="submit" className="project-library-button project-library-primary"
               disabled={busy || unresolvedCreation || !newTitle.trim()}>{opening?.kind === "create" ? "Creating…" : "Create project"}</button>
             {!emptyLibrary && createExample}
@@ -740,6 +784,7 @@ export function ProjectLibraryDialog({
           {creationCopies.map((copy, index) => <article key={copy.key} aria-label={"Retained creation " + (index + 1)}>
             <h4>{copy.value?.intent.title ?? "Unreadable creation request"}</h4>
             {copy.value?.intent.template && <p>Editable motion example (<code>motion-study-v1</code>)</p>}
+            {copy.value?.intent.initial_brief && <p>Includes an initial brief</p>}
             {copy.value ? <p className="project-library-row-details">
               <span>{copy.value.phase === "observed" ? "Creation receipt observed" : "Result unconfirmed"}</span>
               <time dateTime={new Date(copy.value.createdAt).toJSON() ?? undefined}>{new Date(copy.value.createdAt).toLocaleString()}</time>
