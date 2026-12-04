@@ -243,7 +243,8 @@ impl Fixture {
                     key,
                     &Change::ApplyVoiceAlignment { application },
                 )
-                .is_err()
+                .is_err(),
+            "{key}: the invalid request was accepted"
         );
         assert_eq!(self.snapshot(), before);
     }
@@ -331,6 +332,153 @@ fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() 
     assert_eq!(loaded.audio.voice_alignment_results, vec![application]);
     drop(reopened);
     drop(directory);
+}
+
+#[test]
+fn a_new_approved_alignment_reopens_without_replacing_the_active_transcript() {
+    let mut fixture = Fixture::new_with_script("completed", true);
+    let original = fixture.application.clone();
+    let mut project = fixture
+        .store
+        .apply(
+            fixture.project.id,
+            &fixture.project.stamp(),
+            "first-measurement",
+            &Change::ApplyVoiceAlignment {
+                application: original.clone(),
+            },
+        )
+        .unwrap()
+        .project;
+    let approval = original.approved_script.as_ref().unwrap();
+    let corrected = "Hello again";
+    for edit in [
+        NarrativeEdit::ReleaseScriptApproval {
+            approval_id: approval.approval_id,
+            expected_sha256: original.transcript_sha256.clone(),
+            reviewer: "Fixture reviewer".into(),
+            reason: "Correct the previously approved words".into(),
+        },
+        NarrativeEdit::SetScript {
+            script_id: approval.script_id,
+            expected_version: Some(1),
+            text: corrected.into(),
+        },
+        NarrativeEdit::ApproveScript {
+            approval_id: Uuid::new_v4(),
+            script_id: approval.script_id,
+            expected_version: 2,
+            expected_sha256: sha(corrected.as_bytes()),
+            reviewer: "Fixture reviewer".into(),
+            reason: "Approve the corrected script".into(),
+        },
+    ] {
+        project = fixture
+            .store
+            .apply(
+                project.id,
+                &project.stamp(),
+                &Uuid::new_v4().to_string(),
+                &Change::EditNarrative {
+                    expected: NarrativeEditSource::from(&project),
+                    edit: Box::new(edit),
+                },
+            )
+            .unwrap()
+            .project;
+    }
+
+    let receipt = fixture
+        .store
+        .append_production_receipt(ProductionReceiptInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            request_id: Uuid::new_v4().to_string(),
+            request_sha256: sha(b"controlled second alignment request"),
+            command: COMMAND.into(),
+            stage: "completed".into(),
+            payload: json!({"controlled_fixture": true, "native_execution": false}),
+        })
+        .unwrap();
+    let mut next = original.clone();
+    next.approved_script = Some(
+        project
+            .approved_voice_alignment_script(2, corrected)
+            .unwrap(),
+    );
+    next.transcript_version = 2;
+    next.transcript_text = corrected.into();
+    next.transcript_sha256 = sha(corrected.as_bytes());
+    next.receipt = VoiceAlignmentReceiptRef {
+        id: receipt.id,
+        request_id: receipt.request_id.clone(),
+        request_sha256: receipt.request_sha256.clone(),
+        command: receipt.command.clone(),
+        receipt_sha256: voice_alignment_receipt_sha256_v1(&receipt).unwrap(),
+    };
+    for (segment, cue) in next.segments.iter_mut().zip(&mut next.cues) {
+        segment.id = Uuid::new_v4();
+        cue.id = Uuid::new_v4();
+        cue.source_segment_id = Some(segment.id);
+    }
+    next.segments[1].text = "again".into();
+    next.cues[1].label = "again".into();
+
+    let stamp = project.stamp();
+    let mut stale = next.clone();
+    stale.approved_script = original.approved_script.clone();
+    fixture.reject(&stamp, "superseded-approval", stale);
+    let mut collision = next.clone();
+    collision.segments[1].id = original.segments[1].id;
+    collision.cues[1].source_segment_id = Some(collision.segments[1].id);
+    fixture.reject(&stamp, "existing-transcript-id", collision);
+    let mut missing_label = next.clone();
+    missing_label.cues[0].label.clear();
+    fixture.reject(&stamp, "invalid-retained-cue", missing_label);
+    let mut wrong_emphasis = next.clone();
+    wrong_emphasis.segments[0].emphasis = vec![motionwright_domain::TranscriptEmphasis {
+        start: 0,
+        end: 5,
+        text: "Wrong".into(),
+    }];
+    fixture.reject(&stamp, "invalid-retained-emphasis", wrong_emphasis);
+    let prior_receipts = fixture.store.production_receipts(project.id, 16).unwrap();
+    let change = Change::ApplyVoiceAlignment {
+        application: next.clone(),
+    };
+    let result = fixture
+        .store
+        .apply(project.id, &stamp, "second-measurement", &change)
+        .unwrap();
+    assert_eq!(result.project.revision, stamp.revision + 1);
+    assert_eq!(result.project.audio.transcript, project.audio.transcript);
+    assert_eq!(result.project.audio.cues, project.audio.cues);
+    assert_eq!(
+        result.project.audio.voice_alignment_results,
+        vec![original, next]
+    );
+
+    let Fixture {
+        _directory,
+        database,
+        store,
+        ..
+    } = fixture;
+    drop(store);
+    let mut reopened = Store::open(&database).unwrap();
+    assert_eq!(reopened.load_project(project.id).unwrap(), result.project);
+    assert_eq!(
+        reopened.production_receipts(project.id, 16).unwrap(),
+        prior_receipts
+    );
+    assert!(
+        reopened
+            .apply(project.id, &stamp, "second-measurement", &change)
+            .unwrap()
+            .replayed
+    );
+    assert_eq!(reopened.load_project(project.id).unwrap(), result.project);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Atomic installation of a fully resolved, qualified voice alignment.
+//! Atomic retention and projection of qualified voice alignment results.
 //!
 //! These serializable values are journal data, not a capability. Only the
 //! private native caller may construct this Change from an authenticated,
@@ -117,8 +117,8 @@ pub struct VoiceAlignmentScriptRef {
     pub approval_id: Uuid,
 }
 
-/// Initial add-only profile. IDs and the whole payload are retained by the
-/// caller for exact idempotency; the domain generates no identities or times.
+/// An original measurement and its editorial approval, when the result was
+/// qualified against the saved script. The domain generates no IDs or times.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceAlignmentApplication {
@@ -291,10 +291,14 @@ impl VoiceAlignmentApplication {
             .ok_or_else(|| invalid("selected voice does not exist"))
     }
 
-    fn validate_for(&self, project: &Project) -> Result<()> {
+    fn can_fill_transcript(&self, project: &Project) -> Result<bool> {
         let audio = &project.audio;
         let track = self.source_track(audio)?;
         self.validate_observation(track)?;
+        self.segments
+            .iter()
+            .try_for_each(TranscriptSegment::validate)?;
+        self.cues.iter().try_for_each(AudioCue::validate)?;
         if let Some(approved_script) = &self.approved_script
             && project
                 .approved_voice_alignment_script(self.transcript_version, &self.transcript_text)?
@@ -315,15 +319,26 @@ impl VoiceAlignmentApplication {
         }
         let segments: HashSet<Uuid> = self.segments.iter().map(|segment| segment.id).collect();
         let cues: HashSet<Uuid> = self.cues.iter().map(|cue| cue.id).collect();
-        if audio.transcript.iter().any(|saved| {
-            saved.voice_track_id == self.voice_track_id || segments.contains(&saved.id)
-        }) || audio.cues.iter().any(|saved| cues.contains(&saved.id))
+        if audio
+            .transcript
+            .iter()
+            .any(|saved| segments.contains(&saved.id))
+            || audio.cues.iter().any(|saved| cues.contains(&saved.id))
         {
             return Err(invalid(
-                "this add-only profile cannot replace an existing transcript or cue",
+                "alignment reuses an existing transcript or cue identity",
             ));
         }
-        Ok(())
+        let has_transcript = audio
+            .transcript
+            .iter()
+            .any(|saved| saved.voice_track_id == self.voice_track_id);
+        if has_transcript && self.approved_script.is_none() {
+            return Err(invalid(
+                "legacy alignment cannot replace an existing transcript",
+            ));
+        }
+        Ok(!has_transcript && self.unresolved_word_indices.is_empty())
     }
 }
 
@@ -351,9 +366,9 @@ impl Project {
         application: &VoiceAlignmentApplication,
     ) -> Result<()> {
         self.ensure_unlocked(&self.resource_key(), &[LockKind::Content, LockKind::Timing])?;
-        application.validate_for(self)?;
-        // Do not create an apparently complete caption track from a partial observation.
-        if application.unresolved_word_indices.is_empty() {
+        // The active transcript is an authored timeline. Only a complete
+        // observation can fill an empty one.
+        if application.can_fill_transcript(self)? {
             self.audio
                 .transcript
                 .extend(application.segments.iter().cloned());

@@ -87,14 +87,6 @@ impl VoiceAlignmentIntent {
             "This alignment profile requires a 16 kHz mono original between 25 ms and 8 seconds",
         )?;
         checked(
-            !project
-                .audio
-                .transcript
-                .iter()
-                .any(|segment| segment.voice_track_id == track.id),
-            "This alignment profile cannot replace an existing transcript",
-        )?;
-        checked(
             project.audio.voice_alignment_results.len() < MAX_RETAINED_VOICE_ALIGNMENT_RESULTS,
             "This audio state has reached its retained alignment result limit",
         )?;
@@ -458,14 +450,6 @@ impl ProductionCoordinator {
                     && track.sample_rate_hz == 16_000
                     && track.channels == 1,
                 "Select an original 16 kHz mono voice for this profile",
-            )?;
-            checked(
-                !project
-                    .audio
-                    .transcript
-                    .iter()
-                    .any(|segment| segment.voice_track_id == track.id),
-                "This add-only alignment profile cannot replace an existing transcript",
             )?;
             checked(
                 project.assets.iter().any(|asset| {

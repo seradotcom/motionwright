@@ -317,7 +317,7 @@ pub struct TranscriptSegment {
 }
 
 impl TranscriptSegment {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !non_negative(self.start) || self.end <= self.start {
             return Err(DomainError::Invalid("invalid transcript interval".into()));
         }
@@ -431,7 +431,7 @@ pub struct AudioCue {
 }
 
 impl AudioCue {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         nonempty_bounded_text(&self.label, 512, "audio cue label")?;
         if !non_negative(self.at) {
             return Err(DomainError::Invalid("negative audio cue".into()));
