@@ -3,7 +3,8 @@ import { CircleCheck, CircleDashed, RefreshCw, TriangleAlert } from "lucide-reac
 import { assetIntegrityPage } from "./api";
 import GraphProvenanceEvidence from "./GraphProvenanceEvidence";
 import {
-  readCanonicalProvenance, recordCanonicalProjectRevision, type CanonicalProvenance,
+  confirmsRecordedProjectRevision, projectGraphUnconfirmed, readCanonicalProvenance,
+  recordCanonicalProjectRevision, type CanonicalProvenance,
 } from "./canonicalProvenance";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
@@ -26,6 +27,18 @@ function isProblem(status: AssetIntegrityStatus): boolean {
 /** Render actual app-owned asset/voice associations, never fabricated scene
  * or Graph edges. SHA-256 checks are explicit and read-only in desktop.
  */
+function pendingGraphRecord(key: string, revision: string): boolean {
+  try { return window.localStorage.getItem(key)?.startsWith(revision + "/") === true; }
+  catch { return false; }
+}
+
+function clearGraphRecord(key: string, revision: string, connectionIdentity: string) {
+  try {
+    if (window.localStorage.getItem(key) === revision + "/" + connectionIdentity)
+      window.localStorage.removeItem(key);
+  } catch { /* The original revision can still be inspected. */ }
+}
+
 export default function DependenciesWorkspace({
   project,
   desktopMode,
@@ -49,6 +62,9 @@ export default function DependenciesWorkspace({
   const [graph, setGraph] = useState<CanonicalProvenance | null>(null);
   const [graphBusy, setGraphBusy] = useState(false);
   const [graphMessage, setGraphMessage] = useState<string | null>(null);
+  const graphRecordKey = "motionwright.project-graph/" + project.id + "/" + project.generation;
+  const graphRevision = String(project.revision);
+  const [graphPending, setGraphPending] = useState(() => pendingGraphRecord(graphRecordKey, graphRevision));
 
   useEffect(() => {
     // Unmount/change of project invalidates in-flight readback.
@@ -60,7 +76,7 @@ export default function DependenciesWorkspace({
   const verified = rows.filter((row) => row.status === "verified").length;
 
   async function inspectGraph(record = false) {
-    if (!desktopMode || graphRequest.current || (record && graphSubject !== project.id)) return;
+    if (!desktopMode || graphRequest.current || (record && (graphSubject !== project.id || graphPending))) return;
     const epoch = ++graphEpoch.current;
     const isCurrent = () => epoch === graphEpoch.current;
     graphRequest.current = true;
@@ -68,13 +84,34 @@ export default function DependenciesWorkspace({
     setGraphMessage(null);
     setGraphBusy(true);
     try {
-      const report = record
-        ? await recordCanonicalProjectRevision(project, isCurrent)
+      const result = record
+        ? await recordCanonicalProjectRevision(project, isCurrent, connectionIdentity => {
+          if (pendingGraphRecord(graphRecordKey, graphRevision)) {
+            setGraphPending(true);
+            throw new Error(projectGraphUnconfirmed);
+          }
+          window.localStorage.setItem(graphRecordKey, graphRevision + "/" + connectionIdentity);
+          setGraphPending(true);
+        })
         : await readCanonicalProvenance(project, graphSubject);
+      if (result && "outcome" in result) {
+        clearGraphRecord(graphRecordKey, graphRevision, result.connectionIdentity);
+        if (isCurrent()) {
+          setGraphPending(pendingGraphRecord(graphRecordKey, graphRevision));
+          setGraphMessage(result.message);
+        }
+        return;
+      }
+      const report = result?.report ?? null;
+      if (graphSubject === project.id && result && confirmsRecordedProjectRevision(project, result.report))
+        clearGraphRecord(graphRecordKey, graphRevision, result.connectionIdentity);
       if (!isCurrent()) return;
       setGraph(report);
+      const pending = pendingGraphRecord(graphRecordKey, graphRevision);
+      setGraphPending(pending);
       if (record) setGraphMessage("Saved revision recorded in Graph.");
-      else if (!report) setGraphMessage("Canonical provenance is unavailable for this source.");
+      else if (!report && !(pending && graphSubject === project.id))
+        setGraphMessage("Canonical provenance is unavailable for this source.");
     } catch (reason) {
       if (isCurrent())
         setGraphMessage(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Canonical Graph request failed.");
@@ -162,10 +199,11 @@ export default function DependenciesWorkspace({
           <button type="button" className="button compact" disabled={!desktopMode || graphBusy}
             onClick={() => void inspectGraph()}>Read Graph provenance</button>
           {desktopMode && graphSubject === project.id &&
-            <button type="button" className="button compact" disabled={graphBusy}
+            <button type="button" className="button compact" disabled={graphBusy || graphPending}
               onClick={() => void inspectGraph(true)}>Record saved revision in Graph</button>}
         </div>
-        {graphMessage && <p role="status">{graphMessage}</p>}
+        {(graphMessage || (graphPending && graphSubject === project.id)) &&
+          <p role="status">{graphMessage ?? projectGraphUnconfirmed}</p>}
         {graph && <GraphProvenanceEvidence graph={graph} />}
       </section>
       <section className="asset-audit" aria-label="Local asset SHA-256 integrity">

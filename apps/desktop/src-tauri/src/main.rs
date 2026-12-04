@@ -885,11 +885,15 @@ async fn issue_effect_grant(
         let master = graph_grant_target(project_id, &request.subject)?;
         let scope = checked_effect_scope(&state, project_id, generation, revision)?;
         let (_, _, identity) = graph_connection(&state, project_id)?;
-        return state.effect_grants.issue(
+        let mut receipt = state.effect_grants.issue(
             EffectKind::ReconcileGraph,
             scope,
             &graph_reconciliation_subject(&identity, master),
-        );
+        )?;
+        if master.is_none() {
+            receipt.graph_connection_identity = Some(identity);
+        }
+        return Ok(receipt);
     }
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
@@ -1003,7 +1007,8 @@ async fn native_dependency_provenance(
         Ok((graph_project, provenance)) => {
             let mut reply = serde_json::json!({
                 "project_id": project.id, "generation": project.generation, "revision": project.revision,
-                "subject": request.subject, "graph_project": graph_project, "provenance": provenance
+                "subject": request.subject, "graph_project": graph_project,
+                "connection_identity": identity, "provenance": provenance
             });
             if let Some(source_revision) = source_revision {
                 reply["source_revision"] = serde_json::json!(source_revision);
@@ -1086,74 +1091,91 @@ struct NativeGraphReconcileRequest {
 
 #[tauri::command]
 async fn reconcile_native_project_graph(
-    mut owner: desktop_owner::OwnerInvocation,
+    owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: NativeGraphReconcileRequest,
 ) -> Result<Value, String> {
-    use motionwright_native::canonical::{observe_project_graph_mount, reconcile_native_project};
-
     if let Some(master) = &request.saved_master {
         return Ok(reconcile_saved_master_graph(owner, &state, &request, master).await);
     }
 
-    let scope = checked_effect_scope(
-        &state,
-        request.project_id,
-        request.generation,
-        request.revision,
-    )?;
-    let project = state
-        .service
-        .project(request.project_id)
-        .map_err(sanitized)?;
-    let (path, connection, identity) = graph_connection(&state, project.id)?;
-    let client = ProductionClient::new(connection)
-        .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
-    state.effect_grants.consume(
-        request.effect_grant,
-        EffectKind::ReconcileGraph,
-        scope,
-        &graph_reconciliation_subject(&identity, None),
-    )?;
-    owner.finish_phase();
-    let mount = observe_project_graph_mount(&client, &project)
-        .await
-        .map_err(|_| {
-            "The local Semwright connection could not authorize a Graph mount.".to_owned()
-        })?;
-    owner.begin_phase()?;
-    checked_effect_scope(&state, project.id, request.generation, request.revision)?;
-    let (current_path, _, current_identity) = graph_connection(&state, project.id)?;
-    if path != current_path || identity != current_identity {
-        return Err(
-            "The selected Semwright connection changed before Graph reconciliation.".into(),
-        );
+    Ok(reconcile_saved_project_graph(owner, &state, &request).await)
+}
+
+async fn reconcile_saved_project_graph(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: &AppState,
+    request: &NativeGraphReconcileRequest,
+) -> Value {
+    use motionwright_native::canonical::{observe_project_graph_mount, reconcile_native_project};
+
+    let mut sent = false;
+    let recorded: Result<Value, String> = async {
+        let scope = checked_effect_scope(
+            state,
+            request.project_id,
+            request.generation,
+            request.revision,
+        )?;
+        let project = state
+            .service
+            .project(request.project_id)
+            .map_err(sanitized)?;
+        let (path, connection, identity) = graph_connection(state, project.id)?;
+        let client = ProductionClient::new(connection)
+            .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
+        state.effect_grants.consume(
+            request.effect_grant,
+            EffectKind::ReconcileGraph,
+            scope,
+            &graph_reconciliation_subject(&identity, None),
+        )?;
+        owner.finish_phase();
+        let mount = observe_project_graph_mount(&client, &project)
+            .await
+            .map_err(|_| {
+                "The local Semwright connection could not authorize a Graph mount.".to_owned()
+            })?;
+        owner.begin_phase()?;
+        checked_effect_scope(state, project.id, request.generation, request.revision)?;
+        let (current_path, _, current_identity) = graph_connection(state, project.id)?;
+        if path != current_path || identity != current_identity {
+            return Err(
+                "The selected Semwright connection changed before Graph reconciliation.".into(),
+            );
+        }
+        sent = true;
+        let (graph_project, provenance) = reconcile_native_project(&client, &project, mount)
+            .await
+            .map_err(|error| {
+                sent = !error.outcome_known;
+                if matches!(
+                    error.code,
+                    semwright_native_sdk::ErrorCode::NotFound | semwright_native_sdk::ErrorCode::Unsupported
+                ) {
+                    "The selected Semwright connection does not expose Graph reconciliation."
+                } else {
+                    "The selected Semwright connection did not record this Graph revision."
+                }
+                .to_owned()
+            })?;
+        owner.begin_phase()?;
+        checked_effect_scope(state, project.id, request.generation, request.revision)?;
+        let (current_path, _, current_identity) = graph_connection(state, project.id)?;
+        if path != current_path || identity != current_identity {
+            return Err("The selected Semwright connection changed during Graph reconciliation.".into());
+        }
+        Ok(serde_json::json!({
+            "project_id": project.id, "generation": project.generation, "revision": project.revision,
+            "subject": project.id, "graph_project": graph_project,
+            "connection_identity": identity, "provenance": provenance
+        }))
+    }.await;
+    match recorded {
+        Ok(value) => value,
+        Err(message) if !sent => serde_json::json!({"outcome":"not_recorded","message":message}),
+        Err(_) => serde_json::json!({"outcome":"unknown"}),
     }
-    let (graph_project, provenance) = reconcile_native_project(&client, &project, mount)
-        .await
-        .map_err(|error| {
-            if !error.outcome_known {
-                "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt."
-            } else if matches!(
-                error.code,
-                semwright_native_sdk::ErrorCode::NotFound | semwright_native_sdk::ErrorCode::Unsupported
-            ) {
-                "The selected Semwright connection does not expose Graph reconciliation."
-            } else {
-                "The selected Semwright connection did not record this Graph revision."
-            }
-            .to_owned()
-        })?;
-    owner.begin_phase()?;
-    checked_effect_scope(&state, project.id, request.generation, request.revision)?;
-    let (current_path, _, current_identity) = graph_connection(&state, project.id)?;
-    if path != current_path || identity != current_identity {
-        return Err("The selected Semwright connection changed during Graph reconciliation. Read Graph provenance to verify the original.".into());
-    }
-    Ok(serde_json::json!({
-        "project_id": project.id, "generation": project.generation, "revision": project.revision,
-        "subject": project.id, "graph_project": graph_project, "provenance": provenance
-    }))
 }
 
 async fn reconcile_saved_master_graph(
