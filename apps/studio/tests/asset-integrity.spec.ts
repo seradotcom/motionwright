@@ -78,7 +78,10 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
         app.__GRAPH_INSPECTIONS__.push(request);
         sessionStorage.setItem("fixture.graph.inspections", JSON.stringify(app.__GRAPH_INSPECTIONS__));
         const input = "asset_" + "a".repeat(32);
+        const ancestor = "asset_" + "e".repeat(32);
         const read = app.__GRAPH_INSPECTIONS__.length;
+        const source = { asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
+          observed_revision: "rev_" + (read === 1 ? "1" : "2").repeat(32), requires_reconcile: false };
         return {
           ...request, graph_project: "prj_" + "f".repeat(32),
           connection_identity: (read === 7 ? "b" : "a").repeat(64),
@@ -95,9 +98,16 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
               } },
               latest_revision: "rev_" + "c".repeat(32),
               knowledge: { freshness: read >= 3 && read !== 6 ? "current" : "stale" },
-            }, reasons: [{ kind: "input_changed", asset: input }], unknown_frontier: true, truncated: false },
-            inputs: [{ asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
-              observed_revision: "rev_" + "2".repeat(32), requires_reconcile: false }],
+            }, reasons: [{ kind: read === 1 ? "input_stale" : "input_changed", asset: input }],
+            unknown_frontier: true, truncated: false },
+            inputs: [source],
+            ...(read === 1 ? { dependency_causes: { incomplete: false, paths: [{
+              inputs: [{ asset: source.asset, label: source.label, used_revision: source.used_revision,
+                observed_revision: source.observed_revision },
+                { asset: ancestor, label: "Captured source footage", used_revision: "rev_" + "3".repeat(32),
+                  observed_revision: "rev_" + "4".repeat(32) }],
+              reason: { kind: "input_changed", asset: ancestor },
+            }] } } : {}),
           },
         };
       }
@@ -194,9 +204,16 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(page.getByText("GRAPH · STALE")).toBeVisible();
   await expect(provenance).toContainText("Graph snapshot 7");
   await expect(provenance.getByRole("list", { name: "Recorded source revisions" }))
-    .toContainText("Original production source · Used rev_" + "1".repeat(32) + " · Observed rev_" + "2".repeat(32));
+    .toContainText("Original production source · Used rev_" + "1".repeat(32) + " · Observed rev_" + "1".repeat(32));
   await expect(provenance.getByRole("list", { name: "Graph reasons" }))
-    .toContainText("The input revision changed · Original production source");
+    .toContainText("The input is stale · Original production source");
+  const path = provenance.getByRole("list", { name: "Dependency path 1", exact: true });
+  await expect(path.getByRole("listitem")).toHaveCount(2);
+  await expect(path.getByRole("listitem").first()).toContainText("Original production source");
+  await expect(path.getByRole("listitem").last()).toContainText(
+    "Captured source footage · Used rev_" + "3".repeat(32) + " · Observed rev_" + "4".repeat(32),
+  );
+  await expect(provenance).toContainText("The input revision changed · Captured source footage");
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
   await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();

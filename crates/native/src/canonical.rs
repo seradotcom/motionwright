@@ -118,6 +118,29 @@ pub struct CanonicalProvenanceInput {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+struct CanonicalProvenanceHop {
+    asset: graph::LogicalAssetId,
+    label: String,
+    used_revision: graph::AssetRevision,
+    observed_revision: Option<graph::AssetRevision>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CanonicalDependencyPath {
+    inputs: Vec<CanonicalProvenanceHop>,
+    reason: graph::ProvenanceReason,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CanonicalDependencyCauses {
+    paths: Vec<CanonicalDependencyPath>,
+    incomplete: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CanonicalNativeProvenance {
     schema: String,
     subject_generation: Option<String>,
@@ -126,6 +149,55 @@ pub struct CanonicalNativeProvenance {
     subject_sha256: Option<graph::composition::Digest>,
     view: graph::ProvenanceView,
     inputs: Vec<CanonicalProvenanceInput>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dependency_causes: Option<CanonicalDependencyCauses>,
+}
+
+impl CanonicalNativeProvenance {
+    fn dependency_paths_match(&self) -> bool {
+        use graph::ProvenanceReason::*;
+
+        self.dependency_causes.as_ref().is_none_or(|causes| {
+            causes.paths.len() <= 24
+                && causes.paths.iter().all(|path| {
+                    let Some(first) = path.inputs.first() else {
+                        return false;
+                    };
+                    let mut assets = std::collections::BTreeSet::new();
+                    assets.insert(&self.view.asset.asset.id);
+                    let traversed = path.inputs.len()
+                        - usize::from(matches!(
+                            path.reason,
+                            InputChanged { .. } | InputMissing { .. }
+                        ));
+                    path.inputs.len() <= 8
+                    && path
+                        .inputs
+                        .iter()
+                        .all(|hop| !hop.label.is_empty() && assets.insert(&hop.asset))
+                    && path.inputs[..traversed].iter().all(|hop| {
+                        hop.observed_revision.as_ref() == Some(&hop.used_revision)
+                    })
+                    && self.inputs.iter().any(|input| {
+                        input.asset == first.asset
+                            && input.label == first.label
+                            && input.used_revision == first.used_revision
+                            && input.observed_revision == first.observed_revision
+                    })
+                    && self.view.reasons.iter().any(
+                        |reason| matches!(reason, InputStale { asset } if asset == &first.asset),
+                    )
+                    && match &path.reason {
+                        InputChanged { asset } | InputMissing { asset } => {
+                            path.inputs.len() > 1
+                                && path.inputs.last().is_some_and(|hop| &hop.asset == asset)
+                        }
+                        DeterminantChanged { .. } | OutputDiverged | VerificationFailed => true,
+                        _ => false,
+                    }
+                })
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -175,6 +247,7 @@ fn decode_native_provenance(
         || report.schema != "semwright.native-graph-provenance/1"
         || !exact_locator
         || pins.len() != report.inputs.len()
+        || !report.dependency_paths_match()
         || !pins
             .iter()
             .zip(&report.inputs)
@@ -264,24 +337,51 @@ async fn query_native_provenance(
 ) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
     let resource = project.resource_key();
     let stable_id = subject.to_string();
-    let response = client
-        .execute(
-            PROVENANCE_COMMAND,
-            json!({
-                "root":ROOT,
-                "native":{"provider":PROVIDER,"resource":resource,"stable_id":stable_id},
-                "limit":64
-            }),
-            false,
-        )
-        .await?;
-    let data = response.value.get("data").cloned().ok_or_else(|| {
-        Error::new(
-            ErrorCode::ProtocolMismatch,
-            "Canonical provenance data is absent",
-        )
-    })?;
-    decode_native_provenance(data, project, subject)
+    let mut request = json!({
+        "root": ROOT,
+        "native": {"provider": PROVIDER, "resource": resource, "stable_id": stable_id},
+        "limit": 64
+    });
+    let decode = |response: crate::production::BrokerResult| {
+        let data = response
+            .value
+            .get("data")
+            .cloned()
+            .ok_or_else(|| graph_protocol("Canonical provenance data is absent"))?;
+        decode_native_provenance(data, project, subject)
+    };
+    let original = decode(
+        client
+            .execute(PROVENANCE_COMMAND, request.clone(), false)
+            .await?,
+    )?;
+    if original.1.dependency_causes.is_some()
+        || !original
+            .1
+            .view
+            .reasons
+            .iter()
+            .any(|reason| matches!(reason, graph::ProvenanceReason::InputStale { .. }))
+    {
+        return Ok(original);
+    }
+
+    // Older Brokers reject the optional field. Their first response still supplies
+    // the original direct evidence for this exact native selection.
+    request["native"]["dependency_causes"] = json!(true);
+    match client.execute(PROVENANCE_COMMAND, request, false).await {
+        Ok(response) => {
+            let extended = decode(response)?;
+            if extended.0 != original.0 {
+                return Err(graph_protocol(
+                    "Graph project changed while reading dependency causes",
+                ));
+            }
+            Ok(extended)
+        }
+        Err(error) if error.code == ErrorCode::InvalidArgument => Ok(original),
+        Err(error) => Err(error),
+    }
 }
 
 /// A short-lived, Broker-issued binding for an exact saved project version.
@@ -580,6 +680,13 @@ mod tests {
         assert_eq!(report.0, graph_project);
         assert_eq!(report.1.view.asset.asset.id, asset);
         assert!(decode_native_provenance(proven.clone(), &project, uuid::Uuid::new_v4()).is_err());
+        let mut detached = proven.clone();
+        detached["result"]["dependency_causes"] = json!({"incomplete":false,"paths":[{
+            "inputs":[{"asset":graph::LogicalAssetId::new(),"label":"Unrelated",
+                "used_revision":graph::AssetRevision::new(),"observed_revision":null}],
+            "reason":{"kind":"output_diverged"}
+        }]});
+        assert!(decode_native_provenance(detached, &project, project.id).is_err());
         let mut forged = proven;
         forged["result"]["inputs"] = json!([{
             "asset": asset, "label": "Unrecorded source",

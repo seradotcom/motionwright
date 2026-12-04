@@ -24,7 +24,11 @@ interface SourceRevision {
   label: string;
   used_revision: string;
   observed_revision: string | null;
-  requires_reconcile: boolean;
+}
+interface GraphReason { kind: ReasonKind; asset?: string; key?: string }
+interface DependencyCauses {
+  incomplete: boolean;
+  paths: { inputs: SourceRevision[]; reason: GraphReason }[];
 }
 export interface CanonicalProvenance {
   schema: "semwright.native-graph-provenance/1";
@@ -40,18 +44,19 @@ export interface CanonicalProvenance {
       latest_revision: string | null;
       knowledge: { freshness: typeof freshness[number] };
     };
-    reasons: { kind: ReasonKind; asset?: string; key?: string }[];
+    reasons: GraphReason[];
     unknown_frontier: boolean;
     truncated: boolean;
   };
-  inputs: SourceRevision[];
+  inputs: (SourceRevision & { requires_reconcile: boolean })[];
+  dependency_causes?: DependencyCauses;
 }
 
 function validRevision(value: unknown): boolean {
   return value === null || typeof value === "string" && revision.test(value);
 }
 
-export function provenanceExplanation(reason: CanonicalProvenance["view"]["reasons"][number],
+export function provenanceExplanation(reason: GraphReason,
   input?: SourceRevision): string {
   const source = input?.label ?? reason.asset ?? reason.key;
   const label = explanations[reason.kind];
@@ -186,6 +191,42 @@ export async function recordSavedMasterGraphProvenance(
   return { outcome: "unknown" };
 }
 
+function dependencyPathsMatch(report: CanonicalProvenance): boolean {
+  const causes = report.dependency_causes;
+  if (causes === undefined) return true;
+  return causes !== null && typeof causes.incomplete === "boolean" && Array.isArray(causes.paths)
+    && causes.paths.length <= 24 && causes.paths.every(path => {
+      if (!path || !Array.isArray(path.inputs) || path.inputs.length === 0 || path.inputs.length > 8) return false;
+      const seen = new Set([report.view.asset.asset.id]);
+      const terminalInput = path.reason?.kind === "input_changed" || path.reason?.kind === "input_missing";
+      for (const [index, hop] of path.inputs.entries()) {
+        if (!hop || typeof hop.asset !== "string" || !assetId.test(hop.asset) || seen.has(hop.asset)
+          || typeof hop.label !== "string" || !hop.label || typeof hop.used_revision !== "string"
+          || !revision.test(hop.used_revision) || !validRevision(hop.observed_revision)
+          || ((!terminalInput || index < path.inputs.length - 1)
+            && hop.observed_revision !== hop.used_revision)) return false;
+        seen.add(hop.asset);
+      }
+      const first = path.inputs[0];
+      if (!report.inputs.some(input => input.asset === first.asset && input.label === first.label
+        && input.used_revision === first.used_revision && input.observed_revision === first.observed_revision)
+        || !report.view.reasons.some(reason => reason.kind === "input_stale" && reason.asset === first.asset))
+        return false;
+      switch (path.reason?.kind) {
+        case "input_changed":
+        case "input_missing":
+          return path.inputs.length > 1 && path.inputs.at(-1)?.asset === path.reason.asset;
+        case "determinant_changed":
+          return typeof path.reason.key === "string";
+        case "output_diverged":
+        case "verification_failed":
+          return true;
+        default:
+          return false;
+      }
+    });
+}
+
 function parseCanonicalProvenance(project: Project, subject: string, result: unknown,
   savedMaster?: { sourceRevision: number; sha256: string }): CanonicalProvenance {
   const response = result as { project_id?: string; generation?: string; revision?: number; subject?: string;
@@ -220,7 +261,8 @@ function parseCanonicalProvenance(project: Project, subject: string, result: unk
     || !Array.isArray(view.reasons) || !view.reasons.every(reason => reason
       && Object.hasOwn(explanations, reason.kind)
       && (reason.asset === undefined || typeof reason.asset === "string" && assetId.test(reason.asset))
-      && (reason.key === undefined || typeof reason.key === "string"))) {
+      && (reason.key === undefined || typeof reason.key === "string"))
+    || !dependencyPathsMatch(report)) {
     throw new Error("Canonical provenance does not match the selected saved source.");
   }
   return report;
