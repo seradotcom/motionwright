@@ -1000,15 +1000,15 @@ try {
   await button(sceneOrder, "Save order").press("Enter");
   await check(revision).toHaveText("r" + (orderRevision + 1));
   await check(orderedScene).toBeFocused();
+  const priorProject = await header.getByRole("heading", { level: 1 }).getAttribute("aria-label");
+  expect(priorProject).toBeTruthy();
+  const priorRevision = await revision.innerText();
   await button(header, "Options").press("Enter");
   await button(header, "Saved pages").press("Enter");
   await check(savedPages.getByText("Revision " + (orderRevision + 1), { exact: true })).toBeVisible();
   await check(button(savedPages, "View nodes of Saved hierarchy")).toBeVisible();
   console.log("windows-studio-scene-order=PASS");
 
-  const priorProject = await header.getByRole("heading", { level: 1 }).getAttribute("aria-label");
-  expect(priorProject).toBeTruthy();
-  const priorRevision = await revision.innerText();
   await button(page, "Open project library").press("Enter");
   const briefTitle = "Opening brief";
   const briefObjective = "Show the assembly in one take.\nKeep the workbench visible.";

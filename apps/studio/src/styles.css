@@ -1239,8 +1239,10 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 .assistant-saved-source { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: baseline; }
 .assistant-saved-messages { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
 .assistant-saved-messages > li { border-block-start: 1px solid var(--border-soft); padding-block-start: 6px; }
-.assistant-saved-conversation-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.assistant-fields .assistant-saved-conversation-actions .button { min-block-size: 44px; }
+.assistant-saved-conversation-actions { display: flex; gap: 6px; }
+.assistant-saved-conversation-actions > .icon-button { flex: 0 0 44px; }
+.assistant-fields .assistant-saved-conversation-actions > button { min-block-size: 44px; }
+.assistant-saved-conversation-actions > .button { min-inline-size: 0; white-space: normal; }
 .assistant-recent-project bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-recent-project span { flex: none; color: var(--muted); font-size: 11px; }
 .assistant-history[hidden], .assistant-conversation-plan[hidden] { display: none; }
