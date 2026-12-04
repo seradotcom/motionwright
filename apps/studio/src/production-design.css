@@ -399,6 +399,13 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .production-undo-history article span { font-size: 10px; color: var(--muted); }
 .production-undo-history button { flex-shrink: 0; }
 @media (max-width: 800px) { .production-undo-history article { align-items: start; flex-direction: column; } }
+.canvas-change-history { gap: 0; border-top: 0; padding-top: 0; }
+.canvas-change-history > p { margin-bottom: 12px; }
+.canvas-change-history article { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; border: 0; border-top: 1px solid var(--border-soft); }
+.canvas-change-history article > div { flex: 1 1 128px; gap: 4px; }
+.canvas-change-history article strong { font-size: 13px; }
+.canvas-change-history article span { font-size: 12px; }
+.canvas-change-history button { min-block-size: 44px; }
 
 /* Production owns its inspector; keep the actual study visible while controls scroll. */
 .production-workspace { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }

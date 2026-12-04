@@ -20,7 +20,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "./studioIcons";
+import { ArrowLeft, Camera, Check, Circle, CircleDashed, Clock3, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";
@@ -821,8 +821,9 @@ export default function CanvasWorkspace({
   const revealedTreeScope = useRef<string | null>(null);
   const canvasToolbar = useRef<HTMLElement>(null);
   const arrangementButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const arrangementHeading = useRef<HTMLHeadingElement>(null);
-  const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion">("arrange");
+  const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion"|"history">("arrange");
   const [scopedSelectionRequest,setScopedSelectionRequest] = useState<{ nonce: number; nodeId: string; objectTiming?: TimelineObjectTimingTarget } | undefined>(undefined);
   const addPending = useRef(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -900,7 +901,7 @@ export default function CanvasWorkspace({
     setScopedSelectionRequest(undefined);
   }, [creationScope]);
   useEffect(() => {
-    if (showArrangement && scopedToolMode === "arrange") arrangementHeading.current?.focus({ preventScroll: true });
+    if (showArrangement && scopedToolMode !== "motion") arrangementHeading.current?.focus({ preventScroll: true });
   }, [showArrangement, scopedToolMode]);
 
   useEffect(() => {
@@ -1344,6 +1345,12 @@ export default function CanvasWorkspace({
       scene_id: active.sceneId,
       node_id: active.nodeId,
       transform: next,
+    }).then(saved => {
+      if (!saved || visibleCreationScope.current !== active.scope) return;
+      const reversible = saved.production_design?.patches?.some(record =>
+        record.scene_id === active.sceneId && record.source_revision === active.source.revision
+        && record.before.some(node => node.id === active.nodeId));
+      if (!reversible) setGestureStatus("The change was saved outside the reversible history limit.");
     }).catch(reason => {
       if (visibleCreationScope.current === active.scope) {
         setGestureStatus("Canvas gesture result is unconfirmed. Reopen the project to inspect the saved state. "
@@ -1453,24 +1460,30 @@ export default function CanvasWorkspace({
     setScopedToolScope(creationScope);
   };
   const arrangingDisabled = busy || addBusy || gesturePending.current;
+  const hasChangeHistory = project.production_design?.patches?.some(record => record.scene_id === scene.id);
   const objectGlyphs = { text: Type, shape: Diamond, rectangle: Square, circle: Circle, group: Folder, clip_group: Scan };
   const distilledInstance = selectedNode && project.production_design?.distillation_instances?.find(instance =>
     instance.scene_id === scene.id && instance.node_ids.includes(selectedNode.id));
   const distilledSource = distilledInstance && project.production_design?.distillations?.find(proposal =>
     proposal.input.id === distilledInstance.proposal_id);
-  if (showArrangement) return <section className="production-workspace canvas-arrange-workspace" aria-label={scopedToolMode==="motion"?"Canvas animation workspace":"Canvas arrangement workspace"}>
-    <header><div><h2 ref={arrangementHeading} tabIndex={scopedToolMode === "arrange" ? -1 : undefined}>{scopedToolMode==="motion"?"Edit canvas animation":"Arrange canvas objects"}</h2><span>{scene.name}</span></div>
+  if (showArrangement) {
+    const historyOnly = scopedToolMode === "history";
+    const toolTitle = historyOnly ? "Canvas change history" : scopedToolMode === "motion" ? "Edit canvas animation" : "Arrange canvas objects";
+    return <section className="production-workspace canvas-arrange-workspace" aria-label={historyOnly ? toolTitle : scopedToolMode === "motion" ? "Canvas animation workspace" : "Canvas arrangement workspace"}>
+    <header><div><h2 ref={arrangementHeading} tabIndex={scopedToolMode !== "motion" ? -1 : undefined}>{toolTitle}</h2><span>{scene.name}</span></div>
       <button className="secondary-button" disabled={busy} onClick={() => {
         setSelection(null);
         setScopedToolScope(null);
-        if (scopedToolMode === "arrange") requestAnimationFrame(() => arrangementButton.current?.focus({ preventScroll: true }));
+        if (scopedToolMode !== "motion") requestAnimationFrame(() =>
+          (historyOnly ? historyButton.current ?? canvasToolbar.current : arrangementButton.current)?.focus({ preventScroll: true }));
       }}>Back to object editing</button></header>
     <CreativePatchWorkbench project={project} scene={scene} commit={commitScoped} refreshProject={refreshScopedProject}
       busy={busy} playhead={playhead} onSeek={onSeek} displayProfile={profile} repairDraft={null}
-      onDismissRepair={() => {}} initialNodeId={selectedNodeId} arrangementOpen={scopedToolMode==="arrange"}
+      onDismissRepair={() => {}} initialNodeId={selectedNodeId} arrangementOpen={scopedToolMode==="arrange"} historyOnly={historyOnly}
       initialArrangementNodeIds={scopedToolMode === "arrange" ? arrangementNodeIds : undefined}
       selectionRequest={scopedToolMode==="motion" ? scopedSelectionRequest : undefined}/>
-  </section>;
+    </section>;
+  }
 
   return (
     <div className="canvas-workspace" data-selecting={selecting || undefined} onKeyDown={event => {
@@ -1496,6 +1509,13 @@ export default function CanvasWorkspace({
         </div>
         <div className="canvas-toolbar-state">
           {visualSystemAction}
+          {hasChangeHistory && <button type="button" className="icon-button" ref={historyButton}
+            aria-label="Canvas change history" data-studio-tooltip="Canvas change history" disabled={arrangingDisabled}
+            onClick={() => {
+              cancelDrag("Canvas gesture canceled before opening change history.");
+              setScopedToolMode("history");
+              setScopedToolScope(creationScope);
+            }}><Clock3 size={16} aria-hidden="true" /></button>}
           {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
             onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
           {onReturnToComponent && <button type="button" className="button compact" disabled={arrangingDisabled}

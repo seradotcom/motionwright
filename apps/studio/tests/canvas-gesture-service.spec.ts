@@ -15,10 +15,11 @@ test("rapid pointer move and release commits one exact Canvas transform without 
   });
   let initial: Project|undefined, final: Project|undefined;
   try {
-    initial=(await service.fixtureBootstrap()).project;
-    const scene=initial.scenes.find(value=>value.renderer==="motion-canvas"
+    const setup=(await service.fixtureBootstrap()).project;
+    const scene=setup.scenes.find(value=>value.renderer==="motion-canvas"
       && value.nodes.some(node=>node.kind==="text"));
     if(!scene) throw new Error("An original saved Canvas scene is required.");
+    initial=await service.apply(setup,{type:"set_lock",resource:`scene:${scene.id}`,kind:"timing",note:"Protect the approved scene timing"});
     const node=scene.nodes.find(value=>value.kind==="text")!;
     await service.attachFixturePage(page,initial.id);
     await page.goto("/");
@@ -68,6 +69,8 @@ test("rapid pointer move and release commits one exact Canvas transform without 
     if(!transformed) throw new Error("Object disappeared");
     expect(transformed.x).toBeCloseTo(node.x+expected.x,5);
     expect(transformed.y).toBeCloseTo(node.y+expected.y,5);
+    const record=final.production_design?.patches?.at(-1);
+    expect(record).toMatchObject({scene_id:scene.id,source_revision:initial.revision,before:[node],after:[transformed]});
     const history=await service.history(initial.id,initial.revision);
     expect(history.map(e=>e.change.type)).toEqual(["transform_canvas_node"]);
     await service.close();await service.start();await page.reload();
@@ -80,6 +83,33 @@ test("rapid pointer move and release commits one exact Canvas transform without 
       excludes:["native-Film-pixels","installed-UI-acceptance","human-approval"],
     },null,2));
     await info.attach("gesture-outcome",{path:info.outputPath("gesture-outcome.json"),contentType:"application/json"});
+    await page.getByRole("button",{name:"Canvas",exact:true}).click();
+    await page.locator(".tree-row").filter({has:page.getByText(scene.name,{exact:true})}).click();
+    const historyButton = page.getByRole("button",{name:"Canvas change history",exact:true});
+    await historyButton.press("Enter");
+    const workbench = page.getByRole("region",{name:"Canvas change history",exact:true});
+    await expect(workbench.getByRole("heading",{name:"Canvas change history",exact:true})).toBeFocused();
+    await workbench.getByRole("button",{name:"Preview undo",exact:true}).click();
+    const comparison = workbench.getByRole("region",{name:"Scoped comparison",exact:true});
+    await expect(comparison).toBeFocused();
+    expect((await service.project(initial.id)).revision).toBe(initial.revision+1);
+    await workbench.getByRole("button",{name:"Apply undo as new revision",exact:true}).click();
+    await expect(page.locator(".revision-chip")).toHaveText(`r${initial.revision+2}`);
+    final = await service.project(initial.id);
+    expect(final.scenes.find(item=>item.id===scene.id)?.nodes).toEqual(scene.nodes);
+    await workbench.getByRole("button",{name:"Preview redo",exact:true}).click();
+    await workbench.getByRole("button",{name:"Apply redo as new revision",exact:true}).click();
+    await expect(page.locator(".revision-chip")).toHaveText(`r${initial.revision+3}`);
+    final = await service.project(initial.id);
+    expect(final.scenes.find(item=>item.id===scene.id)?.nodes.find(item=>item.id===node.id)).toEqual(transformed);
+    expect(final.locks).toEqual(initial.locks);
+    await expect(workbench.getByRole("button",{name:"Preview undo",exact:true})).toBeEnabled();
+    expect((await service.history(initial.id,initial.revision)).map(event=>event.change.type))
+      .toEqual(["transform_canvas_node", "undo_creative_patch", "undo_creative_patch"]);
+    await workbench.getByRole("button",{name:"Back to object editing",exact:true}).press("Enter");
+    await expect(historyButton).toBeFocused();
+    await service.close();await service.start();await page.reload();
+    expect(await service.project(initial.id)).toEqual(final);
   }finally{
     await service.finalizeClosedStore(info.outputPath("closed-store"),final ?? initial,[],[()=>page.close()]);
   }
@@ -170,6 +200,9 @@ test("quick release with Auto-key writes a single X/Y motion pair, not a base tr
   expect(keys.map(k=>k.property).sort()).toEqual(["x","y"]);
   expect(keys.find(k=>k.property==="x")?.value).not.toBe(node.x);
   expect(keys.find(k=>k.property==="y")?.value).not.toBe(node.y);
+  expect(final.production_design?.patches?.at(-1)).toMatchObject({
+    scene_id:scene.id,source_revision:initial.revision,before:[node],after:[updated],
+  });
   const history=await service.history(initial.id,initial.revision);
   expect(history.map(e=>e.change.type)).toEqual(["set_canvas_position_keyframe"]);
   await service.close();await service.start();await page.reload();
