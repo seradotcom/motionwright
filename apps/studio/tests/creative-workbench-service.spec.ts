@@ -151,8 +151,25 @@ for (const kind of ["stage", "procedural"] as const) {
       const human = await service.apply(added, kind === "stage" ? { type: "update_canvas_text", scene_id: sceneId, node_id: node.id, text: "Independently edited detail" }
         : { type: "update_canvas_style", scene_id: sceneId, node_id: node.id, style: { ...node.style, fill: "#eeccaa" } });
       await page.reload(); await openWorkbench(page, kind); await page.getByLabel("Production working scene").selectOption(sceneId);
-      if (kind === "stage") await page.getByLabel("ProductStage heading").fill("A revised workflow");
-      else await page.getByLabel("Integer seed").fill("58");
+      if (kind === "stage") {
+        const update = button(page, "Update ProductStage");
+        const study = page.getByRole("img", { name: /^ProductStage browser 16:9, original graphic/ });
+        await expect(study.locator(`[data-canvas-node-id="${node.id}"]`)).toContainText("Independently edited detail");
+        const grantsBefore = requests(service, "issue_effect_grant").length, writesBefore = applies(service).length;
+        const detail = page.getByLabel("ProductStage detail", { exact: true });
+        const originalDetail = await detail.inputValue();
+        await detail.fill("Different proposed detail");
+        await expect(page.getByRole("region", { name: "ProductStage controls" }).getByRole("alert")).toContainText("Component override conflict");
+        await expect(update).toBeDisabled();
+        await expect(study).toHaveCount(0);
+        expect(requests(service, "issue_effect_grant")).toHaveLength(grantsBefore);
+        expect(applies(service)).toHaveLength(writesBefore);
+        expect(await service.project(initial.id)).toEqual(human);
+        await detail.fill(originalDetail);
+        await page.getByLabel("ProductStage heading").fill("A revised workflow");
+        await expect(study).toContainText("A revised workflow");
+        await expect(study.locator(`[data-canvas-node-id="${node.id}"]`)).toContainText("Independently edited detail");
+      } else await page.getByLabel("Integer seed").fill("58");
       await button(page, kind === "stage" ? "Update ProductStage" : "Update procedural field").click(); await revision(page, human.revision + 1);
       const updated = await service.project(initial.id), current = kind === "stage" ? updated.production_design!.stages![0] : updated.production_design!.procedural_fields![0];
       expect(current.baseline.map(value => value.id)).toEqual(component.baseline.map(value => value.id));
