@@ -1006,6 +1006,9 @@ try {
   await check(button(savedPages, "View nodes of Saved hierarchy")).toBeVisible();
   console.log("windows-studio-scene-order=PASS");
 
+  const priorProject = await header.getByRole("heading", { level: 1 }).getAttribute("aria-label");
+  expect(priorProject).toBeTruthy();
+  const priorRevision = await revision.innerText();
   await button(page, "Open project library").press("Enter");
   const briefTitle = "Opening brief";
   const briefObjective = "Show the assembly in one take.\nKeep the workbench visible.";
@@ -1052,6 +1055,24 @@ try {
   await button(firstCanvas, "Back to Render").press("Enter");
   await check(firstRenderHeading).toBeFocused();
   console.log("windows-studio-create-with-brief=PASS");
+
+  await viewport(390, 844);
+  await button(page, "Narrative").press("Enter");
+  await assistantLauncher.press("Enter");
+  await button(assistant, "Recent projects").press("Enter");
+  await button(assistant, "Conversations for " + priorProject).press("Enter");
+  const savedConversation = "Keep the opening card legible.";
+  await button(assistant, savedConversation).press("Enter");
+  await check(assistant.getByRole("heading", { name: savedConversation, exact: true })).toBeFocused();
+  await check(assistant.getByLabel("Saved requests", { exact: true })).toContainText(savedConversation);
+  await check(header.getByRole("heading", { name: briefTitle, exact: true, level: 1 })).toBeVisible();
+  await check(revision).toHaveText("r2");
+  await button(assistant, "Open project and resume").press("Enter");
+  await check(header.getByRole("heading", { name: priorProject, exact: true, level: 1 })).toBeVisible();
+  await check(revision).toHaveText(priorRevision);
+  await check(instruction).toHaveValue(initialDraft);
+  await check(instruction).toBeFocused();
+  console.log("windows-studio-agent-project-history=PASS");
 } finally {
   await browser.close();
 }
