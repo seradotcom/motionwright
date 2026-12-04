@@ -16,7 +16,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { storedWorkflowCompletion, workflowAction, workflowOverview } from "./api";
 import WorkflowActionRecovery from "./WorkflowActionRecovery";
 import { acknowledgeStoredWorkflowCompletion, prepareWorkflowCompletionRead, acknowledgeWorkflowSubmission, editWorkflowField, forkWorkflowWriter, guardWorkflowDispatch, openWorkflowSession,
-  persistWorkflowSession, prepareWorkflowSubmission, retainWorkflowFailure, workflowCandidateField, workflowDiagnostic,
+  persistWorkflowSession, prepareWorkflowProposalInputs, prepareWorkflowSubmission, readWorkflowProposalInputs,
+  retainWorkflowFailure, workflowCandidateField, workflowDiagnostic, workflowProposalField,
   workflowRaw, workflowScope, workflowStamp, WorkflowNotDispatchedError } from "./workflowActionDraft";
 import type { WorkflowSession, WorkflowStore, WorkflowPointers, WorkflowSubmission } from "./workflowActionDraft";
 import type {
@@ -289,7 +290,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
           ? "BROWSER DEMO"
           : "READING";
 
-  async function runAction(action: WorkflowActionName, args: Record<string, unknown>) {
+  async function runAction(action: WorkflowActionName, args: Record<string, unknown>, planFields: string[] = []) {
     const current = currentProject.current;
     if (!available || overviewSource !== workflowStamp(current) || actionBlocked || session.inFlight
       || workflowScope(current) !== session.draft.scope || (action !== "proposal_plan" && !writesEnabled)) return;
@@ -305,7 +306,8 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
         : action === "record_start" ? ["record.name", "record.intent", "record.capture"]
         : action === "replay" && selectedCandidateId ? ["candidate.selected", workflowCandidateField(selectedCandidateId, "inputs")]
         : action === "promote" && selectedCandidateId ? ["candidate.selected", workflowCandidateField(selectedCandidateId, "slug")]
-        : action === "verify" ? ["candidate.selected"] : [];
+        : action === "verify" ? ["candidate.selected"]
+        : action === "proposal_plan" ? planFields : [];
       submission = prepareWorkflowSubmission(session, current, action, args, usedFields);
       if (!backupWorkflow(session)) {
         retainWorkflowFailure(session, submission, new WorkflowNotDispatchedError(submission.request.request_id,
@@ -690,20 +692,52 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
           actions={
             available
               ? (item) => {
-                  const proposalId = text(item.id);
+                  const proposalId = typeof item.id === "string" ? item.id : null;
                   if (!proposalId) return null;
+                  let descriptor = data.proposals.filter(row => row.id === proposalId).length === 1
+                    ? readWorkflowProposalInputs(item.inputs) : null;
+                  try { workflowProposalField(proposalId, "input"); }
+                  catch { descriptor = null; }
+                  const editable = descriptor?.filter(input => !input.secret) ?? [];
+                  let planIssue = descriptor ? null : "The original proposal input schema is unavailable.";
+                  if (descriptor) {
+                    try { prepareWorkflowProposalInputs(session.draft, proposalId, descriptor); }
+                    catch (reason) { planIssue = workflowDiagnostic(reason); }
+                  }
                   return (
                     <>
+                      {editable.length > 0 && <fieldset>
+                        <legend>Plan inputs</legend>
+                        <p>Enter JSON values. Empty fields are omitted.</p>
+                        {editable.map(input => {
+                          const key = workflowProposalField(proposalId, input.name);
+                          return <label key={key} className="production-field">
+                            <span>{input.name} · {input.kind}</span>
+                            <textarea
+                              aria-label={titleFor(item) + " input " + input.name}
+                              rows={2}
+                              placeholder={input.kind === "string" ? '"text"' : "JSON value"}
+                              spellCheck={false}
+                              value={workflowRaw(session.draft, key)}
+                              onChange={event => authored(key, event.target.value)}
+                            />
+                          </label>;
+                        })}
+                      </fieldset>}
+                      {descriptor?.some(input => input.secret) &&
+                        <p>Secret inputs use the Semwright boundary.</p>}
+                      {planIssue && <p role="status">{planIssue}</p>}
                       <button
                         className="button compact"
                         type="button"
-                        disabled={actionBlocked}
-                        onClick={() =>
-                          void runAction("proposal_plan", {
-                            proposal_id: proposalId,
-                            inputs: {},
-                          })
-                        }
+                        disabled={actionBlocked || !!planIssue}
+                        onClick={() => {
+                          if (!descriptor) return;
+                          try {
+                            const plan = prepareWorkflowProposalInputs(session.draft, proposalId, descriptor);
+                            void runAction("proposal_plan", { proposal_id: proposalId, inputs: plan.inputs }, plan.fields);
+                          } catch (reason) { setActionError(workflowDiagnostic(reason)); }
+                        }}
                       >
                         Plan only
                       </button>

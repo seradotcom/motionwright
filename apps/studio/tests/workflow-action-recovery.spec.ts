@@ -384,10 +384,34 @@ test("an import finishing during an original invocation reports that it was not 
 });
 
 test("plan-only uses the same original caller protocol without a mutation grant", async ({ page }) => {
-  await button(page, "Plan only").click(); await expect.poll(async () => (await requests(page)).length).toBe(1);
-  const sent = (await requests(page))[0]; expect(sent.request.action).toBe("proposal_plan"); expect(sent.request.effect_grant).toBeNull();
-  expect(await grants(page)).toHaveLength(0); expect(JSON.parse((await ownCopy(page)).copy.draft.pending.requestJson).request_id).toBe(sent.request.request_id);
-  await page.evaluate(index => window.__WORKFLOW_RECOVERY_FIXTURE__.resolve(index), sent.index); await expect(retained(page)).toHaveCount(0);
+  await expect(writeConsent(page)).not.toBeChecked();
+  const text = field(page, "Proposal Alpha input step1_text");
+  const iterations = field(page, "Proposal Alpha input iterations");
+  await expect(field(page, "Proposal Alpha input private_parameter")).toHaveCount(0);
+  await text.fill('"delta"');
+  await iterations.fill("2.5");
+  await expect(button(page, "Plan only")).toBeDisabled();
+  expect(await requests(page)).toEqual([]);
+  expect(await grants(page)).toEqual([]);
+
+  await page.reload(); await ready(page);
+  await expect(text).toHaveValue('"delta"');
+  await expect(iterations).toHaveValue("2.5");
+  await expect(button(page, "Plan only")).toBeDisabled();
+  await iterations.fill("2");
+  await button(page, "Plan only").click();
+  await expect.poll(async () => (await requests(page)).length).toBe(1);
+  const sent = (await requests(page))[0];
+  expect(sent.request.action).toBe("proposal_plan");
+  expect(sent.request.args).toEqual({ proposal_id: "proposal-A", inputs: { step1_text: "delta", iterations: 2 } });
+  expect(sent.request.effect_grant).toBeNull();
+  expect(await grants(page)).toHaveLength(0);
+  const pending = (await ownCopy(page)).copy.draft.pending;
+  expect(JSON.parse(pending.requestJson).request_id).toBe(sent.request.request_id);
+  expect(Object.keys(pending.sentFields)).toEqual(["proposal:proposal-A:step1_text", "proposal:proposal-A:iterations"]);
+  expect(pending.requestJson).not.toContain("private_parameter");
+  await page.evaluate(index => window.__WORKFLOW_RECOVERY_FIXTURE__.resolve(index), sent.index);
+  await expect(retained(page)).toHaveCount(0);
 });
 
 for (const observation of ["not_checked", "not_observed", "unavailable", "dispatching", "outcome_unknown", "future-stage", "completed"] as const) {
