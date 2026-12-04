@@ -104,17 +104,37 @@ pub struct RangeResponse {
     pub body: Vec<u8>,
 }
 
+impl OpenRequest {
+    fn stamp(&self) -> RevisionStamp {
+        RevisionStamp {
+            resource: format!("project:{}", self.project_id),
+            generation: self.generation,
+            revision: self.revision,
+        }
+    }
+}
+
+pub fn read_poster_source(
+    service: &StudioService,
+    request: &OpenRequest,
+) -> Result<Vec<u8>, String> {
+    service
+        .asset_poster_source(
+            request.project_id,
+            &request.stamp(),
+            request.asset_id,
+            &request.sha256,
+        )
+        .map_err(|_| "The visual preview is unavailable for the selected saved asset.".to_owned())
+}
+
 impl AssetPreviews {
     pub fn prepare(
         &self,
         service: &StudioService,
         request: &OpenRequest,
     ) -> Result<Descriptor, String> {
-        let stamp = RevisionStamp {
-            resource: format!("project:{}", request.project_id),
-            generation: request.generation,
-            revision: request.revision,
-        };
+        let stamp = request.stamp();
         let source = service
             .verified_asset_media(
                 request.project_id,

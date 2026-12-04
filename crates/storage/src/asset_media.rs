@@ -74,6 +74,23 @@ pub struct VerifiedAssetMedia {
     blocks: Vec<[u8; 32]>,
 }
 impl AssetMediaSource {
+    /// A small visual source can be reduced by the owner webview without a retained stream.
+    pub fn read_poster_source(self) -> Result<Vec<u8>> {
+        if self.kind == AssetMediaKind::Wav {
+            return Err(
+                DomainError::Invalid("The selected asset has no visual preview".into()).into(),
+            );
+        }
+        let size = self.metadata.size;
+        if size > ASSET_MEDIA_RANGE_BYTES {
+            return Err(StorageError::BlobTooLarge {
+                size,
+                limit: ASSET_MEDIA_RANGE_BYTES,
+            });
+        }
+        self.verify()?.read_range(0, size - 1)
+    }
+
     pub fn verify(mut self) -> Result<VerifiedAssetMedia> {
         if verified_blob_metadata(&self.file.metadata()?)? != self.metadata {
             return Err(verified_blob_changed());

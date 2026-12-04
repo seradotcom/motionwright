@@ -640,6 +640,9 @@ try {
   const importedAsset = media.getByRole("heading", { name: "studio-smoke-portrait.png", exact: true });
   await check(importedAsset).toBeFocused();
   await check(importedAsset).toBeInViewport();
+  const mediaTile = media.getByRole("button", { name: /^studio-smoke-portrait\.png / });
+  const tileImage = mediaTile.locator("img");
+  await check.poll(() => tileImage.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([80, 160]);
   const findAssets = media.getByRole("searchbox", { name: "Find assets", exact: true });
   await findAssets.fill("Absent original");
   await check(media.getByRole("status").filter({ hasText: "No matching assets." })).toBeVisible();
@@ -647,6 +650,8 @@ try {
   await check(findAssets).toBeFocused();
   await check(findAssets).toHaveValue("");
   await findAssets.fill("studio-smoke");
+  await check(timeline).toBeHidden();
+  await button(header, "Show timeline").press("Enter");
   const clockBeforeComponents = await savedClock.innerText();
   const browseComponents = button(media, "Browse components");
   await browseComponents.press("Enter");

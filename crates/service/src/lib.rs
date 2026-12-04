@@ -814,6 +814,28 @@ impl StudioService {
         Ok(verified)
     }
 
+    pub fn asset_poster_source(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        asset_id: Uuid,
+        sha256: &str,
+    ) -> StorageResult<Vec<u8>> {
+        let source = self
+            .store
+            .lock()
+            .open_asset_media_source(project_id, expected, asset_id, sha256)?;
+        let bytes = source.read_poster_source()?;
+        let current = self.project(project_id)?;
+        if current.generation != expected.generation || current.revision != expected.revision {
+            return Err(DomainError::Invalid(
+                "Project changed during media poster preparation".into(),
+            )
+            .into());
+        }
+        Ok(bytes)
+    }
+
     pub fn registered_capture_png(
         &self,
         project_id: Uuid,

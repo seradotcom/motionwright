@@ -1758,6 +1758,35 @@ fn asset_preview_close(
     state.asset_previews.close(request.stream_token);
 }
 
+/// A bounded visual asset source for a local poster, without a retained stream.
+#[tauri::command]
+async fn asset_poster_source(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: asset_preview::OpenRequest,
+) -> Result<tauri::ipc::Response, String> {
+    let project_id = request.project_id;
+    let generation = request.generation;
+    let revision = request.revision;
+    let service = state.service.clone();
+    let preparation = state
+        .av_review
+        .admit_preparation()
+        .ok_or("Media poster preparation is busy.")?;
+    let bytes = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let _preparation = preparation;
+        asset_preview::read_poster_source(&service, &request)
+    })
+    .await
+    .map_err(|_| "Media poster preparation failed.".to_owned())??;
+    owner.begin_phase()?;
+    let current = state.service.project(project_id).map_err(sanitized)?;
+    if current.generation != generation || current.revision != revision {
+        return Err("Project changed during media poster preparation.".into());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// Bounded immutable PNG source read on a worker, with no Native render call.
 #[tauri::command]
 async fn registered_capture_png(
@@ -5953,6 +5982,7 @@ fn main() {
             registered_capture_png,
             asset_preview_open,
             asset_preview_close,
+            asset_poster_source,
             production_jobs,
             native_production_admission,
             mlt_cleanup_inventory,

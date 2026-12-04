@@ -677,6 +677,10 @@ impl Session {
                 self.asset_previews.close(bound.stream_token);
                 Ok(Value::Null)
             }
+            "asset_poster_source" => {
+                let bound: asset_preview::OpenRequest = request(args)?;
+                encoded(asset_preview::read_poster_source(&self.service, &bound)?)
+            }
             "asset_preview_test_range" => {
                 let bound: asset_preview::RangeRequest = request(args)?;
                 match self.asset_previews.read(&self.service, &bound) {
