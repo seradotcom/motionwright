@@ -1,6 +1,7 @@
 use crate::{
-    Branch, BranchWorkspace, Change, CreativeDecision, CreativeEdit, DomainError,
-    LocalStoryOrderSource, Project, ProposalSet, Result, StoryOrderChoice, UtcTimestamp,
+    Branch, BranchWorkspace, Change, CreativeBranchOrigin, CreativeDecision, CreativeEdit,
+    DomainError, LocalStoryOrderSource, Project, ProposalSet, Result, StoryOrderChoice,
+    UtcTimestamp,
 };
 use uuid::Uuid;
 
@@ -180,7 +181,7 @@ impl Project {
         let change = self.proposed_story_move(source, scene_ids)?;
         let mut derived = self.clone();
         derived.apply_change(&change)?;
-        self.save_inactive_proposal_branch(&derived, branch_id, name)
+        self.save_inactive_proposal_branch(&derived, branch_id, name, set_id, proposal_id)
     }
 
     pub(crate) fn validate_proposal_branch_identity(
@@ -211,6 +212,8 @@ impl Project {
         derived: &Project,
         branch_id: Uuid,
         name: &str,
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
     ) -> Result<()> {
         let mut result = self.clone();
         result.branches.push(Branch {
@@ -221,6 +224,10 @@ impl Project {
             head_revision: self.revision,
             protected: false,
             created_at: UtcTimestamp::now(),
+            creative_origin: Some(CreativeBranchOrigin::SelectedProposal {
+                proposal_set_id,
+                proposal_id,
+            }),
         });
         result.branch_workspaces.push(BranchWorkspace {
             branch_id,

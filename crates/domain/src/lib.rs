@@ -523,6 +523,23 @@ pub struct Branch {
     #[serde(default)]
     pub protected: bool,
     pub created_at: UtcTimestamp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creative_origin: Option<CreativeBranchOrigin>,
+}
+
+/// Original authoring inputs of a newly materialized creative branch.
+/// The branch parent and base revision identify the primary source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreativeBranchOrigin {
+    SelectedProposal {
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
+    },
+    Combined {
+        donor_branch_id: Uuid,
+        donor_head_revision: u64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -652,6 +669,7 @@ impl Project {
                 head_revision: 0,
                 protected: false,
                 created_at: now,
+                creative_origin: None,
             }],
             branch_workspaces: vec![],
             reviews: vec![],

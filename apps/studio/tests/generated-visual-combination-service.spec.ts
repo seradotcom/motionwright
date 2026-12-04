@@ -96,7 +96,12 @@ test("combines two generated visual strategies from one propagation beat and reo
       const head = await service.project(before.id);
       saved = head;
       expect(head.active_branch).toBe(before.active_branch);
-      return head.branches.find(item => item.name === name)!;
+      const created = head.branches.find(item => item.name === name)!;
+      const offer = head.proposal_sets.at(-1)!;
+      expect(created.creative_origin).toEqual({
+        kind: "selected_proposal", proposal_set_id: offer.id, proposal_id: offer.selected,
+      });
+      return created;
     }
 
     const focus = await generateAndMaterialize("Focal object with context", "Focus on the emitter", 3,
@@ -135,6 +140,13 @@ test("combines two generated visual strategies from one propagation beat and reo
     await comparison.getByRole("button", { name: "Start a combination draft", exact: true }).click();
     await comparison.getByLabel("Combination donor branch", { exact: true }).selectOption(sequence.id);
     await comparison.getByLabel("Combination scene", { exact: true }).selectOption(scene.id);
+    const baseOrigin = comparison.locator('dl[aria-label="Base strategy origin"]');
+    const donorOrigin = comparison.locator('dl[aria-label="Donor strategy origin"]');
+    await expect(baseOrigin).toContainText("Focal object with context");
+    await expect(baseOrigin).toContainText("3 of 3 candidates");
+    await expect(donorOrigin).toContainText("Three-part sequence");
+    await expect(donorOrigin).toContainText("2 of 2 candidates");
+    await expect(donorOrigin).toContainText(beat.label);
     const studies = comparison.getByRole("region", { name: "Editable strategy source studies", exact: true });
     const shape = (label: string) => studies.getByRole("img", { name: label, exact: true })
       .locator(`[data-canvas-node-id="${objects[0].id}"] rect`);
@@ -158,6 +170,9 @@ test("combines two generated visual strategies from one propagation beat and reo
     saved = await service.project(before.id);
     const combined = saved.branches.find(branch => branch.name === combinedName)!;
     expect(combined.parent_branch).toBe(focus.id);
+    expect(combined.creative_origin).toEqual({
+      kind: "combined", donor_branch_id: sequence.id, donor_head_revision: sequence.head_revision,
+    });
     expect(saved.active_branch).toBe(focus.id);
     expect(saved.reviews).toEqual(reviewsBeforeCombination);
     expect(saved.reviews.some(review => review.anchor.branch_id === combined.id)).toBe(false);
@@ -182,7 +197,11 @@ test("combines two generated visual strategies from one propagation beat and reo
     await page.reload();
     await revision(saved.revision);
     await button("Review").click();
-    await expect(page.getByRole("region", { name: "Saved combined candidate", exact: true })).toContainText(combinedName);
+    const reopened = page.getByRole("region", { name: "Saved combined candidate", exact: true });
+    await expect(reopened).toContainText(combinedName);
+    const reopenedOrigin = reopened.locator('dl[aria-label="Combined strategy origin"]');
+    await expect(reopenedOrigin).toContainText(focus.name + " · r" + comparisonBase.revision);
+    await expect(reopenedOrigin).toContainText(sequence.name + " · r" + sequence.head_revision);
     expect(await service.project(before.id)).toEqual(saved);
   } finally {
     await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [() => page.close()]);

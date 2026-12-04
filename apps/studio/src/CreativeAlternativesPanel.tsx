@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import BranchCombinationEditor from "./BranchCombinationEditor";
+import CreativeBranchSource from "./CreativeBranchSource";
 import StoryOrderComparison from "./StoryOrderComparison";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
@@ -124,6 +125,10 @@ export default function CreativeAlternativesPanel({
           </select>
           {report&&<small className="mono">Alternative base/head: r{report.candidate_base_revision}/r{report.candidate_head_revision}</small>}</label>
       </div>
+      {(active?.creative_origin || alternative?.creative_origin) && <div className="production-compare-grid">
+        <CreativeBranchSource project={project} branch={active} label="Current strategy origin" />
+        <CreativeBranchSource project={project} branch={alternative} label="Saved alternative origin" />
+      </div>}
       {evaluated.error?<p className="creative-alternatives-error" role="alert">
         Alternative not assessed: {evaluated.error}
       </p>:report&&<>

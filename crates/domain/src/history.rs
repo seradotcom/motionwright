@@ -622,6 +622,12 @@ impl Project {
             workspace.current_state.validate(&self.assets)?;
         }
 
+        for branch in &self.branches {
+            if let Some(origin) = branch.creative_origin {
+                self.validate_creative_branch_origin(branch, origin)?;
+            }
+        }
+
         let mut reviews = BTreeMap::new();
         for review in &self.reviews {
             if reviews.insert(review.id, review).is_some() {
@@ -659,6 +665,57 @@ impl Project {
         Ok(())
     }
 
+    fn validate_creative_branch_origin(
+        &self,
+        branch: &Branch,
+        origin: CreativeBranchOrigin,
+    ) -> Result<()> {
+        let invalid = || DomainError::Invalid("invalid creative branch origin".into());
+        let parent = branch
+            .parent_branch
+            .filter(|id| *id != branch.id)
+            .ok_or_else(invalid)?;
+        let workspace = self
+            .branch_workspaces
+            .iter()
+            .find(|workspace| {
+                workspace.branch_id == branch.id && workspace.base_revision == branch.base_revision
+            })
+            .ok_or_else(invalid)?;
+        let valid = match origin {
+            CreativeBranchOrigin::SelectedProposal {
+                proposal_set_id,
+                proposal_id,
+            } => workspace.base_state.proposal_sets.iter().any(|set| {
+                set.id == proposal_set_id
+                    && set.selected == Some(proposal_id)
+                    && set.base_revision.checked_add(2) == Some(branch.base_revision)
+                    && (set.story_order_source.is_some() || set.canvas_layout().is_some())
+                    && set
+                        .proposals
+                        .iter()
+                        .any(|proposal| proposal.id == proposal_id)
+            }),
+            CreativeBranchOrigin::Combined {
+                donor_branch_id,
+                donor_head_revision,
+            } => {
+                donor_branch_id != branch.id
+                    && donor_branch_id != parent
+                    && donor_head_revision <= branch.base_revision
+                    && self.branches.iter().any(|donor| {
+                        donor.id == donor_branch_id
+                            && donor.base_revision <= donor_head_revision
+                            && donor.head_revision >= donor_head_revision
+                    })
+            }
+        };
+        if !valid {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_history_change(&mut self, change: &Change) -> Result<()> {
         match change {
             Change::CreateBranch { name } => {
@@ -688,6 +745,7 @@ impl Project {
                     head_revision: self.revision,
                     protected: false,
                     created_at: UtcTimestamp::now(),
+                    creative_origin: None,
                 });
                 self.branch_workspaces.push(BranchWorkspace {
                     branch_id,
