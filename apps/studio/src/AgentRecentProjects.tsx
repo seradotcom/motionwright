@@ -140,10 +140,9 @@ export default function AgentRecentProjects({ currentProject, busy, onOpenProjec
         <button type="button" className="button compact assistant-recent-project"
           aria-current={project.id === currentProject || undefined}
           aria-disabled={project.id === currentProject || Boolean(opening) || busy || undefined}
-          onClick={() => void open(project)}>
+          data-studio-tooltip={project.title} onClick={() => void open(project)}>
           <bdi>{project.title}</bdi>
-          {opening === project.id ? <span role="status">Opening…</span>
-            : project.id === currentProject ? <span>Current</span> : null}
+          {opening === project.id && <span role="status">Opening…</span>}
         </button>
         {onOpenConversation && <button type="button" className="icon-button assistant-recent-disclosure"
           aria-label={"Conversations for " + project.title}

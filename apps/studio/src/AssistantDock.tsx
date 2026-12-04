@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, FolderOpen, Layers, Link2, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, Layers, Link2, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
@@ -128,8 +128,16 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const savedBrand = project.production_design?.brand_profile;
   const attachedBrand = brand ? resolveAssistantBrand(project, brand) : null;
   const requestHistoryId = useId();
-  const recentProjectsId = useId();
-  const [recentProjectsOpen, setRecentProjectsOpen] = useState(false);
+  const conversationHistoryId = useId();
+  const [conversationHistoryOpen, setConversationHistoryOpen] = useState(false);
+  const conversationHistoryHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !conversationHistoryOpen) return;
+    const heading = conversationHistoryHeading.current;
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [open, conversationHistoryOpen]);
+  const showRequests = Boolean(conversations) || historyOpen;
   const [resumeMissing, setResumeMissing] = useState(false);
   const resumeAttempt = useRef<AgentConversationLink | null>(null);
   useLayoutEffect(() => {
@@ -140,7 +148,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       if (!isCurrent()) return;
       onConversationResumed?.(resumeConversation);
       setResumeMissing(!found);
-      setRecentProjectsOpen(false);
+      setConversationHistoryOpen(false);
       requestAnimationFrame(() => (instructionInput.current ?? historyButton.current)?.focus());
     };
     void conversations.resume(resumeConversation.id, isCurrent).then(finish, () => finish(false));
@@ -170,8 +178,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   }, [references]);
   useLayoutEffect(() => {
     const list = preparedRequests.current;
-    if (open && historyOpen && list) list.scrollTop = list.scrollHeight;
-  }, [open, historyOpen, requests.length]);
+    if (open && showRequests && list) list.scrollTop = list.scrollHeight;
+  }, [open, showRequests, requests.length]);
   const updateComposer = (fields: Partial<AssistantComposer>) => {
     const next = { ...composer, ...fields };
     onComposerChange(next);
@@ -312,6 +320,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     } else if (referenceCount >= MAX_ASSISTANT_REFERENCES) {
       setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
     } else {
+      setConversationHistoryOpen(false);
       updateComposer({ intention, requests, references: [...references, target] });
       setReferenceNotice({ text: "Attached " + target.label + "." });
     }
@@ -339,6 +348,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       if (existing < 0 && referenceCount >= MAX_ASSISTANT_REFERENCES) {
         return "Remove a reference from the Agent draft to make room.";
       }
+      setConversationHistoryOpen(false);
       annotationFocus.current = true;
       updateComposer({ intention: intention.trim() ? intention : annotation.note, requests, references: existing < 0
         ? [...references, reference] : references.map((item, index) => index === existing ? reference : item) });
@@ -360,7 +370,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     } else if (existing < 0 && referenceCount >= MAX_ASSISTANT_REFERENCES) {
       setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
     } else {
-      setRecentProjectsOpen(false);
+      setConversationHistoryOpen(false);
       const next = existing < 0 ? [...assetReferences, mediaPickup]
         : assetReferences.map((reference, index) => index === existing ? mediaPickup : reference);
       updateComposer({ assetReferences: next, historyOpen: false });
@@ -395,7 +405,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       const request = { text: intention, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
         revision: project.revision, references: [...resolvedReferences.map(item => item.label),
           ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : [])] };
-      setRecentProjectsOpen(false);
+      setConversationHistoryOpen(false);
       updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, brand: undefined, historyOpen: true });
       setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
       setReferenceNotice({ text: "" });
@@ -522,39 +532,64 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </label>;
 
   return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Agent"
-    data-conversation-save={conversations?.writeStatus ?? undefined}>
+    data-conversation-save={conversations?.writeStatus ?? undefined}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || !conversationHistoryOpen || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      setConversationHistoryOpen(false);
+      historyButton.current?.focus();
+    }}>
     <header className="inspector-heading">
       {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
       <div className="assistant-header-actions">
-        {onOpenRecentProject && <button type="button" className="icon-button assistant-history-toggle"
-          aria-label="Recent projects" aria-expanded={recentProjectsOpen} aria-controls={recentProjectsId}
-          data-studio-tooltip={recentProjectsOpen ? "Hide recent projects" : "Show recent projects"}
-          onClick={() => {
-            if (!recentProjectsOpen) {
+        {conversations && <button type="button" className="icon-button" aria-label="New conversation"
+          data-studio-tooltip="New conversation" disabled={conversations.loading} onClick={() => {
+            setConversationHistoryOpen(false);
+            conversationFocus.current = true;
+            conversations.start();
+          }}><Plus size={16} aria-hidden="true" /></button>}
+        {conversations ? <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
+          aria-label="Conversation history" aria-expanded={conversationHistoryOpen} aria-controls={conversationHistoryId}
+          data-studio-tooltip={conversationHistoryOpen ? "Hide conversations" : "Show conversations"}
+          disabled={conversations.loading}
+          onClick={() => setConversationHistoryOpen(value => !value)}><PanelLeft size={16} aria-hidden="true" /></button>
+          : requests.length > 0 && <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
+            aria-label="Request history" aria-expanded={historyOpen && !conversationPlanVisible} aria-controls={requestHistoryId}
+            data-studio-tooltip={historyOpen && !conversationPlanVisible ? "Hide request history" : "Show request history"}
+            onClick={() => {
               setShowConversationPlan(false);
-              if (historyOpen) updateComposer({ historyOpen: false });
-            }
-            setRecentProjectsOpen(!recentProjectsOpen);
-          }}><FolderOpen size={16} aria-hidden="true" /></button>}
-        {(conversations || requests.length > 0) && <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
-          aria-label="Request history" aria-expanded={historyOpen && !conversationPlanVisible} aria-controls={requestHistoryId}
-          disabled={conversations?.loading}
-          data-studio-tooltip={historyOpen && !conversationPlanVisible ? "Hide request history" : "Show request history"}
-          onClick={() => {
-            setRecentProjectsOpen(false);
-            setShowConversationPlan(false);
-            updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
-          }}><Clock3 size={16} aria-hidden="true" /></button>}
+              updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
+            }}><Clock3 size={16} aria-hidden="true" /></button>}
         <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
       </div>
     </header>
+    <div className="assistant-conversation-layout" data-history-open={conversationHistoryOpen || undefined}>
+    {conversations && <nav id={conversationHistoryId} className="assistant-conversation-browser"
+      aria-label="Conversations" hidden={!conversationHistoryOpen}>
+      <div className="assistant-conversation-index">
+        <h3 ref={conversationHistoryHeading} tabIndex={-1}>Conversations</h3>
+        <ul aria-label="Current project conversations">
+          {conversations.index.map(item => <li key={item.id}>
+            <button type="button" className="button compact" aria-current={item.id === composerId ? "true" : undefined}
+              dir="auto" onClick={() => {
+                setConversationHistoryOpen(false);
+                if (item.id === composerId) {
+                  requestAnimationFrame(() => (instructionInput.current ?? historyButton.current)?.focus());
+                  return;
+                }
+                conversationFocus.current = true;
+                conversations.select(item.id);
+              }}>{item.title}</button>
+          </li>)}
+        </ul>
+      </div>
+      {open && conversationHistoryOpen && onOpenRecentProject &&
+        <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} onOpenConversation={onOpenConversation} />}
+    </nav>}
     <div className="assistant-fields">
-      {hasEditingContext && !recentProjectsOpen && !conversationPlanVisible && <div className="assistant-source">
+      {hasEditingContext && !conversationPlanVisible && <div className="assistant-source">
         <strong>{planningTarget ? project.title : scene?.name}</strong>
         <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
-      </div>}
-      {onOpenRecentProject && <div id={recentProjectsId} hidden={!recentProjectsOpen}>
-        {open && recentProjectsOpen && <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} onOpenConversation={onOpenConversation} />}
       </div>}
       <div className="sr-only" role="status">{preparedNotice}</div>
       {resumeMissing && <p className="assistant-conversation-notice" role="status">The selected conversation is no longer available.</p>}
@@ -572,23 +607,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <button type="button" className="button compact" onClick={conversations.retry}>Retry save</button>
           </>}
         </div>}
-      <div id={requestHistoryId} className="assistant-history" hidden={!historyOpen || conversationPlanVisible}>
-        {conversations && <div className="assistant-conversation-index">
-          <button type="button" className="button compact assistant-new-conversation" onClick={() => {
-            conversationFocus.current = true;
-            conversations.start();
-          }}><Plus size={14} aria-hidden="true" />New conversation</button>
-          {conversations.index.length > 1 && <ul aria-label="Conversations">
-            {conversations.index.map(item => <li key={item.id}>
-              <button type="button" className="button compact" aria-current={item.id === composerId ? "true" : undefined}
-                dir="auto" onClick={() => {
-                  if (item.id === composerId) return;
-                  conversationFocus.current = true;
-                  conversations.select(item.id);
-                }}>{item.title}</button>
-            </li>)}
-          </ul>}
-        </div>}
+      <div id={requestHistoryId} className="assistant-history" hidden={!showRequests || conversationPlanVisible}>
         <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests" hidden={requests.length === 0}>
         {requests.map((request, index) => <li key={index}>
           <div className="assistant-request-summary">
@@ -637,7 +656,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           }}
           onBack={returnToConversation} />
       </div>}
-      {!recentProjectsOpen && !conversationPlanVisible && mediaReferences.length > 0 && <ul className="assistant-project-references" aria-label="Media references">
+      {!conversationPlanVisible && mediaReferences.length > 0 && <ul className="assistant-project-references" aria-label="Media references">
         {mediaReferences.map(({ reference, asset }) => <li key={reference.id + ":" + reference.sha256}>
           <Link2 size={14} aria-hidden="true" />
           <span><bdi>{asset?.name ?? reference.label}</bdi>{!asset && <small>Unavailable</small>}</span>
@@ -650,8 +669,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             }}><X size={15} aria-hidden="true" /></button>
         </li>)}
       </ul>}
-      {!hasEditingContext && !recentProjectsOpen && <p className="inspector-empty">Select a scene to define the editing context.</p>}
-      {hasEditingContext && !recentProjectsOpen && !conversationPlanVisible && <>
+      {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
+      {hasEditingContext && !conversationPlanVisible && <>
         {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
           {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
         </p>}
@@ -747,6 +766,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </div>
       </>}
       <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
+    </div>
     </div>
   </aside>
     {createPortal(<dialog className="assistant-change-files" ref={filesDialog} aria-labelledby={filesTitleId}
