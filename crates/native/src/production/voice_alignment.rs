@@ -7,7 +7,7 @@ mod tests;
 
 use super::{
     AuthenticatedSdkResult, BrokerResult, ProductionCoordinator, ReceiptDispatchContext,
-    provider_binding::BoundMediaContext, request_digest, storage_error,
+    bound_request_digest, provider_binding::BoundMediaContext, request_digest, storage_error,
 };
 use motionwright_domain::{
     AlignmentEvidence, Change, MAX_RETAINED_VOICE_ALIGNMENT_RESULTS, Project, RationalTime,
@@ -565,6 +565,30 @@ impl ObservedAlignmentAdmission {
     }
 }
 
+fn check_request_receipt(
+    observed_digest: &str,
+    payload: &Value,
+    args: &Value,
+    binding: Option<(&str, &Value)>,
+) -> NativeResult<()> {
+    let expected = if let Some((key, context)) = binding {
+        checked(
+            payload.get(key) == Some(context),
+            "Fresh native receipt is bound to a different provider observation",
+        )?;
+        bound_request_digest(COMMAND, args, |mut request| {
+            request[key] = context.clone();
+            request
+        })?
+    } else {
+        request_digest(COMMAND, args)?
+    };
+    checked(
+        observed_digest == expected,
+        "Fresh native receipt is bound to different alignment input",
+    )
+}
+
 impl ProductionCoordinator {
     fn qualify_voice_alignment(
         &self,
@@ -582,9 +606,18 @@ impl ProductionCoordinator {
                 && receipt.generation == prepared.expected.generation
                 && receipt.revision == prepared.expected.revision
                 && receipt.request_id == prepared.intent.request_id.to_string()
-                && receipt.command == COMMAND
-                && receipt.request_sha256 == request_digest(COMMAND, &prepared.args)?,
+                && receipt.command == COMMAND,
             "Fresh native receipt is bound to different alignment input",
+        )?;
+        let context = admission
+            .binding
+            .as_ref()
+            .map(|binding| (binding.receipt_key(), binding.receipt_context()));
+        check_request_receipt(
+            &receipt.request_sha256,
+            &receipt.payload,
+            &prepared.args,
+            context.as_ref().map(|(key, value)| (*key, value)),
         )?;
         let broker_request_id = token(&receipt.payload["broker_request_id"])?;
         let result = match &admission.binding {

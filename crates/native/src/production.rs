@@ -1122,6 +1122,14 @@ fn request_digest(command: &str, args: &Value) -> NativeResult<String> {
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
+fn bound_request_digest(
+    command: &str,
+    args: &Value,
+    with_context: impl FnOnce(Value) -> Value,
+) -> NativeResult<String> {
+    request_digest(command, &with_context(json!({"args": args})))
+}
+
 async fn read_bounded<R>(reader: R) -> std::io::Result<Vec<u8>>
 where
     R: tokio::io::AsyncRead + Unpin,
@@ -6103,7 +6111,7 @@ impl ProductionCoordinator {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let digest = if media_context.is_some() {
-            request_digest(command, &with_context(json!({"args": &args})))?
+            bound_request_digest(command, &args, &with_context)?
         } else {
             request_digest(command, &args)?
         };
