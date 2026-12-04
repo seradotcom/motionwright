@@ -131,6 +131,30 @@ describe("original Kdenlive export pair", () => {
     expect(invokeMock).toHaveBeenCalledTimes(2);
   });
 
+  it("recognizes only an exact saved-project rejection after the bridge has stopped", async () => {
+    const project = reviewableOtioProject();
+    const closed = {
+      schema: "motionwright.otio-preview-rejected/1", certainty: "bridge_stopped",
+      project_id: project.id, generation: project.generation, revision: project.revision,
+      attempt_id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    };
+    for (const original of [
+      {...closed, revision: project.revision + 1},
+      {...closed, project_id: "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"},
+      {...closed, certainty: "outcome_unknown"},
+      {...closed, attempt_id: "00000000-0000-0000-0000-000000000000"},
+      {...closed, retry: true},
+    ]) {
+      invokeMock.mockResolvedValueOnce({ token }).mockRejectedValueOnce(original);
+      await expect(previewInstalledOtioMediaCut(project,bundle,"edited.otio")).rejects.toBe(original);
+    }
+    invokeMock.mockClear().mockResolvedValueOnce({ token }).mockRejectedValueOnce(closed);
+    await expect(previewInstalledOtioMediaCut(project,bundle,"edited.otio")).rejects.toMatchObject({
+      name: "OtioPreviewRejectedError", message: expect.stringContaining("inspect again"),
+    });
+    expect(invokeMock.mock.calls.map(row => row[0])).toEqual(["issue_effect_grant","preview_otio_media_cut"]);
+  });
+
   it("does not downgrade, regrant or retry an unknown native inspection", async () => {
     const unknown = new Error("Original media operation UNKNOWN");
     invokeMock.mockResolvedValueOnce({ token }).mockRejectedValueOnce(unknown);

@@ -424,12 +424,24 @@ fn stage_bridge_sources(temp: &Path) -> Result<(PathBuf, PathBuf), String> {
 }
 
 const UNCERTAIN_BRIDGE_EXIT: &str = "The OTIO process-tree cleanup could not be proven. Do not repeat the operation while its outcome is uncertain.";
+const REJECTED_PREVIEW: &str = "The protected OTIO preview stopped without proposing a cut. Check the selected cut and original media, then inspect again.";
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum OtioBridgeError {
     Message(String),
+    RejectedPreview(Box<OtioPreviewRejected>),
     Unsettled(Box<OtioBridgeUnsettled>),
+}
+
+#[derive(Debug, Serialize)]
+pub struct OtioPreviewRejected {
+    schema: &'static str,
+    certainty: &'static str,
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    attempt_id: Uuid,
 }
 
 #[derive(Debug, Serialize)]
@@ -461,6 +473,7 @@ impl From<OtioBridgeError> for String {
     fn from(error: OtioBridgeError) -> Self {
         match error {
             OtioBridgeError::Message(message) => message,
+            OtioBridgeError::RejectedPreview(_) => REJECTED_PREVIEW.into(),
             OtioBridgeError::Unsettled(original) => original.message.into(),
         }
     }
@@ -765,6 +778,7 @@ fn require_bridge_idle(
 
 enum BridgeExecutionFailure {
     Stopped(String),
+    Exited(u32, String),
     Unsettled,
 }
 
@@ -846,7 +860,25 @@ fn run_tracked_bridge(
     temp.temp.disable_cleanup(false);
     match outcome {
         Ok(()) => Ok(()),
-        Err(BridgeExecutionFailure::Stopped(message)) => Err(message.into()),
+        // The preview commands use 2 for refused input and 3 for rejected
+        // Kdenlive fidelity. The stopped receipt is already durable here.
+        Err(BridgeExecutionFailure::Exited(2 | 3, _))
+            if operation == OtioBridgeOperation::Preview =>
+        {
+            Err(OtioBridgeError::RejectedPreview(Box::new(
+                OtioPreviewRejected {
+                    schema: "motionwright.otio-preview-rejected/1",
+                    certainty: "bridge_stopped",
+                    project_id: original.project_id,
+                    generation: original.generation,
+                    revision: original.revision,
+                    attempt_id: metadata.attempt_id,
+                },
+            )))
+        }
+        Err(
+            BridgeExecutionFailure::Stopped(message) | BridgeExecutionFailure::Exited(_, message),
+        ) => Err(message.into()),
         Err(BridgeExecutionFailure::Unsettled) => Err(OtioBridgeError::Unsettled(Box::new(
             unsettled_bridge_details(original, operation)?,
         ))),
@@ -914,11 +946,13 @@ fn run_bridge(
                 error.kind()
             )
             .into(),
-            BridgeProcessError::Exit(code) => format!(
-                "The protected OTIO bridge exited with status {code}. {}",
-                refused()
-            )
-            .into(),
+            BridgeProcessError::Exit(code) => BridgeExecutionFailure::Exited(
+                code,
+                format!(
+                    "The protected OTIO bridge exited with status {code}. {}",
+                    refused()
+                ),
+            ),
             BridgeProcessError::TimedOut => {
                 "The protected OTIO media inspection timed out and the entire process tree stopped."
                     .into()
@@ -971,6 +1005,8 @@ fn run_bridge_unix(
             Ok(Some(status)) if group_empty(group) => {
                 return if status.success() {
                     Ok(())
+                } else if let Some(code) = status.code().and_then(|code| u32::try_from(code).ok()) {
+                    Err(BridgeExecutionFailure::Exited(code, refused()))
                 } else {
                     Err(refused().into())
                 };
@@ -1656,6 +1692,34 @@ mod tests {
                 .create(operation)
                 .unwrap()
         };
+
+        let mut rejected = workspace(preview);
+        let rejected_path = rejected.path().to_owned();
+        let rejection = run_tracked_bridge(&service, &project, preview, &mut rejected, || {
+            Err(BridgeExecutionFailure::Exited(
+                2,
+                "original diagnostic".into(),
+            ))
+        });
+        let Err(OtioBridgeError::RejectedPreview(rejection)) = rejection else {
+            panic!("a stopped preview must report its specific refusal");
+        };
+        let response = serde_json::to_value(rejection).unwrap();
+        assert_eq!(response["schema"], "motionwright.otio-preview-rejected/1");
+        assert_eq!(response["certainty"], "bridge_stopped");
+        assert_eq!(response["project_id"], project.id.to_string());
+        assert_eq!(response["generation"], project.generation.to_string());
+        assert_eq!(response["revision"], project.revision);
+        assert!(!response["attempt_id"].as_str().unwrap().is_empty());
+        assert!(response.get("message").is_none());
+        assert!(
+            unsettled_bridge_operations(&peer, project.id, project.generation, project.revision)
+                .unwrap()
+                .is_empty()
+        );
+        drop(rejected);
+        assert!(!rejected_path.exists());
+        assert_eq!(peer.project(project.id).unwrap(), project);
 
         let mut original = workspace(preview);
         let original_path = original.path().to_owned();
