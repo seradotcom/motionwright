@@ -92,13 +92,11 @@ async fn saved_capture_rejects_foreign_generations_during_render_and_recovery() 
         drop(service);
         let store = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
         let reader = ProductionCoordinator::new(store, connection).unwrap();
-        assert!(
-            reader
-                .saved_motion_capture_inventory(project.id, &project.stamp(), profile)
-                .unwrap()
-                .capture
-                .is_none()
-        );
+        let error = reader
+            .saved_motion_capture_inventory(project.id, &project.stamp(), profile)
+            .expect_err("a foreign observation leaves the original attempt unresolved");
+        assert_eq!(error.code, ErrorCode::Conflict, "{command}");
+        assert!(!error.outcome_known, "{command}");
         assert_eq!(reader.client.execute_calls.load(Ordering::SeqCst), 0);
     }
 }
