@@ -128,8 +128,15 @@ export function acknowledgeCombinedBranchDraft(draft: BranchDraft, project: Proj
     || !sameValue(prepared.input,input) || prepared.source.revision!==pending.revision || scope(project)!==draft.scope
     || project.revision!==pending.revision+1) throw new Error("The original combination reply was not confirmed. Its input remains UNKNOWN.");
   const source=prepared.source, added=project.branches.filter(branch=>!pending.priorIds.includes(branch.id)), candidate=added[0];
+  const { creative_origin, ...branch } = candidate ?? {};
+  const expectedOrigin = {
+    kind: "combined",
+    donor_branch_id: input.donor_branch_id,
+    donor_head_revision: input.donor_head_revision,
+  };
   if (added.length!==1 || !object(candidate)
-    || !exact(candidate,["id","name","parent_branch","base_revision","head_revision","protected","created_at"])
+    || !exact(branch,["id","name","parent_branch","base_revision","head_revision","protected","created_at"])
+    || (Object.hasOwn(candidate,"creative_origin") && !sameValue(creative_origin,expectedOrigin))
     || candidate.id!==input.candidate_branch_id || candidate.name!==input.candidate_name
     || candidate.parent_branch!==source.active_branch || candidate.base_revision!==source.revision
     || candidate.head_revision!==project.revision || candidate.protected || !candidate.created_at)
