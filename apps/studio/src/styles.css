@@ -1157,6 +1157,15 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 .assistant-planning-review h3 { justify-self: start; margin: 0; font-size: 17px; border-radius: 2px; }
 .assistant-planning-review h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .assistant-planning-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-scene-order-comparison { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: start; }
+.assistant-scene-order-comparison th, .assistant-scene-order-comparison td {
+  padding: 7px 6px;
+  border-block-end: 1px solid var(--border-soft);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.assistant-scene-order-comparison th:first-child { width: 32px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .assistant-proposal[hidden] { display: none; }
 
 .assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }

@@ -84,7 +84,7 @@ import {
   Workflow,
   X,
 } from "./studioIcons";
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -167,7 +167,7 @@ import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvi
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
 import { stageAssistantObjective } from "./NarrativeWorkspace";
-import { assistantSceneMatches, type AssistantSceneProposal } from "./assistantExchange";
+import { assistantPlanningMatches, type AssistantSceneProposal } from "./assistantExchange";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
 import type { ReviewAnchorScope } from "./ReviewWorkspace";
 import type {
@@ -2255,6 +2255,7 @@ function ProjectRail({
   composerDrop,
   previewOrder,
   onOrderDraftChange,
+  agentOrderReceiver,
   ingestAsset,
   onInspectAsset,
   desktopMode,
@@ -2277,6 +2278,7 @@ function ProjectRail({
   composerDrop: (sceneId: string, x: number, y: number, attach: boolean) => boolean;
   previewOrder: (change: SceneOrderChange, origin: HTMLButtonElement) => void;
   onOrderDraftChange: (change: SceneOrderChange | null) => void;
+  agentOrderReceiver: RefObject<((sceneIds: string[]) => void) | null>;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onInspectAsset: (assetId: string) => void;
   desktopMode: boolean;
@@ -2360,6 +2362,13 @@ function ProjectRail({
     project, list: sceneList, selected: selectedSceneId, editable: !collapsed && !searchResults.active && !addingScene,
     desktop: desktopMode, commit: commitOrder, refresh: refreshOrder, composerDrop,
     onPreview: previewOrder, onDraftChange: onOrderDraftChange,
+  });
+  useLayoutEffect(() => {
+    agentOrderReceiver.current = sceneIds => {
+      sceneOrder.stageOrder(sceneIds);
+      setProjectSearch("");
+    };
+    return () => { agentOrderReceiver.current = null; };
   });
   const listedScenes = useMemo(() => {
     if (searchResults.active) return searchResults.scenes;
@@ -2786,6 +2795,7 @@ export default function App() {
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
+  const agentOrderReceiver = useRef<((sceneIds: string[]) => void) | null>(null);
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
@@ -5775,7 +5785,7 @@ export default function App() {
           selectScene={selectScene}
           commit={commit}
           mutateScene={activeSceneForm?.proposal ? change => transactProject(source => {
-            if (!activeSceneForm.proposal || !assistantSceneMatches(source, activeSceneForm.proposal)) {
+            if (!activeSceneForm.proposal || !assistantPlanningMatches(source, activeSceneForm.proposal)) {
               throw new Error("The project changed after you reviewed this proposal. Open Change files for a new request.");
             }
             return applyChange(source, change);
@@ -5797,6 +5807,7 @@ export default function App() {
             setSceneOrderPreview(change);
           }}
           onOrderDraftChange={updateSceneOrderPreview}
+          agentOrderReceiver={agentOrderReceiver}
           composerDrop={(sceneId, x, y, attach) => {
             const receiver = sceneReferenceReceiver.current;
             const composer = assistantPanel.current?.querySelector(".assistant-composer-frame");
@@ -5943,12 +5954,19 @@ export default function App() {
                 setAssistantOpen(false);
                 setWorkspace("Narrative");
               } : undefined}
-              onUseScene={planningExchangeAvailable ? proposal => {
+              onUsePlanning={planningExchangeAvailable ? proposal => {
                 const current = bootRef.current?.project;
-                if (!current || !assistantSceneMatches(current, proposal))
+                if (!current || !assistantPlanningMatches(current, proposal))
                   throw new Error("The project changed. Prepare a request for its current revision.");
                 if (activeSceneForm) throw new Error("Finish or cancel the open scene form before using this proposal.");
-                if (!openSceneForm(workspace, undefined, proposal)) throw new Error("Review the current project before adding a scene.");
+                if (proposal.kind === "scene-order") {
+                  const stage = agentOrderReceiver.current;
+                  if (!stage) throw new Error("Open the project explorer to review the scene order.");
+                  stage(proposal.sceneIds);
+                  setRailCollapsed(false);
+                } else if (!openSceneForm(workspace, undefined, proposal)) {
+                  throw new Error("Review the current project before adding a scene.");
+                }
                 setChangeFilesRequest(null);
                 setAssistantOpen(false);
               } : undefined}

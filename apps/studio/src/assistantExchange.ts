@@ -114,17 +114,25 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
   return JSON.stringify(context, null, 2);
 }
 
-export function createAssistantSceneRequest(project: Project, playhead: number, intention: string, references: readonly AssistantReference[]) {
+export type AssistantPlanningTarget = "new-scene" | "scene-order";
+
+export function createAssistantPlanningRequest(project: Project, playhead: number, intention: string,
+  references: readonly AssistantReference[], target: AssistantPlanningTarget) {
   const { resolved, frameAnnotations } = exchangeReferences(project, references);
   return JSON.stringify({
-    schema: "motionwright.assistant-new-scene-request/1",
+    schema: "motionwright.assistant-" + target + "-request/1",
     source: projectSourceFor(project),
     intention,
     playhead_seconds: playhead,
-    scenes: project.scenes.map(scene => ({ name: scene.name, objective: scene.objective })),
+    scenes: project.scenes.map(scene => ({ id: scene.id, name: scene.name, objective: scene.objective })),
     ...(resolved.length ? { references: resolved } : {}),
     ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
-    response_contract: {
+    response_contract: target === "scene-order" ? {
+      schema: "motionwright.assistant-scene-order-proposal/1",
+      source: "Copy the source object exactly.",
+      rationale: "Explain the proposed scene order.",
+      scene_ids: "List every saved scene ID once, in the proposed order.",
+    } : {
       schema: "motionwright.assistant-new-scene-proposal/1",
       source: "Copy the source object exactly.",
       rationale: "Describe why a blank scene belongs at the end of the project.",
@@ -133,16 +141,21 @@ export function createAssistantSceneRequest(project: Project, playhead: number, 
   }, null, 2);
 }
 
-export type AssistantSceneProposal = { source: ReturnType<typeof projectSourceFor>; rationale: string; name: string };
+type AssistantPlanningSource = { source: ReturnType<typeof projectSourceFor>; rationale: string };
+export type AssistantSceneProposal = AssistantPlanningSource & { kind: "new-scene"; name: string };
+export type AssistantOrderProposal = AssistantPlanningSource & { kind: "scene-order"; sceneIds: string[] };
+export type AssistantPlanningProposal = AssistantSceneProposal | AssistantOrderProposal;
 
-export function assistantSceneMatches(project: Project, proposal: AssistantSceneProposal) {
+export function assistantPlanningMatches(project: Project, proposal: AssistantPlanningProposal) {
   const expected = projectSourceFor(project);
   return Object.entries(expected).every(([key, value]) => proposal.source[key as keyof typeof expected] === value);
 }
 
-export function readAssistantSceneProposal(raw: string, project: Project): AssistantSceneProposal {
-  const proposal = readProposalRecord(raw, ["schema", "source", "rationale", "name"]);
-  if (proposal.schema !== "motionwright.assistant-new-scene-proposal/1") throw new Error("Use a blank scene proposal.");
+export function readAssistantPlanningProposal(raw: string, project: Project, target: AssistantPlanningTarget): AssistantPlanningProposal {
+  const order = target === "scene-order";
+  const proposal = readProposalRecord(raw, ["schema", "source", "rationale", order ? "scene_ids" : "name"]);
+  if (proposal.schema !== "motionwright.assistant-" + target + "-proposal/1")
+    throw new Error(order ? "Use a scene order proposal." : "Use a blank scene proposal.");
   const expected = projectSourceFor(project);
   const source = record(proposal.source, Object.keys(expected), "Source");
   if (Object.entries(expected).some(([key, value]) => source[key] !== value))
@@ -150,9 +163,21 @@ export function readAssistantSceneProposal(raw: string, project: Project): Assis
   const { name, rationale } = proposal;
   if (typeof rationale !== "string" || !rationale.trim() || byteLength(rationale) > 4000)
     throw new Error("Enter a proposal reason of 1–4000 UTF-8 bytes.");
+  const details = { source: expected, rationale: rationale.trim() };
+  if (order) {
+    const saved = project.scenes.map(scene => scene.id);
+    const ids = proposal.scene_ids;
+    const available = new Set(saved);
+    if (saved.length < 2 || !Array.isArray(ids) || ids.length !== saved.length ||
+        new Set(ids).size !== saved.length || !ids.every(id => typeof id === "string" && available.has(id))) {
+      throw new Error("List every saved scene ID once.");
+    }
+    if (ids.every((id, index) => id === saved[index])) throw new Error("The scene order already matches the saved cut.");
+    return { ...details, kind: "scene-order", sceneIds: ids };
+  }
   if (typeof name !== "string" || !name.trim() || byteLength(name.trim()) > 160 || /[\r\n]/.test(name))
     throw new Error("Enter a scene name of 1–160 UTF-8 bytes on one line.");
-  return { source: expected, rationale: rationale.trim(), name: name.trim() };
+  return { ...details, kind: "new-scene", name: name.trim() };
 }
 
 function readProposalRecord(raw: string, keys: readonly string[]) {
