@@ -103,6 +103,16 @@ describe("native Window authority uses source frames and the original bounded re
     expect(f.project).toEqual(before);
   });
 
+  it("keeps the window closed just before its first source frame on an exact seek", () => {
+    const f = selected();
+    const receipt = acceptNativeWindowReceipt(f.intent, reply(f.intent));
+    const before = time("3333333333333333", "100000000000000000");
+    expect(Number(before.num) / Number(before.den)).toBe(1 / 30);
+    expect(nativeWindowFrameAtPlayhead(f.project, f.scene, f.profile, receipt, 1 / 30, before)).toBeNull();
+    expect(nativeWindowFrameAtPlayhead(f.project, f.scene, f.profile, receipt, 1 / 30, time(1, 30)))
+      .toMatchObject({ sourceFrame: 1, frameIndex: 0, segmentFrame: 61 });
+  });
+
   it("keeps cut time exact across another renderer without deriving that renderer's duration as segment offset", () => {
     const f = selected();
     f.preceding.renderer = "manim-community";

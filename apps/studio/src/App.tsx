@@ -288,7 +288,7 @@ export function PreviewSurface({
   onInspectWindow?: () => void;
 }) {
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
-  const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead);
+  const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead, exactPlayhead);
   const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead);
   const windowDraftKey = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id, profile?.id]);
   let defaultBounds = { start: "", end: "" };
@@ -336,7 +336,7 @@ export function PreviewSurface({
     && nativeWindowIntentMatches({ ...selectedWindowReceipt.intent, revision: project.revision },
       project, scene, profile, windowRange, windowOptions, windowScale)
     ? selectedWindowReceipt : null;
-  const windowFrame = nativeWindowFrameAtPlayhead(project, scene, profile, currentWindowReceipt, playhead);
+  const windowFrame = nativeWindowFrameAtPlayhead(project, scene, profile, currentWindowReceipt, playhead, exactPlayhead);
   const windowAuthorityKey = JSON.stringify(["window", project.id, project.generation, project.active_branch,
     project.revision, scene?.id, profile?.id, windowEditor.startRaw, windowEditor.endRaw, windowOptions, windowScale,
     currentWindowReceipt?.response.preview.token]);
