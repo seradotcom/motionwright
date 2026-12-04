@@ -177,11 +177,15 @@ export default function NativeFrameStage({
         const image=event.currentTarget;
         if(image.naturalWidth<1||image.naturalHeight<1)return;
         setDecodedRaster({url:ready.url,width:image.naturalWidth,height:image.naturalHeight});
-        // Recovery v1 has no Window origin/range. Never give it Window pixels
-        // or reinterpret this session handle as Full/master authority.
-        if(windowReceipt)return;
+        const origin=windowReceipt?.response.window;
         decodedCallback.current?.({bytes:new Uint8Array(ready.bytes),frameIndex:ready.frameIndex,
-          frameCount:selection.frameCount,pixelWidth:image.naturalWidth,pixelHeight:image.naturalHeight});
+          frameCount:selection.frameCount,pixelWidth:image.naturalWidth,pixelHeight:image.naturalHeight,
+          ...(origin ? {window:{
+            sourceStartFrame:origin.source_window.start,segmentStartFrame:origin.segment_window.start,
+            frameRateNum:origin.frame_rate.num,frameRateDen:origin.frame_rate.den,
+            originalRevision,scale:origin.raster?.scale??"full",
+          }} : {}),
+        });
       }}
       onError={()=>{
         if(latestFrame.current?.url!==ready.url)return;

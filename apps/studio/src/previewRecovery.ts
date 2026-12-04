@@ -1,5 +1,8 @@
-import type { Project, Scene } from "./types";
+import type { NativeWindowScale, Project, Scene } from "./types";
 import { requireBoundedNativePng } from "./nativeProgressivePreview";
+import {
+  NATIVE_WINDOW_MAX_PREFIX_FRAMES, NATIVE_WINDOW_MAX_SELECTED_FRAMES, NATIVE_WINDOW_MAX_SOURCE_FRAME,
+} from "./nativeWindowPreview";
 
 // Local continuity only. These bytes are never a native grant, receipt, render
 // result, review verdict or permission to read a file after reopening Studio.
@@ -24,9 +27,17 @@ export interface DecodedPreviewFrame {
   frameCount: number;
   pixelWidth: number;
   pixelHeight: number;
+  window?: RetainedWindowOrigin;
 }
-export interface RetainedPreviewFrame {
-  version: 1;
+interface RetainedWindowOrigin {
+  sourceStartFrame: number;
+  segmentStartFrame: number;
+  originalRevision: number;
+  frameRateNum: number;
+  frameRateDen: number;
+  scale: NativeWindowScale;
+}
+interface RetainedPreviewData {
   id: string;
   writerId: string;
   scope: PreviewRecoveryScope;
@@ -43,6 +54,9 @@ export interface RetainedPreviewFrame {
   // Empty only for a just-decoded memory copy awaiting its durable readback.
   sha256: string;
 }
+export type RetainedPreviewFrame = RetainedPreviewData & (
+  { version: 1; window?: never } | { version: 2; window: RetainedWindowOrigin }
+);
 export interface PreviewRecoveryRead {
   frame: RetainedPreviewFrame | null;
   owned: RetainedPreviewFrame[];
@@ -64,6 +78,19 @@ function boundedText(value: unknown, max = 256): value is string {
 }
 function integer(value: unknown, minimum: number, maximum = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+const windowFields = ["sourceStartFrame", "segmentStartFrame", "originalRevision",
+  "frameRateNum", "frameRateDen", "scale"] as const;
+function validWindowOrigin(value: unknown, frameCount: number, revision: number): value is RetainedWindowOrigin {
+  return object(value) && Object.keys(value).length === windowFields.length
+    && windowFields.every(field => Object.hasOwn(value, field))
+    && integer(frameCount, 1, NATIVE_WINDOW_MAX_SELECTED_FRAMES)
+    && integer(value.sourceStartFrame, 0, NATIVE_WINDOW_MAX_SOURCE_FRAME - frameCount)
+    && integer(value.segmentStartFrame, 0, NATIVE_WINDOW_MAX_PREFIX_FRAMES - frameCount)
+    && integer(value.originalRevision, 0, revision)
+    && integer(value.frameRateNum, 1) && integer(value.frameRateDen, 1)
+    && value.frameRateNum / value.frameRateDen >= 1 && value.frameRateNum / value.frameRateDen <= 120
+    && (value.scale === "full" || value.scale === "half" || value.scale === "quarter");
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const scopeFields = ["projectId", "generation", "branchId", "sceneId", "profileId"] as const;
@@ -105,28 +132,34 @@ export function captureDecodedPreview(
   if (decoded.bytes.length > MAX_RECOVERY_FRAME_BYTES || !integer(sourceRevision, 0)
       || !integer(decoded.frameCount, 1, 72_000) || !integer(decoded.frameIndex, 0, decoded.frameCount - 1)
       || !integer(decoded.pixelWidth, 1, 32_768) || !integer(decoded.pixelHeight, 1, 32_768)
-      || !boundedText(sceneName, 1_024) || !uuid.test(writerId)) {
+      || !boundedText(sceneName, 1_024) || !uuid.test(writerId)
+      || (decoded.window !== undefined && !validWindowOrigin(decoded.window, decoded.frameCount, sourceRevision))) {
     throw new Error("The decoded preview cannot be retained within the recovery bounds.");
   }
   const bytes = new Uint8Array(decoded.bytes.length);
   bytes.set(decoded.bytes);
-  return { version: 1, id: crypto.randomUUID(), writerId,
+  const frame = { id: crypto.randomUUID(), writerId,
     scope: { ...scope }, scopeKey: previewRecoveryScopeKey(scope), sourceRevision, sceneName,
     frameIndex: decoded.frameIndex, frameCount: decoded.frameCount,
     pixelWidth: decoded.pixelWidth, pixelHeight: decoded.pixelHeight,
     capturedAt: Date.now(), byteLength: bytes.length,
     blob: new Blob([bytes.buffer], { type: "image/png" }), sha256: "" };
+  return decoded.window === undefined
+    ? { version: 1, ...frame } : { version: 2, ...frame, window: { ...decoded.window } };
 }
 
 const recordFields = ["version", "id", "writerId", "scope", "scopeKey", "sourceRevision", "sceneName",
   "frameIndex", "frameCount", "pixelWidth", "pixelHeight", "capturedAt", "byteLength", "blob", "sha256"];
 function requireRecordShape(value: unknown, sealed: boolean): RetainedPreviewFrame {
-  if (!object(value) || Object.keys(value).length !== recordFields.length
-      || !recordFields.every(field => Object.hasOwn(value, field)) || value.version !== 1
+  if (!object(value) || (value.version !== 1 && value.version !== 2)
+      || Object.keys(value).length !== recordFields.length + (value.version === 2 ? 1 : 0)
+      || !recordFields.every(field => Object.hasOwn(value, field))
       || typeof value.id !== "string" || !uuid.test(value.id)
       || typeof value.writerId !== "string" || !uuid.test(value.writerId)
       || !integer(value.sourceRevision, 0) || !boundedText(value.sceneName, 1_024)
       || !integer(value.frameCount, 1, 72_000) || !integer(value.frameIndex, 0, Number(value.frameCount) - 1)
+      || (value.version === 2 && (!Object.hasOwn(value, "window")
+        || !validWindowOrigin(value.window, value.frameCount, value.sourceRevision)))
       || !integer(value.pixelWidth, 1, 32_768) || !integer(value.pixelHeight, 1, 32_768)
       || !integer(value.capturedAt, 0) || !integer(value.byteLength, 32, MAX_RECOVERY_FRAME_BYTES)
       || !(value.blob instanceof Blob) || value.blob.type !== "image/png"
@@ -143,7 +176,8 @@ function requireRecordShape(value: unknown, sealed: boolean): RetainedPreviewFra
 function metadata(record: RetainedPreviewFrame): string {
   return JSON.stringify([record.version, record.id, record.writerId, record.scopeKey, record.sourceRevision,
     record.sceneName, record.frameIndex, record.frameCount, record.pixelWidth, record.pixelHeight,
-    record.capturedAt, record.byteLength]);
+    record.capturedAt, record.byteLength,
+    ...(record.version === 2 ? windowFields.map(field => record.window[field]) : [])]);
 }
 async function digest(record: RetainedPreviewFrame): Promise<string> {
   const bytes = new Uint8Array(await record.blob.arrayBuffer());
