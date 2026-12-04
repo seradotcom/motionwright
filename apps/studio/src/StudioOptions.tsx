@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "r
 import { productionRuntimeCompatibility, workflowOverview } from "./api";
 import type { AssistantPosition } from "./AssistantDock";
 import { studioShortcuts } from "./studioShortcuts";
-import type { Project } from "./types";
+import type { ProductionRuntimeStatus, Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
 
 const settingsSections = [
@@ -16,12 +16,28 @@ const settingsSections = [
 ] as const;
 
 type SettingsSection = (typeof settingsSections)[number]["id"];
-export type SettingsDestination = "Library" | "Portable project";
+export type SettingsDestination = "Library" | "Portable project" | "Integrations";
 
 const assistantPositions = [["left", "Left"], ["right", "Right"]] as const;
 
-function SettingsAccessCheck({ project, desktopRuntime, kind }: { project: Project; desktopRuntime: boolean; kind: "workflow" | "runtime" }) {
+const runtimeStatusMessages: Record<ProductionRuntimeStatus, string> = {
+  ready: "The Semwright CLI is compatible.",
+  incompatible: "This version of the Semwright CLI is incompatible.",
+  unconfigured: "This project has no configured Semwright connection.",
+  invalid: "Studio could not validate this connection.",
+  resource_mismatch: "This connection belongs to a different project resource.",
+  unavailable: "Studio could not reach the Semwright runtime. Try again.",
+  browser_demo: "Open this project in Studio Desktop to check the runtime.",
+};
+
+function SettingsAccessCheck({ project, desktopRuntime, kind, onOpenIntegrations }: {
+  project: Project;
+  desktopRuntime: boolean;
+  kind: "workflow" | "runtime";
+  onOpenIntegrations?: () => void;
+}) {
   const [status, setStatus] = useState("");
+  const [connectionIssue, setConnectionIssue] = useState(false);
   const [reading, setReading] = useState(false);
   const inFlight = useRef(false);
   const workflow = kind === "workflow";
@@ -30,14 +46,17 @@ function SettingsAccessCheck({ project, desktopRuntime, kind }: { project: Proje
     inFlight.current = true;
     setReading(true);
     setStatus("");
+    setConnectionIssue(false);
     try {
       if (workflow) {
         const result = await workflowOverview(project);
         setStatus(result.status === "available" ? "Workflow reads are available for this session." : "Semwright workflow access is unavailable.");
       } else {
         const result = await productionRuntimeCompatibility(project);
-        setStatus(result.status === "ready" && result.version_compatible === true
-          ? "A compatible Semwright runtime is available." : "A compatible runtime could not be confirmed.");
+        setStatus(result.status === "ready" && result.version_compatible !== true
+          ? "Studio could not confirm CLI compatibility." : runtimeStatusMessages[result.status]);
+        setConnectionIssue(result.status === "unconfigured" || result.status === "invalid"
+          || result.status === "resource_mismatch");
       }
     } catch { setStatus("The check failed. Try again."); }
     finally { setReading(false); inFlight.current = false; }
@@ -48,8 +67,13 @@ function SettingsAccessCheck({ project, desktopRuntime, kind }: { project: Proje
         : "Available in Motionwright Studio Desktop."}</p>
       {desktopRuntime && <p className="studio-settings-check-status" role="status">{reading ? "Checking…" : status}</p>}
     </div>
-    {desktopRuntime && <button type="button" className="button" aria-disabled={reading || undefined}
-      onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</button>}
+    {desktopRuntime && <div className="studio-settings-action-controls">
+      <button type="button" className="button" aria-disabled={reading || undefined}
+        onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</button>
+      {connectionIssue && onOpenIntegrations && <button type="button" className="button" onClick={onOpenIntegrations}>
+        Open Integrations <ArrowUpRight size={15} aria-hidden="true" />
+      </button>}
+    </div>}
   </div>;
 }
 
@@ -315,7 +339,8 @@ export default function StudioOptions({
             </div>
           </>}
           {activeSection.id === "connections" && settingsEntry &&
-            <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="runtime" />}
+            <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="runtime"
+              onOpenIntegrations={() => openDestination("Integrations")} />}
         </section> : <p className="studio-settings-empty" role="status">No matching settings</p>}
         {agent && <div id={settingsId + "-agent"} className="studio-settings-agent"
           ref={agent.open ? agent.hostRef : undefined} hidden={!agent.open} />}

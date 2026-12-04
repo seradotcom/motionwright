@@ -3512,6 +3512,8 @@ export default function App() {
       openPortableProject();
       return;
     }
+    setAssistantOpen(false);
+    openWorkspaceWithHeading("Integrations");
   };
   const deliveryScope = project ? timelineSelectionScope(project) : null;
   const activeProductionVisit = productionVisit.current?.scope === deliveryScope ? productionVisit.current : null;
