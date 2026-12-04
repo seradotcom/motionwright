@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, MessageSquare, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
@@ -7,6 +7,8 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
   type AssistantAssetReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
+import type { AssetDescription } from "./MediaWorkspace";
+import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentRecentProjects from "./AgentRecentProjects";
 import AssistantPlanningReview from "./AssistantPlanningReview";
 import { useAgentConversations, type AgentConversationLink, type AgentConversations, type AssistantComposer } from "./agentConversations";
@@ -21,6 +23,7 @@ interface Props {
   placementControl?: ReactNode;
   sceneReferenceReceiver?: RefObject<((reference: AssistantReference) => void) | null>;
   frameAnnotationReceiver?: RefObject<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>;
+  projectMedia: readonly AssetDescription[];
   mediaPickup?: AssistantAssetReference;
   onMediaPicked?: (reference: AssistantAssetReference) => void;
   scene: Scene | null;
@@ -103,7 +106,7 @@ export default function AgentDock({ proposalScope, persistent, ...props }: Agent
 
 function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
-  mediaPickup, onMediaPicked, changeFilesDraft, onChangeFilesDraft,
+  projectMedia, mediaPickup, onMediaPicked, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
   onOpenConversation, resumeConversation, onConversationResumed }: Props) {
   const { scope, rawProposal, proposalFile } = changeFilesDraft;
@@ -115,6 +118,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const [composer, setComposer] = useState(initialComposer);
   const { intention, requests, references, brand, planningProposals, assetReferences = [], historyOpen = false } = composer;
   const mediaReferences = assetReferences.map(reference => ({ reference, asset: resolveAssistantAsset(project, reference) }));
+  const attachableMedia = useMemo(() => projectMedia.filter((item): item is AttachableMedia => Boolean(item.asset.content_sha256)),
+    [projectMedia]);
   const referenceCount = references.length + assetReferences.length;
   const unavailableMedia = mediaReferences.some(item => !item.asset);
   const [conversationPlanId, setConversationPlanId] = useState<string | null>(null);
@@ -377,29 +382,36 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     };
     return () => { frameAnnotationReceiver.current = null; };
   });
+  const addMediaReference = (reference: AssistantAssetReference) => {
+    const asset = resolveAssistantAsset(project, reference);
+    const existing = assetReferences.findIndex(item => item.id === reference.id);
+    if (!asset) {
+      setReferenceNotice({ text: "That media reference is unavailable. Select the current source in Media.", visible: true });
+      return false;
+    }
+    if (assetReferences[existing]?.sha256 === asset.sha256) {
+      setReferenceNotice({ text: "This file is already attached." });
+      return false;
+    }
+    if (existing < 0 && referenceCount >= MAX_ASSISTANT_REFERENCES) {
+      setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
+      return false;
+    }
+    setConversationHistoryOpen(false);
+    const next = existing < 0 ? [...assetReferences, reference]
+      : assetReferences.map((item, index) => index === existing ? reference : item);
+    updateComposer({ assetReferences: next, historyOpen: false });
+    setReferenceNotice({ text: "Attached " + asset.name + " as a media reference." });
+    return true;
+  };
   useLayoutEffect(() => {
     if (!open || !mediaPickup || takenMedia.current === mediaPickup || !composerId || composerOwner !== composerId) return;
     takenMedia.current = mediaPickup;
     onMediaPicked?.(mediaPickup);
-    const asset = resolveAssistantAsset(project, mediaPickup);
-    const existing = assetReferences.findIndex(reference => reference.id === mediaPickup.id);
-    if (!asset) {
-      setReferenceNotice({ text: "That media reference is unavailable. Select the current source in Media.", visible: true });
-    } else if (assetReferences[existing]?.sha256 === asset.sha256) {
-      setReferenceNotice({ text: "This file is already attached." });
-    } else if (existing < 0 && referenceCount >= MAX_ASSISTANT_REFERENCES) {
-      setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
-    } else {
-      setConversationHistoryOpen(false);
-      const next = existing < 0 ? [...assetReferences, mediaPickup]
-        : assetReferences.map((reference, index) => index === existing ? mediaPickup : reference);
-      updateComposer({ assetReferences: next, historyOpen: false });
-      requestAnimationFrame(() => {
-        const field = instructionInput.current;
-        if (field?.getClientRects().length) field.focus();
-      });
-      setReferenceNotice({ text: "Attached " + asset.name + " as a media reference." });
-    }
+    if (addMediaReference(mediaPickup)) requestAnimationFrame(() => {
+      const field = instructionInput.current;
+      if (field?.getClientRects().length) field.focus();
+    });
   });
   useLayoutEffect(() => {
     if (!open || !annotationFocus.current) return;
@@ -763,11 +775,22 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           <p id={instructionHelpId} className="sr-only">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions" ref={instructionActions}>
-            {scene && <button type="button" className="button compact" ref={addReferenceButton}
-              aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
-              aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
-              <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
-            </button>}
+            {conversations && attachableMedia.length > 0
+              ? <AgentAttachmentPicker key={composerId} trigger={addReferenceButton} media={attachableMedia} attached={assetReferences}
+                disabled={conversations.loading || !composerId || composerOwner !== composerId}
+                selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () => {
+                  addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null });
+                  instructionInput.current?.focus();
+                } } : undefined}
+                onAttach={asset => {
+                  addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name });
+                  instructionInput.current?.focus();
+                }} />
+              : scene && <button type="button" className="button compact" ref={addReferenceButton}
+                aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
+                aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
+                <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
+              </button>}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
             {savedBrand && <button type="button" className="button compact assistant-brand-toggle"
               aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}

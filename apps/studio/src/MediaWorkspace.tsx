@@ -28,7 +28,7 @@ const assetKinds = {
   Image: Image, Video: Film, Audio: AudioLines, Model: Box, Document: FileText, File,
 };
 
-function assetKind(mediaType: string): keyof typeof assetKinds {
+export function assetKind(mediaType: string): keyof typeof assetKinds {
   const format = mediaType.split("/", 1)[0];
   if (format === "image") return "Image";
   if (format === "video") return "Video";

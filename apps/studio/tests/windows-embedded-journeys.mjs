@@ -700,9 +700,26 @@ try {
   await button(page, "Back to Media").press("Enter");
   await check(dependencies).toBeFocused();
   await check(revision).toHaveText("r1");
+  await viewport(390, 844);
+  await assistantLauncher.press("Enter");
+  const attachmentTrigger = button(assistant, "Attach references");
+  await attachmentTrigger.press("Enter");
+  const attachmentPicker = assistant.getByRole("group", { name: "Attach project references", exact: true });
+  const mediaSearch = attachmentPicker.getByRole("searchbox", { name: "Find project media", exact: true });
+  await check(mediaSearch).toBeFocused();
+  await mediaSearch.press("Escape");
+  await check(attachmentPicker).toBeHidden();
+  await check(attachmentTrigger).toBeFocused();
+  await attachmentTrigger.press("Enter");
+  await mediaSearch.fill("studio-smoke");
+  await button(attachmentPicker, "studio-smoke-portrait.png").press("Enter");
+  await check(attachmentPicker).toBeHidden();
+  await check(instruction).toBeFocused();
+  await check(assistant.getByRole("list", { name: "Media references", exact: true })).toContainText("studio-smoke-portrait.png");
+  await button(assistant, "Remove media reference studio-smoke-portrait.png").press("Enter");
+  await check(revision).toHaveText("r1");
   console.log("windows-studio-selected-file-integrity=PASS");
 
-  await viewport(390, 844);
   await button(header, "Timeline").press("Enter");
   const beforeExplorer = await savedClock.innerText();
   const projectRail = page.locator(".project-rail");
