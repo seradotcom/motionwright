@@ -1,4 +1,4 @@
-import { CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
+import { CircleDashed, RefreshCw, TriangleAlert } from "./studioIcons";
 import { useEffect, useRef, useState } from "react";
 import { readNativePreviewFrame } from "./api";
 import type { NativeFrameSelection } from "./nativeFrameSelection";

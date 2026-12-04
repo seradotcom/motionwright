@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ArrowLeft, ArrowUpRight, GitCompareArrows } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, GitCompareArrows } from "./studioIcons";
 import { lastFramingTime } from "./deliveryNavigation";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { inheritedTextInk } from "./canvasInheritedInk";

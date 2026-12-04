@@ -1,4 +1,4 @@
-import { FileCheck2, RefreshCw, Save } from "lucide-react";
+import { FileCheck2, RefreshCw, Save } from "./studioIcons";
 import { useEffect, useRef, useState, type Ref } from "react";
 import CompositionStudy from "./CompositionStudy";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "./studioIcons";
 import type { Change, Project } from "./types";
 import { sameValue } from "./creativeProduction";
 import { sameProjectRevision } from "./projectMutation";

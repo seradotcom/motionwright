@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronRight, Download, RefreshCw, Save } from "lucide-react";
+import { ChevronRight, Download, RefreshCw, Save } from "./studioIcons";
 import BlenderSourceInspector from "./BlenderSourceInspector";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
 import { BLENDER_RECIPE_MEDIA_TYPE } from "./blenderSourceApi";

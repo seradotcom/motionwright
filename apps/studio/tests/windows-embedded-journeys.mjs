@@ -394,7 +394,7 @@ try {
   await check(savedClock).toHaveText(originalTimelineTime);
   await button(timeline, "Compact timeline").press("Enter");
   const programDetails = button(compactProgram, "Program details");
-  await programDetails.focus();
+  await programDetails.hover();
   await check(page.getByRole("tooltip")).toHaveText("Program details");
   await programDetails.press("Enter");
   await check(programDetails).toHaveAttribute("aria-expanded", "true");
@@ -444,9 +444,9 @@ try {
 
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   await check(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
-  const assistantLauncher = button(page.locator(".command-bar"), "Assistant");
+  const assistantLauncher = button(page.locator(".command-bar"), "Agent");
   await assistantLauncher.press("Enter");
-  const assistant = page.getByRole("complementary", { name: "Assistant", exact: true });
+  const assistant = page.getByRole("complementary", { name: "Agent", exact: true });
   await check(assistant).toBeFocused();
   await check(program).toBeInViewport();
   const programBounds = await program.boundingBox();
@@ -502,7 +502,7 @@ try {
     const annotationNote = deck.getByRole("textbox", { name: "Annotation note" });
     await check(annotationNote).toBeFocused();
     await annotationNote.fill("Hold this frame.");
-    await button(deck, "Attach to Assistant").click();
+    await button(deck, "Attach to Agent").click();
     await check(deck).toHaveCount(0);
     const editor = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
     await check(editor).toBeFocused();
@@ -571,7 +571,7 @@ try {
   await check(changeFilesLauncher).toBeFocused();
   await check(assistant).toBeVisible();
   await viewport(1440, 900);
-  const junction = button(page, "Resize Program, Timeline and Assistant");
+  const junction = button(page, "Resize Program, Timeline and Agent");
   await check(junction).toBeVisible();
   const height = timeline.getByRole("separator", { name: "Resize timeline", exact: true });
   const initialHeight = Number(await height.getAttribute("aria-valuenow"));
@@ -732,7 +732,7 @@ try {
   await check(button(settings, "Check runtime")).toBeFocused();
   await settingsSearch.fill("panel position");
   await settingsSearch.press("Enter");
-  await check(settings.getByRole("heading", { name: "Assistant", exact: true })).toBeFocused();
+  await check(settings.getByRole("heading", { name: "Agent", exact: true })).toBeFocused();
   await check(settings.getByRole("group", { name: "Panel position", exact: true })).toBeVisible();
   await page.mouse.click(3, 3);
   await check(settings).toBeHidden();

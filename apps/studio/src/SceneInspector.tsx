@@ -1,4 +1,4 @@
-import { Clock3, LockKeyhole, Move, Settings2, Unlock } from "lucide-react";
+import { Clock3, LockKeyhole, Move, Settings2, Unlock } from "./studioIcons";
 import SceneBeatEditor from "./SceneBeatEditor";
 import { useRef, useState } from "react";
 import type { Ref } from "react";

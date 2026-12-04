@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { GitCompareArrows, ShieldAlert } from "lucide-react";
+import { GitCompareArrows, ShieldAlert } from "./studioIcons";
 import type { Project } from "./types";
 import type { Fidelity } from "./creativeProduction";
 import { sameValue } from "./creativeProduction";

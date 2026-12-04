@@ -1,4 +1,4 @@
-import { Link2, Trash2 } from "lucide-react";
+import { Link2, Trash2 } from "./studioIcons";
 import { useId, useMemo } from "react";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,

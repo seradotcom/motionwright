@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, FileCheck2 } from "lucide-react";
+import { ArrowRightLeft, FileCheck2 } from "./studioIcons";
 import { revealDeliverySection } from "./deliveryNavigation";
 import { sameProjectRevision } from "./projectMutation";
 import type { Change, Project, RationalTime } from "./types";

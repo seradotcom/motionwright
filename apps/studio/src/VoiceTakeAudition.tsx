@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AudioLines, ChevronRight } from "lucide-react";
+import { AudioLines, ChevronRight } from "./studioIcons";
 import {readOriginalVoiceAudition} from "./api";
 import {voiceAuditionSource} from "./voiceAudition";
 import {audioReviewScope, buildAudioReviewClock, type AudioReviewActions} from "./audioReviewClock";

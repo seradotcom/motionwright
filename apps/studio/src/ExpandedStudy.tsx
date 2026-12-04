@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { X } from "./studioIcons";
 import CompositionStudy from "./CompositionStudy";
 import type { CanvasNode } from "./types";
 

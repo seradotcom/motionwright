@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Ban, FileUp, FolderOpen, Plus, RefreshCw, Save } from "lucide-react";
+import { Ban, FileUp, FolderOpen, Plus, RefreshCw, Save } from "./studioIcons";
 import type { Change, Project } from "./types";
 import {
   IDENTITY_SOURCE_SCHEMA,

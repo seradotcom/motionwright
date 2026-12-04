@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArchiveRestore, ClipboardCopy, FolderOpen, PackageCheck, RefreshCw } from "lucide-react";
+import { ArchiveRestore, ClipboardCopy, FolderOpen, PackageCheck, RefreshCw } from "./studioIcons";
 import { acknowledgeRuntimeProfileResult, chooseRuntimeProfile, discardUnsentRuntimePreparation, installRuntimeProfile, readOriginalRuntimeProfile,
   readRuntimeRetention, rollbackRuntimeProfile, runtimeProfileInventory, runtimeUnconfirmed,
   RUNTIME_RETENTION_EVENT, type RuntimeInstallation, type RuntimeInventory, type RuntimePlan, type RuntimeRetention } from "./runtimeProfileApi";

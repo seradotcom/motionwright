@@ -1,4 +1,4 @@
-import { Maximize2 } from "lucide-react";
+import { Maximize2 } from "./studioIcons";
 import { useState } from "react";
 import { ExpandedStudyDialog } from "./ExpandedStudy";
 import type { CaptureSourceRecord } from "./captureSource";

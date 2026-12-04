@@ -5,7 +5,7 @@ import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
 import type { NativeFindingSource } from "./nativeFindingDraft";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
-import { ArrowLeft, ArrowUpRight, Check, FileBox, FolderOpen, Layers, Plus, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, FileBox, FolderOpen, Layers, Plus, RefreshCw, Save } from "./studioIcons";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
 import { lastFramingTime } from "./deliveryNavigation";

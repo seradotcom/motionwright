@@ -343,10 +343,10 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     const openAssistantReview = async () => {
-      await button(page, "Assistant").click();
+      await button(page, "Agent").click();
       await button(page, "Open scoped changes").click();
     };
-    await button(page, "Assistant").click();
+    await button(page, "Agent").click();
     await page.locator(".assistant-edit-scope > summary").press("Enter");
     await page.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("object:" + target.id);
     await page.getByRole("combobox", { name: "Editing scope", exact: true }).press("Escape");
@@ -359,7 +359,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
       rationale: "Replace the body with its reviewed line.",
       edits: [{ kind: "text", node_id: target.id, text }],
     });
-    const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+    const dock = page.getByRole("complementary", { name: "Agent", exact: true });
     await button(dock, "Change files").press("Enter");
     const changeFiles = page.getByRole("dialog", { name: "Change files", exact: true });
     const pasted = changeFiles.getByRole("textbox", { name: "Change file contents", exact: true });
@@ -466,7 +466,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await expect(peer.apply(final, missing)).rejects.toThrow();
     expect(await peer.project(initial.id)).toEqual(final);
     await button(page, "Return to editor").click();
-    await button(page, "Assistant").click();
+    await button(page, "Agent").click();
     await page.locator(".assistant-edit-scope > summary").press("Enter");
     await page.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("object:" + target.id);
     await page.getByRole("combobox", { name: "Editing scope", exact: true }).press("Escape");

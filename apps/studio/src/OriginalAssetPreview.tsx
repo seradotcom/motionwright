@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState,type Ref} from "react";
-import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "lucide-react";
+import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "./studioIcons";
 import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";

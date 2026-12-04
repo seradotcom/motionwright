@@ -1,4 +1,4 @@
-import { ArrowRight, LockKeyhole, Sparkles } from "lucide-react";
+import { ArrowRight, LockKeyhole, Sparkles } from "./studioIcons";
 import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import ModelContextInspector from "./ModelContextInspector";

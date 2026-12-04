@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpenCheck, ChevronRight, GitCompareArrows, LockKeyhole } from "lucide-react";
+import { ArrowRight, BookOpenCheck, ChevronRight, GitCompareArrows, LockKeyhole } from "./studioIcons";
 import { nativeNarrationReplacementImpact, nativeNarrationSourceSnapshot } from "./api";
 import type { NarrationReplacementResponse, NarrationReviewBaseline } from "./narrationReviewTypes";
 import { projectTimelineDuration } from "./timelineNavigation";

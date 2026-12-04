@@ -1,4 +1,4 @@
-import { Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "lucide-react";
+import { Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "./studioIcons";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {

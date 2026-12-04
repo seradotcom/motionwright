@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronRight, CircleCheck, Play } from "lucide-react";
+import { ChevronRight, CircleCheck, Play } from "./studioIcons";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";

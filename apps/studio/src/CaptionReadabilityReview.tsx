@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpenText, CircleHelp, FileText, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BookOpenText, CircleHelp, FileText, ShieldAlert } from "./studioIcons";
 import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import { captionReadingVerdict, type CaptionReadabilityReport } from "./captionReadability";
 import { deliveryCaptionCue, revealDeliverySection, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume } from "./deliveryNavigation";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitCompareArrows, ShieldAlert } from "lucide-react";
+import { GitCompareArrows, ShieldAlert } from "./studioIcons";
 import type { Project, Change } from "./types";
 import type { CampaignRaw } from "./brandAuthoringDraft";
 import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringDraft";

@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "./studioIcons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { conceptContinuity } from "./narrativeEditing";
 import type { ConceptAppearance, ConceptContinuity, Project } from "./types";

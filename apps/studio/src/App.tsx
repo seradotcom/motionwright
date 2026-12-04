@@ -51,6 +51,7 @@ import {
   FileArchive,
   FileOutput,
   FileText,
+  FileDiff,
   Film,
   FolderOpen,
   GitBranch,
@@ -58,7 +59,8 @@ import {
   Info,
   Layers3,
   LockKeyhole,
-  MessageSquareText,
+  MessageCheck,
+  AssistantAI,
   Moon,
   MoveRight,
   PanelLeftClose,
@@ -80,7 +82,7 @@ import {
   WifiOff,
   Workflow,
   X,
-} from "lucide-react";
+} from "./studioIcons";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
@@ -308,7 +310,7 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Alternatives", icon: Sparkles },
   { name: "Changes", icon: GitBranch },
   { name: "Dependencies", icon: Workflow },
-  { name: "Review", icon: MessageSquareText },
+  { name: "Review", icon: MessageCheck },
   { name: "Deliver", icon: FileOutput },
 ];
 
@@ -348,7 +350,7 @@ function StatusPill({ state }: { state: ProjectState | Scene["status"] }) {
 }
 
 function AssistantEntryIcon() {
-  return <span className="assistant-entry-icon" aria-hidden="true"><MessageSquareText size={17} /></span>;
+  return <span className="assistant-entry-icon" aria-hidden="true"><AssistantAI size={17} /></span>;
 }
 
 function IconButton({
@@ -866,7 +868,7 @@ export function PreviewSurface({
           {onOpenChangeFiles && <div className="program-file-actions">
             <button type="button" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
               aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
-              {compactProgram ? <FileText size={16} aria-hidden="true" /> : "Change files"}
+              <FileDiff size={16} aria-hidden="true" />{!compactProgram && "Change files"}
             </button>
           </div>}
           {programSeek && <ProgramGuideOptions guides={guides} onChange={changeGuides}
@@ -2353,7 +2355,7 @@ function ProjectRail({
     return (
       <aside className="project-rail collapsed" ref={rail}>
         <IconButton id="studio-project-rail-toggle" label="Open project rail" onClick={toggleRail}>
-          <PanelLeftClose size={17} className="flip-x" />
+          <PanelDisclosureIcon edge="left" open={false} motionKey="project-rail" />
         </IconButton>
         <span className="rail-count">{project.scenes.length}</span>
       </aside>
@@ -2367,7 +2369,7 @@ function ProjectRail({
       <div className="rail-heading">
         <span>Project</span>
         <IconButton id="studio-project-rail-toggle" label="Collapse project rail" onClick={toggleRail}>
-          <PanelLeftClose size={16} />
+          <PanelDisclosureIcon edge="left" open motionKey="project-rail" />
         </IconButton>
       </div>
       <div className="rail-search">
@@ -5424,7 +5426,7 @@ export default function App() {
       id: "change-files", group: "Navigate", label: "Change files",
       description: selectedScene?.nodes.length ? "Open the change file dialog for the selection" : "Select a scene with objects to open change files",
       keywords: "proposal open paste import json",
-      icon: FileText, movesFocus: true, disabled: !selectedScene?.nodes.length,
+      icon: FileDiff, movesFocus: true, disabled: !selectedScene?.nodes.length,
       run: origin => openChangeFiles(origin ?? editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger") ?? null),
     },
     {
@@ -5574,7 +5576,9 @@ export default function App() {
           </button>
           <nav className="primary-workspaces" aria-label="Editorial workspaces">
             {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name ? "active" : ""}
-              aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>{name}</button>)}
+              aria-current={workspace === name ? "page" : undefined} onClick={() => setWorkspace(name)}>
+              {name === "Review" && <MessageCheck size={15} aria-hidden="true" />}{name}
+            </button>)}
           </nav>
         </div>
         <div className="command-actions">
@@ -5596,9 +5600,9 @@ export default function App() {
           {!assistantOpen && !activeProposalReview && <button type="button"
             className="button compact assistant-toggle" ref={assistantToggle}
             aria-controls="studio-assistant-panel" aria-expanded={false}
-            aria-label="Assistant" data-studio-tooltip="Assistant" onClick={openAssistantPanel}>
+            aria-label="Agent" data-studio-tooltip="Agent" onClick={openAssistantPanel}>
             <AssistantEntryIcon />
-            <span className="assistant-label">Assistant</span>
+            <span className="assistant-label">Agent</span>
           </button>}
           <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" ? " active" : "")}
             aria-current={workspace === "Deliver" ? "page" : undefined} aria-label="Deliver"
@@ -5767,7 +5771,7 @@ export default function App() {
                     if (!activeProposalReview.fromFiles) requestedPanelFocus.current = "assistant-review-launcher";
                     setProposalReview(null);
                     setAssistantOpen(activeProposalReview.fromFiles ? activeProposalReview.assistantWasOpen : true);
-                  }}><ArrowLeft size={14} aria-hidden="true" /> {activeProposalReview.fromFiles ? "Back to Change files" : "Back to Assistant"}</button>
+                  }}><ArrowLeft size={14} aria-hidden="true" /> {activeProposalReview.fromFiles ? "Back to Change files" : "Back to Agent"}</button>
                   <button type="button" className="button compact" onClick={() => {
                     setProposalReview(null);
                     if (activeProposalReview.fromFiles) {
@@ -5779,7 +5783,7 @@ export default function App() {
                   }}>Return to editor</button>
                 </div>
                 <h2 ref={proposalReviewHeading} tabIndex={-1}>Proposal review</h2>
-                <section aria-label="Assistant review source">
+                <section aria-label="Agent review source">
                   <dl className="scoped-proposal-scope">
                     <div><dt>Scene</dt><dd>{selectedScene?.name}</dd></div>
                     <div><dt>Scope</dt><dd>{activeProposalReview.nodeId
@@ -5821,7 +5825,7 @@ export default function App() {
           </div>}
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             {showAssistantResize && <PanelResizeHandle width={assistantWidth} min={assistantWidthMin} max={widthLimit}
-              label="Resize Assistant" controls="studio-assistant-panel" className="assistant-width-resize"
+              label="Resize Agent" controls="studio-assistant-panel" className="assistant-width-resize"
               side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}

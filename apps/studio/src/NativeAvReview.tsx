@@ -1,4 +1,4 @@
-import { ChevronRight, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleDashed, RefreshCw, TriangleAlert } from "./studioIcons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shouldMirrorLocalMediaClock, useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";

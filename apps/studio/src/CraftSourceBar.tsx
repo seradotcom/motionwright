@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "./studioIcons";
 import type { Ref } from "react";
 import "./craft-source.css";
 

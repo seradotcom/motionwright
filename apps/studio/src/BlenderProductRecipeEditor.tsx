@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Download } from "./studioIcons";
 import { useId, useState } from "react";
 import type { Project, Scene } from "./types";
 import type { NativeSourceFields } from "./nativeSourceDraft";

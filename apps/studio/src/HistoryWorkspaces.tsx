@@ -1,4 +1,4 @@
-import { ArrowDown, Braces, GitBranch, Search, ShieldCheck } from "lucide-react";
+import { ArrowDown, Braces, GitBranch, Search, ShieldCheck } from "./studioIcons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { projectHistoryRecent } from "./api";
 import { normalizeEditorSearch } from "./editorCommandSearch";

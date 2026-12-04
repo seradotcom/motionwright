@@ -1,7 +1,7 @@
 import { useMemo, useState, type Ref, type RefObject } from "react";
 import BranchCombinationEditor, { type CombinationNavigation } from "./BranchCombinationEditor";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
-import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
+import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "./studioIcons";
 import type { Change, Project, SourceReference } from "./types";
 import { inspectCreativeAlternative } from "./creativeAlternativeEvidence";
 import { reviewHasWork, useReviewDraft } from "./reviewDraft";

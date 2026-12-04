@@ -1,4 +1,4 @@
-import { ArrowDown } from "lucide-react";
+import { ArrowDown } from "./studioIcons";
 import ClaimSourceEditor, { type ClaimReviewEntry } from "./ClaimSourceEditor";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";

@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CircleHelp, Type } from "lucide-react";
+import { AlertTriangle, Check, CircleHelp, Type } from "./studioIcons";
 import { useMemo } from "react";
 import { evaluateTypeSafety, type TypeSafetyStatus } from "./typographySafety";
 import type { CanvasNode, DeliverableProfile, Project, Scene } from "./types";

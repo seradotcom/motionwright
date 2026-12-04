@@ -1,4 +1,4 @@
-import { ChevronRight, FolderOpen, Maximize2 } from "lucide-react";
+import { ChevronRight, FolderOpen, Maximize2 } from "./studioIcons";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Change,CanvasNode,Project,Scene,DeliverableProfile,RationalTime} from "./types";
 import type {CaptureBoardMode,CaptureBoardRaw,CaptureBoardRawEntry,CaptureBoardRole} from "./captureBoard";

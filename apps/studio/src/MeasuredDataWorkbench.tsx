@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ExternalLink, FileUp, FolderOpen, Save, Unlink } from "lucide-react";
+import { ArrowDown, ExternalLink, FileUp, FolderOpen, Save, Unlink } from "./studioIcons";
 import type { Change, Project, Scene } from "./types";
 import { seconds } from "./types";
 import SceneCompositionStudy from "./SceneCompositionStudy";

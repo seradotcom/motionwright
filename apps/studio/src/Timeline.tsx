@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "./studioIcons";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, FileText, RefreshCw, Search, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, FileText, RefreshCw, Search, TriangleAlert } from "./studioIcons";
 import { assetIntegrityPage } from "./api";
 import { assetReferences } from "./assetReferences";
 import { normalizeEditorSearch } from "./editorCommandSearch";

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, FileCheck2, FolderOpen, Info, RefreshCw, Save } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileCheck2, FolderOpen, Info, RefreshCw, Save } from "./studioIcons";
 import type { Change, Claim, Project } from "./types";
 import { validateCaptureRecord } from "./captureSource";
 import type { CaptureSourceRecord } from "./captureSource";

@@ -1,4 +1,4 @@
-import { Film } from "lucide-react";
+import { Film } from "./studioIcons";
 import { memo, useEffect, useState, type RefObject } from "react";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { hasEditableProgramDesign } from "./ProgramDesignStudy";

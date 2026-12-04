@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Search } from "lucide-react";
+import { ChevronDown, Search } from "./studioIcons";
 import CompositionStudy from "./CompositionStudy";
 import {
   CRAFT_LIBRARY, CRAFT_FAMILIES, realizeCraftExample, craftAuthoringExample,

@@ -1,4 +1,4 @@
-import { Eye, ShieldCheck } from "lucide-react";
+import { Eye, ShieldCheck } from "./studioIcons";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { modelRequestPreflight } from "./api";
 import type {
