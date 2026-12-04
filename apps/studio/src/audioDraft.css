@@ -126,6 +126,9 @@
 .transcript-emphasis-preview strong { font-weight: 700; }
 
 .audio-transcript-section { container-type: inline-size; container-name: transcript-editor; min-width: 0; }
+.audio-alignment-origin { overflow-wrap: anywhere; font-size: 11px; }
+.audio-alignment-origin dt { color: var(--muted); }
+.audio-alignment-origin dd { margin: 0 0 0.4em; }
 @container transcript-editor (max-width: 760px) {
   .audio-transcript-section .audio-transcript-row,
   .audio-transcript-section .audio-transcript-new { grid-template-columns: minmax(0, 1fr) minmax(100px, 1fr); }

@@ -762,7 +762,7 @@ function AudioWorkspaceEditor({
               playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek}
               referencedByCue={anchoredSegmentIds.has(segment.id)}/>)}
             {desktopMode && <MeasureVoiceAlignment key={project.revision} project={project} refreshProject={refreshProject}/>}
-            {active && <SavedVoiceAlignmentResults project={project} voice={active}/>}
+            <SavedVoiceAlignmentResults project={project}/>
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>
 
@@ -862,13 +862,17 @@ function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; 
   </section>;
 }
 
-function SavedVoiceAlignmentResults({ project, voice }: { project: Project; voice: VoiceTrack }) {
-  const results = (project.audio.voice_alignment_results ?? []).filter(result =>
-    result.voice_track_id === voice.id && result.asset_id === voice.asset_id && result.source_sha256 === voice.source_sha256);
+function SavedVoiceAlignmentResults({ project }: { project: Project }) {
+  const tracks = new Map(project.audio.voice_tracks.map(track => [track.id, track]));
+  const results = (project.audio.voice_alignment_results ?? []).flatMap(result => {
+    const voice = tracks.get(result.voice_track_id);
+    return voice && result.asset_id === voice.asset_id && result.source_sha256 === voice.source_sha256
+      ? [{result, voice}] : [];
+  });
   if (!results.length) return null;
   const script = project.narrative.editing?.script;
   return <div role="region" aria-label="Saved alignment results">
-    {results.slice().reverse().map(result => {
+    {results.reverse().map(({result, voice}) => {
       const words = result.transcript_text.split(" ");
       const unresolved = new Set(result.unresolved_word_indices ?? []);
       const measured = result.segments.values();
@@ -876,8 +880,17 @@ function SavedVoiceAlignmentResults({ project, voice }: { project: Project; voic
         && script.version === result.transcript_version && script.sha256 === result.transcript_sha256
         && script.approval?.id === result.approved_script.approval_id;
       return <details key={result.receipt.id}>
-        <summary>Script v{result.transcript_version} · {result.segments.length} of {words.length} words measured</summary>
-        <p>{currentApproval ? "Current script approval" : "Earlier script approval"} · Receipt <code>{result.receipt.id}</code></p>
+        <summary>{voice.label} · Script v{result.transcript_version} · {result.segments.length} of {words.length} words measured</summary>
+        <p>{voice.id === project.audio.active_voice_track_id ? "Active take" : "Previous take"} ·{" "}
+          {currentApproval ? "Current script approval" : "Earlier script approval"} · Receipt <code>{result.receipt.id}</code></p>
+        <dl className="audio-alignment-origin">
+          <dt>Original voice SHA-256</dt>
+          <dd><code>{result.source_sha256}</code></dd>
+          {result.receipt.receipt_sha256 && <>
+            <dt>Receipt SHA-256</dt>
+            <dd><code>{result.receipt.receipt_sha256}</code></dd>
+          </>}
+        </dl>
         {unresolved.size > 0 && <p>Partial result. Transcript and captions are unchanged.</p>}
         <ol>{words.map((word, index) => {
           const interval = unresolved.has(index) ? undefined : measured.next().value;
