@@ -120,6 +120,20 @@ describe("source-bound multi-segment Program originals", () => {
     expect(editorialTimeForMasterMedia(project,after!,8)).toBe(8);
   });
 
+  it("keeps an exact authored seek on its side of a cut when both times round to the join", () => {
+    const before = { num: "69999999999999999", den: "10000000000000000" };
+    expect(Number(before.num) / Number(before.den)).toBe(7);
+    const outgoing = programMasterAtPlayhead(project, first, profile, multiVisual, multi, 7, before);
+    expect(outgoing).toMatchObject({
+      exportToken: "original-multi", segmentId: "first-original", adjustedMediaFrameIndex: 209,
+    });
+    expect(outgoing?.mediaTimeSeconds).toBeCloseTo(209.5 / 30, 12);
+    expect(programMasterAtPlayhead(project, second, profile, multiVisual, multi, 7, before)).toBeNull();
+    const incoming = programMasterAtPlayhead(project, second, profile, multiVisual, multi, 7, { num: "7", den: "1" });
+    expect(incoming).toMatchObject({ exportToken: "original-multi", segmentId: "second-original", mediaTimeSeconds: 7 });
+    expect(incoming?.adjustedMediaFrameIndex).toBeUndefined();
+  });
+
   it("uses the incoming source at an exact fractional join on the compacted media clock", () => {
     const cut = structuredClone(project);
     const [opening, outgoing, incoming] = cut.scenes;

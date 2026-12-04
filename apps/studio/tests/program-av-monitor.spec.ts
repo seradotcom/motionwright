@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import type { Page as RecipeFixturePage } from "@playwright/test";
 import { applyChange as applySyntheticFixtureChange } from "../src/api";
+import { emptyDeliveryRecipe } from "../src/deliveryRecipe";
+import { deriveVoiceCut } from "../src/voiceCut";
 import type { Change as RecipeFixtureChange, Project as RecipeFixtureProject } from "../src/types";
 
 interface RecipeFixtureRequest {
@@ -64,11 +67,19 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   boot.project.audio.voice_tracks.push({
     id: voiceId, asset_id: assetId, label: "Synthetic source",
     sample_rate_hz: 48000, channels: 2,
-    measured_duration: { num: "16", den: "1" },
+    measured_duration: { num: "36", den: "1" },
     source_sha256: audioHash,
     loudness_lufs: null, true_peak_dbfs: null,
   });
   profile.voice_track_id = voiceId;
+  // The saved cut contains two scenes of the full original voice timeline.
+  const voiceCut = deriveVoiceCut(boot.project, profile);
+  expect(voiceCut.outputFrames).toBe(16 * 48_000);
+  boot.project = await applySyntheticFixtureChange(boot.project, {
+    type: "set_delivery_recipe",
+    deliverable_profile_id: profile.id,
+    recipe: { ...emptyDeliveryRecipe(), voice_only_cut_sha256: createHash("sha256").update(voiceCut.wire).digest("hex") },
+  });
   const render = {
     project_resource: "project:" + boot.project.id,
     generation: boot.project.generation,

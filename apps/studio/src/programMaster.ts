@@ -1,5 +1,6 @@
 import { resolveSceneRenderReceipt } from "./renderReceipt";
-import { addTimelineTime, timelineSceneEnd } from "./timelineNavigation";
+import { addTimelineTime, scenePreviewClock, timelineSceneEnd } from "./timelineNavigation";
+import { nativeFrameIndexAtExactTime } from "./nativeFrameSelection";
 import type {
   MltAvMasterEvidence,
   NativeMultisegmentAvMasterEvidence,
@@ -18,6 +19,8 @@ export interface ProgramMasterSelection {
   segmentId: string;
   sceneIds: string[];
   mediaTimeSeconds: number;
+  /** Decoder seek moved inside this frame because seconds rounded over its boundary. */
+  adjustedMediaFrameIndex?: number;
   mediaDurationSeconds: number;
   profileId: string;
   reviewOnly: boolean;
@@ -50,6 +53,25 @@ function sameProfileRate(profile: Project["deliverables"][number], rate: {num:nu
   } catch { return false; }
 }
 
+function exactMasterSeek(
+  cutStart: RationalTime, sourceOffset: RationalTime, rate: MotionCanvasRenderEvidence["frame_rate"], frameCount: number,
+): Pick<ProgramMasterSelection, "mediaTimeSeconds" | "adjustedMediaFrameIndex"> | null {
+  try {
+    const cutTime = addTimelineTime(cutStart, sourceOffset);
+    const frameIndex = nativeFrameIndexAtExactTime(cutTime, rate);
+    if (!Number.isSafeInteger(frameIndex) || frameIndex < 0 || frameIndex >= frameCount) return null;
+    const mediaTimeSeconds = seconds(cutTime);
+    const frameStart = frameIndex * rate.den / rate.num;
+    const frameEnd = (frameIndex + 1) * rate.den / rate.num;
+    if (mediaTimeSeconds >= frameStart && mediaTimeSeconds < frameEnd) return { mediaTimeSeconds };
+    // Ask the decoder for an interior time of the intended frame. The
+    // editor retains the exact rational cursor independently of this seek.
+    return { mediaTimeSeconds: (frameStart + frameEnd) / 2, adjustedMediaFrameIndex: frameIndex };
+  } catch {
+    return null;
+  }
+}
+
 export function programMasterAtPlayhead(
   project: Project,
   scene: Scene | null,
@@ -57,6 +79,7 @@ export function programMasterAtPlayhead(
   visual: MotionCanvasRenderEvidence | null,
   master: ProgramAvEvidence | null,
   playhead: number,
+  exactPlayhead: RationalTime | null = null,
 ): ProgramMasterSelection | null {
   if (!scene || !visual || !master || !displayProfile
     || !Number.isFinite(playhead) || typeof master.export_token !== "string"
@@ -127,9 +150,8 @@ export function programMasterAtPlayhead(
     || (displayProfile.included_scene_ids.length > 0
       && sceneIds.some(id => !displayProfile.included_scene_ids.includes(id)))) return null;
 
-  let previousDuration = 0;
+  let cutStart: RationalTime | null = null;
   let cutEnd = cutOrigin;
-  let selectedFound = false;
   let priorProjectIndex = -1;
   for (const id of sceneIds) {
     const index = project.scenes.findIndex((candidate) => candidate.id === id);
@@ -139,30 +161,35 @@ export function programMasterAtPlayhead(
     if (current.renderer !== "motion-canvas") return null;
     const end = appendSceneDuration(cutEnd, current);
     if (!end) return null;
-    if (id === scene.id) {
-      previousDuration = seconds(cutEnd);
-      selectedFound = true;
-    }
+    if (id === scene.id) cutStart = cutEnd;
     cutEnd = end;
   }
   const totalDuration = seconds(cutEnd);
-  if (!selectedFound || !finitePositive(totalDuration)) return null;
-  const sceneStart = seconds(scene.start);
-  const sceneEnd = timelineSceneEnd(scene);
-  if (!Number.isFinite(sceneStart) || !Number.isFinite(sceneEnd)
-    || playhead < sceneStart || playhead >= sceneEnd) return null;
+  if (!cutStart || !finitePositive(totalDuration)) return null;
   const nativeDuration = master.frame_count / fps;
   if (!finitePositive(nativeDuration)
     || Math.abs(nativeDuration - totalDuration) > 1 / fps + 1e-7) return null;
-  const inScene = Math.max(0,
-    Math.min(seconds(scene.duration), playhead - seconds(scene.start)));
-  const mediaTimeSeconds = Math.max(0,
-    Math.min(nativeDuration, previousDuration + inScene));
+
+  let seek: Pick<ProgramMasterSelection, "mediaTimeSeconds" | "adjustedMediaFrameIndex">;
+  if (exactPlayhead && seconds(exactPlayhead) === playhead) {
+    const { at } = scenePreviewClock(scene, playhead, exactPlayhead);
+    if (!at) return null;
+    const exact = exactMasterSeek(cutStart, at, visual.frame_rate, master.frame_count);
+    if (!exact) return null;
+    seek = exact;
+  } else {
+    const sceneStart = seconds(scene.start);
+    const sceneEnd = timelineSceneEnd(scene);
+    if (!Number.isFinite(sceneStart) || !Number.isFinite(sceneEnd)
+      || playhead < sceneStart || playhead >= sceneEnd) return null;
+    const inScene = Math.max(0, Math.min(seconds(scene.duration), playhead - sceneStart));
+    seek = { mediaTimeSeconds: Math.max(0, Math.min(nativeDuration, seconds(cutStart) + inScene)) };
+  }
   return {
     exportToken: master.export_token,
     segmentId: segment.segment_id,
     sceneIds,
-    mediaTimeSeconds,
+    ...seek,
     mediaDurationSeconds: nativeDuration,
     profileId: displayProfile.id,
     reviewOnly,

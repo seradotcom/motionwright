@@ -2,7 +2,8 @@ import {StrictMode,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {PreviewSurface} from "../../src/App";
 import {fixtureBootstrap} from "../../src/fixture";
-import type {MotionCanvasRenderEvidence,NativeMultisegmentAvMasterEvidence} from "../../src/types";
+import {timelineSceneAt} from "../../src/timelineNavigation";
+import type {MotionCanvasRenderEvidence,NativeMultisegmentAvMasterEvidence,RationalTime} from "../../src/types";
 import "../../src/styles.css";
 
 const initial=structuredClone(fixtureBootstrap.project);
@@ -30,15 +31,17 @@ const original:NativeMultisegmentAvMasterEvidence={
 };
 function Fixture(){
   const [project,setProject]=useState(initial),[at,setAt]=useState(0),[open,setOpen]=useState(true);
+  const [exactAt,setExactAt]=useState<RationalTime|null>(null);
   const [requestedSeek,setRequestedSeek]=useState<number|null>(null);
   const [editorialSeekSequence,setEditorialSeekSequence]=useState(0);
   const [editorialPlaying,setEditorialPlaying]=useState(false);
   const [editorialStart,setEditorialStart]=useState<number|null>(null);
-  const seekEditorial=(time:number)=>{
+  const seekEditorial=(time:number,exact:RationalTime|null=null)=>{
     setEditorialSeekSequence(sequence=>sequence+1);
     setAt(time);
+    setExactAt(exact);
   };
-  const scene=at<2?project.scenes[0]:project.scenes[1];
+  const scene=timelineSceneAt(project,at,exactAt);
   const seekNearby=()=>{
     const player=document.querySelector<HTMLVideoElement>('video[aria-label="Verified native MP4 review player"]');
     if(!player)return;
@@ -52,23 +55,26 @@ function Fixture(){
     const start=player.currentTime+.005;
     setEditorialStart(start);
     setAt(start);
+    setExactAt(null);
     setEditorialPlaying(true);
   };
   return <main>
     <p role="note">Synthetic existing-master inputs and a generated H.264/AAC clip. No Native execution or acceptance is claimed.</p>
     <output aria-label="Observed Program playhead">{at.toFixed(6)}</output>
-    <output aria-label="Observed source scene">{scene.name}</output>
+    <output aria-label="Observed source scene">{scene?.name}</output>
     <output aria-label="Requested nearby editorial seek">{requestedSeek?.toFixed(6)}</output>
     <button onClick={seekNearby}>Seek five milliseconds ahead</button>
     <output aria-label="Editorial playback start">{editorialStart?.toFixed(6)}</output>
     <button onClick={startEditorialPlayback}>Start editorial playback</button>
     <button onClick={()=>seekEditorial(3)}>Seek second original to three seconds</button>
+    <button onClick={()=>seekEditorial(2,{num:"19999999999999999",den:"10000000000000000"})}>Seek just before the cut</button>
+    <button onClick={()=>seekEditorial(2,{num:"2",den:"1"})}>Seek to the exact cut</button>
     <button onClick={()=>setProject(p=>({...p,revision:p.revision+1}))}>Change saved revision</button>
     <button onClick={()=>setOpen(false)}>Close Program fixture</button>
     {open&&<div style={{height:600,position:"relative"}}>
-      <PreviewSurface scene={scene} project={project} playhead={at} rate={{num:"30",den:"1"}}
+      <PreviewSurface scene={scene} project={project} playhead={at} exactPlayhead={exactAt} rate={{num:"30",den:"1"}}
         mode="ndf" profile={project.deliverables[0]} renderEvidence={visual} avEvidence={original}
-        onInspectRender={()=>{}} onSeek={setAt} onPauseEditorial={()=>setEditorialPlaying(false)}
+        onInspectRender={()=>{}} onSeek={time=>{setAt(time);setExactAt(null);}} onPauseEditorial={()=>setEditorialPlaying(false)}
         editorialPlaying={editorialPlaying} editorialSeekSequence={editorialSeekSequence} desktopMode/>
     </div>}
   </main>;
