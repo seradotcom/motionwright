@@ -5,7 +5,10 @@ mod evidence;
 #[cfg(test)]
 mod tests;
 
-use super::{AuthenticatedSdkResult, ProductionCoordinator, request_digest, storage_error};
+use super::{
+    AuthenticatedSdkResult, ProductionCoordinator, ReceiptDispatchContext, request_digest,
+    storage_error,
+};
 use motionwright_domain::{
     AlignmentEvidence, Change, MAX_RETAINED_VOICE_ALIGNMENT_RESULTS, Project, RationalTime,
     RevisionStamp, TranscriptSegment, VoiceAlignmentApplication, VoiceAlignmentReceiptRef,
@@ -25,7 +28,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const COMMAND: &str = "driver.audio-analysis.voice.align";
+pub(super) const COMMAND: &str = "driver.audio-analysis.voice.align";
 const PROVIDER: &str = "driver:audio-analysis";
 const TOOL: &str = "audio-alignment-launcher";
 const ENGINE: &str = "WAV2VEC2_ASR_BASE_960H/torchaudio-2.8.0+cpu/acc007-en-ctc-1";
@@ -155,6 +158,27 @@ impl AlignmentInput {
             true,
             false,
             &self.owner.root_instance_identity()?,
+        )
+    }
+}
+
+pub(super) struct VoiceAlignmentStaging<'a> {
+    input: &'a AlignmentInput,
+    file_name: &'a str,
+    wav: &'a [u8],
+    cancelled: &'a AtomicBool,
+}
+
+impl VoiceAlignmentStaging<'_> {
+    pub(super) fn stage_after_admission(&self) -> NativeResult<()> {
+        checked(
+            !self.cancelled.load(Ordering::SeqCst),
+            "Voice alignment was cancelled before staging",
+        )?;
+        stage_source(self.input, self.file_name, self.wav)?;
+        checked(
+            !self.cancelled.load(Ordering::SeqCst),
+            "Voice alignment was cancelled before dispatch",
         )
     }
 }
@@ -393,21 +417,22 @@ impl ProductionCoordinator {
             !cancelled.load(Ordering::SeqCst),
             "Voice alignment was cancelled before staging",
         )?;
-        stage_source(&admission.native_input, &file_name, &wav)?;
-        checked(
-            !cancelled.load(Ordering::SeqCst),
-            "Voice alignment was cancelled before dispatch",
-        )?;
+        let staging = VoiceAlignmentStaging {
+            input: &admission.native_input,
+            file_name: &file_name,
+            wav: &wav,
+            cancelled,
+        };
         // Creating a retained runtime job is an external mutation. Preserve
         // uncertainty and receipt custody even though the Project is unchanged.
         let outcome = self
-            .execute_with_receipt_origin(
+            .execute_with_receipt_origin_context(
                 project_id,
                 expected,
                 &production_request,
-                COMMAND,
+                (COMMAND, true),
                 prepared.args.clone(),
-                true,
+                Some(ReceiptDispatchContext::VoiceAlignment(staging)),
             )
             .await?;
         let observed = outcome.into_authenticated_result().ok_or_else(|| {

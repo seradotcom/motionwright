@@ -5929,27 +5929,37 @@ impl ProductionCoordinator {
             saved_context,
             motion_observation,
             mlt_dispatch,
+            voice_staging,
         ) = match dispatch_context {
             #[cfg(test)]
             Some(ReceiptDispatchContext::Audio(context)) => {
-                (Some(context), None, None, None, None, None)
+                (Some(context), None, None, None, None, None, None)
             }
             Some(ReceiptDispatchContext::PreparedAudio(context, staging)) => {
-                (Some(context), None, Some(staging), None, None, None)
+                (Some(context), None, Some(staging), None, None, None, None)
             }
             Some(ReceiptDispatchContext::Bound(binding)) => {
-                (None, Some(binding), None, None, None, None)
+                (None, Some(binding), None, None, None, None, None)
             }
             Some(ReceiptDispatchContext::SavedMaster(context)) => {
-                (None, None, None, Some(context), None, None)
+                (None, None, None, Some(context), None, None, None)
             }
-            Some(ReceiptDispatchContext::MotionObservation { generation, saved }) => {
-                (None, None, None, None, Some((generation, saved)), None)
-            }
+            Some(ReceiptDispatchContext::MotionObservation { generation, saved }) => (
+                None,
+                None,
+                None,
+                None,
+                Some((generation, saved)),
+                None,
+                None,
+            ),
             Some(ReceiptDispatchContext::MltTimeline(dispatch)) => {
-                (None, None, None, None, None, Some(dispatch))
+                (None, None, None, None, None, Some(dispatch), None)
             }
-            None => (None, None, None, None, None, None),
+            Some(ReceiptDispatchContext::VoiceAlignment(staging)) => {
+                (None, None, None, None, None, None, Some(staging))
+            }
+            None => (None, None, None, None, None, None, None),
         };
         let media_mutation = if let Some(binding) = media_binding {
             binding.check_connection(&self.client)?;
@@ -6190,6 +6200,11 @@ impl ProductionCoordinator {
         }
 
         // Completed/UNKNOWN receipts above retain their original precedence.
+        if command == voice_alignment::COMMAND && voice_staging.is_none() {
+            return Err(invalid(
+                "Voice alignment requires the original admission and staged source",
+            ));
+        }
         crate::native_scene_boundary::guard_new_effect(
             &project,
             command,
@@ -6289,6 +6304,9 @@ impl ProductionCoordinator {
                 // A staging failure follows the same terminal custody below;
                 // no credit is refunded and no alternate root is created.
                 staging.stage_after_admission(&self.client.connection().output_root)?;
+            }
+            if let Some(staging) = voice_staging {
+                staging.stage_after_admission()?;
             }
             match media_binding {
                 Some(binding) => {
@@ -6547,6 +6565,7 @@ enum ReceiptDispatchContext<'a> {
         audio_analysis::AudioStaging<'a>,
     ),
     Bound(&'a provider_binding::BoundMediaContext),
+    VoiceAlignment(voice_alignment::VoiceAlignmentStaging<'a>),
     SavedMaster(saved_media::SavedMasterReceiptContext),
     MotionObservation {
         generation: u64,
