@@ -8,6 +8,7 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
   type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import AgentRecentProjects from "./AgentRecentProjects";
+import AssistantPlanningReview from "./AssistantPlanningReview";
 import { useAgentConversations, type AgentConversations, type AssistantComposer } from "./agentConversations";
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
@@ -81,13 +82,21 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject }: Props) {
   const [scope, setScope] = useState<AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null }>();
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
-  const [planningError, setPlanningError] = useState<string | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
   const [objectiveReview, setObjectiveReview] = useState<ObjectiveReview | null>(null);
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [composer, setComposer] = useState(initialComposer);
-  const { intention, requests, references, brand, historyOpen = false } = composer;
+  const { intention, requests, references, brand, planningProposals, historyOpen = false } = composer;
+  const [conversationPlanId, setConversationPlanId] = useState<string | null>(null);
+  const [showConversationPlan, setShowConversationPlan] = useState(false);
+  const conversationPlanHeading = useRef<HTMLHeadingElement>(null);
+  const conversationPlanLauncher = useRef<HTMLButtonElement | null>(null);
+  const conversationPlan = planningProposals?.find(item => item.id === conversationPlanId);
+  const conversationPlanVisible = Boolean(conversationPlan && showConversationPlan && onUsePlanning);
+  useLayoutEffect(() => {
+    if (open && conversationPlanVisible) conversationPlanHeading.current?.focus();
+  }, [open, conversationPlanVisible, conversationPlanId]);
   const conversationFocus = useRef(false);
   const historyButton = useRef<HTMLButtonElement>(null);
   const activeComposerId = useRef(composerId);
@@ -96,6 +105,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     activeComposerId.current = composerId;
     setComposer(initialComposer);
     setPreparedNotice("");
+    setConversationPlanId(null);
+    setShowConversationPlan(false);
+    conversationPlanLauncher.current = null;
     if (conversationFocus.current) {
       conversationFocus.current = false;
       const field = instructionInput.current;
@@ -215,7 +227,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const planningTarget = onUsePlanning && (!scene || scope === "new-scene") ? "new-scene"
     : onUsePlanning && scope === "scene-order" && project.scenes.length > 1 ? "scene-order" : null;
   const planningReview = reviewedPlan?.kind === planningTarget ? reviewedPlan : null;
-  const orderedSceneNames = planningReview?.kind === "scene-order" ? new Map(project.scenes.map(item => [item.id, item.name])) : null;
   const objectiveEditing = Boolean(!planningTarget && onUseObjective && (!scene?.nodes.length || scope === undefined || scope === "objective"));
   const exchangeTarget: ExchangeTarget = planningTarget ?? (objectiveEditing ? "objective" : "objects");
   const nodeId = exchangeTarget !== "objects" ? null : typeof scope === "object" ? scope.nodeId : selectedNodeId;
@@ -232,7 +243,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   useLayoutEffect(() => {
     setProposalFileError(null);
     setObjectiveError(null);
-    setPlanningError(null);
   }, [filesVisible, project.revision, nodeId, exchangeTarget]);
   const planCurrent = Boolean(planningReview && assistantPlanningMatches(project, planningReview));
   useLayoutEffect(() => {
@@ -359,7 +369,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setObjectiveReview(null);
     setObjectiveError(null);
     setReviewedPlan(null);
-    setPlanningError(null);
     try {
       if (file.size > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
       let raw: string;
@@ -398,8 +407,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     try {
       if (planningTarget) {
         const proposal = readAssistantPlanningProposal(raw, project, planningTarget);
+        const proposalKey = JSON.stringify(proposal);
+        if (conversations && !planningProposals?.some(item => JSON.stringify(item.proposal) === proposalKey)) {
+          updateComposer({ planningProposals: [...(planningProposals ?? []), { id: crypto.randomUUID(), proposal }],
+            historyOpen: true });
+        }
         planningReviewLauncher.current = launcher;
-        setPlanningError(null);
         setReviewedPlan(proposal);
         return;
       }
@@ -423,6 +436,10 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
 
   const hasEditingContext = Boolean(scene || onUsePlanning);
   const reviewingPlanning = Boolean(planningReview || (objectiveEditing && objectiveReview));
+  const returnToConversation = () => {
+    setShowConversationPlan(false);
+    requestAnimationFrame(() => conversationPlanLauncher.current?.focus());
+  };
   const returnToPlanningInput = () => {
     const launcher = planningReviewLauncher.current;
     planningReviewLauncher.current = null;
@@ -460,22 +477,26 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           aria-label="Recent projects" aria-expanded={recentProjectsOpen} aria-controls={recentProjectsId}
           data-studio-tooltip={recentProjectsOpen ? "Hide recent projects" : "Show recent projects"}
           onClick={() => {
-            if (!recentProjectsOpen && historyOpen) updateComposer({ historyOpen: false });
+            if (!recentProjectsOpen) {
+              setShowConversationPlan(false);
+              if (historyOpen) updateComposer({ historyOpen: false });
+            }
             setRecentProjectsOpen(!recentProjectsOpen);
           }}><FolderOpen size={16} aria-hidden="true" /></button>}
         {(conversations || requests.length > 0) && <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
-          aria-label="Request history" aria-expanded={historyOpen} aria-controls={requestHistoryId}
+          aria-label="Request history" aria-expanded={historyOpen && !conversationPlanVisible} aria-controls={requestHistoryId}
           disabled={conversations?.loading}
-          data-studio-tooltip={historyOpen ? "Hide request history" : "Show request history"}
+          data-studio-tooltip={historyOpen && !conversationPlanVisible ? "Hide request history" : "Show request history"}
           onClick={() => {
             setRecentProjectsOpen(false);
-            updateComposer({ historyOpen: !historyOpen });
+            setShowConversationPlan(false);
+            updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
           }}><Clock3 size={16} aria-hidden="true" /></button>}
         <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
       </div>
     </header>
     <div className="assistant-fields">
-      {hasEditingContext && <div className="assistant-source">
+      {hasEditingContext && !conversationPlanVisible && <div className="assistant-source">
         <strong>{planningTarget ? project.title : scene?.name}</strong>
         <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>}
@@ -497,7 +518,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <button type="button" className="button compact" onClick={conversations.retry}>Retry save</button>
           </>}
         </div>}
-      <div id={requestHistoryId} className="assistant-history" hidden={!historyOpen}>
+      <div id={requestHistoryId} className="assistant-history" hidden={!historyOpen || conversationPlanVisible}>
         {conversations && <div className="assistant-conversation-index">
           <button type="button" className="button compact assistant-new-conversation" onClick={() => {
             conversationFocus.current = true;
@@ -536,9 +557,34 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           </ul>}
         </li>)}
         </ol>
+        {onUsePlanning && planningProposals && planningProposals.length > 0 && <ul className="assistant-retained-plans" aria-label="Saved planning proposals">
+          {planningProposals.map(({ id, proposal }) => <li key={id}>
+            <button type="button" className="button compact" aria-describedby={id + "-revision"} onClick={event => {
+              conversationPlanLauncher.current = event.currentTarget;
+              setConversationPlanId(id);
+              setShowConversationPlan(true);
+            }}>{proposal.kind === "scene-order" ? "Review saved scene order" : "Review " + proposal.name}</button>
+            <span id={id + "-revision"}>r{proposal.source.revision}</span>
+          </li>)}
+        </ul>}
       </div>
+      {conversationPlan && onUsePlanning && <div className="assistant-conversation-plan" hidden={!conversationPlanVisible}
+        onKeyDown={event => {
+          if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          returnToConversation();
+        }}>
+        <AssistantPlanningReview key={conversationPlan.id} project={project} proposal={conversationPlan.proposal}
+          busy={busy} headingRef={conversationPlanHeading} inConversation
+          onUse={proposal => {
+            onUsePlanning(proposal);
+            setConversationPlanId(null);
+            setShowConversationPlan(false);
+          }}
+          onBack={returnToConversation} />
+      </div>}
       {!hasEditingContext && !recentProjectsOpen && <p className="inspector-empty">Select a scene to define the editing context.</p>}
-      {hasEditingContext && <>
+      {hasEditingContext && !conversationPlanVisible && <>
         {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
           {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
         </p>}
@@ -652,49 +698,10 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         {!reviewingPlanning && scene && (scene.nodes.length > 0 || onUsePlanning) ? <details className="assistant-paste-exchange">
           <summary>Change editing scope</summary>{scopePicker}
         </details> : null}
-        {planningReview && onUsePlanning && (
-          <section className="assistant-exchange-step assistant-planning-review"
-            aria-label={planningReview.kind === "new-scene" ? "Blank scene proposal" : "Scene order proposal"}>
-            <h3 ref={planningHeading} tabIndex={-1}>
-              {planningReview.kind === "new-scene" ? "Review new blank scene" : "Review scene order"}
-            </h3>
-            {planningReview.kind === "scene-order" && <table className="assistant-scene-order-comparison">
-              <thead><tr>
-                <th scope="col"><span className="sr-only">Position</span></th>
-                <th scope="col">Saved order</th>
-                <th scope="col">Proposed order</th>
-              </tr></thead>
-              <tbody>{Array.from({ length: Math.max(project.scenes.length, planningReview.sceneIds.length) }, (_, index) => (
-                <tr key={index}>
-                  <th scope="row">{index + 1}</th>
-                  <td>{project.scenes[index]?.name ?? "No scene"}</td>
-                  <td>{planningReview.sceneIds[index]
-                    ? orderedSceneNames?.get(planningReview.sceneIds[index]) ?? "Scene unavailable"
-                    : "No scene"}</td>
-                </tr>
-              ))}</tbody>
-            </table>}
-            <dl className="editor-compare-values">
-              {planningReview.kind === "new-scene" && <>
-                <div><dt>Scene name</dt><dd>{planningReview.name}</dd></div>
-                <div><dt>Placement</dt><dd>End of the project</dd></div>
-              </>}
-              <div><dt>Reason</dt><dd>{planningReview.rationale}</dd></div>
-            </dl>
-            {planningError && <p className="production-error" role="alert">{planningError}</p>}
-            <div className="assistant-planning-actions">
-              {planCurrent && <button type="button" className="button button-primary" disabled={busy}
-                onClick={() => {
-                  try {
-                    onUsePlanning(planningReview);
-                    setReviewedPlan(null);
-                  } catch (reason) { setPlanningError(reason instanceof Error ? reason.message : String(reason)); }
-                }}>{planningReview.kind === "new-scene" ? "Continue to add scene" : "Use as order draft"}</button>}
-              <button type="button" className="button compact" onClick={returnToPlanningInput}>Back to change files</button>
-            </div>
-            {!planCurrent && <p className="production-help">The project changed. Prepare a new request before using this proposal.</p>}
-          </section>
-        )}
+        {planningReview && onUsePlanning && <AssistantPlanningReview
+          project={project} proposal={planningReview} busy={busy} headingRef={planningHeading}
+          onUse={proposal => { onUsePlanning(proposal); setReviewedPlan(null); }}
+          onBack={returnToPlanningInput} />}
         {scene && objectiveReview && objectiveEditing && onUseObjective && (
           <section className="assistant-exchange-step assistant-planning-review" aria-label="Scene objective comparison">
             <h3 ref={objectiveHeading} tabIndex={-1}>Review scene objective</h3>
@@ -766,7 +773,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                     setObjectiveReview(null);
                     setObjectiveError(null);
                     setReviewedPlan(null);
-                    setPlanningError(null);
                     if (error?.field === "proposal") setError(null);
                   }} aria-invalid={error?.field === "proposal" || undefined}
                   aria-describedby={error?.field === "proposal" ? errorId : undefined}
