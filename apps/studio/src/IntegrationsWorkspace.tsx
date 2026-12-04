@@ -255,14 +255,14 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
     switch (runtimeCompatibility.status) {
       case "ready":
         return {
-          status: "READY",
+          status: "CLI COMPATIBLE",
           tone: "current" as const,
           body:
             "Semwright CLI " + runtimeCompatibility.observed_version +
             " matches supported " + runtimeCompatibility.expected_version +
             "; executable " + (runtimeCompatibility.executable_sha256?.slice(0, 12) ?? "unknown") +
             "… and connection " + (runtimeCompatibility.connection_identity?.slice(0, 12) ?? "unknown") +
-            "… were locally validated." + sourcePin,
+            "… passed local validation. Project access is checked when opening a workflow." + sourcePin,
         };
       case "incompatible":
         return {

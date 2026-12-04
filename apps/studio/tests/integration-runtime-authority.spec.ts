@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 type Call = { id: number; command: string; request: Record<string, unknown>; settled: boolean };
 type Snapshot = { calls: Call[]; commits: number; unexpectedCommands: string[];
   projectsIntact: boolean; projectA: string; projectB: string };
-type Control = { snapshot(): Snapshot; status(id: number, label: string): void;
+type Control = { snapshot(): Snapshot; status(id: number, label: string): void; compatible(id: number): void;
   selection(id: number, changed: boolean): void; reject(id: number, label: string): void };
 const snapshot = (page: Page) => page.evaluate(() =>
   (window as unknown as { __integrationRuntimeSchedule: Control }).__integrationRuntimeSchedule.snapshot());
@@ -58,6 +58,17 @@ test.afterEach(async ({ page }, testInfo) => {
       generation: source!.request.expected_generation, revision: source!.request.expected_revision });
   }
 });
+test("local CLI compatibility keeps the project access check visible", async ({ page }) => {
+  await expect(boundary(page)).toContainText("CHECKING");
+  await page.evaluate(() => {
+    const control = (window as unknown as { __integrationRuntimeSchedule: Control }).__integrationRuntimeSchedule;
+    control.compatible(0);
+  });
+  await expect(boundary(page)).toContainText("CLI COMPATIBLE");
+  await expect(boundary(page)).toContainText("Project access is checked when opening a workflow");
+  expect((await snapshot(page)).calls.map(call => call.command)).toEqual(["production_runtime_status"]);
+});
+
 test("late initial success cannot replace a completed owner selection and clear invalidates its current view", async ({ page }) => {
   // Initial probe 0 is still pending when the actual UI starts owner action 1.
   await button(page, "Choose Semwright connection").click(); await count(page, 2);
