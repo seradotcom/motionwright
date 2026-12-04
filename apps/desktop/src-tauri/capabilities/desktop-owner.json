@@ -98,6 +98,8 @@
     "allow-recover-file-import",
     "allow-import-asset-file",
     "allow-import-voice-file",
+    "allow-voice-alignment-preflight",
+    "allow-run-voice-alignment",
     "allow-prepare-native-capsule-source-file",
     "allow-import-native-capsule-source-file",
     "allow-recover-native-capsule-source-file",

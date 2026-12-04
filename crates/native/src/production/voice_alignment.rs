@@ -40,6 +40,74 @@ pub struct VoiceAlignmentIntent {
     pub transcript_text: String,
 }
 
+impl VoiceAlignmentIntent {
+    /// Derive the exact script and selected voice for a bounded alignment attempt.
+    /// Runtime admission and verification of the original PCM are separate.
+    pub fn from_saved_project(project: &Project, request_id: Uuid) -> NativeResult<Self> {
+        checked(
+            !request_id.is_nil(),
+            "Voice alignment requires an exact request ID",
+        )?;
+        let script = project
+            .narrative
+            .editing
+            .as_ref()
+            .and_then(|editing| editing.script.as_ref())
+            .ok_or_else(|| rejected("Approve the saved editorial script before measuring voice"))?;
+        project
+            .approved_voice_alignment_script(script.version, &script.text)
+            .map_err(|_| rejected("Approve the saved editorial script before measuring voice"))?;
+        checked(
+            (1..=motionwright_domain::MAX_VOICE_ALIGNMENT_TRANSCRIPT_VERSION)
+                .contains(&script.version)
+                && evidence::transcript_is_supported(&script.text),
+            "This alignment profile requires a short English script using its supported word format",
+        )?;
+        let track = project
+            .audio
+            .voice_tracks
+            .iter()
+            .find(|track| Some(track.id) == project.audio.active_voice_track_id)
+            .ok_or_else(|| rejected("Select the original voice take to measure"))?;
+        checked(
+            track.sample_rate_hz == 16_000
+                && track.channels == 1
+                && track.measured_duration >= rational(1, 40)?
+                && track.measured_duration <= rational(8, 1)?,
+            "This alignment profile requires a 16 kHz mono original between 25 ms and 8 seconds",
+        )?;
+        checked(
+            !project
+                .audio
+                .transcript
+                .iter()
+                .any(|segment| segment.voice_track_id == track.id),
+            "This alignment profile cannot replace an existing transcript",
+        )?;
+        checked(
+            project.audio.voice_alignment_results.len() < MAX_RETAINED_VOICE_ALIGNMENT_RESULTS,
+            "This audio state has reached its retained alignment result limit",
+        )?;
+        checked(
+            !project.locks.iter().any(|lock| {
+                lock.resource == project.resource_key()
+                    && matches!(
+                        lock.kind,
+                        motionwright_domain::LockKind::Content
+                            | motionwright_domain::LockKind::Timing
+                    )
+            }),
+            "Release the project content or timing lock before measuring voice",
+        )?;
+        Ok(Self {
+            request_id,
+            voice_track_id: track.id,
+            transcript_version: script.version,
+            transcript_text: script.text.clone(),
+        })
+    }
+}
+
 /// A fresh qualified result retained in native memory. Stored JSON cannot mint it.
 pub struct QualifiedVoiceAlignment {
     project_id: Uuid,
@@ -164,6 +232,33 @@ impl ProductionCoordinator {
             ErrorCode::Unsupported,
             "The authenticated native alignment runtime profile has not been admitted",
         ))
+    }
+
+    /// Require the current provider admission without staging audio or starting a job.
+    pub fn voice_alignment_admission_identity(&self) -> NativeResult<String> {
+        let admission = self.observe_alignment_admission()?;
+        admission.check_connection(self)?;
+        Ok(admission.admission_binding_sha256)
+    }
+
+    /// Prepare only under the same admission that was inspected and authorized.
+    pub async fn prepare_voice_alignment_for_admission(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        intent: VoiceAlignmentIntent,
+        admission_sha256: &str,
+        cancelled: &AtomicBool,
+    ) -> NativeResult<QualifiedVoiceAlignment> {
+        let admission = self.observe_alignment_admission()?;
+        checked(
+            admission.admission_binding_sha256 == admission_sha256,
+            "The authorized voice alignment admission changed",
+        )?;
+        self.prepare_voice_alignment_with_admission(
+            project_id, expected, intent, admission, cancelled,
+        )
+        .await
     }
 
     /// Prepare a backend-only result; this does not install transcript segments.

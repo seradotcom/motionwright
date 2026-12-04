@@ -93,6 +93,8 @@ fn main() {
             "recover_file_import",
             "import_asset_file",
             "import_voice_file",
+            "voice_alignment_preflight",
+            "run_voice_alignment",
             "prepare_native_capsule_source_file",
             "import_native_capsule_source_file",
             "recover_native_capsule_source_file",

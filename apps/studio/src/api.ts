@@ -561,6 +561,99 @@ async function issueEffectGrant(
   });
 }
 
+type VoiceAlignmentSelection = {
+  project_id: string;
+  generation: string;
+  revision: number;
+  request_id: string;
+};
+
+export type VoiceAlignmentPlan = {
+  selection: VoiceAlignmentSelection;
+  voice_track_id: string;
+  source_sha256: string;
+  script_id: string;
+  approval_id: string;
+  script_sha256: string;
+  connection_identity: string;
+  admission_sha256: string;
+};
+
+function voiceAlignmentPendingKey(project: Project) {
+  return ["motionwright", "voice-alignment", "v1", project.id, project.generation].join(":");
+}
+
+export function voiceAlignmentNeedsObservation(project: Project) {
+  return readPendingEffect(voiceAlignmentPendingKey(project)) !== null;
+}
+
+export function reconcileVoiceAlignment(project: Project) {
+  const key = voiceAlignmentPendingKey(project);
+  const pending = readPendingEffect(key);
+  if (typeof pending === "string"
+      && project.audio.voice_alignment_results?.some(result => result.receipt.request_id === pending)) {
+    clearPendingEffect(key, pending);
+  }
+}
+
+function voicePlanMatches(project: Project, plan: VoiceAlignmentPlan, requestId: string) {
+  const take = project.audio.voice_tracks.find(voice => voice.id === project.audio.active_voice_track_id);
+  const script = project.narrative.editing?.script;
+  const selection = plan?.selection;
+  const sha256 = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+  return take !== undefined && script?.approval != null && selection != null
+    && Object.keys(plan).length === 8 && Object.keys(selection).length === 4
+    && selection.project_id === project.id && selection.generation === project.generation
+    && selection.revision === project.revision && selection.request_id === requestId
+    && plan.voice_track_id === take.id && plan.source_sha256 === take.source_sha256
+    && plan.script_id === script.id && plan.approval_id === script.approval.id && plan.script_sha256 === script.sha256
+    && sha256(plan.connection_identity) && sha256(plan.admission_sha256);
+}
+
+export async function inspectVoiceAlignment(project: Project): Promise<VoiceAlignmentPlan> {
+  if (!isTauri()) throw new Error("Voice alignment inspection requires the desktop runtime.");
+  const request = { project_id: project.id, generation: project.generation, revision: project.revision, request_id: crypto.randomUUID() };
+  const plan = await invoke<VoiceAlignmentPlan>("voice_alignment_preflight", { request });
+  if (!voicePlanMatches(project, plan, request.request_id)) throw new Error("The alignment plan differs from the saved voice or approval.");
+  return plan;
+}
+
+export async function measureVoiceAlignment(project: Project, plan: VoiceAlignmentPlan, checkCurrent: () => void) {
+  if (!isTauri() || !voicePlanMatches(project, plan, plan.selection.request_id)) {
+    throw new Error("Inspect the saved voice and approval before measuring.");
+  }
+  const key = voiceAlignmentPendingKey(project);
+  const requestId = plan.selection.request_id;
+  const subject = ["voice-alignment/1", requestId, plan.voice_track_id, plan.source_sha256,
+    plan.script_id, plan.approval_id, plan.script_sha256, plan.connection_identity, plan.admission_sha256].join("|");
+  const requireAvailable = () => {
+    checkCurrent();
+    if (readPendingEffect(key) !== null) throw new Error("Inspect the retained alignment before requesting another measurement.");
+  };
+  requireAvailable();
+  const measurement = await issueEffectGrant("render_local", project, subject);
+  requireAvailable();
+  const save = await issueEffectGrant("project_edit", project, subject);
+  requireAvailable();
+  localStorage.setItem(key, requestId);
+  if (readPendingEffect(key) !== requestId) throw new Error("The alignment request could not be retained.");
+  try {
+    await invoke("run_voice_alignment", {
+      request: { expected: plan, measurement_grant: measurement.token, save_grant: save.token },
+    });
+  } catch (reason) {
+    if (reason && typeof reason === "object") {
+      const failure = reason as Record<string, unknown>;
+      if (failure.schema === "motionwright.voice-alignment-failure/1" && failure.request_id === requestId
+          && failure.certainty === "not_started" && typeof failure.message === "string") {
+        clearPendingEffect(key, requestId);
+        throw new Error(failure.message);
+      }
+    }
+    throw new Error("Voice alignment could not be confirmed. Refresh the saved project to inspect the original request.");
+  }
+}
+
 function mltCloseKey(project: Pick<Project, "id" | "generation" | "revision">, rootRequestId: string) {
   return "motionwright:mlt-close:v1:" + JSON.stringify([
     project.id, project.generation, project.revision, rootRequestId,

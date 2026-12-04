@@ -344,7 +344,7 @@ export interface SavedVoiceAlignment {
   transcript_text: string;
   transcript_sha256: string;
   approved_script: { script_id: string; approval_id: string };
-  receipt: { id: string };
+  receipt: { id: string; request_id?: string };
   segments: TranscriptSegment[];
   unresolved_word_indices?: number[];
 }

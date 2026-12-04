@@ -2412,6 +2412,7 @@ export default function App() {
             commit={commit}
             commitRequired={commitRequired}
             commitRecipe={commitCamera}
+            refreshProject={refreshGraphProject}
             desktopMode={boot.native_sdk.mode === "tauri"}
             importVoice={ingestVoice}
             audioReview={audioReviewActions}

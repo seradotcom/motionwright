@@ -40,7 +40,10 @@ import {
   reconcileAudioDraft, resolveAudioField, retainAudioSubmission, writeAudioRecovery,
 } from "./audioDraft";
 import type { AudioDraft, AudioDraftGroup, AudioRecovery, AudioRecoveryCopy, AudioSubmission, ActiveVoiceOutcomeReview } from "./audioDraft";
-import { bootstrap, projectHistory, waveformPage as loadWaveformPage } from "./api";
+import {
+  bootstrap, inspectVoiceAlignment, measureVoiceAlignment, projectHistory, reconcileVoiceAlignment,
+  voiceAlignmentNeedsObservation, waveformPage as loadWaveformPage, type VoiceAlignmentPlan,
+} from "./api";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -400,7 +403,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
 
 type AudioWorkspaceProps = { audioReview?: AudioReviewActions; craftTarget?: CraftAudioTarget; onCraftTargetHandled?: () => void;
   timelineRequest?: TimelineEditorRequest | null; onTimelineRequestHandled?: (nonce: number) => void;
-  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; exactPlayhead?: RationalTime | null; onSeek: (seconds: number, at?: RationalTime) => void };
+  project: Project; commit: Commit; commitRequired: Commit; commitRecipe: (change: Change) => Promise<Project>; refreshProject: () => Promise<Project>; desktopMode: boolean; importVoice: (path: string, label?: string) => Promise<void>; playhead: number; exactPlayhead?: RationalTime | null; onSeek: (seconds: number, at?: RationalTime) => void };
 
 function AudioRetainedDrafts({ project }: { project: Project }) {
   const [copies, setCopies] = useState<AudioRecoveryCopy[]>([]), [error, setError] = useState<string | null>(null);
@@ -474,6 +477,7 @@ function AudioWorkspaceEditor({
   commit,
   commitRequired,
   commitRecipe,
+  refreshProject,
   desktopMode,
   importVoice,
   playhead,
@@ -756,6 +760,7 @@ function AudioWorkspaceEditor({
               segment={segment} voice={active} project={project} commit={commit}
               playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek}
               referencedByCue={anchoredSegmentIds.has(segment.id)}/>)}
+            {desktopMode && <MeasureVoiceAlignment key={project.revision} project={project} refreshProject={refreshProject}/>}
             {active && <SavedVoiceAlignmentResults project={project} voice={active}/>}
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>
@@ -780,6 +785,64 @@ function AudioWorkspaceEditor({
       </div>
     </section>
   );
+}
+
+function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; refreshProject: () => Promise<Project> }) {
+  const [plan, setPlan] = useState<VoiceAlignmentPlan>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(() => voiceAlignmentNeedsObservation(project));
+  const live = useRef(false);
+  const inFlight = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    reconcileVoiceAlignment(project);
+    setPending(voiceAlignmentNeedsObservation(project));
+    return () => { live.current = false; };
+  }, [project]);
+
+  const action = async (kind: "inspect" | "measure" | "refresh") => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setMessage("");
+    setPlan(undefined);
+    try {
+      if (kind === "inspect") {
+        const next = await inspectVoiceAlignment(project);
+        if (live.current) setPlan(next);
+      } else {
+        if (kind === "measure" && plan) await measureVoiceAlignment(project, plan, () => {
+          if (!live.current) throw new Error("The saved project is no longer displayed.");
+        });
+        if (live.current) {
+          const saved = await refreshProject();
+          if (saved.id === project.id && saved.generation === project.generation) reconcileVoiceAlignment(saved);
+        }
+      }
+    } catch (reason) {
+      if (live.current) setMessage(messageOf(reason));
+    } finally {
+      inFlight.current = false;
+      if (live.current) {
+        setPending(voiceAlignmentNeedsObservation(project));
+        setBusy(false);
+      }
+    }
+  };
+  return <section aria-label="Measure approved script">
+    {pending ? <>
+      <p>The original alignment request is awaiting confirmation.</p>
+      <button type="button" className="button" disabled={busy} onClick={() => void action("refresh")}>Refresh alignment result</button>
+    </> : <>
+      <button type="button" className="button" disabled={busy} onClick={() => void action("inspect")}>Inspect voice alignment</button>
+      {plan && <>
+        <p>The selected owner runtime will measure the original take against the approved script and save the result.</p>
+        <button type="button" className="button" disabled={busy} onClick={() => void action("measure")}>Measure and save alignment</button>
+      </>}
+    </>}
+    {message && <p role="status">{message}</p>}
+  </section>;
 }
 
 function SavedVoiceAlignmentResults({ project, voice }: { project: Project; voice: VoiceTrack }) {

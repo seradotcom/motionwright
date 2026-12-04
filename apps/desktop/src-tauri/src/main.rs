@@ -30,6 +30,7 @@ mod semantic_graph_context_failure;
 mod semantic_graph_custody;
 mod semantic_graph_mutation_error;
 mod semantic_graph_recovery;
+mod voice_alignment_desktop;
 mod workflow_native;
 
 use av_delivery::{
@@ -1563,6 +1564,24 @@ async fn clear_saved_semwright_connection(
             "The runtime selection change could not be confirmed. Refresh Integrations.".to_string()
         }
     })?
+}
+
+#[tauri::command]
+fn voice_alignment_preflight(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: voice_alignment_desktop::Selection,
+) -> Result<voice_alignment_desktop::Plan, String> {
+    voice_alignment_desktop::preflight(&state, request)
+}
+
+#[tauri::command]
+async fn run_voice_alignment(
+    owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: voice_alignment_desktop::RunRequest,
+) -> Result<(), voice_alignment_desktop::RunFailure> {
+    voice_alignment_desktop::run(owner, &state, request).await
 }
 
 #[tauri::command]
@@ -6774,6 +6793,8 @@ fn main() {
             recover_file_import,
             import_asset_file,
             import_voice_file,
+            voice_alignment_preflight,
+            run_voice_alignment,
             prepare_native_capsule_source_file,
             import_native_capsule_source_file,
             recover_native_capsule_source_file,
