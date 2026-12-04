@@ -325,6 +325,24 @@ impl ProductionCoordinator {
         Ok(AdmittedVoiceAlignment(admission))
     }
 
+    /// Verify the saved WAV and script before offering runtime measurement.
+    /// This reads the original CAS bytes without staging or contacting the Broker.
+    pub fn verify_voice_alignment_source(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        intent: VoiceAlignmentIntent,
+    ) -> NativeResult<()> {
+        let workspace = self
+            .client
+            .connection()
+            .voice_alignment
+            .as_ref()
+            .ok_or_else(|| rejected("The owner voice alignment workspace is not configured"))?;
+        self.prepare_voice_source(project_id, expected, intent, &workspace.source_commit)?;
+        Ok(())
+    }
+
     /// Prepare only under the same admission that was inspected and authorized.
     pub async fn prepare_voice_alignment_for_admission(
         &self,
