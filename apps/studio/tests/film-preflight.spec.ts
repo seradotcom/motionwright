@@ -175,7 +175,6 @@ test("native semantic Film preflight is read-only and cannot be mistaken for rea
 });
 
 test("unsupported Film projection prevents native dispatch for unchanged inputs", async ({ page }, testInfo) => {
-  test.setTimeout(60_000);
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
   const profile = boot.project.deliverables[1];
