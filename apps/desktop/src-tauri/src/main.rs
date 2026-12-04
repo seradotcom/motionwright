@@ -890,9 +890,7 @@ async fn issue_effect_grant(
             scope,
             &graph_reconciliation_subject(&identity, master),
         )?;
-        if master.is_none() {
-            receipt.graph_connection_identity = Some(identity);
-        }
+        receipt.graph_connection_identity = Some(identity);
         return Ok(receipt);
     }
     let service = state.service.clone();
@@ -1247,7 +1245,8 @@ async fn reconcile_saved_master_graph(
         Ok(serde_json::json!({
             "outcome":"recorded", "project_id":project.id, "generation":project.generation,
             "revision":project.revision, "source_revision":master.source.source_revision,
-            "subject":receipt_id, "graph_project":graph_project, "provenance":provenance
+            "subject":receipt_id, "graph_project":graph_project,
+            "connection_identity":identity, "provenance":provenance
         }))
     }.await;
     match recorded {

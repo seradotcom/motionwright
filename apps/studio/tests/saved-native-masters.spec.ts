@@ -120,7 +120,9 @@ test("records only the selected saved master and recovers a lost Graph acknowled
   const graph = page.getByRole("region",{name:"Graph provenance for this saved MP4",exact:true});
   const record = graph.getByRole("button",{name:"Record saved MP4 in Graph",exact:true});
   const read = graph.getByRole("button",{name:"Read Graph provenance",exact:true});
-  const grant = {...scope, token, effect:"reconcile_graph", one_time:true};
+  const owner = "5".repeat(64), foreign = "6".repeat(64);
+  const grant = {...scope, token, effect:"reconcile_graph", one_time:true, graph_connection_identity:owner};
+  const pendingKey = "motionwright.saved-master-graph/" + [current.projectId,current.generation,receipt].join("/");
   await find(page).click();
   await expect.poll(() => calls(page)).toHaveLength(1);
   await resolve(page,1,inventory(current,sha));
@@ -167,8 +169,9 @@ test("records only the selected saved master and recovers a lost Graph acknowled
 
   await read.click();
   await expect.poll(()=>calls(page)).toHaveLength(3);
-  await resolve(page,3,{
+  const reply = {
     ...scope,source_revision:current.revision,subject:receipt,graph_project:"prj_"+"f".repeat(32),
+    connection_identity:owner,
     provenance:{
       schema:"semwright.native-graph-provenance/1",subject_generation:current.generation,
       subject_revision:String(current.revision),subject_sha256:sha,
@@ -184,13 +187,48 @@ test("records only the selected saved master and recovers a lost Graph acknowled
           observed_revision:"rev_"+"2".repeat(32),requires_reconcile:true},
       ],
     },
+  };
+  await resolve(page,3,{
+    ...reply,provenance:{...reply.provenance,view:{...reply.provenance.view,
+      asset:{...reply.provenance.view.asset,latest_revision:null}}},
   });
+  await expect(graph.getByRole("status")).toContainText("could not be confirmed");
+  await expect(record).toBeDisabled();
+
+  await read.click();
+  await expect.poll(()=>calls(page)).toHaveLength(4);
+  await resolve(page,4,{...reply,connection_identity:foreign});
+  await expect(graph.getByRole("status")).toContainText("original Semwright connection");
+  await expect(record).toBeDisabled();
+  await expect(graph).not.toContainText("Original mux video");
+  expect(await page.evaluate(key=>localStorage.getItem(key),pendingKey)).toBe(owner);
+
+  await read.click();
+  await expect.poll(()=>calls(page)).toHaveLength(5);
+  await resolve(page,5,reply);
   await expect(graph).toContainText("Original mux video");
   await expect(graph).toContainText("Original mux audio");
   await expect(record).toHaveCount(0);
   expect((await calls(page)).map(call=>call.command)).toEqual([
     "native_av_saved_master_inventory","native_dependency_provenance","native_dependency_provenance",
+    "native_dependency_provenance","native_dependency_provenance",
   ]);
+  expect(await page.evaluate(key=>localStorage.getItem(key),pendingKey)).toBeNull();
+
+  await page.evaluate(key=>localStorage.setItem(key,"pending"),pendingKey);
+  await page.reload();
+  await find(page).click();
+  await expect.poll(()=>calls(page)).toHaveLength(1);
+  await resolve(page,1,inventory(current,sha));
+  await expect(record).toBeDisabled();
+  await read.click();
+  await expect.poll(()=>calls(page)).toHaveLength(2);
+  await resolve(page,2,reply);
+  await expect(graph).toContainText("Original mux audio");
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","native_dependency_provenance",
+  ]);
+  expect(await page.evaluate(key=>localStorage.getItem(key),pendingKey)).toBeNull();
 });
 
 test("opens the exact historical master for review without activating its source", async ({page}) => {
@@ -215,7 +253,7 @@ test("opens the exact historical master for review without activating its source
   const graph = page.getByRole("region", { name: "Graph provenance for this saved MP4", exact: true });
   const readGraph = graph.getByRole("button", { name: "Read Graph provenance", exact: true });
   const graphReply = {
-    ...currentScope, subject: receipt, graph_project: "prj_" + "f".repeat(32),
+    ...currentScope, subject: receipt, graph_project: "prj_" + "f".repeat(32), connection_identity: "5".repeat(64),
     provenance: {
       schema: "semwright.native-graph-provenance/1",
       subject_generation: current.generation, subject_revision: String(oldRevision), subject_sha256: sha,

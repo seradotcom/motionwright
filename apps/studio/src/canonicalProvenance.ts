@@ -88,12 +88,15 @@ export async function readCanonicalProvenance(project: Project, subject: string)
 
 export async function readSavedMasterGraphProvenance(
   project: Project, receiptId: string, deliverableId: string, sourceRevision: number, sha256: string,
-): Promise<CanonicalProvenance | null> {
-  const result = await invoke<unknown>("native_dependency_provenance", { request: {
+): Promise<ProjectGraphReadback | null> {
+  const result = await invoke<{ connection_identity?: unknown } | null>("native_dependency_provenance", { request: {
     project_id: project.id, generation: project.generation, revision: project.revision, subject: receiptId,
     saved_master: { deliverable_id: deliverableId, source_revision: sourceRevision, expected_master_sha256: sha256 },
   } });
-  return result === null ? null : parseCanonicalProvenance(project, receiptId, result, { sourceRevision, sha256 });
+  return result === null ? null : {
+    report: parseCanonicalProvenance(project, receiptId, result, { sourceRevision, sha256 }),
+    connectionIdentity: checkedGraphConnection(result?.connection_identity),
+  };
 }
 
 async function requestGraphGrant(project: Project, subject: string, isCurrent: () => boolean) {
@@ -158,17 +161,19 @@ interface SavedMasterSelection {
 }
 
 type MasterGraphWrite =
-  | { outcome: "recorded"; report: CanonicalProvenance }
-  | { outcome: "not_recorded"; message: string }
+  | { outcome: "recorded"; report: CanonicalProvenance; connectionIdentity: string }
+  | { outcome: "not_recorded"; message: string; connectionIdentity: string }
   | { outcome: "unknown" };
 
 export async function recordSavedMasterGraphProvenance(
-  project: Project, master: SavedMasterSelection, isCurrent: () => boolean, beforeDispatch: () => void,
+  project: Project, master: SavedMasterSelection, isCurrent: () => boolean,
+  beforeDispatch: (connectionIdentity: string) => void,
 ): Promise<MasterGraphWrite> {
   const grant = await requestGraphGrant(project, "saved-master|" + master.receiptId, isCurrent);
-  beforeDispatch();
+  const connectionIdentity = checkedGraphConnection(grant.connectionIdentity);
+  beforeDispatch(connectionIdentity);
   try {
-    const result = await invoke<{ outcome?: string; message?: string }>("reconcile_native_project_graph", {
+    const result = await invoke<{ outcome?: string; message?: string; connection_identity?: unknown }>("reconcile_native_project_graph", {
       request: {
         ...grant.request,
         saved_master: { receipt_id: master.receiptId, source: {
@@ -177,13 +182,13 @@ export async function recordSavedMasterGraphProvenance(
         } },
       },
     });
-    if (result?.outcome === "recorded") {
+    if (result?.outcome === "recorded" && result.connection_identity === connectionIdentity) {
       const report = parseCanonicalProvenance(project, master.receiptId, result, master);
-      if (report.view.asset.latest_revision !== null) return { outcome: "recorded", report };
+      if (report.view.asset.latest_revision !== null) return { outcome: "recorded", report, connectionIdentity };
     }
     if (result?.outcome === "not_recorded" && typeof result.message === "string"
       && result.message.length > 0 && result.message.length <= 240) {
-      return { outcome: "not_recorded", message: result.message };
+      return { outcome: "not_recorded", message: result.message, connectionIdentity };
     }
   } catch {
     // The Desktop command may already have sent the owner-authorized write.
