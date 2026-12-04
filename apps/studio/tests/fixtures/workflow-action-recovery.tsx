@@ -18,6 +18,7 @@ export interface WorkflowFixtureHarness {
   project(): Project; requests(): WorkflowFixtureInvocation[]; grants(): WorkflowFixtureGrant[]; overviewReads(): number;
   setSource(field: "id" | "generation" | "active_branch" | "revision", value: string | number): Promise<void>;
   holdGrants(value: boolean): void; releaseGrant(index: number, rejection?: unknown): Promise<void>;
+  setPromotionEvidence(evidence: { verified: unknown; replays: unknown; status: unknown; duplicate?: boolean }): void;
   syntheticResponse(index: number): WorkflowActionResponse;
   completionReads(): WorkflowActionPayload[];
   resolveCompletion(index: number, value: unknown): Promise<void>;
@@ -33,16 +34,21 @@ const stateKey = "TEST-ONLY.workflow-caller-synthetic-source.v1", rawState = ses
 type FixtureState = { project: Project; requests: WorkflowFixtureInvocation[]; grants: WorkflowFixtureGrant[]; overviewReads: number; completionReads: WorkflowActionPayload[] };
 const state: FixtureState = rawState ? JSON.parse(rawState) : { project: { ...structuredClone(fixtureProject), revision: 12 }, requests: [], grants: [], overviewReads: 0, completionReads: [] };
 let holdGrants = false, mounted = true;
+let promotionEvidence: Parameters<WorkflowFixtureHarness["setPromotionEvidence"]>[0] = {
+  verified: false, replays: 0, status: "valid",
+};
 const pendingCompletions = new Map<number, (value: unknown) => void>();
 const pending = new Map<number, { resolve(value: unknown): void; reject(reason: unknown): void }>();
 const pendingGrants = new Map<number, { resolve(value: unknown): void; reject(reason: unknown): void }>();
 const persist = () => sessionStorage.setItem(stateKey, JSON.stringify(state));
 const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 function overview(): WorkflowOverview {
-  return { status: "available", reason: null, connection_identity: "SYNTHETIC-SCHEDULING-NOT-A-NATIVE-CONNECTION", authority: { synthetic_fixture: true },
+  const gates = { static_verified: promotionEvidence.verified, successful_replays: promotionEvidence.replays, status: promotionEvidence.status };
+  return { status: "available", reason: null, connection_identity: "8".repeat(64), authority: { synthetic_fixture: true },
     traces: { traces: [{ id: "trace-A", name: "Trace Alpha", status: "explicitly_synthetic" }, { id: "trace-B", name: "Trace Beta", status: "explicitly_synthetic" }] },
-    candidates: { candidates: [{ id: "candidate-A", name: "Candidate Alpha", static_verified: false, successful_replays: 0 },
-      { id: "candidate-B", name: "Candidate Beta", static_verified: false, successful_replays: 0 }] },
+    candidates: { candidates: [{ id: "candidate-A", name: "Candidate Alpha", ...gates },
+      { id: "candidate-B", name: "Candidate Beta", static_verified: false, successful_replays: 0, status: "valid" },
+      ...(promotionEvidence.duplicate ? [{ id: "candidate-A", name: "Duplicate candidate", ...gates }] : [])] },
     patterns: { patterns: [] }, suggestions: { suggestions: [{ suggestion_id: "suggestion-A", suggested_name: "Suggestion Alpha" }] },
     proposals: { proposals: [{ id: "proposal-A", suggested_name: "Proposal Alpha" }] }, promotions: { promotions: [] } };
 }
@@ -96,6 +102,7 @@ window.__WORKFLOW_RECOVERY_FIXTURE__ = {
     render(); await paint();
   },
   holdGrants: value => { holdGrants = value; },
+  setPromotionEvidence: value => { promotionEvidence = value; },
   async releaseGrant(index, rejection) {
     const original = state.grants.find(grant => grant.index === index), reply = pendingGrants.get(index);
     if (!original || !reply) throw new Error("No pending synthetic grant " + index);

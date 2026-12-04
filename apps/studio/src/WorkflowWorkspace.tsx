@@ -36,6 +36,13 @@ function rows(section: unknown, key: string): Row[] {
     : [];
 }
 
+function hasWorkflowPromotionEvidence(candidate: Row | null, candidates: readonly Row[]): boolean {
+  const replays = candidate?.successful_replays;
+  return candidate?.status === "valid" && candidate.static_verified === true
+    && typeof candidate.id === "string" && candidates.filter(row => row.id === candidate.id).length === 1
+    && typeof replays === "number" && Number.isInteger(replays) && replays > 0 && replays <= 0xffffffff;
+}
+
 function text(value: unknown): string | null {
   if (typeof value === "string" && value.trim()) return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
@@ -267,6 +274,12 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
   );
 
   const available = !loading && overviewSource === workflowStamp(project) && overview?.status === "available";
+  const connectionIdentity = overview?.connection_identity ?? null;
+  const promotionScope = available && connectionIdentity && /^[0-9a-f]{64}$/.test(connectionIdentity)
+    && hasWorkflowPromotionEvidence(selectedCandidate, data.candidates)
+    ? JSON.stringify([selectedCandidateId, connectionIdentity]) : null;
+  const currentPromotionScope = useRef(promotionScope);
+  currentPromotionScope.current = promotionScope;
   const statusLabel =
     overview?.status === "available"
       ? "CANONICAL"
@@ -278,9 +291,9 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
 
   async function runAction(action: WorkflowActionName, args: Record<string, unknown>) {
     const current = currentProject.current;
-    const connectionIdentity = overview?.connection_identity ?? null;
     if (!available || overviewSource !== workflowStamp(current) || actionBlocked || session.inFlight
       || workflowScope(current) !== session.draft.scope || (action !== "proposal_plan" && !writesEnabled)) return;
+    if (action === "promote" && (!promotionScope || args.candidate_id !== selectedCandidateId)) return;
     session.inFlight = true; session.error = null; session.notify?.();
     let submission: WorkflowSubmission | null = null;
     try {
@@ -302,6 +315,8 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
       const original = submission;
       const next = await workflowAction(current, action, submission.request.args, submission.request.request_id, () => {
         if (!mounted.current) throw new Error("The workflow editor was left before dispatch. Its original input was retained.");
+        if (action === "promote" && currentPromotionScope.current !== promotionScope)
+          throw new Error("The selected candidate's promotion evidence changed before dispatch. Its original input was retained.");
         guardWorkflowDispatch(session, original, currentProject.current, workflowStorage, workflowPointers);
       }, connectionIdentity);
       session.receipt = acknowledgeWorkflowSubmission(session, original, next);
@@ -402,7 +417,11 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
             className="button compact"
             type="button"
             disabled={loading}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={() => {
+              currentPromotionScope.current = null;
+              setOverviewSource(null);
+              setRefresh(value => value + 1);
+            }}
           >
             <RefreshCw size={13} aria-hidden="true" />
             Refresh
@@ -835,6 +854,7 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
               disabled={
                 !writesEnabled ||
                 actionBlocked ||
+                !promotionScope ||
                 !/^[a-z][a-z0-9-]{0,38}[a-z0-9]$/.test(promotionSlug)
               }
               onClick={() =>
@@ -846,6 +866,9 @@ function WorkflowOwner({ project, currentProject }: { project: Project; currentP
             >
               Promote after replay
             </button>
+            {!promotionScope && <p className="workflow-stochastic-note">
+              Promotion requires current descriptors, static verification and a successful replay for this candidate.
+            </p>}
           </div>
         </section>
       ) : null}
