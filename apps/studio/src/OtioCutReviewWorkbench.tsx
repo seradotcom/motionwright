@@ -24,12 +24,13 @@ function retainBridgeAttempt(current: OtioBridgeUnsettled[], original: OtioBridg
 export default function OtioCutReviewWorkbench({
   project, commit, busy, desktopMode,
 }:{
-  project:Project;commit:(change:Change)=>Promise<void>;
+  project:Project;commit:(change:Change)=>Promise<Project>;
   busy:boolean;desktopMode:boolean;
 }){
   const scope=[project.id,project.generation,project.revision].join(":");
   const latest=useRef(scope);latest.current=scope;
   const [raw,setRaw]=useState("");
+  const [confirmedCut, setConfirmedCut] = useState<{ scope: string; revision: number } | null>(null);
   const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview}|null>(null);
   const [reviewer,setReviewer]=useState("");
   const [rationale,setRationale]=useState("");
@@ -276,7 +277,7 @@ export default function OtioCutReviewWorkbench({
   const apply=async()=>{
     if(!approved || !selected || latest.current!==scope)return;
     if(!desktopMode){setError("The browser demo cannot commit external cut proposals.");return;}
-    setWorking(true);setError(null);setStatus(null);
+    setWorking(true);setError(null);setStatus(null);setConfirmedCut(null);
     const review:OtioOwnerCutReview={
       preview:selected.preview,reviewer_declaration:reviewerText,rationale:rationaleText,
       acknowledges_property_losses:true,
@@ -284,10 +285,16 @@ export default function OtioCutReviewWorkbench({
       confirms_single_revision_change:true,
     };
     try{
-      await commit({type:"apply_otio_owner_cut_review",review});
-      if(latest.current===scope){
+      const saved = await commit({type:"apply_otio_owner_cut_review",review});
+      if (saved.id !== project.id || saved.generation !== project.generation ||
+          saved.active_branch !== project.active_branch || saved.revision !== project.revision + 1) {
+        throw new Error("The saved project did not confirm this OTIO cut at the expected revision.");
+      }
+      const savedScope = [saved.id, saved.generation, saved.revision].join(":");
+      if (latest.current === scope || latest.current === savedScope) {
+        setConfirmedCut({ scope: savedScope, revision: saved.revision });
         setSelected(null);
-        setStatus("Reviewed cut committed in one canonical project revision. No source media, renderer or NLE effect imported.");
+        setRaw("");
       }
     }catch(reason){
       if(latest.current===scope)setError(reason instanceof Error?reason.message:String(reason));
@@ -626,6 +633,8 @@ export default function OtioCutReviewWorkbench({
       </div>
     </section>}
     {error&&<p className="portable-error" role="alert">{error}</p>}
+    {confirmedCut?.scope === scope &&
+      <p role="status">Reviewed cut committed in saved revision r{confirmedCut.revision}.</p>}
     {status&&<p role="status">{status}</p>}
   </section>;
 }

@@ -38,7 +38,11 @@ test("owner reviews explicit native changes and accepts one project transaction"
       if (name === "bootstrap" || name === "project_projection_head" || name === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(name, args, {...boot,project:structuredClone(snapshot)});
       }
-      if(name==="issue_effect_grant")return {token:"test-only-non-authoritative-grant"};
+      if(name==="issue_effect_grant"){
+        if (calls.filter(call=>call.name==="issue_effect_grant").length===1)
+          throw new Error("Owner verification was refused before the cut was dispatched.");
+        return {token:"test-only-non-authoritative-grant"};
+      }
       if(name==="apply_change"){
         const request=args?.request as {
           project_id:string;generation:string;revision:number;
@@ -99,13 +103,24 @@ test("owner reviews explicit native changes and accepts one project transaction"
   expect(before.filter(call=>call.name==="issue_effect_grant")).toHaveLength(0);
   expect(before.filter(call=>call.name==="apply_change")).toHaveLength(0);
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
+  const confirmation = page.getByRole("status").filter({hasText:/Reviewed cut committed in saved revision/});
+  const original = page.getByLabel("OTIO imported cut preview JSON");
+  await change.click();
+  await expect(page.getByRole("region",{name:"OTIO owner cut review"}).getByRole("alert")
+    .filter({hasText:/Owner verification was refused/})).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  await expect(original).toHaveValue(JSON.stringify(proposal));
+  await expect(page.locator(".revision-chip")).toHaveText(rev);
+
   await change.click();
   await expect(page.locator(".revision-chip")).not.toHaveText(rev);
+  await expect(confirmation).toHaveText("Reviewed cut committed in saved revision r"+(project.revision+1)+".");
+  await expect(original).toHaveValue("");
   const calls=await page.evaluate(()=>(window as unknown as {
     __OTIO_ACCEPTANCE_CALLS__:Array<{name:string;args?:Record<string,unknown>}>
   }).__OTIO_ACCEPTANCE_CALLS__);
   expect(calls.filter(call=>call.name==="apply_change")).toHaveLength(1);
-  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(1);
+  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(2);
   expect(calls.some(call=>/render|provider|payment|relink|publish/.test(call.name))).toBe(false);
 });
 
