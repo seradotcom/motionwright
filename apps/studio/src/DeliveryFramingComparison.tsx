@@ -58,7 +58,8 @@ export default function DeliveryFramingComparison({
         imageSources={images.images} compact />
       : <p role="status">{images.status === "loading" && previewScene ? "Loading saved framing…"
         : images.error && previewScene ? "Original captures unavailable"
-          : canvasScene ? "Scene excluded from this profile" : "Framing preview unavailable"}</p>}
+          : project.scenes.length === 0 ? "No scenes"
+            : canvasScene ? "Scene excluded from this profile" : "Framing preview unavailable"}</p>}
     <figcaption><strong>{portable ? project.title : active.name}</strong>
       <span>{portable ? "Project reference" : "Profile preview"}</span>
     </figcaption>

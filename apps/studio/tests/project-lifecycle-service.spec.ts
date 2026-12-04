@@ -132,6 +132,9 @@ test("first-use native keyboard sequence submits one exact creation from the tit
   const addScene = button(render, "Add a scene");
   await expect(addScene).toBeFocused();
   await expect(button(render, "Check Film projection")).toHaveCount(0);
+  await expect(render.getByRole("heading", { name: "Scene intent", exact: true })).toHaveCount(0);
+  expect(calls(service, "native_production_admission")).toHaveLength(0);
+  expect(calls(service, "production_runtime_status")).toHaveLength(0);
   await addScene.press("Enter");
   const sceneName = page.getByLabel("New scene name", { exact: true });
   await expect(sceneName).toBeFocused();
