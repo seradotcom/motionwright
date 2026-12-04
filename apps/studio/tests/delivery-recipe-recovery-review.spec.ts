@@ -150,13 +150,13 @@ test("a clean ACK checkpoint is labelled without historical author fields and ca
   const child = await context.newPage(); await open(child, "mix");
   const copies = child.locator('details[aria-label="Original mix recovery copies"]');
   await copies.locator("summary").click();
-  const clean = copies.locator(".portable-operation").filter({ hasText: "Clean checkpoint · no pending author fields" });
+  const clean = copies.locator(".portable-operation").filter({ hasText: "Saved draft with no pending fields" });
   await expect(clean).toHaveCount(1);
   await expect(clean.getByRole("button", { name: /^Recover original mix copy / })).toBeDisabled();
   expect(await requests(child)).toEqual([]);
   expect(await child.evaluate(key => localStorage.getItem(key), checkpoint.key)).toBe(checkpoint.raw);
   // The armed historical copy remains available, but restores UNKNOWN only.
-  const uncertain = copies.locator(".portable-operation").filter({ hasText: "pending field(s)" });
+  const uncertain = copies.locator(".portable-operation").filter({ hasText: /r\d+ \(\d+ pending fields\)/ });
   await expect(uncertain).toHaveCount(1);
   await uncertain.getByRole("button", { name: /^Recover original mix copy / }).click();
   await expect(unknown(child, "mix")).toBeVisible();

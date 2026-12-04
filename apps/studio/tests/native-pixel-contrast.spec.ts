@@ -150,7 +150,9 @@ test("exact native PNG and two manually chosen opaque colors measure 21:1, never
   const rev=await page.locator(".revision-chip").innerText();
   await page.getByRole("button",{name:"Read exact native source frame"}).click();
   await expect(page.getByRole("button",{name:"Choose foreground pixel point on native source frame"})).toBeVisible();
-  await expect(page.getByText(/PNG SHA-256 [0-9a-f]{16}/)).toBeVisible();
+  const frameIdentity = page.locator("summary").filter({ hasText: "Frame identity" });
+  await frameIdentity.press("Enter");
+  await expect(frameIdentity.locator("..").getByText(/PNG SHA-256 [0-9a-f]{64}/)).toBeVisible();
   const measure=page.getByRole("button",{name:"Measure source-pixel contrast"});
   await expect(measure).toBeDisabled();
   await page.getByLabel("Foreground X percent").fill("25");

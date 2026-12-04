@@ -113,7 +113,7 @@ test("Timeline zoom, keyboard pan, recovery and exact frame markers share one so
       await expect(expand).toBeVisible();
       const context=timeline.locator(".timeline-selection-context strong");
       await expect(context).toBeVisible();
-      await expect(context).toHaveAttribute("title",await context.innerText());
+      await expect(context).toHaveAttribute("data-studio-tooltip",await context.innerText());
       if(width <= 430){
         await expect(fit.locator(".timeline-layout-short")).toHaveText("Fit");
         await expect(expand.locator(".timeline-layout-short")).toHaveText("Expand");
