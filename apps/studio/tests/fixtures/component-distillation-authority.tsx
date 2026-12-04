@@ -60,7 +60,7 @@ function render() {
     commit={legacyCommit} commitCamera={commit} busy={false} playhead={playhead}
     onSeek={value => { if (playhead !== value) { playhead = value; queueMicrotask(render); } }}
     onSelectScene={id => { sceneId = id; render(); }} onOpenCanvas={() => {}} onOpenRender={() => {}}
-    displayProfile={null} evidence={null}/></StrictMode> : null));
+    rememberTool={() => {}} displayProfile={null} evidence={null}/></StrictMode> : null));
 }
 function find(id: number) {
   const request = requests.find(value => value.id === id), reply = replies.get(id);
