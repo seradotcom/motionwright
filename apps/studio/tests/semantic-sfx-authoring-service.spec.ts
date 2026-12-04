@@ -413,6 +413,9 @@ test("SFX edits preserve the stable ID, other cues, imported asset order and a n
     await expect(field(editor, "SFX source scene")).toBeDisabled();
     await field(editor, "SFX semantic event").selectOption("confirmation");
     await field(editor, "SFX imported WAV").selectOption(assetB.id);
+    await expect(field(editor, "SFX Source asset ID")).toBeHidden();
+    await editor.getByText("File identity", { exact: true }).press("Enter");
+    await expect(field(editor, "SFX Source asset ID")).toBeVisible();
     await expect(field(editor, "SFX Source asset ID")).toHaveValue(assetB.id);
     await expect(field(editor, "SFX Source SHA-256")).toHaveValue(assetB.content_sha256!);
     await field(editor, "SFX Gain milli dB").fill("-9000");
