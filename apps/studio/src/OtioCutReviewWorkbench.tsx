@@ -525,7 +525,7 @@ export default function OtioCutReviewWorkbench({
           maxLength={160} autoComplete="off" spellCheck={false}
           placeholder="edited.otio" disabled={operationBusy}
           onChange={event=>{
-            fileAttempt.current++;setEditedCut(event.target.value);setSelected(null);
+            fileAttempt.current++;setEditedCut(event.target.value);setRaw("");setSelected(null);
             setLosses(false);setAnchors(false);setError(null);setStatus(null);
           }}/>
       </label>
