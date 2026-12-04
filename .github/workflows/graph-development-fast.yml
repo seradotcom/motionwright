@@ -334,6 +334,9 @@ jobs:
           test "$EXPECTED_GRAPH_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=all)"
+          if ! git cat-file -e "$GRAPH_SELECTED_BASE^{commit}" 2>/dev/null; then
+            git fetch --depth=1 --no-tags origin "$GRAPH_SELECTED_BASE"
+          fi
           git cat-file -e "$GRAPH_SELECTED_BASE^{commit}"
           mkdir -p ci-evidence/graph-studio-selected
           printf '%s\n' "$GITHUB_SHA" > ci-evidence/graph-studio-selected/source-sha.original.txt

@@ -37,26 +37,28 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
     def test_reviewed_composed_storage_source_pins_are_exact_in_both_jobs(self):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
-            "crates/storage/src/lib.rs": "e297acedd56590fb58983fcd4cc323933d2d77dcf7aae0b6384292ed79c1507c",
+            "crates/storage/src/lib.rs": "c99e1f15e0926a4ad02efc4b74fdacb9659325708b815f671bfe362b2354dabe",
             "crates/storage/src/code_installations.rs": "bb680cf4df1c69efd96ade5aa67579e11dd347d483d26a732c292e1c82935758",
-            "crates/storage/src/portability.rs": "477b1ac1da514667fc2cccf3f612af29953dcf3bb82eeb70561567ddc035b111",
+            "crates/storage/src/portability.rs": "5f21ef317d9e27d4ff7ed8eebb8daa22528143b4ab27f8c1fc68238bd585ccbd",
             "crates/storage/Cargo.toml": "6aaa94fe94f3a905aa9fa866c7119f4f31ae4dd350418eb363c9bd7befa1dc73",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
             "crates/storage/src/bundle_export_windows.rs": "b0f88151c36c209ca040ac3ca6b49d381f415d8d083ecbbd7d5d230a65a35f96",
             "crates/storage/src/file_import.rs": "9f611342d55082d921bffbb7ca20b95094868a77f26d3cf0b74d007514799d2a",
-            "Cargo.lock": "0941c6d995bf785f15e54e9c9b0b5f2cf4bed5b35bd54a6df4fec9d430bad2dd",
+            "Cargo.lock": "d0dbfeb608fda08313b007dabf710d67d33e78972bc73ed7029c2fa6aef3c7c2",
             "SOURCE_LOCK.json": "6c72f02185c77620860b3a845e105260fe70acf27b7d5b5b755b2ac9b2731e31",
         }
         maps = re.findall(r"^          pins=(\{[^\n]+\})$", source, flags=re.M)
         self.assertEqual(len(maps), 2, "G0 and real CrossOS must bind the same reviewed inputs")
         self.assertEqual(source.count('foundation_reviewed_source="d17a9dfbdaf26959e0018877c7c176e3dee6161c"'), 2)
         self.assertEqual(source.count('source_lock_reviewed_source="93fc4159bd6f5fac0a8de3e12821a4bdfc5dea13"'), 2)
-        self.assertEqual(source.count('workspace_lock_source="93fc4159bd6f5fac0a8de3e12821a4bdfc5dea13"'), 2)
-        self.assertEqual(source.count('sqlite_path_reviewed_source="c4d0b2495afac789685c617b83e2e95bb707f5b0"'), 2)
+        self.assertEqual(source.count('workspace_lock_source="8e216ee95643c30be712c37dbaf2e076c6eb6c80"'), 2)
+        self.assertEqual(source.count('sqlite_path_reviewed_source="c014e126dc539cbf6f3e547851b51243a75208a0"'), 2)
         self.assertEqual(source.count('code_installations_source="213c7178b8a6f748756ee777fc86f6fda3405dbd"'), 2)
         self.assertEqual(source.count('code_installations_source if rel=="crates/storage/src/code_installations.rs"'), 2)
         self.assertEqual(source.count('apply_receipt_reviewed_source="5096aa583edf65a4d5ca5f167264e54ea70ba8c1"'), 2)
-        self.assertEqual(source.count("apply_receipt_reviewed_source if rel in ('crates/storage/src/lib.rs', 'crates/storage/Cargo.toml')"), 2)
+        self.assertEqual(source.count('store_snapshot_source="e18ea05dcf62bfbfa5022ee53c669bc71935384d"'), 2)
+        self.assertEqual(source.count('store_snapshot_source if rel=="crates/storage/src/lib.rs"'), 2)
+        self.assertEqual(source.count('apply_receipt_reviewed_source if rel=="crates/storage/Cargo.toml"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source if rel=="crates/storage/src/portability.rs"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
         self.assertIn('workspace_lock_source if rel=="Cargo.lock"', source)
