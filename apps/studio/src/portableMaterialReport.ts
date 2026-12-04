@@ -67,6 +67,11 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
 
   const sourceRights = project.visual_language.fonts;
   const declarations = project.production_design?.font_portable_copies ?? [];
+  const branchProhibitions = new Set((project.branch_workspaces ?? [])
+    .filter(workspace => workspace.branch_id !== project.active_branch)
+    .flatMap(workspace => workspace.current_state.production_design?.font_portable_copies ?? [])
+    .filter(copy => copy.permission === "prohibited")
+    .map(copy => copy.content_sha256));
   const fontDigests = new Set<string>();
 
   // Storage classifies fonts from *all* aliases, recorded permissions and
@@ -83,7 +88,7 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
   };
   for (const asset of project.assets) {
     if (!sha256(asset.content_sha256)) continue;
-    if (fontMime(asset.media_type) ||
+    if (branchProhibitions.has(asset.content_sha256) || fontMime(asset.media_type) ||
         sourceRights.some(font => font.source === "asset:" + asset.id) ||
         declarations.some(copy => copy.content_sha256 === asset.content_sha256)) {
       fontDigests.add(asset.content_sha256);
@@ -135,17 +140,22 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
       !!copy.origin.trim() && !!copy.license.trim() &&
       attachedRights.some(right => right.source === "asset:" + copy.asset_id &&
         right.rights_status === "cleared"));
-    if (forbidden || prohibited || !permitted) {
+    const prohibitedInBranch = branchProhibitions.has(digest);
+    if (forbidden || prohibited || prohibitedInBranch || !permitted) {
+      let reason = "A current font-copy declaration is missing or invalid. Every recorded declaration for an attached original must allow copying and match cleared use rights, origin and license.";
+      if (prohibitedInBranch) {
+        reason = "Copying these original bytes is explicitly prohibited in another saved branch. Review that branch's font-copy declaration before exporting.";
+      } else if (forbidden) {
+        reason = "This original font has restricted or unknown use rights. A portable copy cannot be authorized by another alias.";
+      } else if (prohibited) {
+        reason = "An original source-bound font copy is explicitly prohibited.";
+      }
       issues.push({
         id: digest,
         kind: "font_copy_permission",
         label: forbidden?.family ?? attachedRights[0]?.family ??
           aliases[0]?.name ?? "Original font",
-        reason: forbidden
-          ? "This original font has restricted or unknown use rights. A portable copy cannot be authorized by another alias."
-          : prohibited
-            ? "An original source-bound font copy is explicitly prohibited."
-            : "A current font-copy declaration is missing or invalid. Every recorded declaration for an attached original must allow copying and match cleared use rights, origin and license.",
+        reason,
         blocks_export: true,
       });
     }
