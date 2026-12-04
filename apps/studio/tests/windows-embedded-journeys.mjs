@@ -551,6 +551,25 @@ try {
   await proposal.press("Escape");
   await check(changeFilesLauncher).toBeFocused();
   await check(assistant).toBeVisible();
+  const longInstruction = "  First line\n\n" + "  Keep the café sign centered in the final frame.\n".repeat(3000) + "  Last line  ";
+  expect(Buffer.byteLength(longInstruction, "utf8")).toBeGreaterThan(128 * 1024);
+  await instruction.fill(longInstruction);
+  expect(await instruction.inputValue() === longInstruction).toBe(true);
+  await instruction.press("Enter");
+  await check(prepared).toHaveCount(3);
+  await check(prepared.last().locator("p").first()).toHaveCSS("-webkit-line-clamp", "4");
+  await check(instruction).toHaveValue("");
+
+  await viewport(1440, 900);
+  const junction = button(page, "Resize Program, Timeline and Assistant");
+  await check(junction).toBeVisible();
+  const height = timeline.getByRole("separator", { name: "Resize timeline", exact: true });
+  const initialHeight = Number(await height.getAttribute("aria-valuenow"));
+  await junction.press("ArrowUp");
+  await check(height).toHaveAttribute("aria-valuenow", String(initialHeight + 16));
+  await junction.press("ArrowDown");
+  await check(height).toHaveAttribute("aria-valuenow", String(initialHeight));
+  await viewport(390, 844);
   await assistant.press("Escape");
   await check(assistantLauncher).toBeFocused();
   await check(revision).toHaveText("r0");

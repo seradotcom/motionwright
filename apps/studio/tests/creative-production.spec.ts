@@ -192,10 +192,15 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     await page.setViewportSize({ width, height: width === 320 ? 720 : 844 });
     await expect(assistantEntry).toBeInViewport({ ratio: 1 });
     expect((await assistantEntry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
-    const renderEvidence = page.locator(".preview-footer .preview-evidence");
+    const preview = page.getByRole("region", { name: "Program preview", exact: true });
+    const details = preview.getByRole("button", { name: "Program details", exact: true });
+    const usesDetails = await details.isVisible();
+    if (usesDetails) await details.press("Enter");
+    const renderEvidence = preview.getByLabel("Scene native render receipt", { exact: true });
     await expect(renderEvidence).toHaveCSS("white-space", "normal");
     await expect.poll(() => renderEvidence.evaluate(evidence => evidence.scrollWidth <= evidence.clientWidth + 1))
       .toBe(true);
+    if (usesDetails) await details.press("Escape");
     if (width === 320) await page.screenshot({ path: info.outputPath("program-assistant-320.png") });
     await assistantEntry.press("Enter");
     await expect(coldDock).toBeFocused();
