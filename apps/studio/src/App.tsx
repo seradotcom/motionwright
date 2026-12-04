@@ -7,6 +7,8 @@ import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials, rendererLabels } from "./portableMaterialReport";
+import { clearPortableExportRecovery, portableExportRecoveryKey, readPortableExportRecovery, retainPortableExport,
+  type PortableExportRecovery } from "./portableExportRecovery";
 import SceneInspector from "./SceneInspector";
 import { sceneOrderChanges, StoryboardOrderImpact, type SceneOrderChange } from "./StoryboardOrderImpact";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
@@ -1057,9 +1059,24 @@ function DeliverView({
   const [portableError, setPortableError] = useState<string | null>(null);
 
   const exportTurn = useRef(0);
+  const exportRecoveryKey = portableExportRecoveryKey(project);
+  const [exportRecovery, setExportRecovery] = useState<PortableExportRecovery>(() => desktopMode
+    ? readPortableExportRecovery(exportRecoveryKey) : { kind: "empty" });
+  useLayoutEffect(() => {
+    const refresh = () => setExportRecovery(desktopMode
+      ? readPortableExportRecovery(exportRecoveryKey) : { kind: "empty" });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === exportRecoveryKey) refresh();
+    };
+    refresh();
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [desktopMode, exportRecoveryKey]);
+
   const destinationScope = JSON.stringify([desktopMode, project.id, project.generation, project.revision]);
   useLayoutEffect(() => {
-    setPortableBusy(current => current === "choose_export" || current === "verify_export" ? null : current);
+    setPortableBusy(current => current === "choose_export" || current === "verify_export" || current === "export"
+      ? null : current);
     return () => { exportTurn.current++; };
   }, [destinationScope]);
 
@@ -1083,17 +1100,24 @@ function DeliverView({
     }
   };
 
-  const verifyExistingExport = async () => {
+  const verifyExistingExport = async (original?: Extract<PortableExportRecovery, { kind: "pending" }>) => {
     if (!desktopMode || portableBusy !== null) return;
     const turn = ++exportTurn.current;
     setPortableBusy("verify_export");
     setPortableError(null);
     try {
-      const path = await choosePortableProjectSource("folder");
+      const path = original?.attempt.path ?? await choosePortableProjectSource("folder");
       if (exportTurn.current !== turn || path === null) return;
       setPortableStatus(null);
       const result = await verifyProjectBundleExport(project, path);
       if (exportTurn.current !== turn) return;
+      if (original) {
+        if (result.revision !== original.attempt.revision) {
+          throw new Error("This folder contains a different saved revision. The original export is still unconfirmed.");
+        }
+        clearPortableExportRecovery(exportRecoveryKey, original.raw);
+        setExportRecovery(readPortableExportRecovery(exportRecoveryKey));
+      }
       setPortableStatus(
         "Verified existing bundle against saved r" + result.revision + ". The saved project, journal and " +
         result.blob_count + " original CAS blobs (" + formatByteCount(result.total_blob_bytes) + ") match at " +
@@ -1106,6 +1130,18 @@ function DeliverView({
       }
     } finally {
       if (exportTurn.current === turn) setPortableBusy(null);
+    }
+  };
+
+  const dismissExportRecovery = (raw: string) => {
+    try {
+      clearPortableExportRecovery(exportRecoveryKey, raw);
+      setPortableError(null);
+      setPortableStatus("Local recovery record removed.");
+    } catch (reason) {
+      setPortableError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setExportRecovery(readPortableExportRecovery(exportRecoveryKey));
     }
   };
 
@@ -1148,17 +1184,25 @@ function DeliverView({
   const exportBundle = async () => {
     const path = exportPath.trim();
     if (!desktopMode || portableBusy !== null || !path || portableReport.blocking.length > 0) return;
+    const existing = readPortableExportRecovery(exportRecoveryKey);
+    setExportRecovery(existing);
+    if (existing.kind !== "empty") return;
     const turn = ++exportTurn.current;
     setPortableBusy("export");
     setPortableStatus(null);
     setPortableError(null);
+    let attempted: string | null = null;
     try {
       const result = await exportProjectBundle(project, path, () => {
         if (exportTurn.current !== turn) {
           throw new Error("The project or delivery view changed before export. Choose the destination again.");
         }
+        attempted = retainPortableExport(exportRecoveryKey, path, project.revision);
+        setExportRecovery(readPortableExportRecovery(exportRecoveryKey));
       });
       assertPortableExportReceipt(portableReport, result);
+      if (attempted !== null) clearPortableExportRecovery(exportRecoveryKey, attempted);
+      if (exportTurn.current !== turn) return;
       setPortableStatus(
         "Portable bundle written to " + result.destination + ". Saved r" +
         portableReport.revision + " with " + result.blob_count + " original CAS blobs (" +
@@ -1170,9 +1214,12 @@ function DeliverView({
           : ""),
       );
     } catch (reason) {
-      setPortableError(reason instanceof Error ? reason.message : String(reason));
+      if (exportTurn.current === turn) setPortableError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setPortableBusy(null);
+      if (exportTurn.current === turn) {
+        setExportRecovery(readPortableExportRecovery(exportRecoveryKey));
+        setPortableBusy(null);
+      }
     }
   };
 
@@ -1290,7 +1337,7 @@ function DeliverView({
               type="button"
               className="button button-primary"
               disabled={!desktopMode || !exportPath.trim() || portableBusy !== null
-                || portableReport.blocking.length > 0}
+                || portableReport.blocking.length > 0 || exportRecovery.kind !== "empty"}
               onClick={() => void exportBundle()}
             >
               {portableBusy === "export" ? "Exporting…" : "Export bundle"}
@@ -1303,6 +1350,22 @@ function DeliverView({
             )}
           </div>
         </div>
+
+        {desktopMode && exportRecovery.kind !== "empty" && (
+          <section className="portable-operation" aria-label="Original portable export awaiting verification">
+            {exportRecovery.kind === "pending" ? <>
+              <p>Saved r{exportRecovery.attempt.revision} · <code>{exportRecovery.attempt.path}</code></p>
+              <button type="button" className="button secondary" disabled={portableBusy !== null}
+                onClick={() => void verifyExistingExport(exportRecovery)}>Verify original export</button>
+            </> : <p>The local portable export recovery record is unreadable or unavailable.</p>}
+            {exportRecovery.raw !== null && <details>
+              <summary>Remove local recovery record</summary>
+              <p>This removes the local record and unlocks the export controls.</p>
+              <button type="button" className="button secondary" disabled={portableBusy !== null}
+                onClick={() => dismissExportRecovery(exportRecovery.raw!)}>Remove recovery record</button>
+            </details>}
+          </section>
+        )}
 
         <div className="portable-operation import-operation">
           <div className="portable-operation-copy">
