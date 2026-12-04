@@ -1,6 +1,8 @@
 import {describe,expect,it} from "vitest";
 import {fixtureProject} from "./fixture";
 import {inspectCreativeAlternative} from "./creativeAlternativeEvidence";
+import { emptyProductionDesign } from "./creativeProduction";
+import { defaultOriginalMix, emptyDeliveryRecipe } from "./deliveryRecipe";
 import type {Project} from "./types";
 
 const current=()=>structuredClone(fixtureProject);
@@ -153,6 +155,45 @@ describe("MW05-E05-04 author-reviewed positive/negative saved source alternative
     expect(codes(project,other.id)).toEqual(expect.arrayContaining([
       "brief","narrative","audio","visual_language",
     ]));
+  });
+  it("pairs source-bound audio records and recipe values without copying private text", () => {
+    const {project, other, stored} = setup();
+    const profile = project.deliverables[0];
+    const asset = project.assets.find(item => item.media_type === "audio/wav")!;
+    const otherAsset = {...asset, id:crypto.randomUUID(), content_sha256:"c".repeat(64)};
+    project.assets.push(otherAsset);
+    const track = { id: crypto.randomUUID(), asset_id: asset.id, label: "Private take label",
+      source_sha256: asset.content_sha256!, sample_rate_hz: 48000, channels: 2,
+      measured_duration: {num:"8", den:"1"}, loudness_lufs: null, true_peak_dbfs: null };
+    const alternativeTrack = {...track, id:crypto.randomUUID(), asset_id:otherAsset.id, source_sha256:otherAsset.content_sha256};
+    const segment = { id: crypto.randomUUID(), voice_track_id: track.id, text:"Private transcription",
+      speaker:null, start:{num:"1",den:"8"}, end:{num:"2",den:"1"}, alignment:{kind:"manual" as const} };
+    project.audio = { ...project.audio, voice_tracks:[track], active_voice_track_id: track.id, transcript:[segment] };
+    stored.current_state.audio = { ...structuredClone(project.audio), voice_tracks:[track,alternativeTrack],
+      active_voice_track_id:alternativeTrack.id,
+      transcript:[{...segment,voice_track_id:alternativeTrack.id,start:{num:"2",den:"9"},text:"Other private transcription"}] };
+    const original = {...emptyDeliveryRecipe(), original_mix: {...defaultOriginalMix(), music_asset_id: asset.id, music_source_start_sample: 0}};
+    const variant = {...original, original_mix: {...original.original_mix, music_source_start_sample: 48001}};
+    project.production_design = {...emptyProductionDesign(),delivery_recipes:{[profile.id]:original}};
+    stored.current_state.production_design = {...emptyProductionDesign(),delivery_recipes:{[profile.id]:variant}};
+    const before = structuredClone(project);
+    const report = inspectCreativeAlternative(project, other.id);
+    const rows = (subject: string) =>
+      report.differences.find(item => item.audio_comparison?.subject === subject)?.audio_comparison?.fields;
+    expect(rows("Active narration take")).toContainEqual({
+      label:"Source SHA-256", current:track.source_sha256, alternative:alternativeTrack.source_sha256,
+    });
+    expect(rows("Transcript segment "+segment.id)).toContainEqual({
+      label:"Source start", current:"1/8 s", alternative:"2/9 s",
+    });
+    expect(rows("Delivery audio "+profile.id)).toContainEqual({
+      label:"Music source start", current:"0 samples", alternative:"48001 samples",
+    });
+    expect(JSON.stringify(report)).not.toContain("Private take label");
+    expect(JSON.stringify(report)).not.toMatch(/private transcription/i);
+    expect(project).toEqual(before);
+    stored.current_state.audio.voice_tracks.push(alternativeTrack);
+    expect(() => inspectCreativeAlternative(project, other.id)).toThrow(/Duplicate Voice take identity/);
   });
   it("shows named layout roles and visual versions from both saved branches",()=>{
     const {project,other,stored}=setup();

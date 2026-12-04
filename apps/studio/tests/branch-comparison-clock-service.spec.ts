@@ -6,6 +6,34 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN || process.env.MOTIONWRIGHT
   "Requires a source-built StudioService with the canonical branch combination route.");
 test.setTimeout(120_000);
 
+test("Review compares audio saved in two SQLite branches without writing a review", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({
+    databasePath: info.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
+  });
+  let expected: Project | undefined;
+  try {
+    const initial = (await service.fixtureBootstrap()).project;
+    const fork = await service.apply(initial, { type: "create_branch", name: "Alternate voice mix" });
+    const donor = fork.branches.find(branch => !initial.branches.some(prior => prior.id === branch.id))!;
+    const draft = await service.apply(fork, { type: "checkout_branch", branch_id: donor.id });
+    const edited = await service.apply(draft, { type: "set_mix_intent", mix: { ...draft.audio.mix, voice_gain_db: -9 } });
+    const source = await service.apply(edited, { type: "checkout_branch", branch_id: initial.active_branch });
+    expected = source;
+    await service.attachFixturePage(page, source.id);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+    const mix = page.getByRole("table", { name: "Project mix", exact: true });
+    const gain = mix.getByRole("row", { name: /Voice gain/ }).getByRole("cell");
+    await expect(gain.nth(0)).toHaveText(source.audio.mix.voice_gain_db + " dB");
+    await expect(gain.nth(1)).toHaveText("-9 dB");
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + source.revision);
+    expect(await service.project(source.id)).toEqual(source);
+    expect(await service.history(source.id, source.revision)).toEqual([]);
+  } finally {
+    await service.finalizeClosedStore(info.outputPath("closed-store"), expected, [], [() => page.close()]);
+  }
+});
+
 test("branch combination compares base, donor and candidate at the exact held boundary", async ({ page }, info) => {
   const service = await ScopedChangeService.create({
     databasePath: info.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,

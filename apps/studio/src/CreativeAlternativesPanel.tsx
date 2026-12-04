@@ -89,7 +89,7 @@ export default function CreativeAlternativesPanel({
     </header>
     <p className="creative-alternatives-intro">
       Compare your current branch against an already saved alternative.
-      Text, source objects, camera, keyframes, scene timing and editorial plan are checked
+      Text, source objects, camera, keyframes, scene timing, audio and editorial plan are checked
       using stable identities. The review does not open a native renderer or determine
       which design is more effective.
     </p>
@@ -123,11 +123,22 @@ export default function CreativeAlternativesPanel({
             {report.differences.slice(pageStart,pageStart+DIFFERENCES_PER_PAGE).map((change,i)=><article key={change.kind+change.scene_id+change.node_id+(pageStart+i)}>
               <strong>{change.kind.replaceAll("_"," ")}</strong>
               <p>{change.summary}</p>
-              <span className="mono">{change.claim_id?"claim:"+change.claim_id:change.marker_id?
+              {!change.audio_comparison && <span className="mono">{change.claim_id?"claim:"+change.claim_id:change.marker_id?
                 "marker:"+change.marker_id:change.lock_id?"lock:"+change.lock_id:
                 change.scene_id?"scene:"+change.scene_id.slice(0,8):"project"}
                 {change.lock_id&&change.scene_id?" · scene:"+change.scene_id.slice(0,8):""}
-                {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>
+                {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>}
+              {change.audio_comparison && (change.audio_comparison.fields.length
+                ? <table className="creative-alternatives-audio-diff">
+                    <caption>{change.audio_comparison.subject}</caption>
+                    <thead><tr><th scope="col">Value</th><th scope="col">Current branch</th><th scope="col">Saved alternative</th></tr></thead>
+                    <tbody>{change.audio_comparison.fields.map(field=><tr key={field.label}>
+                      <th scope="row">{field.label}</th>
+                      <td>{field.current ?? "Unset"}</td>
+                      <td>{field.alternative ?? "Unset"}</td>
+                    </tr>)}</tbody>
+                  </table>
+                : <span className="mono">{change.audio_comparison.subject}</span>)}
               {change.changed_fields&&<p>Changed fields: {change.changed_fields.map(field=>field.replaceAll("_"," ")).join(", ")}.</p>}
               {change.style_comparison && <dl aria-label="Visual language comparison">
                 <dt>Current style</dt><dd>v{change.style_comparison.active_version}</dd>

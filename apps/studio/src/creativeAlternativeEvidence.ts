@@ -4,7 +4,10 @@
  * authenticity, rights, distillation or branch-merge safety. Manual
  * positive/negative judgements remain ordinary revision-anchored reviews.
  */
-import type { BranchState, CanvasNode, Claim, ClaimEditableFields, Project, RationalTime, Scene } from "./types";
+import type { AudioCue, BranchState, CanvasNode, Claim, ClaimEditableFields, DeliverableProfile, MixIntent,
+  Project, RationalTime, Scene, TranscriptSegment, VoiceTrack } from "./types";
+import type { SemanticSfxCue } from "./semanticSfx";
+import { recipeVoiceCutBinding, type DeliveryRecipe } from "./deliveryRecipe";
 import { validateVisualLayoutTokens } from "./visualLayout";
 
 interface StyleVersions {
@@ -26,6 +29,7 @@ export interface CreativeDifference {
   node_id: string | null;
   summary: string;
   claim_id?: string;
+  audio_comparison?: AudioComparison;
   marker_id?: string;
   lock_id?: string;
   changed_fields?: Array<keyof ClaimEditableFields>;
@@ -80,7 +84,7 @@ function same(left: unknown,right: unknown):boolean {
 function nodeCounts(scenes:Scene[]):number {
   return scenes.reduce((total,scene)=>total+scene.nodes.length,0);
 }
-function savedRecordsById<T extends {id:string}>(records: T[], kind:"marker"|"lock"): Map<string,T> {
+function savedRecordsById<T extends {id:string}>(records: T[], kind:string): Map<string,T> {
   const byId=new Map<string,T>();
   for(const record of records) {
     if(byId.has(record.id))throw new Error("Duplicate "+kind+" identity in saved branch state.");
@@ -91,6 +95,139 @@ function savedRecordsById<T extends {id:string}>(records: T[], kind:"marker"|"lo
 function markerTime(time: RationalTime): string {
   return time.num+"/"+time.den+" s";
 }
+type AudioFields = Readonly<Record<string, string | null>>;
+type AudioComparison = {
+  subject: string;
+  fields: Array<{ label: string; current: string | null; alternative: string | null }>;
+};
+type AddAudioComparison = (summary: string, comparison: AudioComparison, sceneId?: string | null) => void;
+
+const unit = (value: number | null | undefined, suffix: string) =>
+  value == null ? null : `${value} ${suffix}`;
+const mixFields = (mix: MixIntent): AudioFields => ({
+  "Voice gain": unit(mix.voice_gain_db, "dB"),
+  "Music gain": unit(mix.music_gain_db, "dB"),
+  "Loudness target": unit(mix.target_lufs, "LUFS"),
+  "True peak target": unit(mix.target_true_peak_dbfs, "dBTP"),
+});
+const trackFields = (track: VoiceTrack): AudioFields => ({
+  "Source asset": track.asset_id,
+  "Source SHA-256": track.source_sha256,
+  "Measured duration": markerTime(track.measured_duration),
+  "Sample rate": unit(track.sample_rate_hz, "Hz"),
+  "Channels": String(track.channels),
+  "Recorded loudness": unit(track.loudness_lufs, "LUFS"),
+  "Recorded true peak": unit(track.true_peak_dbfs, "dBTP"),
+});
+const transcriptFields = (segment: TranscriptSegment): AudioFields => ({
+  "Voice take": segment.voice_track_id,
+  "Source start": markerTime(segment.start),
+  "Source end": markerTime(segment.end),
+  "Timing evidence": segment.alignment.kind,
+  "Measured source SHA-256": segment.alignment.kind === "measured" ? segment.alignment.source_sha256 : null,
+  "Measured method": segment.alignment.kind === "measured" ? segment.alignment.engine : null,
+  "Confidence out of 1,000": segment.alignment.kind === "measured" && segment.alignment.confidence_millis !== null
+    ? String(segment.alignment.confidence_millis) : null,
+});
+const cueFields = (cue: AudioCue): AudioFields => ({
+  "Cue time": markerTime(cue.at),
+  "Transcript segment": cue.source_segment_id,
+  "Timing evidence": cue.evidence,
+});
+const sfxFields = (cue: SemanticSfxCue): AudioFields => ({
+  "Scene": cue.scene_id,
+  "Event": cue.event.replaceAll("_", " "),
+  "Anchor": cue.anchor.kind === "scene_start" ? "Scene start" : "Beat start · " + cue.anchor.beat_id,
+  "Offset": unit(cue.offset_frames, "frames"),
+  "Source asset": cue.source_asset_id,
+  "Source SHA-256": cue.source_sha256,
+  "Source length": unit(cue.source_frames, "frames"),
+  "Gain": unit(cue.gain_milli_db / 1000, "dB"),
+  "Attack": unit(cue.attack_frames, "frames"),
+  "Release": unit(cue.release_frames, "frames"),
+  "Tail": (cue.tail_policy ?? "within_scene").replaceAll("_", " "),
+});
+
+function deliveryAudioFields(profile: DeliverableProfile, recipe: DeliveryRecipe | null): AudioFields {
+  const fields: Record<string, string | null> = {
+    "Language": profile.language,
+    "Voice take": profile.voice_track_id,
+    "Sample rate": unit(profile.audio_sample_rate_hz, "Hz"),
+    "Audio codec": profile.audio_codec,
+    "Mix route": recipe?.original_mix ? "Original source mix" : recipe?.voice_only_cut_sha256 ? "Voice-only cut" : null,
+    "Voice cut SHA-256": recipeVoiceCutBinding(recipe) ?? null,
+    "Loudness target": unit(recipe?.audio_targets?.target_lufs, "LUFS"),
+    "True peak target": unit(recipe?.audio_targets?.target_true_peak_dbtp, "dBTP"),
+  };
+  const mix = recipe?.original_mix;
+  if (mix) {
+    fields["Music asset"] = mix.music_asset_id;
+    fields["Music source start"] = mix.music_asset_id
+      ? unit(mix.music_source_start_sample, "samples") ?? "Whole original"
+      : null;
+    fields["SFX asset"] = mix.sfx_asset_id;
+    fields["SFX gain"] = unit(mix.sfx_gain_db, "dB");
+    fields["Duck attenuation"] = unit(mix.duck_attenuation_db, "dB");
+    fields["Duck attack"] = unit(mix.duck_attack_samples, "samples");
+    fields["Duck release"] = unit(mix.duck_release_samples, "samples");
+    for (const [label, key] of [["Voice", "voice_envelope"], ["Music", "music_envelope"], ["SFX", "sfx_envelope"]] as const) {
+      const envelope = mix[key];
+      fields[label + " mute"] = envelope?.muted ? "Muted" : "Unmuted";
+      fields[label + " fade in"] = unit(envelope?.fade_in_samples ?? 0, "samples");
+      fields[label + " fade out"] = unit(envelope?.fade_out_samples ?? 0, "samples");
+    }
+    fields["Terminal fade"] = unit(mix.silence_release?.fade_samples, "samples");
+    fields["Terminal silence"] = unit(mix.silence_release?.silence_samples, "samples");
+  }
+  return fields;
+}
+
+function inspectAudioDifferences(current: BranchState, candidate: BranchState, add: AddAudioComparison) {
+  const left = current.audio, right = candidate.audio;
+  const compare = (subject: string, before: AudioFields = {}, after: AudioFields = {},
+    metadataChanged = false, sceneId: string | null = null) => {
+    const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(label => {
+      const current = before[label] ?? null, alternative = after[label] ?? null;
+      return current === alternative ? [] : [{ label, current, alternative }];
+    });
+    if (fields.length || metadataChanged)
+      add(fields.length ? "Saved audio values differ" : "Other authored details differ",
+        { subject, fields }, sceneId);
+  };
+  const compareRecords = <T extends {id:string}>(name: string, before: T[], after: T[],
+    describe: (item: T) => AudioFields, scene?: (item: T) => string) => {
+    const original = savedRecordsById(before, name), alternative = savedRecordsById(after, name);
+    for (const id of new Set([...original.keys(), ...alternative.keys()])) {
+      const a = original.get(id), b = alternative.get(id);
+      if (same(a, b)) continue;
+      const aScene = a && scene?.(a), bScene = b && scene?.(b);
+      compare(name + " " + id, a && describe(a), b && describe(b), true,
+        aScene && bScene && aScene !== bScene ? null : aScene || bScene || null);
+    }
+  };
+  compare("Project mix", mixFields(left.mix), mixFields(right.mix));
+  if (left.active_voice_track_id !== right.active_voice_track_id) {
+    const activeTake = (audio: BranchState["audio"]) => {
+      const track = audio.voice_tracks.find(item => item.id === audio.active_voice_track_id);
+      return { "Voice take": audio.active_voice_track_id, ...(track ? trackFields(track) : {}) };
+    };
+    compare("Active narration take", activeTake(left), activeTake(right));
+  }
+  compareRecords("Voice take", left.voice_tracks, right.voice_tracks, trackFields);
+  compareRecords("Transcript segment", left.transcript, right.transcript, transcriptFields);
+  compareRecords("Narration cue", left.cues, right.cues, cueFields);
+  compareRecords("Semantic SFX", left.sfx_cues ?? [], right.sfx_cues ?? [], sfxFields, cue => cue.scene_id);
+
+  const profiles = (state: BranchState) => savedRecordsById(state.deliverables, "delivery profile");
+  const before = profiles(current), after = profiles(candidate);
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(id), b = after.get(id);
+    compare("Delivery audio " + id,
+      a && deliveryAudioFields(a, current.production_design?.delivery_recipes?.[id] ?? null),
+      b && deliveryAudioFields(b, candidate.production_design?.delivery_recipes?.[id] ?? null));
+  }
+}
+
 function sourceState(project:Project):BranchState {
   return {
     scenes:project.scenes,markers:project.markers,locks:project.locks,
@@ -147,7 +284,7 @@ export function inspectCreativeAlternative(
   const differences:CreativeDifference[]=[];
   const counts:Partial<Record<CreativeDifferenceKind,number>>={};
   const add=(kind:CreativeDifferenceKind,summary:string,scene_id:string|null=null,node_id:string|null=null,
-    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison"|"style_comparison"|"layout_role">={})=>{
+    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison"|"style_comparison"|"layout_role"|"audio_comparison">={})=>{
     if(differences.length>=MAX_DIFFS)throw new Error("The branch edit delta exceeds the bounded review budget.");
     differences.push({kind,summary,scene_id,node_id,...detail});
     counts[kind]=(counts[kind]??0)+1;
@@ -254,7 +391,12 @@ export function inspectCreativeAlternative(
   const briefFields=["objective","audience","constraints","exclusions"] as const;
   if(briefFields.some(field=>!same(current.brief[field],other.brief[field])))
     add("brief","The editable brief state outside individual claims differs between branches");
-  for(const field of ["narrative","audio","deliverables","production_design"] as const)
+  inspectAudioDifferences(current, other, (summary, audio_comparison, sceneId) => {
+    add("audio", summary, sceneId ?? null, null, {audio_comparison});
+  });
+  if (!counts.audio && !same(current.audio, other.audio))
+    add("audio", "Saved audio record order or metadata differs between branches");
+  for(const field of ["narrative","deliverables","production_design"] as const)
     if(!same(current[field],other[field]))
       add(field, "The editable "+field.replaceAll("_"," ")+" state differs between branches");
 
