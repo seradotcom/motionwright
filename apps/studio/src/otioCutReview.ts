@@ -1,5 +1,6 @@
 import { reviewOfArchivedUnreferencedClaim } from "./claimRetirement";
 import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
+import { compareTimelineTime } from "./sceneBeatTiming";
 /** Source-bound, non-executable OTIO review contract. The Python bridge
  * verifies external media separately; JSON in Studio is only a proposal. */
 import type { OtioOriginalMediaExportBinding } from "./api";
@@ -240,13 +241,33 @@ export function inspectOtioCutPreview(project:Project, text:string):OtioEditPrev
   if(project.locks?.some(lock=>lock.resource===("project:"+project.id) &&
       ["content","timing"].includes(lock.kind)))
     return invalid("The project is content/timing locked.");
-  // The Timeline helper replaces the scene roster on this private projection.
-  // Apply the sequence in order because a move or trim can retime other scenes.
-  const projected = { ...project };
-  for (const operation of canonical) {
-    applyGeneralSceneTiming(projected, operation);
-  }
+  projectOtioCutScenes(project, canonical);
   return row as unknown as OtioEditPreview;
+}
+
+function projectOtioCutScenes(project: Project, operations: readonly OtioNativeCut[]): Scene[] {
+  // A move or trim can retime scenes that were not edited directly.
+  const projected = { ...project };
+  for (const operation of operations) applyGeneralSceneTiming(projected, operation);
+  return projected.scenes;
+}
+
+export function verifyOtioCutAcknowledgement(
+  source: Project, preview: OtioEditPreview, saved: Project,
+): void {
+  if (saved.id !== source.id || saved.generation !== source.generation ||
+      saved.active_branch !== source.active_branch || saved.revision !== source.revision + 1) {
+    throw new Error("The saved project did not confirm this OTIO cut at the expected revision.");
+  }
+  const expected = projectOtioCutScenes(source, preview.native_change_proposals);
+  if (saved.scenes.length !== expected.length || !expected.every((scene, index) => {
+    const actual = saved.scenes[index];
+    return actual.id === scene.id &&
+      compareTimelineTime(actual.start, scene.start) === 0 &&
+      compareTimelineTime(actual.duration, scene.duration) === 0;
+  })) {
+    throw new Error("The saved project did not confirm the reviewed OTIO scene order and timing.");
+  }
 }
 export function otioHasAbsoluteAnchors(project:Project):boolean{
   return !!(project.markers.length || project.audio.voice_tracks.length ||

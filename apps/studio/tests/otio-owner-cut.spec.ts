@@ -72,14 +72,23 @@ test("owner reviews explicit native changes and accepts one project transaction"
         if(request.change.type!=="apply_otio_owner_cut_review")
           throw new Error("Unadmitted change type");
         const p=request.change.review.preview;
-        snapshot.scenes=p.proposed_scene_order.map(id=>snapshot.scenes.find(scene=>scene.id===id)!);
+        const saved=structuredClone(snapshot);
+        saved.scenes=p.proposed_scene_order.map(id=>saved.scenes.find(scene=>scene.id===id)!);
+        saved.scenes.forEach((scene,index)=>{
+          scene.start={num:String([0,9,16,24][index]),den:"1"};
+        });
         for(const edit of p.native_change_proposals){
           if(edit.type==="set_scene_duration"){
-            const scene=snapshot.scenes.find(scene=>scene.id===edit.scene_id)!;
+            const scene=saved.scenes.find(scene=>scene.id===edit.scene_id)!;
             scene.duration=edit.duration!;
           }
         }
-        snapshot.revision++;
+        saved.revision++;
+        if(calls.filter(call=>call.name==="apply_change").length===1){
+          saved.scenes[3].start={num:"25",den:"1"};
+          return saved;
+        }
+        snapshot=saved;
         return structuredClone(snapshot);
       }
       throw new Error("Synthetic desktop did not implement "+name);
@@ -136,14 +145,21 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await expect(page.locator(".revision-chip")).toHaveText(rev);
 
   await change.click();
+  await expect(page.getByRole("region",{name:"OTIO owner cut review"}).getByRole("alert")
+    .filter({hasText:/did not confirm the reviewed OTIO scene order and timing/})).toBeVisible();
+  await expect(confirmation).toHaveCount(0);
+  await expect(original).toHaveValue(JSON.stringify(proposal));
+  await expect(page.locator(".revision-chip")).toHaveText(rev);
+
+  await change.click();
   await expect(page.locator(".revision-chip")).not.toHaveText(rev);
   await expect(confirmation).toHaveText("Reviewed cut committed in saved revision r"+(project.revision+1)+".");
   await expect(original).toHaveValue("");
   const calls=await page.evaluate(()=>(window as unknown as {
     __OTIO_ACCEPTANCE_CALLS__:Array<{name:string;args?:Record<string,unknown>}>
   }).__OTIO_ACCEPTANCE_CALLS__);
-  expect(calls.filter(call=>call.name==="apply_change")).toHaveLength(1);
-  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(3);
+  expect(calls.filter(call=>call.name==="apply_change")).toHaveLength(2);
+  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(4);
   expect(calls.some(call=>/render|provider|payment|relink|publish/.test(call.name))).toBe(false);
 });
 
