@@ -1153,6 +1153,12 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 .assistant-exchange-step :is(select, textarea) { border-color: var(--field-border-state, var(--field-border)); }
 .assistant-exchange-step textarea[aria-invalid="true"] { border-color: var(--danger); }
 
+.assistant-planning-review { gap: 14px; padding-block-start: 4px; }
+.assistant-planning-review h3 { justify-self: start; margin: 0; font-size: 17px; border-radius: 2px; }
+.assistant-planning-review h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.assistant-planning-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-proposal[hidden] { display: none; }
+
 .assistant-proposal { padding-top: 12px; border-top: 1px solid var(--border-soft); }
 .assistant-file-exchange, .assistant-paste-fields { display: grid; justify-items: start; gap: 8px; min-inline-size: 0; }
 .assistant-file-exchange > p { max-inline-size: 100%; overflow-wrap: anywhere; }

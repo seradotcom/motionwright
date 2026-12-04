@@ -167,6 +167,7 @@ import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvi
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
 import { stageAssistantObjective } from "./NarrativeWorkspace";
+import { assistantSceneMatches, type AssistantSceneProposal } from "./assistantExchange";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
 import type { ReviewAnchorScope } from "./ReviewWorkspace";
 import type {
@@ -2261,6 +2262,7 @@ function ProjectRail({
   setCollapsed,
   addingScene,
   contextualSceneForm,
+  proposedSceneName,
   onSceneFormChange,
   onSceneCreated,
 }: {
@@ -2282,14 +2284,23 @@ function ProjectRail({
   setCollapsed: (value: boolean) => void;
   addingScene: boolean;
   contextualSceneForm: boolean;
+  proposedSceneName?: string;
   onSceneFormChange: (open: boolean) => void;
   onSceneCreated: (sceneId: string | null) => void;
 }) {
   const sceneName = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    if (addingScene && !collapsed) sceneName.current?.focus();
-  }, [addingScene, collapsed]);
   const [newName, setNewName] = useState("New scene");
+  useLayoutEffect(() => {
+    if (addingScene && proposedSceneName) setNewName(proposedSceneName);
+  }, [addingScene, proposedSceneName]);
+  useLayoutEffect(() => {
+    if (!addingScene || collapsed) return;
+    if (proposedSceneName) {
+      const focus = requestAnimationFrame(() => sceneName.current?.focus());
+      return () => cancelAnimationFrame(focus);
+    }
+    sceneName.current?.focus();
+  }, [addingScene, collapsed, proposedSceneName]);
   const [sceneBusy, setSceneBusy] = useState(false);
   const sceneSubmitting = useRef(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
@@ -2741,7 +2752,7 @@ export default function App() {
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
-  const [sceneForm, setSceneForm] = useState<{ scope: string; origin?: SceneFormOrigin } | null>(null);
+  const [sceneForm, setSceneForm] = useState<{ scope: string; origin?: SceneFormOrigin; proposal?: AssistantSceneProposal } | null>(null);
   const sceneFormReturn = useRef<{ scope: string; origin: SceneFormOrigin; created: boolean } | null>(null);
   const [wideRailCollapsed, setWideRailCollapsed] = useState(false);
   const [compactRailCollapsed, setCompactRailCollapsed] = useState(true);
@@ -2820,7 +2831,10 @@ export default function App() {
       assistantToggle.current?.focus({ preventScroll: true });
     }
     if (target === "narrative-objective" && workspace === "Narrative") {
-      editorShellRef.current?.querySelector<HTMLTextAreaElement>(".narrative-view textarea[data-scene-objective]")?.focus();
+      const focus = requestAnimationFrame(() => {
+        editorShellRef.current?.querySelector<HTMLTextAreaElement>("textarea[data-scene-objective]")?.focus();
+      });
+      return () => cancelAnimationFrame(focus);
     }
     if (target === "change-files-launcher") {
       const launcher = changeFilesLauncher.current;
@@ -3446,15 +3460,16 @@ export default function App() {
       ? { scope: activeSceneForm.scope, origin, created } : null;
     setSceneForm(current => current === activeSceneForm ? null : current);
   };
-  const openSceneForm = (origin: Workspace, paletteLauncher?: HTMLElement | null) => {
-    if (!deliveryScope || !project || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+  const openSceneForm = (origin: Workspace, paletteLauncher?: HTMLElement | null, proposal?: AssistantSceneProposal) => {
+    if (!deliveryScope || !project || !sameProjectRevision(bootRef.current?.project ?? null, project)) return false;
     setPlaying(false);
     if (activeSceneForm && !railCollapsed) {
       editorShellRef.current?.querySelector<HTMLInputElement>(".add-scene-form input")?.focus();
-      return;
+      return false;
     }
-    setSceneForm({ scope: deliveryScope, origin: { workspace: origin, railCollapsed, paletteLauncher } });
+    setSceneForm({ scope: deliveryScope, origin: { workspace: origin, railCollapsed, paletteLauncher }, proposal });
     setRailCollapsed(false);
+    return true;
   };
   const activeMediaDependency = mediaDependency && mediaDependency.scope === deliveryScope
     && (mediaDependency.returning ? workspace === "Media" : workspace === "Dependencies"
@@ -3801,7 +3816,8 @@ export default function App() {
     if (assistantComposerScope) assistantComposers.current.set(assistantComposerScope, next);
   };
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
-  const changeFilesAvailable = Boolean(selectedScene && (workspace === "Narrative" || selectedScene.nodes.length));
+  const planningExchangeAvailable = workspace === "Narrative" || workspace === "Storyboard";
+  const changeFilesAvailable = planningExchangeAvailable || Boolean(selectedScene?.nodes.length);
   const changeFilesOpen = changeFilesRequest?.scope === proposalScope && changeFilesRequest.workspace === workspace;
   useEffect(() => {
     if (changeFilesRequest && !changeFilesOpen) setChangeFilesRequest(null);
@@ -5486,8 +5502,7 @@ export default function App() {
     },
     {
       id: "change-files", group: "Navigate", label: "Change files",
-      description: changeFilesAvailable ? "Open the change file dialog for the selection"
-        : workspace === "Narrative" ? "Select a scene to open objective changes" : "Select a scene with objects to open change files",
+      description: changeFilesAvailable ? "Open the change file dialog for the selection" : "Select a scene with objects to open change files",
       keywords: "proposal open paste import json",
       icon: FileDiff, movesFocus: true, disabled: !changeFilesAvailable,
       run: origin => openChangeFiles(origin ?? editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger") ?? null),
@@ -5759,7 +5774,12 @@ export default function App() {
           selectedSceneId={selectedSceneId}
           selectScene={selectScene}
           commit={commit}
-          mutateScene={commitCamera}
+          mutateScene={activeSceneForm?.proposal ? change => transactProject(source => {
+            if (!activeSceneForm.proposal || !assistantSceneMatches(source, activeSceneForm.proposal)) {
+              throw new Error("The project changed after you reviewed this proposal. Open Change files for a new request.");
+            }
+            return applyChange(source, change);
+          }) : commitCamera}
           commitOrder={async (original, change, requestId) => {
             const next = await commitSceneTiming(original, change, requestId);
             keepSceneOrderPosition(original, next);
@@ -5792,6 +5812,7 @@ export default function App() {
           setCollapsed={setRailCollapsed}
           addingScene={activeSceneForm !== null}
           contextualSceneForm={Boolean(activeSceneForm?.origin && activeSceneForm.origin.paletteLauncher === undefined)}
+          proposedSceneName={activeSceneForm?.proposal?.name}
           onSceneFormChange={open => {
             if (open && deliveryScope) setSceneForm({ scope: deliveryScope });
             else closeSceneForm(false);
@@ -5912,12 +5933,22 @@ export default function App() {
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
-              onUseObjective={workspace === "Narrative" ? proposal => {
+              onUseObjective={planningExchangeAvailable ? proposal => {
                 const current = bootRef.current?.project;
                 if (!current || !selectedScene || selectedScene.id !== proposal.source.scene_id)
                   throw new Error("Select the scene from the proposal before using it.");
                 stageAssistantObjective(current, proposal);
                 requestedPanelFocus.current = "narrative-objective";
+                setChangeFilesRequest(null);
+                setAssistantOpen(false);
+                setWorkspace("Narrative");
+              } : undefined}
+              onUseScene={planningExchangeAvailable ? proposal => {
+                const current = bootRef.current?.project;
+                if (!current || !assistantSceneMatches(current, proposal))
+                  throw new Error("The project changed. Prepare a request for its current revision.");
+                if (activeSceneForm) throw new Error("Finish or cancel the open scene form before using this proposal.");
+                if (!openSceneForm(workspace, undefined, proposal)) throw new Error("Review the current project before adding a scene.");
                 setChangeFilesRequest(null);
                 setAssistantOpen(false);
               } : undefined}

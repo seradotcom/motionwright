@@ -45,11 +45,14 @@ export function resolveAssistantReference(project: Project, reference: Assistant
 }
 const transformFields = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
 
-function sourceFor(project: Project, scene: Scene) {
+function projectSourceFor(project: Project) {
   return {
-    project_id: project.id, generation: project.generation, branch_id: project.active_branch,
-    revision: project.revision, scene_id: scene.id,
+    project_id: project.id, generation: project.generation, branch_id: project.active_branch, revision: project.revision,
   };
+}
+
+function sourceFor(project: Project, scene: Scene) {
+  return { ...projectSourceFor(project), scene_id: scene.id };
 }
 
 function record(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
@@ -63,11 +66,7 @@ function byteLength(value: string) {
   return new TextEncoder().encode(value).byteLength;
 }
 
-export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string,
-  references: readonly AssistantReference[] = [], target: "objects" | "objective" = "objects") {
-  const objective = target === "objective";
-  const scope = objective ? [] : scene.nodes.filter(node => nodeId === null || node.id === nodeId);
-  if (!objective && !scope.length) throw new Error("Choose a scope with at least one scene object.");
+function exchangeReferences(project: Project, references: readonly AssistantReference[]) {
   if (references.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
   const frameAnnotations: FrameAnnotation[] = [];
   const resolved = references.flatMap(reference => {
@@ -77,6 +76,15 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     frameAnnotations.push(reference.frameAnnotation);
     return [];
   });
+  return { resolved, frameAnnotations };
+}
+
+export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string,
+  references: readonly AssistantReference[] = [], target: "objects" | "objective" = "objects") {
+  const objective = target === "objective";
+  const scope = objective ? [] : scene.nodes.filter(node => nodeId === null || node.id === nodeId);
+  if (!objective && !scope.length) throw new Error("Choose a scope with at least one scene object.");
+  const { resolved, frameAnnotations } = exchangeReferences(project, references);
   const context = {
     schema: objective ? "motionwright.assistant-objective-request/1" : "motionwright.assistant-request/1",
     source: sourceFor(project, scene),
@@ -106,6 +114,55 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
   return JSON.stringify(context, null, 2);
 }
 
+export function createAssistantSceneRequest(project: Project, playhead: number, intention: string, references: readonly AssistantReference[]) {
+  const { resolved, frameAnnotations } = exchangeReferences(project, references);
+  return JSON.stringify({
+    schema: "motionwright.assistant-new-scene-request/1",
+    source: projectSourceFor(project),
+    intention,
+    playhead_seconds: playhead,
+    scenes: project.scenes.map(scene => ({ name: scene.name, objective: scene.objective })),
+    ...(resolved.length ? { references: resolved } : {}),
+    ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
+    response_contract: {
+      schema: "motionwright.assistant-new-scene-proposal/1",
+      source: "Copy the source object exactly.",
+      rationale: "Describe why a blank scene belongs at the end of the project.",
+      name: "Provide a scene name in 1–160 UTF-8 bytes.",
+    },
+  }, null, 2);
+}
+
+export type AssistantSceneProposal = { source: ReturnType<typeof projectSourceFor>; rationale: string; name: string };
+
+export function assistantSceneMatches(project: Project, proposal: AssistantSceneProposal) {
+  const expected = projectSourceFor(project);
+  return Object.entries(expected).every(([key, value]) => proposal.source[key as keyof typeof expected] === value);
+}
+
+export function readAssistantSceneProposal(raw: string, project: Project): AssistantSceneProposal {
+  const proposal = readProposalRecord(raw, ["schema", "source", "rationale", "name"]);
+  if (proposal.schema !== "motionwright.assistant-new-scene-proposal/1") throw new Error("Use a blank scene proposal.");
+  const expected = projectSourceFor(project);
+  const source = record(proposal.source, Object.keys(expected), "Source");
+  if (Object.entries(expected).some(([key, value]) => source[key] !== value))
+    throw new Error("This proposal belongs to a different project, branch or revision. Prepare a new request.");
+  const { name, rationale } = proposal;
+  if (typeof rationale !== "string" || !rationale.trim() || byteLength(rationale) > 4000)
+    throw new Error("Enter a proposal reason of 1–4000 UTF-8 bytes.");
+  if (typeof name !== "string" || !name.trim() || byteLength(name.trim()) > 160 || /[\r\n]/.test(name))
+    throw new Error("Enter a scene name of 1–160 UTF-8 bytes on one line.");
+  return { source: expected, rationale: rationale.trim(), name: name.trim() };
+}
+
+function readProposalRecord(raw: string, keys: readonly string[]) {
+  if (byteLength(raw) > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+  let decoded: unknown;
+  try { decoded = JSON.parse(raw); }
+  catch { throw new Error("Use a complete proposal in valid JSON."); }
+  return record(decoded, keys, "Proposal");
+}
+
 export type AssistantObjectiveProposal = {
   source: ReturnType<typeof sourceFor>;
   rationale: string;
@@ -117,12 +174,19 @@ export function assistantObjectiveMatches(project: Project, scene: Scene, propos
   return Object.entries(expected).every(([key, value]) => proposal.source[key as keyof typeof expected] === value);
 }
 
+export function reviewAssistantObjectiveAgain(project: Project, scene: Scene, proposal: AssistantObjectiveProposal): AssistantObjectiveProposal {
+  const source = sourceFor(project, scene);
+  const { revision, ...scope } = source;
+  if (proposal.source.revision > revision ||
+      Object.entries(scope).some(([key, value]) => proposal.source[key as keyof typeof scope] !== value)) {
+    throw new Error("Select the project, branch and scene from the original proposal.");
+  }
+  if (proposal.objective.trim() === scene.objective) throw new Error("The objective already matches the saved scene.");
+  return { ...proposal, source };
+}
+
 export function readAssistantObjectiveProposal(raw: string, project: Project, scene: Scene): AssistantObjectiveProposal {
-  if (byteLength(raw) > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
-  let decoded: unknown;
-  try { decoded = JSON.parse(raw); }
-  catch { throw new Error("Use a complete proposal in valid JSON."); }
-  const proposal = record(decoded, ["schema", "source", "rationale", "objective"], "Proposal");
+  const proposal = readProposalRecord(raw, ["schema", "source", "rationale", "objective"]);
   if (proposal.schema !== "motionwright.assistant-objective-proposal/1") throw new Error("Use a scene objective proposal.");
   const expected = sourceFor(project, scene);
   const source = record(proposal.source, Object.keys(expected), "Source");
