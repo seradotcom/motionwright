@@ -18,7 +18,7 @@ const settingsSections = [
 type SettingsSection = (typeof settingsSections)[number]["id"];
 export type SettingsDestination = "Library" | "Portable project" | "Integrations";
 
-const assistantPositions = [["left", "Left"], ["right", "Right"]] as const;
+const assistantPositions = [["left", "Left"], ["right", "Right"], ["floating", "Floating"]] as const;
 
 const runtimeStatusMessages: Record<ProductionRuntimeStatus, string> = {
   ready: "The Semwright CLI is compatible.",

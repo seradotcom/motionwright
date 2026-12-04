@@ -1377,9 +1377,11 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 
 @media (min-width: 1290px) {
   @container (min-width: 410px) {
-    .assistant-conversation-layout[data-history-open] { grid-template-columns: minmax(142px, 36%) minmax(0, 1fr); }
-    .assistant-conversation-layout[data-history-open] > .assistant-conversation-browser { border-inline-end: 1px solid var(--border-soft); }
-    .assistant-conversation-layout[data-history-open] > .assistant-fields { display: flex; }
+    :is([data-assistant-placement="left"], [data-assistant-placement="right"]) .assistant-conversation-layout[data-history-open] {
+      grid-template-columns: minmax(142px, 36%) minmax(0, 1fr);
+      > .assistant-conversation-browser { border-inline-end: 1px solid var(--border-soft); }
+      > .assistant-fields { display: flex; }
+    }
   }
 }
 
@@ -10073,6 +10075,22 @@ select:focus {
 
 .app-shell[data-assistant-placement="left"] .workspace-inspector:not([hidden]) { border-inline-end: 1px solid var(--border-soft); }
 .app-shell[data-assistant-placement="right"] .workspace-inspector:not([hidden]) { border-inline-start: 1px solid var(--border-soft); }
+
+.app-shell[data-assistant-placement="floating"] {
+  --assistant-float-height: min(520px, max(128px, calc(var(--assistant-room) - 24px)));
+}
+.app-shell[data-assistant-placement="floating"] .editor-grid > .workspace-inspector:not([hidden]),
+.assistant-placement-preview[data-preview-placement="floating"] {
+  inset-inline-start: calc(12px + var(--assistant-float-x) * max(0px, 100% - var(--assistant-width) - 24px));
+  inset-block-start: calc(var(--assistant-top) + 12px + var(--assistant-float-y) *
+    max(0px, var(--assistant-room) - var(--assistant-float-height) - 24px));
+  block-size: var(--assistant-float-height);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+}
+.app-shell[data-assistant-placement="floating"] .editor-grid > .workspace-inspector:not([hidden]) {
+  box-shadow: 0 14px 38px #0003;
+}
 
 .editor-grid[data-agent-workspace] .assistant-dock,
 .app-shell[data-assistant-placement] .assistant-dock,

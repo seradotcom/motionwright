@@ -598,6 +598,24 @@ try {
   await check(height).toHaveAttribute("aria-valuenow", String(initialHeight + 16));
   await junction.press("ArrowDown");
   await check(height).toHaveAttribute("aria-valuenow", String(initialHeight));
+
+  const placement = button(assistant, "Agent position");
+  const shell = page.locator(".app-shell");
+  await placement.press("Enter");
+  await button(assistant, "Float Agent").press("Enter");
+  await check(shell).toHaveAttribute("data-assistant-placement", "floating");
+  await check(placement).toBeFocused();
+  const floatedX = (await placement.boundingBox()).x;
+  await placement.press("ArrowLeft");
+  await check.poll(async () => (await placement.boundingBox()).x).toBeLessThan(floatedX - 8);
+  await conversationHistory.press("Enter");
+  await check(conversationBrowser).toBeVisible();
+  await check(instruction).toBeHidden();
+  await conversationHistory.press("Enter");
+  await placement.press("Enter");
+  await button(assistant, "Dock left").press("Enter");
+  await check(shell).toHaveAttribute("data-assistant-placement", "left");
+  await check(placement).toBeFocused();
   await viewport(390, 844);
   const initialDraft = "Keep the existing conversation draft.";
   const separateDraft = "This belongs to a new conversation.";
