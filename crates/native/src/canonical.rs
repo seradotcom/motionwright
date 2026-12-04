@@ -14,6 +14,7 @@ const ROOT: &str = "motionwright-data";
 pub(crate) const PROVENANCE_COMMAND: &str = "project.asset.provenance";
 pub(crate) const OBSERVE_GRAPH_MOUNT: &str = "providers.mount.observe";
 pub(crate) const RECONCILE_PROJECT: &str = "project.asset.reconcile_native";
+pub(crate) const RECORD_MASTER: &str = "project.asset.record_native_master";
 
 fn graph_error(error: graph::GraphError) -> Error {
     Error::new(
@@ -224,6 +225,24 @@ pub async fn read_saved_master_provenance(
     project: &Project,
     target: SavedMasterGraphTarget,
 ) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    check_saved_master_scope(client, project, &target)?;
+    let (id, result) = query_native_provenance(client, project, target.receipt_id).await?;
+    if result.subject_revision.as_deref() != Some(target.source_revision.to_string().as_str())
+        || result.subject_sha256.as_ref() != Some(&target.sha256)
+        || result.view.producer.is_none()
+    {
+        return Err(graph_protocol(
+            "Graph evidence does not match the original master revision and digest",
+        ));
+    }
+    Ok((id, result))
+}
+
+fn check_saved_master_scope(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    target: &SavedMasterGraphTarget,
+) -> NativeResult<()> {
     if client.connection().resource != project.resource_key()
         || client.connection().identity()? != target.connection
         || project.id != target.project_id
@@ -235,16 +254,7 @@ pub async fn read_saved_master_provenance(
             "Saved master Graph scope changed",
         ));
     }
-    let (id, result) = query_native_provenance(client, project, target.receipt_id).await?;
-    if result.subject_revision.as_deref() != Some(target.source_revision.to_string().as_str())
-        || result.subject_sha256.as_ref() != Some(&target.sha256)
-        || result.view.producer.is_none()
-    {
-        return Err(graph_protocol(
-            "Graph evidence does not match the original master revision and digest",
-        ));
-    }
-    Ok((id, result))
+    Ok(())
 }
 
 async fn query_native_provenance(
@@ -338,6 +348,64 @@ struct GraphWriteResponse {
     result: graph::AssetView,
 }
 
+/// Record a retained master under the selected owner mount and verify its Graph readback.
+pub async fn record_saved_master_provenance(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    target: SavedMasterGraphTarget,
+    mount: NativeProjectGraphMount,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    check_saved_master_scope(client, project, &target)?;
+    if mount.connection != target.connection || project_version(project)? != mount.version {
+        return Err(Error::new(
+            ErrorCode::StaleReference,
+            "Saved master Graph mount changed",
+        ));
+    }
+    let response = client.execute(
+        RECORD_MASTER,
+        json!({
+            "root":ROOT, "binding_ref":mount.binding, "resource":project.resource_key(),
+            "generation":project.generation, "revision":project.revision, "receipt_id":target.receipt_id,
+        }),
+        true,
+    ).await?;
+    let original = checked_graph_write(response.value["data"].clone())?;
+    let (graph_project, provenance) = read_saved_master_provenance(client, project, target)
+        .await
+        .map_err(|error| error.uncertain())?;
+    check_written_revision(&original, &graph_project, &provenance)?;
+    Ok((graph_project, provenance))
+}
+
+fn checked_graph_write(data: Value) -> NativeResult<GraphWriteResponse> {
+    let original: GraphWriteResponse = serde_json::from_value(data)
+        .map_err(|_| graph_protocol("The Graph acknowledgement was malformed").uncertain())?;
+    if original.graph_schema != graph::SCHEMA_VERSION
+        || original.result.tombstoned
+        || original.result.latest_revision.is_none()
+    {
+        return Err(graph_protocol("The Graph acknowledgement was incomplete").uncertain());
+    }
+    Ok(original)
+}
+
+fn check_written_revision(
+    original: &GraphWriteResponse,
+    graph_project: &graph::ProjectId,
+    provenance: &CanonicalNativeProvenance,
+) -> NativeResult<()> {
+    if graph_project != &original.project
+        || provenance.view.asset.asset != original.result.asset
+        || provenance.view.asset.latest_revision != original.result.latest_revision
+    {
+        return Err(
+            graph_protocol("Graph readback differs from the recorded revision").uncertain(),
+        );
+    }
+    Ok(())
+}
+
 /// Record only the exact version for which the owner obtained the mount binding.
 /// Confirm the acknowledgement with a separate, strictly read-only Graph query.
 pub async fn reconcile_native_project(
@@ -365,22 +433,12 @@ pub async fn reconcile_native_project(
             true,
         )
         .await?;
-    let original: GraphWriteResponse = serde_json::from_value(response.value["data"].clone())
-        .map_err(|_| graph_protocol("The Graph acknowledgement was malformed").uncertain())?;
-    if original.graph_schema != graph::SCHEMA_VERSION
-        || original.result.tombstoned
-        || original.result.latest_revision.is_none()
-    {
-        return Err(graph_protocol("The Graph acknowledgement was incomplete").uncertain());
-    }
+    let original = checked_graph_write(response.value["data"].clone())?;
     let (graph_project, provenance) = read_native_provenance(client, project, project.id)
         .await
         .map_err(|error| error.uncertain())?;
-    if graph_project != original.project
-        || provenance.view.asset.asset != original.result.asset
-        || provenance.view.asset.latest_revision != original.result.latest_revision
-        || provenance.view.asset.knowledge.freshness != graph::Freshness::Current
-    {
+    check_written_revision(&original, &graph_project, &provenance)?;
+    if provenance.view.asset.knowledge.freshness != graph::Freshness::Current {
         return Err(
             graph_protocol("Graph readback differs from the recorded revision").uncertain(),
         );

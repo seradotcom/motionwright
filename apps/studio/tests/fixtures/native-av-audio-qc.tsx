@@ -83,7 +83,9 @@ if (new URLSearchParams(window.location.search).get("desktop") !== "0") {
       const isPrivateDelivery = privateDeliveryMode && [
         "prepare_private_delivery", "commit_private_delivery", "inspect_private_delivery", "issue_effect_grant",
       ].includes(command);
-      if (isPrivateDelivery || (new URLSearchParams(window.location.search).get("export") === "1"
+      const isGraphRecording = new URLSearchParams(window.location.search).get("graph-record") === "1"
+        && ["issue_effect_grant", "reconcile_native_project_graph"].includes(command);
+      if (isGraphRecording || isPrivateDelivery || (new URLSearchParams(window.location.search).get("export") === "1"
         && (command === "issue_effect_grant" || command === "export_saved_native_av_master"))
         || command === "read_native_av_audio_qc" || command === "native_av_audio_qc_receipt_inventory" || command === "native_av_saved_master_inventory" || command === "native_dependency_provenance"
         || command === "recover_native_av_audio_qc"

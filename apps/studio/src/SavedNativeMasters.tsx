@@ -74,7 +74,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
         <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
           onClick={()=>setSelected({key:readKey,receiptId:item.mux_receipt_id})}>Review saved original</button>
         <SavedMasterGraphReview key={JSON.stringify([readKey,item.mux_receipt_id,item.master_sha256])}
-          project={project} hint={item} sourceRevision={sourceRevision??project.revision}
+          project={project} hint={item} blocked={blocked} sourceRevision={sourceRevision??project.revision}
           deliverableId={"deliverable_id" in item ? item.deliverable_id : deliverableId}/>
       </li>)}</ul>
       {inventory.truncated&&<p role="status">{sourceRevision===undefined
