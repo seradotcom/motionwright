@@ -603,6 +603,13 @@ try {
   const separateDraft = "This belongs to a new conversation.";
   await instruction.fill(initialDraft);
   await check(assistant).toHaveAttribute("data-conversation-save", "saved");
+  await conversationHistory.press("Enter");
+  const pinnedTitle = "Keep the opening card legible.";
+  await button(assistant, "Pin " + pinnedTitle).press("Enter");
+  const pinnedConversation = button(assistant, "Unpin " + pinnedTitle);
+  await check(pinnedConversation).toHaveAttribute("aria-pressed", "true");
+  await check(pinnedConversation).toBeFocused();
+  await conversationHistory.press("Enter");
   await button(assistant, "New conversation").press("Enter");
   await check(instruction).toBeFocused();
   await check(instruction).toHaveValue("");
@@ -613,7 +620,9 @@ try {
   await assistantLauncher.press("Enter");
   await check(instruction).toHaveValue(separateDraft);
   await conversationHistory.press("Enter");
-  await button(assistant, "Keep the opening card legible.").press("Enter");
+  await check(pinnedConversation).toHaveAttribute("aria-pressed", "true");
+  const recentConversations = assistant.getByRole("list", { name: "Recent conversations", exact: true });
+  await button(recentConversations, "Resume recent conversation " + pinnedTitle).press("Enter");
   await check(instruction).toBeFocused();
   await check(instruction).toHaveValue(initialDraft);
   await check(prepared).toHaveCount(3);

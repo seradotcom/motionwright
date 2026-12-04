@@ -592,6 +592,12 @@ export const Pause = /* @__PURE__ */ icon("player-pause", [
   ["path",{"d":"M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12"}],
 ]);
 
+export const Pin = /* @__PURE__ */ icon("pin", [
+  ["path", { d: "M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" }],
+  ["path", { d: "M9 15l-4.5 4.5" }],
+  ["path", { d: "M14.5 4l5.5 5.5" }],
+]);
+
 export const Pencil = /* @__PURE__ */ icon("pencil", [
   ["path",{"d":"M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4"}],
   ["path",{"d":"M13.5 6.5l4 4"}],
