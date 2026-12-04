@@ -67,12 +67,24 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
 
   const sourceRights = project.visual_language.fonts;
   const declarations = project.production_design?.font_portable_copies ?? [];
-  const branchProhibitions = new Set((project.branch_workspaces ?? [])
+  const savedAlternatives = (project.branch_workspaces ?? [])
     .filter(workspace => workspace.branch_id !== project.active_branch)
-    .flatMap(workspace => workspace.current_state.production_design?.font_portable_copies ?? [])
+    .map(workspace => workspace.current_state);
+  const branchProhibitions = new Set(savedAlternatives
+    .flatMap(state => state.production_design?.font_portable_copies ?? [])
     .filter(copy => copy.permission === "prohibited")
     .map(copy => copy.content_sha256));
-  const fontDigests = new Set<string>();
+  const restrictedBranchFonts = new Map<string, string>();
+  for (const state of savedAlternatives) {
+    for (const font of state.visual_language.fonts) {
+      if (font.rights_status === "cleared" || !font.source.startsWith("asset:")) continue;
+      const digest = originalAssets.get(font.source.slice(6))?.content_sha256;
+      if (sha256(digest) && !restrictedBranchFonts.has(digest)) {
+        restrictedBranchFonts.set(digest, font.family);
+      }
+    }
+  }
+  const fontDigests = new Set(restrictedBranchFonts.keys());
 
   // Storage classifies fonts from *all* aliases, recorded permissions and
   // original byte signatures. The UI cannot inspect CAS magic bytes; this
@@ -141,10 +153,13 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
       attachedRights.some(right => right.source === "asset:" + copy.asset_id &&
         right.rights_status === "cleared"));
     const prohibitedInBranch = branchProhibitions.has(digest);
-    if (forbidden || prohibited || prohibitedInBranch || !permitted) {
+    const restrictedInBranch = restrictedBranchFonts.get(digest);
+    if (forbidden || prohibited || prohibitedInBranch || restrictedInBranch !== undefined || !permitted) {
       let reason = "A current font-copy declaration is missing or invalid. Every recorded declaration for an attached original must allow copying and match cleared use rights, origin and license.";
       if (prohibitedInBranch) {
         reason = "Copying these original bytes is explicitly prohibited in another saved branch. Review that branch's font-copy declaration before exporting.";
+      } else if (restrictedInBranch !== undefined) {
+        reason = "This original font has restricted or unknown use rights in another saved branch. Review that branch's font rights before exporting.";
       } else if (forbidden) {
         reason = "This original font has restricted or unknown use rights. A portable copy cannot be authorized by another alias.";
       } else if (prohibited) {
@@ -153,7 +168,7 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
       issues.push({
         id: digest,
         kind: "font_copy_permission",
-        label: forbidden?.family ?? attachedRights[0]?.family ??
+        label: restrictedInBranch ?? forbidden?.family ?? attachedRights[0]?.family ??
           aliases[0]?.name ?? "Original font",
         reason,
         blocks_export: true,

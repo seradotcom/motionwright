@@ -1245,16 +1245,15 @@ impl PreparedProjectBundleExport {
         // The bundle transfers these bytes alongside every saved branch.
         // Only the saved branch heads participate in the current copy decision.
         let project = &backup.project;
-        let prohibited_in_branch = project
-            .branch_workspaces
-            .iter()
-            .filter(|workspace| workspace.branch_id != project.active_branch)
-            .flat_map(|workspace| {
-                &workspace
-                    .current_state
-                    .production_design
-                    .font_portable_copies
-            })
+        let inactive_heads = || {
+            project
+                .branch_workspaces
+                .iter()
+                .filter(|workspace| workspace.branch_id != project.active_branch)
+                .map(|workspace| &workspace.current_state)
+        };
+        let prohibited_in_branch = inactive_heads()
+            .flat_map(|state| &state.production_design.font_portable_copies)
             .any(|declaration| {
                 declaration.permission
                     == motionwright_domain::FontPortableCopyPermission::Prohibited
@@ -1263,6 +1262,22 @@ impl PreparedProjectBundleExport {
         if prohibited_in_branch {
             return Err(StorageError::InvalidBackup(
                 "portable copy of original font bytes is recorded as prohibited in another saved branch".into(),
+            ));
+        }
+        let restricted_font_sources: BTreeSet<_> = inactive_heads()
+            .flat_map(|state| &state.visual_language.fonts)
+            .filter(|right| right.rights_status != motionwright_domain::RightsStatus::Cleared)
+            .map(|right| right.source.as_str())
+            .collect();
+        if !restricted_font_sources.is_empty()
+            && project.assets.iter().any(|asset| {
+                restricted_font_sources
+                    .contains(format!("asset:{}", asset.id.hyphenated()).as_str())
+            })
+        {
+            return Err(StorageError::InvalidBackup(
+                "a captured font alias has restricted or unknown use rights in another saved branch"
+                    .into(),
             ));
         }
         // Four bytes select the existing font inspector, without enlarging
@@ -3988,6 +4003,103 @@ mod font_portable_copy_export_tests {
             .unwrap();
         assert_eq!(admission.calls.get(), 1);
         assert_eq!(store.load_project(project.id).unwrap(), project);
+    }
+
+    #[test]
+    fn portable_font_export_respects_use_rights_in_every_saved_branch() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut store, mut project) = fixture(
+            root.path(),
+            Some(FontPortableCopyPermission::Allowed),
+            RightsStatus::Cleared,
+        );
+        let main = project.active_branch;
+        project = store
+            .apply(
+                project.id,
+                &project.stamp(),
+                "rights-create",
+                &Change::CreateBranch {
+                    name: "Alternate rights".into(),
+                },
+            )
+            .unwrap()
+            .project;
+        let alternate = project
+            .branches
+            .iter()
+            .find(|branch| branch.name == "Alternate rights")
+            .unwrap()
+            .id;
+        let font_source = project.visual_language.fonts[0].source.clone();
+
+        let admission = PermitTechnicalFixture::new();
+        let destination = root.path().join("portable");
+        for (name, status) in [
+            ("restricted", RightsStatus::Restricted),
+            ("unknown", RightsStatus::Unknown),
+            ("cleared", RightsStatus::Cleared),
+        ] {
+            let mut change = |project: Project, operation: &str, change: Change| {
+                store
+                    .apply(
+                        project.id,
+                        &project.stamp(),
+                        &format!("rights-{name}-{operation}"),
+                        &change,
+                    )
+                    .unwrap()
+                    .project
+            };
+            project = change(
+                project,
+                "enter",
+                Change::CheckoutBranch {
+                    branch_id: alternate,
+                },
+            );
+            let mut visual_language = project.visual_language.clone();
+            assert_eq!(visual_language.fonts[0].source, font_source);
+            visual_language.fonts[0].rights_status = status.clone();
+            project = change(
+                project,
+                "edit",
+                Change::SetVisualLanguage { visual_language },
+            );
+            project = change(project, "exit", Change::CheckoutBranch { branch_id: main });
+            assert_eq!(
+                project.visual_language.fonts[0].rights_status,
+                RightsStatus::Cleared
+            );
+
+            drop(store);
+            store = Store::open(root.path().join("original/state.sqlite3")).unwrap();
+            let result = store.export_project_bundle_at_with_admission(
+                project.id,
+                &project.stamp(),
+                &destination,
+                &admission,
+            );
+            if status == RightsStatus::Cleared {
+                let manifest = result.unwrap();
+                let blob = &manifest.blobs[0];
+                assert_eq!(manifest.blobs.len(), 1);
+                assert_eq!(
+                    fs::read(destination.join(&blob.relative_path)).unwrap(),
+                    STRUCTURAL_BYTES
+                );
+                assert_eq!(manifest.backup.project, project);
+                assert_eq!(admission.calls.get(), 1);
+            } else {
+                assert!(
+                    matches!(result, Err(StorageError::InvalidBackup(ref reason)) if reason.contains("use rights")),
+                    "expected saved branch use rights to prevent the {name} source from exporting",
+                );
+                assert_eq!(admission.calls.get(), 0);
+                no_publication(root.path(), &destination);
+            }
+            assert_eq!(store.load_project(project.id).unwrap(), project);
+        }
     }
 
     #[test]
