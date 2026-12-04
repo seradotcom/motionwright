@@ -41,7 +41,7 @@ import {
   CANVAS_DRAFT_PREFIX, CANVAS_FIELD_LABELS, CANVAS_TRANSFORM_FIELDS, canvasContextConflicts, canvasDraftConflicts, canvasDraftHasWork,
   canvasDraftScope, canvasFieldHasInput, canvasFieldIssue, canvasGroupIssue, canvasNumber,
   canvasSubmissionMatches, createCanvasDraft, decodeCanvasRecovery, discardCanvasRecovery, editCanvasField,
-  prepareCanvasSubmission, prepareCanvasRelationSubmission, prepareCanvasRemovalSubmission, canvasRelationIssue,
+  prepareCanvasSubmission, prepareCanvasRelationSubmission, prepareCanvasRemovalSubmission, canvasRelationIssue, canvasSceneTimingLocked,
   canvasRemovalObservation, canvasRecoveryKey, readCanvasRemovalRecoveries,
   readCanvasRecoveries, reconcileCanvasDraft, releaseCanvasSubmission, resolveCanvasField, reviewCanvasContext, writeCanvasRecovery,
   writeCanvasSessionPointer,
@@ -778,6 +778,8 @@ export default function CanvasWorkspace({
   const sceneContentLocked = project.locks.some(
     (lock) => lock.resource === "scene:" + scene.id && lock.kind === "content",
   );
+  const sceneTimingLocked = canvasSceneTimingLocked(project, scene.id);
+  const sceneMotionLocked = scenePositionLocked || sceneTimingLocked;
   const sceneDurationSeconds = seconds(scene.duration);
   const nativeFrameRate = profile
     ? Number(profile.frame_rate.num) / Number(profile.frame_rate.den) : Number.NaN;
@@ -799,7 +801,7 @@ export default function CanvasWorkspace({
     : null;
   const nativeMoveAllowed = Boolean(profile && selectedNode
     && scene.renderer === "motion-canvas"
-    && !scenePositionLocked && !selectedNode.property_locks.includes("position")
+    && !sceneMotionLocked && !selectedNode.property_locks.includes("position")
     && (selectedNode.parent_id === null || (selectedStaticGroupParent
       && selectedNode.coordinate_space === "project_pixels"))
     && selectedNode.kind !== "group" && selectedNode.kind !== "clip_group"
@@ -917,6 +919,10 @@ export default function CanvasWorkspace({
     selectNode(node);
     if (!viewCamera.camera) { setGestureStatus("Camera preview unavailable: " + viewCamera.issue); return; }
     if (scenePositionLocked || node.property_locks.includes("position")) return;
+    if (autoKeyPosition && sceneTimingLocked) {
+      setGestureStatus("Scene timing is locked. Turn off Auto-key to edit base position.");
+      return;
+    }
     if (alignment?.tracks.has(node.id)) {
       setGestureStatus("This follower inherits its target's translation. Edit its saved terminal offset in the transform inspector.");
       return;
@@ -1040,7 +1046,7 @@ export default function CanvasWorkspace({
   };
 
   const commitKeyframe = () => {
-    if (!selectedNode) return;
+    if (!selectedNode || sceneMotionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))) return;
     const at = currentKeyframeTime();
     if (!at) return;
     setGestureStatus(null);
@@ -1058,7 +1064,7 @@ export default function CanvasWorkspace({
   };
 
   const removeKeyframe = (at: ReturnType<typeof rationalSeconds>, property: MotionProperty) => {
-    if (!selectedNode) return;
+    if (!selectedNode || sceneMotionLocked || selectedNode.property_locks.includes(propertyLock(property))) return;
     void commit({
       type: "remove_canvas_keyframe",
       scene_id: scene.id,
@@ -1113,7 +1119,7 @@ export default function CanvasWorkspace({
               type="checkbox"
               aria-label="Auto-key position"
               checked={autoKeyPosition}
-              disabled={scenePositionLocked}
+              disabled={scenePositionLocked || (sceneTimingLocked && !autoKeyPosition)}
               onChange={(event) => setAutoKeyPosition(event.target.checked)}
             />
             <span>Auto-key X/Y</span>
@@ -1337,7 +1343,7 @@ export default function CanvasWorkspace({
                 <button
                   className="button full"
                   type="button"
-                  disabled={scenePositionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))}
+                  disabled={sceneMotionLocked || selectedNode.property_locks.includes(propertyLock(motionProperty))}
                   onClick={commitKeyframe}
                 >
                   Add or replace keyframe at playhead
@@ -1370,7 +1376,7 @@ export default function CanvasWorkspace({
                           type="button"
                           className="icon-button"
                           aria-label={"Remove " + keyframe.property + " keyframe at " + seconds(keyframe.at).toFixed(3) + " seconds"}
-                          disabled={scenePositionLocked || selectedNode.property_locks.includes(propertyLock(keyframe.property))}
+                          disabled={sceneMotionLocked || selectedNode.property_locks.includes(propertyLock(keyframe.property))}
                           onClick={() => removeKeyframe(keyframe.at, keyframe.property)}
                         >
                           ×
@@ -1378,6 +1384,7 @@ export default function CanvasWorkspace({
                       </div>
                     ))}
                 </div>
+                {sceneTimingLocked && <p className="inspector-note">Scene timing is locked. Saved keyframes can still be inspected.</p>}
                 <p className="inspector-note">
                   Editorial source preview. Native Film supports frame-aligned shape geometry, text translation, exact fades and their composition inside a static Clip. Preflight identifies unsupported curves.
                 </p>

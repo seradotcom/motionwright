@@ -175,6 +175,38 @@ test("quick release with Auto-key writes a single X/Y motion pair, not a base tr
   await service.close();await service.start();await page.reload();
   expect(await service.project(initial.id)).toEqual(final);
   expect(await service.history(initial.id,initial.revision)).toEqual(history);
+
+  await page.getByRole("button",{name:"Canvas",exact:true}).click();
+  await page.locator(".tree-row").filter({has:page.getByText(scene.name,{exact:true})}).click();
+  const autoKey=page.getByRole("checkbox",{name:"Auto-key position",exact:true});
+  await autoKey.check();
+  final=await service.apply(final,{
+    type:"set_lock",resource:"scene:"+scene.id,kind:"timing",note:"Keep the saved motion clock",
+  });
+  await page.getByRole("button",{name:"Open project library",exact:true}).press("Enter");
+  await page.getByRole("button",{name:"Reopen "+initial.title,exact:true}).press("Enter");
+  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+final.revision);
+  await expect(autoKey).toBeChecked();
+  const transcriptStart=service.transcript.length;
+  await actor.click();
+  const motion=page.getByRole("region",{name:"Typed motion keyframes",exact:true});
+  await expect(motion.getByRole("button",{name:"Add or replace keyframe at playhead",exact:true})).toBeDisabled();
+  await expect(motion.getByRole("button",{name:/^Remove x keyframe at/})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Remove object",exact:true})).toBeDisabled();
+  const lockedBox=await actor.boundingBox();
+  if(!lockedBox)throw Error("The locked Canvas target is missing");
+  const lockedStart={x:lockedBox.x+lockedBox.width/2,y:lockedBox.y+lockedBox.height/2};
+  await page.mouse.move(lockedStart.x,lockedStart.y);
+  await page.mouse.down();
+  await page.mouse.move(lockedStart.x+18,lockedStart.y+8,{steps:4});
+  await page.mouse.up();
+  await autoKey.uncheck();
+  await expect(autoKey).toBeDisabled();
+  expect(service.transcript.slice(transcriptStart).filter(e=>e.direction==="request"&&"command"in e.payload
+    && (e.payload.command==="apply_change"||e.payload.command==="issue_effect_grant"))).toEqual([]);
+  expect(await service.project(initial.id)).toEqual(final);
+  expect((await service.history(initial.id,initial.revision)).map(e=>e.change.type))
+    .toEqual(["set_canvas_position_keyframe","set_lock"]);
  }finally{await service.finalizeClosedStore(info.outputPath("closed-store"),final??initial,[],[()=>page.close()]);}
 });
 

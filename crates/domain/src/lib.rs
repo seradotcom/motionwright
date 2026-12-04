@@ -2180,6 +2180,9 @@ impl Project {
             Change::AddCanvasNode { scene_id, node } => {
                 let resource = format!("scene:{scene_id}");
                 self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Position])?;
+                if !node.keyframes.is_empty() {
+                    self.ensure_unlocked(&resource, &[LockKind::Timing])?;
+                }
                 node.validate()?;
                 let scene = self
                     .scenes
@@ -2211,17 +2214,21 @@ impl Project {
             Change::RemoveCanvasNode { scene_id, node_id } => {
                 let resource = format!("scene:{scene_id}");
                 self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Position])?;
-                let scene = self
+                let index = self
                     .scenes
-                    .iter_mut()
-                    .find(|scene| scene.id == *scene_id)
-                    .ok_or(DomainError::NotFound(resource))?;
+                    .iter()
+                    .position(|scene| scene.id == *scene_id)
+                    .ok_or_else(|| DomainError::NotFound(resource.clone()))?;
+                let scene = &self.scenes[index];
                 let node = scene
                     .nodes
                     .iter()
                     .find(|node| node.id == *node_id)
                     .ok_or_else(|| DomainError::NotFound(format!("node:{node_id}")))?;
                 node.ensure_removable()?;
+                if !node.keyframes.is_empty() {
+                    self.ensure_unlocked(&resource, &[LockKind::Timing])?;
+                }
                 if scene
                     .nodes
                     .iter()
@@ -2241,7 +2248,7 @@ impl Project {
                             .into(),
                     ));
                 }
-                scene.nodes.retain(|node| node.id != *node_id);
+                self.scenes[index].nodes.retain(|node| node.id != *node_id);
             }
             Change::TransformCanvasNode {
                 scene_id,
@@ -2268,7 +2275,7 @@ impl Project {
                 keyframe,
             } => {
                 let resource = format!("scene:{scene_id}");
-                self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                self.ensure_unlocked(&resource, &[LockKind::Position, LockKind::Timing])?;
                 keyframe.validate()?;
                 let scene = self
                     .scenes
@@ -2325,7 +2332,7 @@ impl Project {
                 interpolation,
             } => {
                 let resource = format!("scene:{scene_id}");
-                self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                self.ensure_unlocked(&resource, &[LockKind::Position, LockKind::Timing])?;
                 let keys = [
                     CanvasKeyframe {
                         at: *at,
@@ -2421,7 +2428,7 @@ impl Project {
                         MotionInterpolation::Linear
                     };
                 let resource = format!("scene:{scene_id}");
-                self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                self.ensure_unlocked(&resource, &[LockKind::Position, LockKind::Timing])?;
                 MotionProperty::X.validate_value(*start_x)?;
                 MotionProperty::Y.validate_value(*start_y)?;
                 if *end_frame == 0 || *end_frame > 36_000 {
@@ -2540,7 +2547,7 @@ impl Project {
                 property,
             } => {
                 let resource = format!("scene:{scene_id}");
-                self.ensure_unlocked(&resource, &[LockKind::Position])?;
+                self.ensure_unlocked(&resource, &[LockKind::Position, LockKind::Timing])?;
                 if at.validate().is_err() || *at < RationalTime::ZERO {
                     return Err(DomainError::Invalid(
                         "canvas keyframe time is invalid".into(),
@@ -4710,6 +4717,129 @@ mod tests {
             })
             .unwrap_err();
         assert!(matches!(outside, DomainError::Invalid(_)));
+    }
+
+    #[test]
+    fn scene_timing_lock_blocks_all_canvas_keyframe_writes() {
+        let mut project = Project::new("Keep motion timing").unwrap();
+        project
+            .apply_change(&Change::AddScene {
+                name: "Scene".into(),
+                objective: "Animate an object".into(),
+                duration_seconds: 5,
+            })
+            .unwrap();
+        let scene_id = project.scenes[0].id;
+        let deliverable_id = project.deliverables[0].id;
+        let node = canvas_node("Animated");
+        let node_id = node.id;
+        project
+            .apply_change(&Change::AddCanvasNode { scene_id, node })
+            .unwrap();
+        let at = whole_seconds(1);
+        let keyframe = CanvasKeyframe {
+            at,
+            property: MotionProperty::X,
+            value: 25.0,
+            interpolation: MotionInterpolation::Linear,
+        };
+        let single = Change::SetCanvasKeyframe {
+            scene_id,
+            node_id,
+            keyframe: keyframe.clone(),
+        };
+        let position = Change::SetCanvasPositionKeyframe {
+            scene_id,
+            node_id,
+            at,
+            x: 25.0,
+            y: 30.0,
+            interpolation: MotionInterpolation::Hold,
+        };
+        let linear = Change::SetCanvasLinearPositionMotion {
+            scene_id,
+            node_id,
+            deliverable_id,
+            start_x: 25.0,
+            start_y: 30.0,
+            end_frame: 30,
+        };
+        let ease_out = Change::SetCanvasOutCubicPositionMotion {
+            scene_id,
+            node_id,
+            deliverable_id,
+            start_x: 25.0,
+            start_y: 30.0,
+            end_frame: 30,
+        };
+        let replace_track = Change::SetCanvasMotionKeyframes {
+            scene_id,
+            node_id,
+            keyframes: vec![keyframe.clone()],
+        };
+        let add_keyed = Change::AddCanvasNode {
+            scene_id,
+            node: CanvasNode {
+                keyframes: vec![keyframe],
+                ..canvas_node("Another animated object")
+            },
+        };
+        let remove_keyed = Change::RemoveCanvasNode { scene_id, node_id };
+        let remove = Change::RemoveCanvasKeyframe {
+            scene_id,
+            node_id,
+            at,
+            property: MotionProperty::X,
+        };
+        let mut keyed = project.clone();
+        keyed.apply_change(&single).unwrap();
+        for (before, change) in [
+            (&project, &single),
+            (&project, &position),
+            (&project, &linear),
+            (&project, &ease_out),
+            (&project, &replace_track),
+            (&keyed, &remove),
+            (&project, &add_keyed),
+            (&keyed, &remove_keyed),
+        ] {
+            let mut unlocked = before.clone();
+            unlocked.apply_change(change).unwrap();
+            assert_ne!(unlocked.scenes[0].nodes, before.scenes[0].nodes);
+            let mut locked = before.clone();
+            locked
+                .apply_change(&Change::SetLock {
+                    resource: format!("scene:{scene_id}"),
+                    kind: LockKind::Timing,
+                    note: "Preserve the animation clock".into(),
+                })
+                .unwrap();
+            let snapshot = locked.clone();
+            assert!(
+                matches!(locked.apply_change(change), Err(DomainError::Locked(_))),
+                "{change:?}"
+            );
+            assert_eq!(locked, snapshot);
+            locked
+                .apply_change(&Change::TransformCanvasNode {
+                    scene_id,
+                    node_id,
+                    transform: CanvasTransform {
+                        x: 12.0,
+                        y: 0.0,
+                        width: 100.0,
+                        height: 100.0,
+                        rotation_deg: 0.0,
+                        opacity: 1.0,
+                    },
+                })
+                .unwrap();
+            assert_eq!(locked.scenes[0].nodes[0].x, 12.0);
+            assert_eq!(
+                locked.scenes[0].nodes[0].keyframes,
+                snapshot.scenes[0].nodes[0].keyframes
+            );
+        }
     }
 
     #[test]

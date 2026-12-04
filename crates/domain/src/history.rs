@@ -81,6 +81,15 @@ fn canvas_style_changed(before: &Scene, after: &Scene) -> bool {
     })
 }
 
+fn canvas_motion_tracks(scene: Option<&Scene>) -> BTreeMap<Uuid, &[CanvasKeyframe]> {
+    scene
+        .into_iter()
+        .flat_map(|scene| &scene.nodes)
+        .filter(|node| !node.keyframes.is_empty())
+        .map(|node| (node.id, node.keyframes.as_slice()))
+        .collect()
+}
+
 fn canvas_layout_changed(before: &Scene, after: &Scene) -> bool {
     before.camera != after.camera
         || before.nodes.len() != after.nodes.len()
@@ -908,6 +917,15 @@ impl Project {
                     }
                     if after.is_some_and(|scene| before.beats != scene.beats) {
                         self.ensure_unlocked(&resource, &[LockKind::Content, LockKind::Timing])?;
+                    }
+                    if target
+                        .locks
+                        .iter()
+                        .any(|lock| lock.resource == resource && lock.kind == LockKind::Timing)
+                        && canvas_motion_tracks(Some(before))
+                            != canvas_motion_tracks(after.copied())
+                    {
+                        self.ensure_unlocked(&resource, &[LockKind::Timing])?;
                     }
                     self.ensure_scene_beat_roster_unlocked(
                         &before.beats,

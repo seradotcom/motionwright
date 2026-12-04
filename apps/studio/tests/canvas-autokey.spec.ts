@@ -1,10 +1,14 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-async function moveCanvasNode(
-  page: import("@playwright/test").Page,
-  dx: number,
-  dy: number,
-) {
+async function openUnlockedMotionScene(page: Page) {
+  await page.goto("/");
+  const revision = page.locator(".command-bar .revision-chip");
+  const before = Number((await revision.innerText()).slice(1));
+  await page.getByRole("button", { name: "Remove timing lock", exact: true }).click();
+  await expect(revision).toHaveText("r" + (before + 1));
+}
+
+async function moveCanvasNode(page: Page, dx: number, dy: number) {
   const node = page.getByRole("button", { name: "Canvas object Reasoning headline" });
   const rect = await node.boundingBox();
   if (!rect) throw new Error("Expected a visible semantic canvas object");
@@ -17,7 +21,7 @@ async function moveCanvasNode(
 }
 
 test("explicit Auto-key drag commits X/Y atomically without altering base pose", async ({ page }) => {
-  await page.goto("/");
+  await openUnlockedMotionScene(page);
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Auto-key position" });
   await expect(checkbox).not.toBeChecked();
@@ -48,7 +52,7 @@ test("explicit Auto-key drag commits X/Y atomically without altering base pose",
 });
 
 test("Auto-key remains opt-in, base editing is distinct, and position locks block gestures", async ({ page }) => {
-  await page.goto("/");
+  await openUnlockedMotionScene(page);
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   const checkbox = page.getByRole("checkbox", { name: "Auto-key position" });
   const xBefore = await page.getByLabel("Canvas X").inputValue();
@@ -69,7 +73,7 @@ test("Auto-key remains opt-in, base editing is distinct, and position locks bloc
 });
 
 test("Canvas keys keep the exact cue time selected in Timeline", async ({ page }) => {
-  await page.goto("/");
+  await openUnlockedMotionScene(page);
   const revision = page.locator(".command-bar .revision-chip");
   const initial = Number((await revision.innerText()).slice(1));
   await page.getByRole("button", { name: "Audio", exact: true }).click();

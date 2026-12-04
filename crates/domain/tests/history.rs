@@ -1147,6 +1147,124 @@ fn branch_merge_keeps_locked_canvas_geometry_and_allows_text_edits() {
 }
 
 #[test]
+fn branch_merge_preserves_canvas_tracks_under_target_timing_lock() {
+    use motionwright_domain::{
+        CanvasKeyframe, CanvasTransform, MotionInterpolation, MotionProperty, RationalTime,
+    };
+    let mut original = Project::new("Keep the selected animation timing").unwrap();
+    apply(
+        &mut original,
+        Change::AddScene {
+            name: "Scene".into(),
+            objective: "Compare edits from the alternate".into(),
+            duration_seconds: 5,
+        },
+    );
+    let scene_id = original.scenes[0].id;
+    let main = original.active_branch;
+    let key = CanvasKeyframe {
+        at: RationalTime::new(1, 1).unwrap(),
+        property: MotionProperty::Opacity,
+        value: 0.75,
+        interpolation: MotionInterpolation::Hold,
+    };
+    let node = CanvasNode {
+        keyframes: vec![key.clone()],
+        ..canvas_title()
+    };
+    let node_id = node.id;
+    apply(
+        &mut original,
+        Change::AddCanvasNode {
+            scene_id,
+            node: node.clone(),
+        },
+    );
+    let x = node.x + 20.0;
+    for (change, expected_x) in [
+        (
+            Change::SetCanvasKeyframe {
+                scene_id,
+                node_id,
+                keyframe: CanvasKeyframe {
+                    value: 0.6,
+                    ..key.clone()
+                },
+            },
+            None,
+        ),
+        (
+            Change::AddCanvasNode {
+                scene_id,
+                node: CanvasNode {
+                    id: Uuid::now_v7(),
+                    ..node.clone()
+                },
+            },
+            None,
+        ),
+        (Change::RemoveCanvasNode { scene_id, node_id }, None),
+        (
+            Change::TransformCanvasNode {
+                scene_id,
+                node_id,
+                transform: CanvasTransform {
+                    x,
+                    y: node.y,
+                    width: node.width,
+                    height: node.height,
+                    rotation_deg: node.rotation_deg,
+                    opacity: node.opacity,
+                },
+            },
+            Some(x),
+        ),
+    ] {
+        let mut project = original.clone();
+        apply(
+            &mut project,
+            Change::CreateBranch {
+                name: "Alternate timing".into(),
+            },
+        );
+        let alternate = project.branches.last().unwrap().id;
+        apply(
+            &mut project,
+            Change::CheckoutBranch {
+                branch_id: alternate,
+            },
+        );
+        apply(&mut project, change);
+        apply(&mut project, Change::CheckoutBranch { branch_id: main });
+        let resource = format!("scene:{scene_id}");
+        apply(
+            &mut project,
+            Change::SetLock {
+                resource: resource.clone(),
+                kind: LockKind::Timing,
+                note: "Retain the source animation clock".into(),
+            },
+        );
+        let before = project.clone();
+        let merge = Change::MergeBranch {
+            source_branch_id: alternate,
+        };
+        if let Some(expected_x) = expected_x {
+            apply(&mut project, merge);
+            assert_eq!(project.scenes[0].nodes[0].x, expected_x);
+            assert_eq!(project.scenes[0].nodes[0].keyframes, node.keyframes);
+            assert_eq!(project.locks, before.locks);
+        } else {
+            assert_eq!(
+                project.apply_change(&merge).unwrap_err(),
+                DomainError::Locked(format!("{resource} (Timing)"))
+            );
+            assert_eq!(project, before);
+        }
+    }
+}
+
+#[test]
 fn branch_merge_requires_renderer_review_for_native_source_added_after_fork() {
     let mut project = Project::new("Review the alternate renderer").unwrap();
     apply(
