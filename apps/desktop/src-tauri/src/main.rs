@@ -884,6 +884,83 @@ async fn issue_effect_grant(
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeProvenanceRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    subject: Uuid,
+}
+
+#[tauri::command]
+async fn native_dependency_provenance(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: NativeProvenanceRequest,
+) -> Result<Option<Value>, String> {
+    checked_effect_scope(
+        &state,
+        request.project_id,
+        request.generation,
+        request.revision,
+    )?;
+    let project = state
+        .service
+        .project(request.project_id)
+        .map_err(sanitized)?;
+    let Some(path) = selected_connection_path(&state, project.id)? else {
+        return Ok(None);
+    };
+    let connection = ProductionConnection::load(&path)
+        .map_err(|_| "The selected Semwright connection could not be verified.".to_owned())?;
+    let identity = connection.identity().map_err(|_| {
+        "The selected Semwright connection identity could not be verified.".to_owned()
+    })?;
+    let client = ProductionClient::new(connection)
+        .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
+    owner.finish_phase();
+    let original =
+        motionwright_native::canonical::read_native_provenance(&client, &project, request.subject)
+            .await;
+    owner.begin_phase()?;
+    checked_effect_scope(
+        &state,
+        request.project_id,
+        request.generation,
+        request.revision,
+    )?;
+    if selected_connection_path(&state, project.id)?.as_ref() != Some(&path)
+        || ProductionConnection::load(path)
+            .and_then(|current| current.identity())
+            .ok()
+            .as_deref()
+            != Some(&identity)
+    {
+        return Err("The selected Semwright connection changed during Graph readback.".into());
+    }
+    match original {
+        Ok((graph_project, provenance)) => Ok(Some(serde_json::json!({
+            "project_id": project.id, "generation": project.generation, "revision": project.revision,
+            "subject": request.subject, "graph_project": graph_project, "provenance": provenance
+        }))),
+        Err(error)
+            if matches!(
+                error.code,
+                semwright_native_sdk::ErrorCode::PolicyDenied
+                    | semwright_native_sdk::ErrorCode::NotFound
+                    | semwright_native_sdk::ErrorCode::Unsupported
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(_) => Err(
+            "The selected connection could not provide canonical provenance for this source."
+                .into(),
+        ),
+    }
+}
+
 /// Explicit, read-only asset SHA-256 audit. No path/digest sources or broad
 /// filesystem plugin inputs from WebView; verifies app-owned CAS bytes only.
 #[tauri::command]
@@ -6321,6 +6398,7 @@ fn main() {
             project_history,
             project_history_recent,
             asset_integrity_page,
+            native_dependency_provenance,
             model_request_preflight,
             production_runtime_status,
             creative_runtime_doctor,

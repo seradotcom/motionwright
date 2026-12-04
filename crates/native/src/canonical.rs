@@ -7,6 +7,7 @@ use semwright_native_sdk::{
     json,
 };
 use semwright_project_graph as graph;
+use serde::{Deserialize, Serialize};
 
 const PROVIDER: &str = "driver:motionwright";
 
@@ -89,6 +90,104 @@ pub fn prepare_project_graph_candidate(
     }))
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanonicalProvenanceInput {
+    asset: graph::LogicalAssetId,
+    label: String,
+    used_revision: graph::AssetRevision,
+    observed_revision: Option<graph::AssetRevision>,
+    requires_reconcile: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanonicalNativeProvenance {
+    schema: String,
+    view: graph::ProvenanceView,
+    inputs: Vec<CanonicalProvenanceInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphReadResponse {
+    project: graph::ProjectId,
+    graph_schema: u32,
+    result: CanonicalNativeProvenance,
+}
+
+fn decode_native_provenance(
+    value: Value,
+    resource: &str,
+    stable_id: &str,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    let response: GraphReadResponse = serde_json::from_value(value)
+        .map_err(|error| value_error("Malformed canonical provenance", error))?;
+    let report = &response.result;
+    let exact_locator = matches!(
+        &report.view.asset.asset.locator,
+        Some(graph::DurableLocator::Native { resource: target, stable_id: selected, .. })
+            if target.provider == PROVIDER && target.resource == resource && selected == stable_id
+    );
+    let pins = report
+        .view
+        .producer
+        .as_ref()
+        .map_or(&[][..], |producer| producer.inputs.as_slice());
+    if response.graph_schema != graph::SCHEMA_VERSION
+        || report.schema != "semwright.native-graph-provenance/1"
+        || !exact_locator
+        || pins.len() != report.inputs.len()
+        || !pins
+            .iter()
+            .zip(&report.inputs)
+            .all(|(pin, input)| pin.asset == input.asset && pin.revision == input.used_revision)
+    {
+        return Err(Error::new(
+            ErrorCode::ProtocolMismatch,
+            "Canonical provenance differs from the requested native locator or visible inputs",
+        ));
+    }
+    Ok((response.project, response.result))
+}
+
+/// Read one retained native locator through the owner-selected Broker. A
+/// successful reply conveys Graph evidence only for the matched locator.
+pub async fn read_native_provenance(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    subject: uuid::Uuid,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    let resource = project.resource_key();
+    if client.connection().resource != resource
+        || (subject != project.id && !project.assets.iter().any(|asset| asset.id == subject))
+    {
+        return Err(Error::new(
+            ErrorCode::PolicyDenied,
+            "Native provenance is outside the selected project",
+        ));
+    }
+    let stable_id = subject.to_string();
+    let response = client
+        .execute(
+            "project.asset.provenance",
+            json!({
+                "root":"motionwright-data",
+                "native":{"provider":PROVIDER,"resource":resource,"stable_id":stable_id},
+                "limit":64
+            }),
+            false,
+        )
+        .await?;
+    let data = response.value.get("data").cloned().ok_or_else(|| {
+        Error::new(
+            ErrorCode::ProtocolMismatch,
+            "Canonical provenance data is absent",
+        )
+    })?;
+    decode_native_provenance(data, &resource, &stable_id)
+}
+
 /// Prepare Semwright's protected Effects specification from canonical JSON input.
 ///
 /// The returned specification contains no verdict and confers no execution authority.
@@ -158,6 +257,58 @@ mod tests {
             first["candidate"]["observation"]["id"],
             second["candidate"]["observation"]["id"]
         );
+    }
+
+    #[test]
+    fn canonical_native_provenance_requires_exact_locator_and_original_inputs() {
+        let project = Project::new("Retained Graph project").unwrap();
+        let resource = project.resource_key();
+        let stable_id = project.id.to_string();
+        let graph_project = graph::ProjectId::new();
+        let principal = PrincipalBinding::Named("motionwright-test-owner".into());
+        let mut state = graph::ProjectGraph::new(graph_project.clone(), principal.clone()).unwrap();
+        let access = graph::ProjectAccess::authorized(
+            Owner {
+                session: "graph-provenance-test".into(),
+                principal,
+            },
+            graph_project.clone(),
+            None,
+            true,
+            Digest::of_bytes(b"selected-native-source"),
+        )
+        .unwrap();
+        let asset = graph::LogicalAssetId::new();
+        state
+            .register(
+                &access,
+                graph::Asset {
+                    id: asset.clone(),
+                    label: "Saved source".into(),
+                    resource_type: "native-project".into(),
+                    locator: Some(native_locator(PROVIDER, &stable_id, &resource).unwrap()),
+                },
+            )
+            .unwrap();
+        let proven = json!({
+            "project": graph_project, "graph_schema": graph::SCHEMA_VERSION,
+            "result": {
+                "schema":"semwright.native-graph-provenance/1",
+                "view":state.provenance(&access, &asset, 64).unwrap(),
+                "inputs":[]
+            }
+        });
+        let report = decode_native_provenance(proven.clone(), &resource, &stable_id).unwrap();
+        assert_eq!(report.0, graph_project);
+        assert_eq!(report.1.view.asset.asset.id, asset);
+        assert!(decode_native_provenance(proven.clone(), &resource, "foreign-result").is_err());
+        let mut forged = proven;
+        forged["result"]["inputs"] = json!([{
+            "asset": asset, "label": "Unrecorded source",
+            "used_revision": graph::AssetRevision::new(),
+            "observed_revision": null, "requires_reconcile": false
+        }]);
+        assert!(decode_native_provenance(forged, &resource, &stable_id).is_err());
     }
 
     #[test]

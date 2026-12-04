@@ -1,0 +1,92 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { Project } from "./types";
+
+const revision = /^rev_[a-f0-9]{32}$/;
+const assetId = /^asset_[a-f0-9]{32}$/;
+const freshness = ["current", "stale", "unknown"] as const;
+const explanations = {
+  observation_required: "A new source observation is required",
+  coverage_incomplete: "Dependency coverage is incomplete",
+  output_diverged: "The output diverged from its recorded result",
+  verification_unknown: "Verification is unknown",
+  verification_failed: "Verification failed",
+  determinant_changed: "A production dependency changed",
+  determinant_unknown: "A production dependency is unknown",
+  input_changed: "The input revision changed",
+  input_stale: "The input is stale",
+  input_missing: "The input is missing",
+  input_unknown: "The input is unobserved",
+} as const;
+
+type ReasonKind = keyof typeof explanations;
+interface SourceRevision {
+  asset: string;
+  label: string;
+  used_revision: string;
+  observed_revision: string | null;
+  requires_reconcile: boolean;
+}
+export interface CanonicalProvenance {
+  schema: "semwright.native-graph-provenance/1";
+  view: {
+    snapshot: number;
+    asset: {
+      asset: { id: string; label: string; locator: {
+        kind: "native"; resource: { provider: string; resource: string }; stable_id: string;
+      } };
+      latest_revision: string | null;
+      knowledge: { freshness: typeof freshness[number] };
+    };
+    reasons: { kind: ReasonKind; asset?: string; key?: string }[];
+    unknown_frontier: boolean;
+    truncated: boolean;
+  };
+  inputs: SourceRevision[];
+}
+
+function validRevision(value: unknown): boolean {
+  return value === null || typeof value === "string" && revision.test(value);
+}
+
+export function provenanceExplanation(reason: CanonicalProvenance["view"]["reasons"][number],
+  input?: SourceRevision): string {
+  const source = input?.label ?? reason.asset ?? reason.key;
+  const label = explanations[reason.kind];
+  return source ? label + " · " + source : label;
+}
+
+export async function readCanonicalProvenance(project: Project, subject: string): Promise<CanonicalProvenance | null> {
+  if (subject !== project.id && !project.assets.some(asset => asset.id === subject))
+    throw new Error("Select a source in the saved project.");
+  const result = await invoke<unknown>("native_dependency_provenance", { request: {
+    project_id: project.id, generation: project.generation, revision: project.revision, subject,
+  } });
+  if (result === null) return null;
+  const response = result as { project_id?: string; generation?: string; revision?: number; subject?: string;
+    graph_project?: string; provenance?: CanonicalProvenance } | null;
+  const report = response?.provenance;
+  const view = report?.view;
+  const locator = view?.asset?.asset?.locator;
+  if (response?.project_id !== project.id || response.generation !== project.generation
+    || response.revision !== project.revision || response.subject !== subject
+    || typeof response.graph_project !== "string" || !/^prj_[a-f0-9]{32}$/.test(response.graph_project)
+    || report?.schema !== "semwright.native-graph-provenance/1" || !view
+    || locator?.kind !== "native" || locator.resource?.provider !== "driver:motionwright"
+    || locator.resource.resource !== "project:" + project.id || locator.stable_id !== subject
+    || !Number.isSafeInteger(view.snapshot) || view.snapshot < 0
+    || typeof view.asset.asset.id !== "string" || !assetId.test(view.asset.asset.id)
+    || typeof view.asset.asset.label !== "string" || !validRevision(view.asset.latest_revision)
+    || !freshness.includes(view.asset.knowledge?.freshness)
+    || typeof view.unknown_frontier !== "boolean" || typeof view.truncated !== "boolean"
+    || !Array.isArray(report.inputs) || !report.inputs.every(input => input && typeof input.asset === "string"
+      && assetId.test(input.asset) && typeof input.label === "string" && typeof input.used_revision === "string"
+      && revision.test(input.used_revision) && validRevision(input.observed_revision)
+      && typeof input.requires_reconcile === "boolean")
+    || !Array.isArray(view.reasons) || !view.reasons.every(reason => reason
+      && Object.hasOwn(explanations, reason.kind)
+      && (reason.asset === undefined || typeof reason.asset === "string" && assetId.test(reason.asset))
+      && (reason.key === undefined || typeof reason.key === "string"))) {
+    throw new Error("Canonical provenance does not match the selected saved source.");
+  }
+  return report;
+}
