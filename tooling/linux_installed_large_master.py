@@ -1,14 +1,17 @@
 """Observe one admitted saved original in the installed Linux GTK player."""
 
+import json
 import math
 import os
+from pathlib import Path
 import re
 import subprocess
 import time
 
 import linux_first_use_accessible as ui
 import linux_installed_aac31 as aac
-from linux_hybrid_original_receipt import retained_large_master
+from linux_hybrid_original_receipt import Source, require, retained_large_master
+from source_checkout_observation import regular_file
 
 TITLE = "Original MP4 playback"
 HANDOFF = "Open original in native player"
@@ -222,4 +225,73 @@ def observe_retained_large_master(bridge, studio, journal, *, database, source, 
         "render_dispatch_limit": 0,
     }
     journal.put("retained-large-master-observed", result)
+    return result
+
+
+def _large_master_inputs(request):
+    app_run, binary = (Path(request[name]) for name in ("app_run", "binary"))
+    bundle = app_run.parent.resolve(strict=True)
+    target = app_run.resolve(strict=True)
+    require(app_run == bundle / "AppRun" and target.is_relative_to(bundle)
+            and binary == bundle / "usr/bin/motionwright-desktop", "invalid installed large master bundle")
+    for name, path in (("app_run", target), ("binary", binary)):
+        require(regular_file(path, 1024**3)["sha256"] == request[name + "_sha256"],
+                "installed large master executable differs from the admitted bytes")
+    return target
+
+
+def run_local_readback(request_path: Path, *, request_sha256: str) -> dict:
+    """Launch read-only playback of one independently admitted large master."""
+    request = aac._read_local_request(request_path, request_sha256, large_master=True)
+    require(set(request) == {
+        "source", "evidence", "profile", "database", "output", "seconds", "project_title",
+        "source_sha", "semwright_sha", "connection", "connection_sha256", "app_run",
+        "app_run_sha256", "binary", "binary_sha256", "retained_large_master",
+    }, "invalid local large master readback fields")
+    source = Source(**request["source"])
+    evidence, profile, database, output = (
+        Path(request[name]) for name in ("evidence", "profile", "database", "output")
+    )
+    lock = Path(__file__).resolve().parents[1] / "SOURCE_LOCK.json"
+    expected_pin = json.loads(lock.read_bytes())["dependencies"]["semwright"]["revision"]
+    require(re.fullmatch(r"[a-f0-9]{40}", request["source_sha"])
+            and request["semwright_sha"] == expected_pin, "large master source or SDK pin differs")
+    require(type(request["seconds"]) is int and 45 <= request["seconds"] <= 600
+            and evidence == evidence.resolve(strict=True) and evidence.is_dir()
+            and profile == profile.resolve(strict=True) and profile.is_dir()
+            and database == profile / "data/com.seradotcom.motionwright/motionwright.sqlite3",
+            "invalid local large master readback scope")
+    retained = request["retained_large_master"]
+    require(set(retained) == {"receipt_id", "sha256", "size", "seek_seconds"},
+            "invalid retained large master identity")
+    seek = retained["seek_seconds"]
+    require(type(seek) in (int, float) and math.isfinite(seek) and seek > 0,
+            "invalid retained large master seek")
+    identity = {key: retained[key] for key in ("receipt_id", "sha256", "size")}
+    original = retained_large_master(database, source, output, **identity)
+    app_run = _large_master_inputs(request)
+    screen, executing = aac._observe_owned_window(
+        request_path, request, aac.LARGE_MASTER_PHASE, local_request_sha256=request_sha256,
+    )
+    require(_large_master_inputs(request) == app_run
+            and executing["sha256"] == request["binary_sha256"],
+            "installed large master executable changed")
+    require(retained_large_master(database, source, output, **identity) == original,
+            "large master original changed after the installed process closed")
+    observation = screen["observation"]
+    playback = observation["playback"]
+    require(observation["retained_receipt_pair_unchanged"] is True
+            and type(observation["render_dispatch_limit"]) is int
+            and observation["render_dispatch_limit"] == 0
+            and (playback["receipt_id"], playback["master_sha256"], playback["master_bytes"])
+                == (identity["receipt_id"], identity["sha256"], identity["size"]),
+            "large master observation did not bind the original")
+    result = {
+        "schema": "motionwright.installed-large-master-readback/1",
+        "source_sha": request["source_sha"], "semwright_sha": expected_pin,
+        "request_sha256": request_sha256, "master": identity, "executing_binary": executing,
+        "playback": playback, "retained_receipt_pair_unchanged": True,
+        "render_dispatch_limit": 0,
+    }
+    aac.publish(evidence / "installed-large-master.json", result)
     return result

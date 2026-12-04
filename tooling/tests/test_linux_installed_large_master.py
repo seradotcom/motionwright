@@ -1,6 +1,8 @@
-from contextlib import closing
+from contextlib import ExitStack, closing, redirect_stdout
 from hashlib import sha256
+import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -113,7 +115,10 @@ class InstalledLargeMasterObserverTests(unittest.TestCase):
 class RetainedLargeMasterReceiptTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.database = self.root / "studio.sqlite3"
+        self.profile = self.root / "profile"
+        data = self.profile / "data/com.seradotcom.motionwright"
+        data.mkdir(parents=True)
+        self.database = data / "motionwright.sqlite3"
         self.source = Source(
             "1fd81186-f380-45d5-86e6-67482e1d8af1",
             "32fe4aa0-7699-4cf1-9ddc-432f31a84841",
@@ -209,6 +214,132 @@ class RetainedLargeMasterReceiptTests(unittest.TestCase):
         self.db.commit()
         with self.assertRaisesRegex(ValueError, "expected one original completed large master mux"):
             retained_large_master(self.database, self.source, self.root, **self.identity)
+
+    @unittest.skipUnless(sys.platform == "linux", "installed process custody uses Linux")
+    def test_local_installed_readback_is_bound_to_one_original_and_one_launch(self):
+        evidence = self.root / "evidence"
+        evidence.mkdir()
+        app_run = self.root / "bundle/AppRun"
+        binary = app_run.parent / "usr/bin/motionwright-desktop"
+        binary.parent.mkdir(parents=True)
+        app_run.write_bytes(b"synthetic launcher")
+        binary.write_bytes(b"synthetic executable")
+        connection = self.root / "connection.json"
+        lock = json.loads((Path(probe.__file__).resolve().parents[1] / "SOURCE_LOCK.json").read_bytes())
+        request = {
+            "source": vars(self.source), "evidence": str(evidence), "profile": str(self.profile),
+            "database": str(self.database), "output": str(self.root), "seconds": 120,
+            "project_title": "Synthetic large saved original",
+            "source_sha": "a" * 40, "semwright_sha": lock["dependencies"]["semwright"]["revision"],
+            "connection": str(connection), "connection_sha256": "5" * 64,
+            "app_run": str(app_run), "app_run_sha256": sha256(app_run.read_bytes()).hexdigest(),
+            "binary": str(binary), "binary_sha256": sha256(binary.read_bytes()).hexdigest(),
+            "retained_large_master": {**self.identity, "seek_seconds": 3.0},
+        }
+        path = self.root / "request.json"
+        raw = json.dumps(request).encode()
+        path.write_bytes(raw)
+        digest = sha256(raw).hexdigest()
+        executed = {"pid": STUDIO["pid"], "sha256": request["binary_sha256"]}
+
+        def launch(_, profile, *, seconds, window_interaction, owner_connection):
+            self.assertEqual((seconds, owner_connection), (120, connection))
+            (profile / "app-run.log").write_bytes(b"process original")
+            self.assertTrue(window_interaction(profile))
+
+        def stage(request_path, folder, phase, binding, deadline, **options):
+            self.assertEqual((request_path, folder, binding), (path, evidence, STUDIO))
+            self.assertEqual(options["local_request_sha256"], digest)
+            result = {"phase": phase, "binding": binding}
+            if phase == "play-large-master":
+                result["observation"] = {
+                    "playback": {
+                        "receipt_id": self.identity["receipt_id"], "master_sha256": self.identity["sha256"],
+                        "master_bytes": self.identity["size"], "seek_observed_seconds": 3.0,
+                    },
+                    "retained_receipt_pair_unchanged": True,
+                    "render_dispatch_limit": 0,
+                }
+            return result
+
+        with ExitStack() as mocks:
+            mocks.enter_context(patch.object(probe.aac.sys, "platform", "linux"))
+            mocks.enter_context(patch.dict(os.environ, {}, clear=True))
+            mocks.enter_context(patch.object(probe.aac, "supervise_own_processes", side_effect=ExitStack))
+            mocks.enter_context(patch.object(probe.aac, "owned_process_scope", side_effect=lambda _: ExitStack()))
+            mocks.enter_context(patch.object(probe.aac, "admitted_owner_connection", return_value=connection))
+            mocks.enter_context(patch.object(probe.aac.ui, "x11_identity", return_value=STUDIO))
+            mocks.enter_context(patch.object(probe.aac, "executing_desktop", return_value=executed))
+            run = mocks.enter_context(patch.object(probe.aac, "_run_probe", side_effect=launch))
+            observed = mocks.enter_context(patch.object(probe.aac, "observe_stage", side_effect=stage))
+            observe = getattr(probe, "run_local_readback", None)
+            self.assertIsNotNone(observe, "no installed entry point reaches the large master observer")
+            with self.assertRaisesRegex(ValueError, "request digest differs"):
+                observe(path, request_sha256="0" * 64)
+            with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                with self.assertRaisesRegex(ValueError, "local Linux"):
+                    observe(path, request_sha256=digest)
+            with patch.object(probe.aac, "admitted_owner_connection", return_value=None):
+                with self.assertRaisesRegex(ValueError, "requires the original owner connection"):
+                    observe(path, request_sha256=digest)
+            self.db.execute("UPDATE production_receipt_order SET sequence=5 WHERE receipt_id='intent-large'")
+            self.db.commit()
+            with self.assertRaisesRegex(ValueError, "out of commit order"):
+                observe(path, request_sha256=digest)
+            self.db.execute("UPDATE production_receipt_order SET sequence=1 WHERE receipt_id='intent-large'")
+            self.db.commit()
+            run.assert_not_called()
+            observed.assert_not_called()
+
+            original_binary = binary.read_bytes()
+            binary.write_bytes(b"replacement")
+            with self.assertRaisesRegex(ValueError, "executable differs from the admitted bytes"):
+                observe(path, request_sha256=digest)
+            binary.write_bytes(original_binary)
+            run.assert_not_called()
+
+            with patch.object(probe.aac, "executing_desktop", return_value={**executed, "sha256": "0" * 64}):
+                with self.assertRaisesRegex(ValueError, "running large master executable differs"):
+                    observe(path, request_sha256=digest)
+            observed.assert_not_called()
+            self.assertFalse((evidence / "installed-large-master.json").exists())
+            (evidence / "play-large-master-app-run.log").unlink()
+            run.reset_mock()
+
+            argv = ["linux_installed_aac31.py", "--request", str(path), "--verify-retained-large-master",
+                    "--local-readback-request-sha256", digest]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as stdout:
+                probe.aac.main()
+            result = json.loads(stdout.getvalue())
+            run.assert_called_once()
+            self.assertEqual([call.args[2] for call in observed.call_args_list], [
+                "open-project-play-large-master", "navigate-play-large-master",
+                "find-saved-play-large-master", "play-large-master",
+            ])
+            self.assertEqual(result["master"], self.identity)
+            self.assertEqual(result["executing_binary"], executed)
+            self.assertEqual(result["render_dispatch_limit"], 0)
+            self.assertEqual(result["request_sha256"], digest)
+            self.assertEqual(result["playback"]["master_sha256"], self.identity["sha256"])
+            self.assertEqual(result["playback"]["seek_observed_seconds"], 3.0)
+            self.assertEqual((evidence / "play-large-master-app-run.log").read_bytes(), b"process original")
+            self.assertEqual(json.loads((evidence / "installed-large-master.json").read_bytes()), result)
+
+            evidence = self.root / "changed-order-evidence"
+            evidence.mkdir()
+            raw = json.dumps({**request, "evidence": str(evidence)}).encode()
+            path.write_bytes(raw)
+            digest = sha256(raw).hexdigest()
+
+            def launch_with_late_order_change(*args, **kwargs):
+                launch(*args, **kwargs)
+                self.db.execute("UPDATE production_receipt_order SET sequence=6 WHERE receipt_id=?", (LARGE.id,))
+                self.db.commit()
+
+            run.side_effect = launch_with_late_order_change
+            with self.assertRaisesRegex(ValueError, "original changed after the installed process closed"):
+                observe(path, request_sha256=digest)
+            self.assertFalse((evidence / "installed-large-master.json").exists())
 
     def test_observer_checks_the_same_pair_and_media_before_and_after_playback(self):
         journal, bridge = Mock(), Mock()
