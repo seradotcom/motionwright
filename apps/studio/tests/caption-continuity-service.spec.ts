@@ -279,8 +279,8 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
     const sidecarPanel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     await sidecarPanel.getByLabel("Sidecar", { exact: true }).check();
     await sidecarPanel.getByRole("combobox", { name: "Format", exact: true }).selectOption("web_vtt");
-    await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id);
     await openDeliveryProfileCustomization(page);
+    await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id);
     await field(page, "Language / locale").fill("es-MX");
     await button(page, "Save profile").click(); await revision(page, 4);
     project = await source.project(project.id);

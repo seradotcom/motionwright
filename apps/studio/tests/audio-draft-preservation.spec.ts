@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setStudioAppearance } from "./support/studioAppearance";
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test as base, type Page } from "@playwright/test";
 import { seconds, type Change, type Project } from "../src/types";
@@ -262,6 +263,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   expect(captionOriginClock).toContain(";");
   await button(page, "Deliver").click();
   const profile = captionOrigin.deliverables[1];
+  await openDeliveryProfilePicker(page);
   await page.locator('button[data-profile-id="' + profile.id + '"]').click();
   const check = page.getByRole("button", { name: /^Caption check / });
   await check.press("Enter");
@@ -278,17 +280,21 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await revision(page, captionOrigin.revision + 1);
   await button(page, "Back to caption check").press("Enter");
   await expect(opening).toBeFocused();
+  const showDeliveryTimeline = button(page, "Show timeline");
+  if (await showDeliveryTimeline.isVisible()) await showDeliveryTimeline.press("Enter");
   await expect(field(page, "Editor preview timebase")).toHaveValue(previewProfile.id);
   await expect(field(page, "Timecode numbering")).toHaveValue("df");
   await expect(clock).toHaveText(captionOriginClock);
   await expect(report).toContainText("Reviewed cue");
   await expect(report).toContainText("A short line.");
   await report.screenshot({ path: testInfo.outputPath("caption-cue-repaired-390.png") });
+  await openDeliveryProfilePicker(page);
   await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
   const repaired = await service.project(saved.id);
   expect(repaired.audio.transcript.find(item => item.id === segmentId)).toMatchObject({ text: "A short line.", start: segment.start, end: segment.end });
 
   const otherProfile = repaired.deliverables[0];
+  await openDeliveryProfilePicker(page);
   await page.locator('button[data-profile-id="' + otherProfile.id + '"]').click();
   await check.press("Enter");
   await expect(report).toBeFocused();
@@ -313,6 +319,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await page.reload();
   await revision(page, alternateSource.revision);
   await button(page, "Deliver").click();
+  await openDeliveryProfilePicker(page);
   await page.locator('button[data-profile-id="' + profile.id + '"]').click();
   await check.press("Enter");
   await expect(report).toContainText("Voice transcript missing");
@@ -350,6 +357,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await expect(report).toContainText("1 cue");
   await expect(report).toContainText("Alternate caption.");
   await report.screenshot({ path: testInfo.outputPath("caption-first-cue-390.png") });
+  await openDeliveryProfilePicker(page);
   await expect(page.locator('button[data-profile-id="' + profile.id + '"]')).toHaveAttribute("aria-pressed", "true");
   expect(await service.reopen(authored.id)).toEqual(authored);
 });
