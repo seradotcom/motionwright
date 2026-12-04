@@ -5,7 +5,7 @@
  * positive/negative judgements remain ordinary revision-anchored reviews.
  */
 import type { AudioCue, BranchState, CanvasNode, Claim, ClaimEditableFields, DeliverableProfile, MixIntent,
-  Project, RationalTime, Scene, TranscriptSegment, VoiceTrack } from "./types";
+  NodeRelation, Project, RationalTime, Scene, SceneBoundary, TranscriptSegment, VoiceTrack } from "./types";
 import type { SemanticSfxCue } from "./semanticSfx";
 import { recipeVoiceCutBinding, type DeliveryRecipe } from "./deliveryRecipe";
 import { validateVisualLayoutTokens } from "./visualLayout";
@@ -22,14 +22,15 @@ export type CreativeDifferenceKind =
   | "node_style" | "node_motion" | "node_structure"
   | "brief" | "narrative" | "audio" | "visual_language"
   | "deliverables" | "production_design" | "markers" | "locks"
-  | "claim_added" | "claim_omitted" | "claim_changed";
+  | "claim_added" | "claim_omitted" | "claim_changed" | "dependency";
 export interface CreativeDifference {
   kind: CreativeDifferenceKind;
   scene_id: string | null;
   node_id: string | null;
   summary: string;
   claim_id?: string;
-  audio_comparison?: AudioComparison;
+  audio_comparison?: ValueComparison;
+  value_comparison?: ValueComparison;
   marker_id?: string;
   lock_id?: string;
   changed_fields?: Array<keyof ClaimEditableFields>;
@@ -95,22 +96,34 @@ function savedRecordsById<T extends {id:string}>(records: T[], kind:string): Map
 function markerTime(time: RationalTime): string {
   return time.num+"/"+time.den+" s";
 }
-type AudioFields = Readonly<Record<string, string | null>>;
-type AudioComparison = {
+type ValueFields = Readonly<Record<string, string | null>>;
+type ValueComparison = {
   subject: string;
   fields: Array<{ label: string; current: string | null; alternative: string | null }>;
 };
-type AddAudioComparison = (summary: string, comparison: AudioComparison, sceneId?: string | null) => void;
+type DifferenceDetails = Omit<CreativeDifference, "kind" | "summary" | "scene_id" | "node_id">;
+type AddDifference = (kind: CreativeDifferenceKind, summary: string, sceneId: string | null,
+  nodeId: string | null, details?: DifferenceDetails) => void;
+type AddAudioComparison = (summary: string, comparison: ValueComparison, sceneId?: string | null) => void;
+
+function compareValues(subject: string, before: ValueFields = {}, after: ValueFields = {},
+  includeUnchanged = false): ValueComparison {
+  const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(label => {
+    const current = before[label] ?? null, alternative = after[label] ?? null;
+    return current === alternative && !includeUnchanged ? [] : [{ label, current, alternative }];
+  });
+  return { subject, fields };
+}
 
 const unit = (value: number | null | undefined, suffix: string) =>
   value == null ? null : `${value} ${suffix}`;
-const mixFields = (mix: MixIntent): AudioFields => ({
+const mixFields = (mix: MixIntent): ValueFields => ({
   "Voice gain": unit(mix.voice_gain_db, "dB"),
   "Music gain": unit(mix.music_gain_db, "dB"),
   "Loudness target": unit(mix.target_lufs, "LUFS"),
   "True peak target": unit(mix.target_true_peak_dbfs, "dBTP"),
 });
-const trackFields = (track: VoiceTrack): AudioFields => ({
+const trackFields = (track: VoiceTrack): ValueFields => ({
   "Source asset": track.asset_id,
   "Source SHA-256": track.source_sha256,
   "Measured duration": markerTime(track.measured_duration),
@@ -119,7 +132,7 @@ const trackFields = (track: VoiceTrack): AudioFields => ({
   "Recorded loudness": unit(track.loudness_lufs, "LUFS"),
   "Recorded true peak": unit(track.true_peak_dbfs, "dBTP"),
 });
-const transcriptFields = (segment: TranscriptSegment): AudioFields => ({
+const transcriptFields = (segment: TranscriptSegment): ValueFields => ({
   "Voice take": segment.voice_track_id,
   "Source start": markerTime(segment.start),
   "Source end": markerTime(segment.end),
@@ -129,12 +142,12 @@ const transcriptFields = (segment: TranscriptSegment): AudioFields => ({
   "Confidence out of 1,000": segment.alignment.kind === "measured" && segment.alignment.confidence_millis !== null
     ? String(segment.alignment.confidence_millis) : null,
 });
-const cueFields = (cue: AudioCue): AudioFields => ({
+const cueFields = (cue: AudioCue): ValueFields => ({
   "Cue time": markerTime(cue.at),
   "Transcript segment": cue.source_segment_id,
   "Timing evidence": cue.evidence,
 });
-const sfxFields = (cue: SemanticSfxCue): AudioFields => ({
+const sfxFields = (cue: SemanticSfxCue): ValueFields => ({
   "Scene": cue.scene_id,
   "Event": cue.event.replaceAll("_", " "),
   "Anchor": cue.anchor.kind === "scene_start" ? "Scene start" : "Beat start · " + cue.anchor.beat_id,
@@ -148,7 +161,7 @@ const sfxFields = (cue: SemanticSfxCue): AudioFields => ({
   "Tail": (cue.tail_policy ?? "within_scene").replaceAll("_", " "),
 });
 
-function deliveryAudioFields(profile: DeliverableProfile, recipe: DeliveryRecipe | null): AudioFields {
+function deliveryAudioFields(profile: DeliverableProfile, recipe: DeliveryRecipe | null): ValueFields {
   const fields: Record<string, string | null> = {
     "Language": profile.language,
     "Voice take": profile.voice_track_id,
@@ -184,18 +197,15 @@ function deliveryAudioFields(profile: DeliverableProfile, recipe: DeliveryRecipe
 
 function inspectAudioDifferences(current: BranchState, candidate: BranchState, add: AddAudioComparison) {
   const left = current.audio, right = candidate.audio;
-  const compare = (subject: string, before: AudioFields = {}, after: AudioFields = {},
+  const compare = (subject: string, before: ValueFields = {}, after: ValueFields = {},
     metadataChanged = false, sceneId: string | null = null) => {
-    const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(label => {
-      const current = before[label] ?? null, alternative = after[label] ?? null;
-      return current === alternative ? [] : [{ label, current, alternative }];
-    });
-    if (fields.length || metadataChanged)
-      add(fields.length ? "Saved audio values differ" : "Other authored details differ",
-        { subject, fields }, sceneId);
+    const values = compareValues(subject, before, after);
+    if (values.fields.length || metadataChanged)
+      add(values.fields.length ? "Saved audio values differ" : "Other authored details differ",
+        values, sceneId);
   };
   const compareRecords = <T extends {id:string}>(name: string, before: T[], after: T[],
-    describe: (item: T) => AudioFields, scene?: (item: T) => string) => {
+    describe: (item: T) => ValueFields, scene?: (item: T) => string) => {
     const original = savedRecordsById(before, name), alternative = savedRecordsById(after, name);
     for (const id of new Set([...original.keys(), ...alternative.keys()])) {
       const a = original.get(id), b = alternative.get(id);
@@ -283,40 +293,60 @@ export function inspectCreativeAlternative(
   }
   const differences:CreativeDifference[]=[];
   const counts:Partial<Record<CreativeDifferenceKind,number>>={};
+  const editedNodes = new Set<string>(), editedScenes = new Set<string>();
   const add=(kind:CreativeDifferenceKind,summary:string,scene_id:string|null=null,node_id:string|null=null,
-    detail:Pick<CreativeDifference,"claim_id"|"marker_id"|"lock_id"|"changed_fields"|"source_comparison"|"style_comparison"|"layout_role"|"audio_comparison">={})=>{
+    detail:DifferenceDetails={})=>{
     if(differences.length>=MAX_DIFFS)throw new Error("The branch edit delta exceeds the bounded review budget.");
     differences.push({kind,summary,scene_id,node_id,...detail});
     counts[kind]=(counts[kind]??0)+1;
+    if (kind !== "dependency") {
+      if (node_id) editedNodes.add(node_id);
+      if (scene_id) editedScenes.add(scene_id);
+    }
   };
   const byId=(scenes:Scene[])=>new Map(scenes.map(scene=>[scene.id,scene]));
   const sourceScenes=byId(current.scenes),candidateScenes=byId(other.scenes);
   for(const [id,scene] of sourceScenes) {
     const variant=candidateScenes.get(id);
-    if(!variant){add("scene_omitted","Source scene absent from alternative",id);continue;}
-    if(!same([scene.name,scene.objective],[variant.name,variant.objective]))
-      add("scene_copy","Authored scene title or editorial objective differs",id);
-    if(!same([scene.start,scene.duration],[variant.start,variant.duration]))
-      add("scene_timing","Exact rational scene timing differs",id);
-    if(!same([scene.renderer,scene.status],[variant.renderer,variant.status]))
-      add("scene_renderer","Renderer assignment or review status differs",id);
-    if(!same(scene.beats,variant.beats))
-      add("scene_beats","Scene-local beat structure or intent differs",id);
-    if(!same(scene.camera,variant.camera))
-      add("scene_camera","Scene camera pose/safe-margin differs",id);
+    if(!variant){
+      add("scene_omitted","Source scene absent from alternative",id,null,{
+        value_comparison:compareValues("Scene "+id,sceneValues(scene)),
+      });
+      for (const node of scene.nodes) editedNodes.add(node.id);
+      continue;
+    }
+    inspectScene(scene,variant,add);
     const originalNodes=new Map(scene.nodes.map(node=>[node.id,node]));
     const candidateNodes=new Map(variant.nodes.map(node=>[node.id,node]));
     for(const [nodeId,node] of originalNodes){
       const otherNode=candidateNodes.get(nodeId);
-      if(!otherNode){add("node_omitted","An existing editable object is absent from this alternative",id,nodeId);continue;}
+      if(!otherNode){
+        add("node_omitted","An existing editable object is absent from this alternative",id,nodeId,{
+          value_comparison:compareValues("Object "+nodeId,objectValues(node)),
+        });
+        continue;
+      }
       inspectNode(id,nodeId,node,otherNode,add);
+      if (!same(node.relations,otherNode.relations)) {
+        editedNodes.add(nodeId);
+        editedScenes.add(id);
+      }
     }
-    for(const [nodeId] of candidateNodes)
+    for(const [nodeId,node] of candidateNodes)
       if(!originalNodes.has(nodeId))
-        add("node_added","An alternative-only editable object was created",id,nodeId);
+        add("node_added","An alternative-only editable object was created",id,nodeId,{
+          value_comparison:compareValues("Object "+nodeId,{},objectValues(node)),
+        });
   }
-  for(const [id] of candidateScenes)
-    if(!sourceScenes.has(id))add("scene_added","Alternative-only source scene was created",id);
+  for(const [id,scene] of candidateScenes)
+    if(!sourceScenes.has(id)){
+      add("scene_added","Alternative-only source scene was created",id,null,{
+        value_comparison:compareValues("Scene "+id,{},sceneValues(scene)),
+      });
+      for (const node of scene.nodes) editedNodes.add(node.id);
+    }
+  inspectObjectLinks(current.scenes,other.scenes,editedNodes,add);
+  inspectSceneBoundaries(current,other,editedScenes,add);
   const sourceMarkers=savedRecordsById(current.markers,"marker");
   const candidateMarkers=savedRecordsById(other.markers,"marker");
   for(const [id,marker] of sourceMarkers) {
@@ -441,19 +471,158 @@ export function inspectCreativeAlternative(
     native_sdk_authority_changed:false,
   };
 }
-function inspectNode(
-  sceneId:string,nodeId:string,node:CanvasNode,other:CanvasNode,
-  add:(kind:CreativeDifferenceKind,summary:string,scene_id:string|null,node_id:string|null)=>void,
-){
-  if(!same([node.name,node.text,node.kind],[other.name,other.text,other.kind]))
-    add("node_copy","Editable object name/text/type differs",sceneId,nodeId);
-  if(!same([node.x,node.y,node.width,node.height,node.rotation_deg,node.opacity],[other.x,other.y,other.width,other.height,other.rotation_deg,other.opacity]))
-    add("node_geometry","Editable object position, bounds, rotation or opacity differs",sceneId,nodeId);
-  if(!same(node.style,other.style))
-    add("node_style","Editable object fill/stroke/typography/blend differs",sceneId,nodeId);
-  if(!same(node.keyframes,other.keyframes))
-    add("node_motion","Source keyframe timing/value/interpolation differs",sceneId,nodeId);
-  if(!same([node.coordinate_space,node.parent_id,node.z_index,node.relations,node.property_locks],
-           [other.coordinate_space,other.parent_id,other.z_index,other.relations,other.property_locks]))
-    add("node_structure","Object identity graph, layer order, relations or locks differ",sceneId,nodeId);
+const sceneCopy = (scene: Scene): ValueFields => ({ "Title": scene.name, "Objective": scene.objective });
+const sceneTiming = (scene: Scene): ValueFields => ({
+  "Start": markerTime(scene.start), "Duration": markerTime(scene.duration),
+});
+const sceneRenderer = (scene: Scene): ValueFields => ({ "Renderer": scene.renderer, "Review status": scene.status });
+const sceneCamera = ({ camera }: Scene): ValueFields => ({
+  "Center X": String(camera.center_x), "Center Y": String(camera.center_y), "Zoom": String(camera.zoom),
+  "Rotation": unit(camera.rotation_deg, "°"), "Safe margin": String(camera.safe_margin),
+});
+const sceneValues = (scene: Scene): ValueFields => ({
+  ...sceneCopy(scene), ...sceneTiming(scene), ...sceneRenderer(scene), ...sceneCamera(scene),
+});
+const objectCopy = (node: CanvasNode): ValueFields => ({ "Name": node.name, "Text": node.text, "Type": node.kind });
+const objectGeometry = (node: CanvasNode): ValueFields => ({
+  "X position": String(node.x), "Y position": String(node.y),
+  "Width": String(node.width), "Height": String(node.height),
+  "Rotation": unit(node.rotation_deg, "°"), "Opacity": String(node.opacity),
+});
+const objectStructure = (node: CanvasNode): ValueFields => ({
+  "Coordinate space": node.coordinate_space, "Parent object": node.parent_id, "Layer": String(node.z_index),
+  "Property locks": node.property_locks.length ? node.property_locks.join(", ") : "None",
+  "Relationship order": node.relations.length ? node.relations.map(link => link.id).join(", ") : "None",
+});
+const objectStyle = ({ style }: CanvasNode): ValueFields => ({
+  "Fill": style.fill, "Stroke": style.stroke, "Stroke width": String(style.stroke_width),
+  "Font family": style.font_family, "Font size": style.font_size === null ? null : String(style.font_size),
+  "Font weight": style.font_weight === null ? null : String(style.font_weight),
+  "Line height": style.line_height === null ? null : String(style.line_height),
+  "Blend mode": style.blend_mode,
+  "Text runs": style.text_runs?.length
+    ? JSON.stringify(style.text_runs.map(({text, weight, color}) => ({text, weight, color})), null, 2) : null,
+});
+const objectValues = (node: CanvasNode): ValueFields => ({
+  ...objectCopy(node), ...objectGeometry(node), ...objectStructure(node),
+});
+
+function inspectScene(scene: Scene, other: Scene, add: AddDifference) {
+  const fields = (kind: CreativeDifferenceKind, label: string, a: ValueFields, b: ValueFields) => {
+    const values = compareValues(label, a, b);
+    if (values.fields.length) add(kind, "Saved scene values differ", scene.id, null, { value_comparison: values });
+  };
+  fields("scene_copy", "Scene copy " + scene.id, sceneCopy(scene), sceneCopy(other));
+  fields("scene_timing", "Scene timing " + scene.id, sceneTiming(scene), sceneTiming(other));
+  fields("scene_renderer", "Scene renderer " + scene.id, sceneRenderer(scene), sceneRenderer(other));
+  fields("scene_camera", "Scene camera " + scene.id, sceneCamera(scene), sceneCamera(other));
+  if (same(scene.beats, other.beats)) return;
+  const before = savedRecordsById(scene.beats, "beat"), after = savedRecordsById(other.beats, "beat");
+  const values = (beat: Scene["beats"][number]): ValueFields => ({
+    "Label": beat.label, "Objective": beat.objective, "Local start": markerTime(beat.start),
+    "Duration": markerTime(beat.duration),
+  });
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(id), b = after.get(id);
+    fields("scene_beats", "Scene beat " + id, a ? values(a) : {}, b ? values(b) : {});
+  }
+  if (!same([...before.keys()], [...after.keys()]) && before.size === after.size &&
+      [...before.keys()].every(id => after.has(id)))
+    add("scene_beats", "Order of saved beat identities differs", scene.id, null);
+}
+
+function inspectNode(sceneId: string, nodeId: string, node: CanvasNode, other: CanvasNode, add: AddDifference) {
+  const fields = (kind: CreativeDifferenceKind, label: string, a: ValueFields, b: ValueFields) => {
+    const values = compareValues(label, a, b);
+    if (values.fields.length) add(kind, "Saved object values differ", sceneId, nodeId, { value_comparison: values });
+  };
+  fields("node_copy", "Object copy " + nodeId, objectCopy(node), objectCopy(other));
+  fields("node_geometry", "Object geometry " + nodeId, objectGeometry(node), objectGeometry(other));
+  fields("node_style", "Object style " + nodeId, objectStyle(node), objectStyle(other));
+  fields("node_structure", "Object structure " + nodeId, objectStructure(node), objectStructure(other));
+  if (same(node.keyframes, other.keyframes)) return;
+  const keyframes = (value: CanvasNode) => savedRecordsById(value.keyframes.map(frame => ({
+    id: frame.property + " at " + markerTime(frame.at), interpolation: frame.interpolation, value: frame.value,
+  })), "keyframe");
+  const before = keyframes(node), after = keyframes(other);
+  const values = (record: NonNullable<ReturnType<typeof before.get>>): ValueFields => ({
+    "Value": String(record.value), "Interpolation": record.interpolation,
+  });
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const a = before.get(key), b = after.get(key);
+    fields("node_motion", "Object keyframe " + nodeId + " · " + key, a ? values(a) : {}, b ? values(b) : {});
+  }
+}
+
+
+function inspectSceneBoundaries(current: BranchState, alternative: BranchState,
+  editedScenes: ReadonlySet<string>, add: AddDifference) {
+  const before = savedRecordsById(current.production_design?.scene_boundaries ?? [], "scene boundary");
+  const after = savedRecordsById(alternative.production_design?.scene_boundaries ?? [], "scene boundary");
+  const ids = [...new Set([...before.keys(), ...after.keys()])];
+  const changed = new Set(ids.filter(id => !same(before.get(id), after.get(id))));
+  const describe = (boundary: SceneBoundary): ValueFields => {
+    const predecessor = boundary.input.kind === "predecessor" ? boundary.input : null;
+    return {
+      "Scene": boundary.scene_id,
+      "Input": predecessor ? "Predecessor" : "Self-contained",
+      "Predecessor scene": predecessor?.scene_id ?? null,
+      "Predecessor boundary": predecessor?.boundary_id ?? null,
+      "Predecessor exit SHA-256": predecessor?.exit_sha256 ?? null,
+      "Definition": boundary.definition.kind.replaceAll("_", " "),
+      "Delivery profile": boundary.definition.source?.deliverable_profile_id ?? null,
+      "Source revision": boundary.definition.source ? "r" + boundary.definition.source.authored_revision : null,
+      "Source dependencies SHA-256": boundary.definition.source?.dependencies_sha256 ?? null,
+    };
+  };
+  for (const id of ids) {
+    const a = before.get(id), b = after.get(id);
+    const boundary = a ?? b!;
+    const predecessor = boundary.input.kind === "predecessor" ? boundary.input : null;
+    const sourceChanged = editedScenes.has(boundary.scene_id)
+      || !!(predecessor?.scene_id && editedScenes.has(predecessor.scene_id))
+      || !!(predecessor?.boundary_id && changed.has(predecessor.boundary_id));
+    if (!changed.has(id) && !sourceChanged) continue;
+    const values = compareValues("Scene boundary " + id, a ? describe(a) : {}, b ? describe(b) : {}, true);
+    add("dependency", changed.has(id) ? "Saved scene boundary differs" : "Boundary references saved scene changes",
+      boundary.scene_id, null, { value_comparison: values });
+  }
+}
+
+type ObjectLink = { dependent: string; target: string; kind: NodeRelation["kind"] | "parent"; label: string };
+function objectLinks(scene: Scene): Map<string, ObjectLink> {
+  const links = new Map<string, ObjectLink>();
+  for (const node of scene.nodes) {
+    if (node.parent_id) links.set(node.id + ":parent", {
+      dependent: node.id, target: node.parent_id, kind: "parent", label: "Object parent " + node.id,
+    });
+    for (const [relationId, relation] of savedRecordsById(node.relations, "object relationship"))
+      links.set(node.id + ":relation:" + relationId, {
+        dependent: node.id, target: relation.target_id, kind: relation.kind,
+        label: "Object relationship " + relationId,
+      });
+  }
+  return links;
+}
+
+function inspectObjectLinks(before: Scene[], after: Scene[], editedNodes: ReadonlySet<string>, add: AddDifference) {
+  const candidate = new Map(after.map(scene => [scene.id, scene]));
+  const describe = (link: ObjectLink): ValueFields => ({
+    "Dependent object": link.dependent, "Referenced object": link.target, "Relationship": link.kind.replaceAll("_", " "),
+  });
+  for (const scene of before) {
+    const sceneId = scene.id;
+    const other = candidate.get(sceneId);
+    if (!other) continue;
+    const original = objectLinks(scene), alternative = objectLinks(other);
+    for (const key of new Set([...original.keys(), ...alternative.keys()])) {
+      const a = original.get(key), b = alternative.get(key);
+      const link = a ?? b!;
+      const linkChanged = !same(a, b);
+      if (!linkChanged && !editedNodes.has(link.target)) continue;
+      const values = compareValues(link.label, a ? describe(a) : {}, b ? describe(b) : {}, true);
+      add("dependency", linkChanged ? "Saved object link differs" : "Referenced object has saved changes",
+        sceneId, link.dependent, { value_comparison: values });
+    }
+  }
 }

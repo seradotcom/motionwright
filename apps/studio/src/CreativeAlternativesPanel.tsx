@@ -3,7 +3,7 @@ import BranchCombinationEditor from "./BranchCombinationEditor";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
 import type { Change, Project, RationalTime, SourceReference } from "./types";
-import { inspectCreativeAlternative } from "./creativeAlternativeEvidence";
+import { inspectCreativeAlternative, type CreativeDifference } from "./creativeAlternativeEvidence";
 import { reviewHasWork, useReviewDraft } from "./reviewDraft";
 import type { AudioReviewActions } from "./audioReviewClock";
 import "./creative-alternatives.css";
@@ -17,6 +17,20 @@ function sourceLabel(source:SourceReference|null):string {
   if(source.kind==="url")return "URL "+source.url;
   return "Manual note: "+source.label;
 }
+function BranchValueTable({ comparison }: { comparison: CreativeDifference["value_comparison"] }) {
+  if (!comparison) return null;
+  if (!comparison.fields.length) return <span className="mono">{comparison.subject}</span>;
+  return <table className="creative-alternatives-value-diff">
+    <caption>{comparison.subject}</caption>
+    <thead><tr><th scope="col">Value</th><th scope="col">Current branch</th><th scope="col">Saved alternative</th></tr></thead>
+    <tbody>{comparison.fields.map(field=><tr key={field.label}>
+      <th scope="row">{field.label}</th>
+      <td>{field.current ?? "Unset"}</td>
+      <td>{field.alternative ?? "Unset"}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+
 export default function CreativeAlternativesPanel({
   project,commit,combinationCapability,playhead,exactPlayhead,onSeek,audioReview,
 }:{
@@ -128,17 +142,7 @@ export default function CreativeAlternativesPanel({
                 change.scene_id?"scene:"+change.scene_id.slice(0,8):"project"}
                 {change.lock_id&&change.scene_id?" · scene:"+change.scene_id.slice(0,8):""}
                 {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>}
-              {change.audio_comparison && (change.audio_comparison.fields.length
-                ? <table className="creative-alternatives-audio-diff">
-                    <caption>{change.audio_comparison.subject}</caption>
-                    <thead><tr><th scope="col">Value</th><th scope="col">Current branch</th><th scope="col">Saved alternative</th></tr></thead>
-                    <tbody>{change.audio_comparison.fields.map(field=><tr key={field.label}>
-                      <th scope="row">{field.label}</th>
-                      <td>{field.current ?? "Unset"}</td>
-                      <td>{field.alternative ?? "Unset"}</td>
-                    </tr>)}</tbody>
-                  </table>
-                : <span className="mono">{change.audio_comparison.subject}</span>)}
+              <BranchValueTable comparison={change.value_comparison ?? change.audio_comparison} />
               {change.changed_fields&&<p>Changed fields: {change.changed_fields.map(field=>field.replaceAll("_"," ")).join(", ")}.</p>}
               {change.style_comparison && <dl aria-label="Visual language comparison">
                 <dt>Current style</dt><dd>v{change.style_comparison.active_version}</dd>

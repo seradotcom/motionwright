@@ -3,7 +3,7 @@ import {fixtureProject} from "./fixture";
 import {inspectCreativeAlternative} from "./creativeAlternativeEvidence";
 import { emptyProductionDesign } from "./creativeProduction";
 import { defaultOriginalMix, emptyDeliveryRecipe } from "./deliveryRecipe";
-import type {Project} from "./types";
+import type {Project, SceneBoundary} from "./types";
 
 const current=()=>structuredClone(fixtureProject);
 function setup() {
@@ -95,6 +95,7 @@ describe("MW05-E05-04 author-reviewed positive/negative saved source alternative
   it("detects scene addition and removal by stable identity",()=>{
     const {project,other,stored}=setup();
     const deleted=project.scenes[0];
+    deleted.nodes[1].relations=[{id:crypto.randomUUID(),kind:"follow",target_id:deleted.nodes[0].id}];
     stored.current_state.scenes=stored.current_state.scenes.filter(s=>s.id!==deleted.id);
     stored.current_state.scenes.push({
       ...structuredClone(project.scenes[2]),
@@ -104,12 +105,47 @@ describe("MW05-E05-04 author-reviewed positive/negative saved source alternative
     const report=inspectCreativeAlternative(project,other.id);
     expect(report.differences.map(x=>x.kind)).toEqual(expect.arrayContaining(["scene_omitted","scene_added"]));
     expect(report.differences.find(x=>x.kind==="scene_omitted")?.scene_id).toBe(deleted.id);
+    expect(report.differences.some(x=>x.kind==="dependency"&&x.scene_id===deleted.id)).toBe(false);
   });
   it("detects authored cut timing and scene camera separately",()=>{
     const {project,other,stored}=setup();
     stored.current_state.scenes[0].duration={num:"1001",den:"30000"};
     stored.current_state.scenes[0].camera.zoom=1.3;
     expect(codes(project,other.id)).toEqual(expect.arrayContaining(["scene_timing","scene_camera"]));
+  });
+  it("pairs authored relationship targets and flags a dependent boundary without treating it as native evidence", () => {
+    const {project, other, stored} = setup();
+    const source = project.scenes[0], dependent = project.scenes[1];
+    const [anchor, alternateAnchor] = source.nodes;
+    const relation = { id:crypto.randomUUID(), kind:"follow" as const, target_id:anchor.id };
+    source.nodes.push({...structuredClone(alternateAnchor),id:crypto.randomUUID(),parent_id:null,relations:[relation]});
+    const predecessor:SceneBoundary = {
+      version:1, id:crypto.randomUUID(), scene_id:source.id, input:{kind:"self_contained"},
+      definition:{kind:"draft_incomplete",source:null,entry:null,exit:null},
+    };
+    const linked:SceneBoundary = {
+      ...predecessor,id:crypto.randomUUID(),scene_id:dependent.id,input:{
+        kind:"predecessor",scene_id:source.id,boundary_id:predecessor.id,
+        exit_sha256:"a".repeat(64),appearances:[],
+      },
+    };
+    project.production_design = {...emptyProductionDesign(),scene_boundaries:[predecessor,linked]};
+    stored.current_state.production_design = structuredClone(project.production_design);
+    stored.current_state.scenes = structuredClone(project.scenes);
+    stored.current_state.scenes[0].nodes[0].x += 25;
+    stored.current_state.scenes[0].nodes[2].relations[0].target_id = alternateAnchor.id;
+    const report = inspectCreativeAlternative(project,other.id);
+    const relationship = report.differences.find(delta=>delta.value_comparison?.subject==="Object relationship "+relation.id);
+    expect(relationship?.value_comparison?.fields).toContainEqual({
+      label:"Referenced object", current:anchor.id, alternative:alternateAnchor.id,
+    });
+    const boundary = report.differences.find(delta=>delta.value_comparison?.subject==="Scene boundary "+linked.id);
+    expect(boundary?.summary).toBe("Boundary references saved scene changes");
+    expect(boundary?.value_comparison?.fields).toContainEqual({
+      label:"Predecessor boundary",current:predecessor.id,alternative:predecessor.id,
+    });
+    expect(report.observed_rendered_pixels).toBe(false);
+    expect(report.native_sdk_authority_changed).toBe(false);
   });
   it("detects differences in renderer, original beat and status",()=>{
     const {project,other,stored}=setup();

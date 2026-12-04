@@ -17,7 +17,11 @@ test("Review compares audio saved in two SQLite branches without writing a revie
     const donor = fork.branches.find(branch => !initial.branches.some(prior => prior.id === branch.id))!;
     const draft = await service.apply(fork, { type: "checkout_branch", branch_id: donor.id });
     const edited = await service.apply(draft, { type: "set_mix_intent", mix: { ...draft.audio.mix, voice_gain_db: -9 } });
-    const source = await service.apply(edited, { type: "checkout_branch", branch_id: initial.active_branch });
+    const scene = edited.scenes[0], node = scene.nodes[0];
+    const changedX = node.x + 75;
+    const moved = await service.apply(edited, { type: "transform_canvas_node", scene_id: scene.id, node_id: node.id,
+      transform: { x: changedX, y: node.y, width: node.width, height: node.height, rotation_deg: node.rotation_deg, opacity: node.opacity } });
+    const source = await service.apply(moved, { type: "checkout_branch", branch_id: initial.active_branch });
     expected = source;
     await service.attachFixturePage(page, source.id);
     await page.goto("/");
@@ -26,6 +30,10 @@ test("Review compares audio saved in two SQLite branches without writing a revie
     const gain = mix.getByRole("row", { name: /Voice gain/ }).getByRole("cell");
     await expect(gain.nth(0)).toHaveText(source.audio.mix.voice_gain_db + " dB");
     await expect(gain.nth(1)).toHaveText("-9 dB");
+    const geometry = page.getByRole("table", { name: "Object geometry " + node.id, exact: true })
+      .getByRole("row", { name: /X position/ }).getByRole("cell");
+    await expect(geometry.nth(0)).toHaveText(String(node.x));
+    await expect(geometry.nth(1)).toHaveText(String(changedX));
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + source.revision);
     expect(await service.project(source.id)).toEqual(source);
     expect(await service.history(source.id, source.revision)).toEqual([]);

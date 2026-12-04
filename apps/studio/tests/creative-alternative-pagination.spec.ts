@@ -86,6 +86,43 @@ test("review compares the actual audio values from both saved branches",async({p
   expect(await observed(page)).toEqual(before);
 });
 
+test("review shows scene and object values with an affected authored relationship",async({page})=>{
+  const project=scenario(0);
+  const candidate=project.branch_workspaces.find(workspace=>workspace.branch_id!==project.active_branch)!;
+  const scene=project.scenes[0];
+  const [target, dependent]=structuredClone(fixtureProject.scenes[0].nodes.slice(0,2));
+  const relationId="00000000-0000-4000-8000-000000000092";
+  target.parent_id=null;
+  target.x=25;
+  target.relations=[];
+  target.keyframes=[{at:{num:"1",den:"8"},property:"x",value:25,interpolation:"hold"}];
+  dependent.parent_id=null;
+  dependent.relations=[{id:relationId,kind:"follow",target_id:target.id}];
+  scene.nodes=[target,dependent];
+  const alternative=structuredClone(scene);
+  alternative.duration={num:"3",den:"2"};
+  alternative.nodes[0].x=100;
+  alternative.nodes[0].keyframes[0].value=75;
+  candidate.current_state.scenes=[alternative];
+  await open(page,project);
+  const before=await observed(page);
+  const table=(name:string)=>differences(page).getByRole("table",{name,exact:true});
+  const timing=table("Scene timing "+scene.id).getByRole("row",{name:/Duration/}).getByRole("cell");
+  await expect(timing.nth(0)).toHaveText("1/1 s");
+  await expect(timing.nth(1)).toHaveText("3/2 s");
+  const geometry=table("Object geometry "+target.id).getByRole("row",{name:/X position/}).getByRole("cell");
+  await expect(geometry.nth(0)).toHaveText("25");
+  await expect(geometry.nth(1)).toHaveText("100");
+  const keyframe=table("Object keyframe "+target.id+" · x at 1/8 s").getByRole("row",{name:/Value/}).getByRole("cell");
+  await expect(keyframe.nth(0)).toHaveText("25");
+  await expect(keyframe.nth(1)).toHaveText("75");
+  const edge=table("Object relationship "+relationId);
+  await expect(edge.getByRole("row",{name:/Dependent object/})).toContainText(dependent.id);
+  await expect(edge.getByRole("row",{name:/Referenced object/})).toContainText(target.id);
+  await expect(differences(page)).toContainText("Referenced object has saved changes");
+  expect(await observed(page)).toEqual(before);
+});
+
 test("every source difference is inspectable in bounded pages without losing navigation focus or mutating the project",async({page})=>{
   const source=scenario();await open(page,source);
   const before=await observed(page), identities:string[]=[];
