@@ -162,7 +162,9 @@ impl PlayerControls {
 
     fn apply(self, pipeline: &gst::Pipeline, playing: &Cell<bool>) -> Result<(), ()> {
         if let Some(time) = self.seek_to {
-            let _ = pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, time);
+            pipeline
+                .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE, time)
+                .map_err(|_| ())?;
         }
         if self.toggle_play {
             let next = !playing.get();
@@ -406,6 +408,7 @@ fn show(
         if source.owner.authorize_protocol(&app, OWNER_WINDOW).is_err()
             || source.check_live().is_err()
         {
+            error.set(preroll_started.is_none());
             dialog.close();
             return glib::ControlFlow::Break;
         }
