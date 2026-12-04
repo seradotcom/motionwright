@@ -3926,6 +3926,16 @@ export async function commitPrivateDelivery(project: Project, prepared: Prepared
   return manifest;
 }
 
+function savedMasterExportKey(project: Project, hint: SavedMasterHint) {
+  return ["motionwright", "saved-master-export", "v1", project.id, project.generation, hint.mux_receipt_id].join(":");
+}
+
+const savedMasterExportPending = "The previous copy is unconfirmed. Inspect the original destination.";
+
+export function savedMasterExportNeedsInspection(project: Project, hint: SavedMasterHint) {
+  return readPendingEffect(savedMasterExportKey(project, hint)) !== null;
+}
+
 /** A NEW local delivery permission; recovery hints never restore an export token. */
 export async function exportSavedNativeMaster(
   project:Project,deliverableId:string,hint:SavedMasterHint,destination:string,
@@ -3934,15 +3944,43 @@ export async function exportSavedNativeMaster(
   if(!isTauri())throw new Error("Saved MP4 delivery requires the desktop runtime.");
   const path=destination.trim();
   if(!path.toLowerCase().endsWith(".mp4"))throw new Error("Choose a new absolute .mp4 destination.");
+  const key = savedMasterExportKey(project, hint);
   beforeDispatch?.();
-  const grant=await issueEffectGrant("deliver_local",project,path);
+  if (readPendingEffect(key) !== null) throw new Error(savedMasterExportPending);
+  const grant = await issueEffectGrant("deliver_local", project, path);
   beforeDispatch?.();
-  const value=await invoke<unknown>("export_saved_native_av_master",{
-    request:{project_id:project.id,generation:project.generation,revision:project.revision,
-      deliverable_id:deliverableId,mux_receipt_id:hint.mux_receipt_id,expected_master_sha256:hint.master_sha256,
-      effect_grant:grant.token,destination:path,include_integrity_manifest:includeIntegrityManifest},
-  });
-  return parseSavedMasterExportReceipt(value,project,deliverableId,hint,path,includeIntegrityManifest);
+  if (readPendingEffect(key) !== null) throw new Error(savedMasterExportPending);
+  const attempt = crypto.randomUUID();
+  localStorage.setItem(key, attempt);
+  if (readPendingEffect(key) !== attempt) {
+    throw new Error("The saved master copy could not be retained before dispatch.");
+  }
+  const original = {
+    project_id: project.id, generation: project.generation, revision: project.revision,
+    deliverable_id: deliverableId, mux_receipt_id: hint.mux_receipt_id,
+    expected_master_sha256: hint.master_sha256, destination: path,
+    include_integrity_manifest: includeIntegrityManifest,
+  };
+  let value: unknown;
+  try {
+    value = await invoke<unknown>("export_saved_native_av_master", {
+      request: { ...original, effect_grant: grant.token },
+    });
+  } catch (cause) {
+    if (cause && typeof cause === "object") {
+      const failure = cause as Record<string, unknown>;
+      if (failure.schema === "motionwright.saved-master-export-failure/1"
+        && Object.entries(original).every(([field, expected]) => failure[field] === expected)
+        && typeof failure.message === "string") {
+        if (failure.certainty === "not_started") clearPendingEffect(key, attempt);
+        throw new Error(failure.message);
+      }
+    }
+    throw cause;
+  }
+  const result = parseSavedMasterExportReceipt(value, project, deliverableId, hint, path, includeIntegrityManifest);
+  clearPendingEffect(key, attempt);
+  return result;
 }
 
 /** Read only the original registered PNG; browser demonstrations cannot synthesize this result. */

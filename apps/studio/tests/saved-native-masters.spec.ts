@@ -508,6 +508,22 @@ test("saved delivery requests fresh destination permission and copies only the s
     revision:current.revision,deliverable_id:current.deliverableId,source_current:true,
     integrity_manifest_path:"E:\\Exports\\original.mp4.motionwright-integrity.json"});
   await expect(page.getByRole("status",{name:"Saved MP4 delivery receipt"})).toContainText("Exported and verified");
+
+  const button=page.getByRole("button",{name:"Export saved original MP4",exact:true});
+  await page.getByRole("textbox",{name:"Saved MP4 export path",exact:true}).fill("E:\\Exports\\occupied.mp4");
+  await button.click();
+  await expect.poll(() => calls(page).then(rows=>rows.filter(c=>c.command==="issue_effect_grant").length)).toBe(2);
+  const nextGrant=(await calls(page)).filter(c=>c.command==="issue_effect_grant").at(-1)!;
+  await resolve(page,nextGrant.id,{token});
+  await expect.poll(() => calls(page).then(rows=>rows.filter(c=>c.command==="export_saved_native_av_master").length)).toBe(2);
+  const refusal=(await calls(page)).filter(c=>c.command==="export_saved_native_av_master").at(-1)!;
+  const {effect_grant: _token,...original}=refusal.args!.request as Record<string, unknown>;
+  await page.evaluate(({id,original})=>window.__NATIVE_AV_AUDIO_QC__.reject(id,{
+    ...original,schema:"motionwright.saved-master-export-failure/1",certainty:"not_started",
+    message:"The export destination is occupied.",
+  }),{id:refusal.id,original});
+  await expect(page.getByRole("region",{name:"Deliver saved original MP4"}).getByRole("alert")).toContainText("occupied");
+  await expect(button).toBeEnabled();
   expect((await calls(page)).some(c=>/assemble|render|measure/.test(c.command))).toBe(false);
 });
 test("saved delivery stops before copying when project identity changes during permission",async({page})=>{
@@ -544,6 +560,14 @@ test("an unresolved saved delivery is shown once and is never retried automatica
   await expect(page.getByRole("status",{name:"Saved MP4 delivery receipt"})).toHaveCount(0);
   await page.evaluate(()=>window.__NATIVE_AV_AUDIO_QC__.settle());
   expect((await calls(page)).filter(c=>c.command==="export_saved_native_av_master")).toHaveLength(1);
+  const button=page.getByRole("button",{name:"Export saved original MP4",exact:true});
+  await expect(button).toBeDisabled();
+  await selectForExport(page);
+  await page.getByRole("textbox",{name:"Saved MP4 export path",exact:true}).fill("E:\\Exports\\other.mp4");
+  await expect(button).toBeDisabled();
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","review_native_av_master",
+  ]);
 });
 
 const privateDeliveryReloadCases = [

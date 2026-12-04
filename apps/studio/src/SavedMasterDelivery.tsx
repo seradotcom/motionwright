@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {exportSavedNativeMaster} from "./api";
+import {exportSavedNativeMaster,savedMasterExportNeedsInspection} from "./api";
 import {captureDeliveryDispatch,type DeliveryProjectState} from "./deliveryProfileDraft";
 import type {SavedMasterHint} from "./savedNativeMedia";
 import type {MasterExportReceipt,Project} from "./types";
@@ -16,7 +16,8 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
   const serial=useRef(0);
   const mounted=useRef(true);
   const captioned=project.deliverables.find(p=>p.id===deliverableId)?.burn_in_captions!==false;
-  const ready=!blocked&&!captioned&&destination.trim().toLowerCase().endsWith(".mp4");
+  const pendingInspection=savedMasterExportNeedsInspection(project,hint);
+  const ready=!blocked&&!captioned&&!pendingInspection&&destination.trim().toLowerCase().endsWith(".mp4");
   const key=JSON.stringify([hint.mux_receipt_id,hint.master_sha256,destination,integrity]);
   const live=useRef({project,deliverableId,blocked,ready,key,currentProjectState,serial:serial.current});
   live.current={project,deliverableId,blocked,ready,key,currentProjectState,serial:serial.current};
@@ -56,6 +57,7 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
     {captioned&&<p role="status">This profile burns in captions. Export requires independent verification of the original decoded caption pixels on this device.</p>}
     {blocked&&<p role="status">Finish the current project operation and save or resolve delivery drafts before exporting.</p>}
     {error&&<p role="alert">{error}</p>}
+    {!error&&pendingInspection&&!busy&&<p role="alert">The previous copy is unconfirmed. Inspect the original destination.</p>}
     {receipt&&<div role="status" aria-label="Saved MP4 delivery receipt">
       <p>{receipt.source_current?"Exported and verified":"Exported historical original"}: {receipt.destination}</p>
       <p>{receipt.size_bytes} bytes · SHA-256 <code>{receipt.sha256}</code></p>
