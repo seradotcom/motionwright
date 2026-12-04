@@ -43,6 +43,21 @@ describe("narration source receipts refuse forged client authority",()=>{
    const missing=structuredClone(p);missing.assets=missing.assets.filter(a=>a.id!==p.audio.active_voice_track_id);
    expect(()=>validateNarrationSourceReply(missing,reply)).toThrow();
  });
+ it("binds a recovered baseline to the earlier revision without granting current source protection",()=>{
+   const {p,reply}=source();
+   const current=structuredClone(p);
+   current.revision++;
+   current.audio.transcript[0].text="Changed words";
+   const historical={...reply,project_revision:current.revision,
+     recordable_content_sha256:null,recordable_source_verified:false};
+   expect(validateNarrationSourceReply(current,historical,p.revision).source.transcript[0].text)
+     .toBe("Original spoken words");
+   expect(()=>validateNarrationSourceReply(current,historical)).toThrow();
+   expect(()=>validateNarrationSourceReply(current,{...historical,
+     recordable_content_sha256:"c".repeat(64),recordable_source_verified:true},p.revision)).toThrow();
+   expect(()=>validateNarrationSourceReply(current,{...historical,
+     source:{...reply.source,transcript:[{...reply.source.transcript[0],voice_track_id:"other"}]}},p.revision)).toThrow();
+ });
  it("rejects missing whole-project cut coverage before treating a proposal as reviewable",()=>{
    const {p,reply}=source();p.revision++;
    const noScenes={schema:"motionwright.narration-impact-preview/1",
