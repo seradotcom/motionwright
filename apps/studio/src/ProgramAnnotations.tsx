@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { MessageSquarePlus, MousePointer2, Pencil, ScanLine, Trash2, X } from "lucide-react";
 import { useProgramPictureOverlay } from "./ProgramViewTools";
@@ -10,7 +10,7 @@ const tools = [
   { kind: "drawing", name: "Draw on frame", Icon: Pencil },
   { kind: "comment", name: "Comment on frame", Icon: MessageSquarePlus },
 ] as const;
-const missingComment = "Write a comment before saving or attaching it.";
+const missingComment = "Write a comment first.";
 const center: FramePoint = [.5, .5];
 const emptyPath: readonly FramePoint[] = [];
 const clamp = (coordinate: number) => Math.max(0, Math.min(1, coordinate));
@@ -53,6 +53,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
   onAttach: (annotation: FrameAnnotation) => Promise<string | null>;
 }) {
   const layer = useRef<HTMLDivElement>(null);
+  const toolMenu = useRef<HTMLDivElement>(null);
   const compactToggle = useRef<HTMLButtonElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const buttons = useRef<Partial<Record<FrameAnnotationKind, HTMLButtonElement | null>>>({});
@@ -66,6 +67,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
   const [error, setError] = useState("");
   const hint = useId();
   const errorId = useId();
+  const toolsetId = useId();
   const currentKey = anchor ? frameAnnotationAnchorKey(anchor) : "";
   const active = draft && frameAnnotationAnchorKey(draft) === currentKey ? draft : null;
   const existing = active && saved.some(mark => mark.id === active.id);
@@ -85,6 +87,15 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
     setMode(null);
     setError("");
   }, [currentKey]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOutside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !toolMenu.current?.contains(event.target)) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOutside, true);
+  }, [menuOpen]);
 
   const returnFocus = (kind: FrameAnnotationKind | null) => {
     const button = kind ? buttons.current[kind] : null;
@@ -188,7 +199,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
   };
 
   return <>
-    {controls && anchor && createPortal(<div className="program-annotation-tools" data-menu-open={menuOpen || undefined}
+    {controls && anchor && createPortal(<div ref={toolMenu} className="program-annotation-tools" data-menu-open={menuOpen || undefined}
       onKeyDown={event => {
         if (event.key !== "Escape" || !menuOpen) return;
         event.preventDefault();
@@ -197,13 +208,13 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
         compactToggle.current?.focus();
       }}>
       <button ref={compactToggle} type="button" className="icon-button program-annotation-menu"
-        aria-label="Frame annotation tools" aria-expanded={menuOpen} data-active={mode !== null || undefined}
-        data-studio-tooltip="Frame annotation tools"
+        aria-label="Frame annotation tools" aria-expanded={menuOpen} aria-controls={toolsetId} data-active={mode !== null || undefined}
+        title="Frame annotation tools"
         onClick={() => setMenuOpen(value => !value)}><ScanLine size={16} aria-hidden="true" /></button>
-      <div className="program-annotation-toolset" role="group" aria-label="Frame annotations">
+      <div id={toolsetId} className="program-annotation-toolset" role="group" aria-label="Frame annotations">
         {tools.map(({ kind, name, Icon }) => <button key={kind} type="button"
           ref={button => { buttons.current[kind] = button; }} className="icon-button"
-          aria-label={name} aria-pressed={mode === kind} data-studio-tooltip={name} onClick={() => choose(kind)}>
+          aria-label={name} aria-pressed={mode === kind} title={name} onClick={() => choose(kind)}>
           <Icon size={16} aria-hidden="true" />
         </button>)}
       </div>
@@ -222,7 +233,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       {mode && !active && <span className="program-annotation-crosshair" aria-hidden="true"
         style={{ left: cursor[0] * 100 + "%", top: cursor[1] * 100 + "%" }} />}
       {visibleMarks.map(mark => <button key={mark.id} type="button" className="program-annotation-pin"
-        data-studio-tooltip={frameAnnotationLabel(mark)} aria-label={"Open " + frameAnnotationLabel(mark)}
+        title={frameAnnotationLabel(mark)} aria-label={"Open " + frameAnnotationLabel(mark)}
         style={{ left: mark.points[0][0] * 100 + "%", top: mark.points[0][1] * 100 + "%" }}
         onClick={() => { onPause(); setMode(mark.kind); setDraft(mark); setError(""); }} />)}
       {active?.kind === "comment" && <span aria-hidden="true" className="program-annotation-pin program-annotation-pin-active"
@@ -243,7 +254,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       <div className="program-annotation-form-title">
         <div className="program-annotation-kind"><ScanLine size={15} aria-hidden="true" /><strong>{frameAnnotationLabel(active)}</strong></div>
         <button type="button" className="icon-button program-annotation-close" aria-label="Close annotation"
-          data-studio-tooltip="Close annotation" disabled={busy} onClick={cancel}><X size={15} aria-hidden="true" /></button>
+          title="Close annotation" disabled={busy} onClick={cancel}><X size={15} aria-hidden="true" /></button>
       </div>
       <textarea ref={noteInput} rows={2} aria-label="Annotation note" placeholder={active.kind === "comment" ? "Write a comment" : "Add a note (optional)"}
         aria-required={active.kind === "comment" || undefined} aria-invalid={error === missingComment || undefined}
@@ -253,7 +264,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       <div className="program-annotation-form-actions">
         {existing && <>
           <button type="button" className="icon-button program-annotation-remove" aria-label="Remove mark"
-            data-studio-tooltip="Remove mark" disabled={busy} onClick={() => {
+            title="Remove mark" disabled={busy} onClick={() => {
               const problem = onRemove(active);
               if (problem) { setError(problem); return; }
               onSaveMarks(marks => marks.filter(mark => mark.id !== active.id)); cancel();
