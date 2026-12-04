@@ -79,6 +79,16 @@ runtime.__integrationRuntimeSchedule = {
     };
     entry.resolve(status);
   },
+  compatible(id: number) {
+    const entry = unresolved(id);
+    if (entry.command !== "production_runtime_status") throw new Error("Expected a runtime probe.");
+    const status: ProductionRuntimeCompatibility = {
+      status: "ready", reason: null,
+      expected_version: sdk.version, observed_version: sdk.version, version_compatible: true,
+      pinned_revision: sdk.pinned_revision, connection_identity: "1".repeat(64), executable_sha256: "2".repeat(64),
+    };
+    entry.resolve(status);
+  },
   selection(id: number, changed: boolean) {
     const entry = unresolved(id);
     if (entry.command === "production_runtime_status") throw new Error("Expected a chooser/clear request.");
