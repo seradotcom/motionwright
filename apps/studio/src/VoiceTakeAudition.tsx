@@ -8,11 +8,12 @@ import type {Project} from "./types";
 
 /** Review any retained measured take without selecting it for the project,
  * changing its transcript, or claiming native mix / mastering evidence. */
-export default function VoiceTakeAudition({project,desktopMode,audioReview,comparison}:{
-  project:Project;desktopMode:boolean;audioReview?:AudioReviewActions;comparison?:AudioComparisonWindow;
+export default function VoiceTakeAudition({project,desktopMode,audioReview,comparison,fixedTrackId}:{
+  project:Project;desktopMode:boolean;audioReview?:AudioReviewActions;comparison?:AudioComparisonWindow;fixedTrackId?:string;
 }){
   const player=useLocalAudioElement();
-  const [trackId,setTrackId]=useState(()=>project.audio.active_voice_track_id??project.audio.voice_tracks[0]?.id??"");
+  const [selectedTrackId,setTrackId]=useState(()=>project.audio.active_voice_track_id??project.audio.voice_tracks[0]?.id??"");
+  const trackId=fixedTrackId??selectedTrackId;
   const [attested,setAttested]=useState<string|null>(null);
   const [preview,setPreview]=useState<{scope:string;url:string;wav:Blob}|null>(null);
   const [busy,setBusy]=useState(false);
@@ -97,8 +98,9 @@ export default function VoiceTakeAudition({project,desktopMode,audioReview,compa
     {expanded&&<div>
       <p className="production-help">{comparison
         ? "Both studies use the same measured active take. Playback uses only complete samples in their shared scene window."
+        : fixedTrackId ? "Both stories use this measured active take on the same program clock. The original WAV is checked against its saved digest and measured clock."
         : "Compare retained measured takes locally without making a take active. The original WAV is checked against its saved digest and measured clock. Playback does not change the project, certify timing, or approve a mix."}</p>
-      {!comparison&&<label className="production-field"><span>Take to listen to</span>
+      {!comparison&&fixedTrackId===undefined&&<label className="production-field"><span>Take to listen to</span>
         <select aria-label="Take to listen to" value={track?.id??""} onChange={event=>{
           invalidateReview();serial.current++;setTrackId(event.target.value);setWindowIndex(0);setAttested(null);setPreview(null);setError(null);
         }}>

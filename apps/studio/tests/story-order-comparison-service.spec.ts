@@ -43,6 +43,13 @@ test("compares different saved story orders on one program clock with the origin
     const voiceBytes = originalVoice(voiceDuration);
     await writeFile(voicePath, voiceBytes);
     saved = await service.importVoice(saved, voicePath, "Measured program voice");
+    const inactiveVoicePath = info.outputPath("inactive-original.wav");
+    await writeFile(inactiveVoicePath, originalVoice(voiceDuration + 1));
+    saved = await service.importVoice(saved, inactiveVoicePath, "Retained inactive voice");
+    saved = await service.apply(saved, {
+      type: "set_active_voice_track", track_id: saved.audio.voice_tracks.find(track => track.label === "Measured program voice")!.id,
+    });
+    expect(saved.audio.voice_tracks).toHaveLength(2);
     const main = saved.active_branch;
     saved = await service.apply(saved, {type: "create_branch", name: "Conclusion before evidence"});
     const alternative = saved.branches.at(-1)!.id;
@@ -93,6 +100,7 @@ test("compares different saved story orders on one program clock with the origin
     await expect(story.getByLabel("Story comparison program time", {exact: true})).toHaveValue(String(seconds(evidence.start)));
 
     await story.getByRole("button", {name: "Listen to an original voice take", exact: true}).click();
+    await expect(story.getByLabel("Take to listen to", {exact: true})).toHaveCount(0);
     await story.getByLabel("Confirm original take listening rights", {exact: true}).check();
     await story.getByRole("button", {name: "Load original take for playback", exact: true}).click();
     const attachVoice = story.getByRole("button", {name: "Review active take on project timeline", exact: true});
