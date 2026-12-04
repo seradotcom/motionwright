@@ -28,6 +28,13 @@ export class ProjectReadSupersededError extends Error {
   }
 }
 
+export class ProjectMutationNotStartedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProjectMutationNotStartedError";
+  }
+}
+
 export interface ProjectRead<P extends ProjectRevision, R> {
   source: P | null;
   current: () => P | null;
@@ -184,7 +191,7 @@ export class ProjectMutationGate {
     expectedActiveBranch?: string,
   ): Promise<P> {
     if (this.active || this.reading) {
-      throw new Error("Finish the current project change or import before starting another.");
+      throw new ProjectMutationNotStartedError("Finish the current project change or import before starting another.");
     }
     const base = { id: source.id, generation: source.generation, revision: source.revision,
       active_branch: source.active_branch };
@@ -194,7 +201,7 @@ export class ProjectMutationGate {
     if (typeof returnedBranch !== "string" || returnedBranch.length === 0
         || !Number.isSafeInteger(base.revision) || base.revision < 0
         || !sameProjectRevision(current(), base)) {
-      throw new Error("The visible project changed before this request. Review its current state.");
+      throw new ProjectMutationNotStartedError("The visible project changed before this request. Review its current state.");
     }
     this.active = true;
     this.activitySerial++;
