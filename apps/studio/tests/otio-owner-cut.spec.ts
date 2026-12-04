@@ -25,7 +25,7 @@ test("owner reviews explicit native changes and accepts one project transaction"
   const boot=structuredClone(fixtureBootstrap);
   boot.project=structuredClone(project);
   boot.native_sdk.mode="tauri";
-  await page.addInitScript(({boot})=>{
+  await page.addInitScript(({boot,proposal})=>{
     const runtime=window as unknown as {
       __TAURI_INTERNALS__:{invoke:(name:string,args?:Record<string,unknown>)=>Promise<unknown>};
       __OTIO_ACCEPTANCE_CALLS__:Array<{name:string;args?:Record<string,unknown>}>;
@@ -38,10 +38,25 @@ test("owner reviews explicit native changes and accepts one project transaction"
       if (name === "bootstrap" || name === "project_projection_head" || name === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(name, args, {...boot,project:structuredClone(snapshot)});
       }
+      if(name==="read_otio_bridge_status") return [];
       if(name==="issue_effect_grant"){
-        if (calls.filter(call=>call.name==="issue_effect_grant").length===1)
+        const effect = (args?.request as {effect: string}).effect;
+        if (effect === "import_local") return {token:"synthetic-otio-read-grant"};
+        if (calls.filter(call=>call.name==="issue_effect_grant" &&
+            (call.args?.request as {effect:string}).effect === "project_edit").length===1)
           throw new Error("Owner verification was refused before the cut was dispatched.");
         return {token:"test-only-non-authoritative-grant"};
+      }
+      if(name==="preview_otio_media_cut"){
+        const request = args?.request as {edited_file: string; effect_grant: string};
+        if (request.edited_file !== "edited.otio" || request.effect_grant !== "synthetic-otio-read-grant")
+          throw new Error("Unexpected synthetic OTIO source");
+        return {
+          input_profile: "metadata-preserving-otio", edited_otio_sha256: "a".repeat(64),
+          received_otio_sha256: null, source_project_sha256: proposal.source_project_sha256,
+          media_refs_verified: proposal.media_refs_verified, preview: proposal,
+          source_media_relinked: false, editor_launched: false, project_modified: false,
+        };
       }
       if(name==="apply_change"){
         const request=args?.request as {
@@ -69,13 +84,22 @@ test("owner reviews explicit native changes and accepts one project transaction"
       }
       throw new Error("Synthetic desktop did not implement "+name);
     }};
-  },{boot});
+  },{boot,proposal});
   await openStation(page);
   const rev=await page.locator(".revision-chip").innerText();
-  await page.getByLabel("OTIO imported cut preview JSON").fill(JSON.stringify(proposal));
+  const original = page.getByLabel("OTIO imported cut preview JSON");
   const change=page.getByRole("button",{name:/Commit reviewed OTIO cut/});
+  const reviewBounded = page.getByRole("button",{name:"Review bounded changes"});
+  await page.getByLabel("Original OTIO media bundle folder").fill("E:/original-otio-bundle");
+  await page.getByRole("button",{name:"Preview edited OTIO with verified media"}).click();
+  await expect(change).toBeVisible();
+  await expect(original).not.toHaveValue("");
+  await page.getByLabel("Edited OTIO filename in bundle").fill("another-cut.otio");
+  await expect(original).toHaveValue("");
   await expect(change).toHaveCount(0);
-  await page.getByRole("button",{name:"Review bounded changes"}).click();
+  await expect(reviewBounded).toBeDisabled();
+  await original.fill(JSON.stringify(proposal));
+  await reviewBounded.click();
   await expect(page.getByRole("region",{name:"OTIO proposed revision"})).toBeVisible();
   await expect(page.getByLabel("Exact supported OTIO edits")).toContainText("End-trim");
   await expect(page.locator(".revision-chip")).toHaveText(rev);
@@ -100,11 +124,10 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await rationale.fill("Accept the source-bound tail trim.");
   await expect(change).toBeEnabled();
   const before=await page.evaluate(()=>(window as unknown as {__OTIO_ACCEPTANCE_CALLS__:Array<{name:string}>}).__OTIO_ACCEPTANCE_CALLS__);
-  expect(before.filter(call=>call.name==="issue_effect_grant")).toHaveLength(0);
+  expect(before.filter(call=>call.name==="issue_effect_grant")).toHaveLength(1);
   expect(before.filter(call=>call.name==="apply_change")).toHaveLength(0);
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
   const confirmation = page.getByRole("status").filter({hasText:/Reviewed cut committed in saved revision/});
-  const original = page.getByLabel("OTIO imported cut preview JSON");
   await change.click();
   await expect(page.getByRole("region",{name:"OTIO owner cut review"}).getByRole("alert")
     .filter({hasText:/Owner verification was refused/})).toBeVisible();
@@ -120,7 +143,7 @@ test("owner reviews explicit native changes and accepts one project transaction"
     __OTIO_ACCEPTANCE_CALLS__:Array<{name:string;args?:Record<string,unknown>}>
   }).__OTIO_ACCEPTANCE_CALLS__);
   expect(calls.filter(call=>call.name==="apply_change")).toHaveLength(1);
-  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(2);
+  expect(calls.filter(call=>call.name==="issue_effect_grant")).toHaveLength(3);
   expect(calls.some(call=>/render|provider|payment|relink|publish/.test(call.name))).toBe(false);
 });
 
