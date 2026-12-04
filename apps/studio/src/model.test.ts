@@ -1,7 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { applyChange, productionRuntimeCompatibility, workflowAction, workflowOverview } from "./api";
+import { applyChange, modelRequestPreflight, productionRuntimeCompatibility, workflowAction, workflowOverview } from "./api";
 import { fixtureProject } from "./fixture";
-import { rationalSeconds, seconds } from "./types";
+import { rationalSeconds, seconds, type ModelRequestDraft } from "./types";
+
+it("shows only the exact selected Canvas object or scene beat in a local context read", async () => {
+  const source = structuredClone(fixtureProject);
+  const scene = source.scenes[0];
+  const node = scene.nodes[0];
+  node.text = "Selected saved text";
+  source.scenes[1].nodes[0].text = "Unrelated saved text";
+  scene.beats = [{
+    id: "saved-beat", label: "Selected saved beat", objective: "Selected objective",
+    start: { num: "0", den: "1" }, duration: { num: "1", den: "1" },
+  }];
+  const draft: ModelRequestDraft = {
+    provider_kind: "external_agent", provider: "local-agent", model: "author-selected",
+    resource_refs: ["node:" + node.id], data_classes: ["text", "metadata"],
+    budget: { max_calls: 1, max_tokens: 128, max_cost_microunits: null },
+  };
+  const object = await modelRequestPreflight(source, draft);
+  expect(object.disclosures.map(row => [row.resource_ref, row.preview]))
+    .toEqual([["node:" + node.id, null], ["node:" + node.id, "Selected saved text"]]);
+  const beat = await modelRequestPreflight(source, { ...draft, resource_refs: ["beat:saved-beat"] });
+  expect(beat.disclosures.map(row => [row.resource_ref, row.preview]))
+    .toEqual([["beat:saved-beat", null], ["beat:saved-beat", "Selected saved beat\nSelected objective"]]);
+  expect(object.network_dispatched).toBe(false);
+  expect(beat.network_dispatched).toBe(false);
+
+  source.narrative.beats.push({ id: "saved-beat", label: "Unrelated narrative", objective: "Other content",
+    audience_takeaway: "Unused", claim_ids: [], preferred_duration: null });
+  await expect(modelRequestPreflight(source, { ...draft, resource_refs: ["beat:saved-beat"] })).rejects.toThrow("ambiguous");
+  source.scenes[1].nodes[0].id = node.id;
+  await expect(modelRequestPreflight(source, draft)).rejects.toThrow("ambiguous");
+});
 
 describe("creative project fixture", () => {
   it("uses stable unique scene identities and monotonic timeline positions", () => {

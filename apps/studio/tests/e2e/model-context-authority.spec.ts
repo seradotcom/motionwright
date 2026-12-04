@@ -236,3 +236,33 @@ test("a current response must match the exact provider, budget, scope and disclo
   await expect(result(page)).toContainText(budgetUnits[0] + " tokens");
   await expect(result(page)).toContainText(budgetUnits[1] + " microunits");
 });
+
+test("a selected object or beat stays exact and removing it never widens scope", async ({ page }) => {
+  const objectId = "018f0000-0000-7000-8000-000000000051";
+  const beatId = "018f0000-0000-7000-8000-000000000052";
+  const picker = page.getByLabel("Model context resource", { exact: true });
+  await picker.selectOption({ label: "Canvas object · Selected argument label" });
+  const original = await inspect(page);
+  expect(original.draft.resource_refs).toEqual(["node:" + objectId]);
+
+  await page.evaluate(revision => window.__MODEL_CONTEXT_AUTHORITY__.setScope({ revision }), original.scope.revision + 1);
+  await settle(page, original.id, "success", "stale-object");
+  await expectNoDisclosure(page);
+  await expect(picker).toHaveValue("node:" + objectId);
+  const current = await inspect(page);
+  expect(current.draft.resource_refs).toEqual(["node:" + objectId]);
+
+  await page.evaluate(id => window.__MODEL_CONTEXT_AUTHORITY__.removeModelNode(id), objectId);
+  await settle(page, current.id, "success", "deleted-object");
+  await expectNoDisclosure(page);
+  await expect(picker).toHaveValue("");
+  await expect(inspectButton(page)).toBeDisabled();
+  expect(await requests(page)).toHaveLength(2);
+
+  await picker.selectOption({ label: "Scene beat · Selected explanation beat" });
+  const beat = await inspect(page);
+  expect(beat.draft.resource_refs).toEqual(["beat:" + beatId]);
+  await expectFresh(page, beat);
+  expect((await requests(page)).flatMap(request => request.draft.resource_refs))
+    .toEqual(["node:" + objectId, "node:" + objectId, "beat:" + beatId]);
+});

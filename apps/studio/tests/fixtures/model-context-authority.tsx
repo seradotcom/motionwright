@@ -27,6 +27,7 @@ export interface ModelContextAuthorityHarness {
   scope(): ModelContextScope;
   requests(): RecordedPreflight[];
   setScope(patch: Partial<ModelContextScope>): Promise<void>;
+  removeModelNode(id: string): Promise<void>;
   resolve(id: number, marker: string, patch?: Partial<ModelRequestPreflight>): Promise<void>;
   reject(id: number, message: string): Promise<void>;
   unmount(): Promise<void>;
@@ -50,7 +51,19 @@ if (!container) throw new Error("Model context fixture root is missing.");
 const root = createRoot(container);
 let project: Project = structuredClone(fixtureBootstrap.project);
 let scene: Scene = project.scenes[0];
-if (!scene) throw new Error("Model context fixture requires a scene.");
+if (!scene?.nodes[0]) throw new Error("Model context fixture requires a scene and an object.");
+scene = {
+  ...scene,
+  nodes: [...scene.nodes, {
+    ...structuredClone(scene.nodes[0]), id: "018f0000-0000-7000-8000-000000000051",
+    name: "Selected argument label", parent_id: null,
+  }],
+  beats: [...scene.beats, {
+    id: "018f0000-0000-7000-8000-000000000052", label: "Selected explanation beat", objective: "Explain the result",
+    start: { num: "0", den: "1" }, duration: { num: "1", den: "1" },
+  }],
+};
+project.scenes[0] = scene;
 let mounted = true;
 const records: RecordedPreflight[] = [];
 const pending = new Map<number, PendingPreflight>();
@@ -150,6 +163,12 @@ window.__MODEL_CONTEXT_AUTHORITY__ = {
       active_branch: patch.branch_id ?? project.active_branch,
       scenes: project.scenes.map((candidate) => candidate.id === previousSceneId ? scene : candidate),
     };
+    render();
+    await settleUi();
+  },
+  async removeModelNode(id) {
+    scene = { ...scene, nodes: scene.nodes.filter(node => node.id !== id) };
+    project = { ...project, revision: project.revision + 1, scenes: project.scenes.map(item => item.id === scene.id ? scene : item) };
     render();
     await settleUi();
   },

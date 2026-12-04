@@ -1,5 +1,5 @@
 import { canvasInlineTextIssue } from "./canvasInlineText";
-import { readModelRequestPreflight } from "./modelPreflight";
+import { readModelRequestPreflight, savedSceneModelSubjects } from "./modelPreflight";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, type HistoricalSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
@@ -437,6 +437,33 @@ function browserModelDisclosure(
       };
     }
     throw new Error("Scene resource exposes only metadata or text in browser demo mode.");
+  }
+
+  if (resourceRef.startsWith("node:") || resourceRef.startsWith("beat:")) {
+    const subject = savedSceneModelSubjects(project).get(resourceRef);
+    if (!subject) throw new Error("The saved Canvas object or scene beat is unknown or ambiguous.");
+    if (dataClass !== "metadata" && dataClass !== "text") {
+      throw new Error("A Canvas object or scene beat exposes only metadata or text context.");
+    }
+    const label = subject.kind === "object" ? subject.node.name : subject.beat.label;
+    if (dataClass === "metadata") {
+      const metadata = subject.kind === "object" ? {
+        id: subject.node.id, name: subject.node.name, kind: subject.node.kind, parent_id: subject.node.parent_id,
+        x: subject.node.x, y: subject.node.y, width: subject.node.width, height: subject.node.height,
+        rotation_deg: subject.node.rotation_deg, opacity: subject.node.opacity, z_index: subject.node.z_index,
+      } : { id: subject.beat.id, start: subject.beat.start, duration: subject.beat.duration };
+      return {
+        resource_ref: resourceRef, data_class: dataClass, label, media_type: null, estimated_bytes: encode(metadata),
+        content_sha256: null, preview: null, preview_truncated: false, untrusted_data: true,
+      };
+    }
+    const text = subject.kind === "object" ? (subject.node.text ?? "") : subject.beat.label + "\n" + subject.beat.objective;
+    const characters = Array.from(text);
+    return {
+      resource_ref: resourceRef, data_class: dataClass, label, media_type: "text/plain",
+      estimated_bytes: new TextEncoder().encode(text).length, content_sha256: null,
+      preview: characters.slice(0, 640).join(""), preview_truncated: characters.length > 640, untrusted_data: true,
+    };
   }
 
   if (resourceRef.startsWith("asset:")) {

@@ -1,6 +1,7 @@
 import { Eye, ShieldCheck } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelRequestPreflight } from "./api";
+import { savedSceneModelSubjects } from "./modelPreflight";
 import type {
   DataClass,
   ModelProviderKind,
@@ -41,20 +42,15 @@ export default function ModelContextInspector({
     setReading(false);
   }, []);
 
-  useLayoutEffect(() => {
-    invalidateInspection();
-    setResourceRef("scene:" + scene.id);
-    return () => {
-      // A response cannot publish after a scope change or unmount.
-      requestAttempt.current += 1;
-    };
-  }, [
-    project.id, project.generation, project.revision, project.active_branch,
-    scene.id, invalidateInspection,
-  ]);
-
-  const resourceOptions = [
-    { value: "scene:" + scene.id, label: "Scene · " + scene.name },
+  const contextOwner = JSON.stringify([project.id, project.generation, project.active_branch, scene.id]);
+  const previousOwner = useRef(contextOwner);
+  const sceneResource = "scene:" + scene.id;
+  const resourceOptions = useMemo(() => [
+    { value: sceneResource, label: "Scene · " + scene.name },
+    ...Array.from(savedSceneModelSubjects(project)).flatMap(([value, subject]) => {
+      if (subject?.sceneId !== scene.id) return [];
+      return [{ value, label: subject.kind === "object" ? "Canvas object · " + subject.node.name : "Scene beat · " + subject.beat.label }];
+    }),
     { value: "project:" + project.id, label: "Project · brief + narrative" },
     ...project.assets.map((asset) => ({
       value: "asset:" + asset.id,
@@ -68,7 +64,22 @@ export default function ModelContextInspector({
       value: "transcript:" + segment.id,
       label: "Transcript · " + (segment.speaker ?? "segment " + (index + 1)),
     })),
-  ];
+  ], [project, scene.id, scene.name, sceneResource]);
+  const resourceAvailable = resourceOptions.some(option => option.value === resourceRef);
+
+  useLayoutEffect(() => {
+    invalidateInspection();
+    const sameOwner = previousOwner.current === contextOwner;
+    previousOwner.current = contextOwner;
+    // A new revision revokes the previous plan. If its selected object was
+    // removed, leave the scope unset until the author chooses a new resource.
+    setResourceRef(current => sameOwner
+      ? (resourceOptions.some(option => option.value === current) ? current : "")
+      : sceneResource);
+    return () => {
+      requestAttempt.current += 1;
+    };
+  }, [contextOwner, project.revision, resourceOptions, sceneResource, invalidateInspection]);
 
   const toggleClass = (dataClass: DataClass) => {
     invalidateInspection();
@@ -80,6 +91,7 @@ export default function ModelContextInspector({
   };
 
   const inspect = async () => {
+    if (!resourceAvailable || !classes.length) return;
     const attempt = ++requestAttempt.current;
     const ownsInspection = () => requestAttempt.current === attempt;
     const expectedProject = {
@@ -181,6 +193,7 @@ export default function ModelContextInspector({
               setResourceRef(event.target.value);
             }}
           >
+            <option value="">Choose a saved resource</option>
             {resourceOptions.map((option) => (
               <option value={option.value} key={option.value}>
                 {option.label}
@@ -214,7 +227,7 @@ export default function ModelContextInspector({
         <button
           type="button"
           className="button compact"
-          disabled={reading || classes.length === 0}
+          disabled={reading || !resourceAvailable || classes.length === 0}
           onClick={inspect}
         >
           <Eye size={13} />
