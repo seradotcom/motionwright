@@ -1063,6 +1063,8 @@ try {
   await viewport(390, 844);
   await button(page, "Narrative").press("Enter");
   await assistantLauncher.press("Enter");
+  await check(assistantLauncher).toHaveAttribute("aria-current", "page");
+  await check(page.locator(".center-stack")).toBeHidden();
   await conversationHistory.press("Enter");
   await button(assistant, "Conversations for " + priorProject).press("Enter");
   const savedConversation = "Keep the opening card legible.";

@@ -9855,6 +9855,39 @@ select:focus {
   .editor-grid.assistant-after-program > .workspace-inspector:not([hidden]) { grid-area: 3 / 2; }
 }
 
+/* Compact Desktop Agent uses the same workspace track as the editor. */
+.editor-grid[data-agent-workspace] {
+  grid-template-columns: var(--tool-rail-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.editor-grid[data-agent-workspace] > :is(.project-rail, .project-rail-resize, .center-stack) {
+  display: none;
+}
+
+.editor-grid[data-agent-workspace] > .workspace-inspector:not([hidden]) {
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 2;
+  z-index: auto;
+  width: auto;
+  box-shadow: none;
+}
+
+.editor-grid[data-agent-workspace] .assistant-conversation-layout > :is(.assistant-fields, .assistant-conversation-browser) {
+  inline-size: min(100%, 44rem);
+  justify-self: center;
+}
+
+@media (max-width: 860px) {
+  .editor-grid[data-agent-workspace] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .editor-grid[data-agent-workspace] > .workspace-inspector:not([hidden]) { grid-area: 2 / 1; }
+}
+
 .app-shell[data-assistant-placement] {
   position: relative;
   --assistant-width: min(var(--assistant-preferred-width, clamp(300px, 24vw, 360px)), var(--assistant-width-limit, 560px));
@@ -9918,18 +9951,21 @@ select:focus {
 .app-shell[data-assistant-placement="left"] .workspace-inspector:not([hidden]) { border-inline-end: 1px solid var(--border-soft); }
 .app-shell[data-assistant-placement="right"] .workspace-inspector:not([hidden]) { border-inline-start: 1px solid var(--border-soft); }
 
+.editor-grid[data-agent-workspace] .assistant-dock,
 .app-shell[data-assistant-placement] .assistant-dock {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
+.editor-grid[data-agent-workspace] .assistant-conversation-layout,
 .app-shell[data-assistant-placement] .assistant-conversation-layout {
   flex: 1 1 auto;
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 0;
 }
 
+.editor-grid[data-agent-workspace] .assistant-fields,
 .app-shell[data-assistant-placement] .assistant-fields {
   display: flex;
   flex: 1 1 auto;
@@ -9938,10 +9974,12 @@ select:focus {
   overflow-y: auto;
 }
 
+.editor-grid[data-agent-workspace] .assistant-fields > *,
 .app-shell[data-assistant-placement] .assistant-fields > * {
   flex: none;
 }
 
+.editor-grid[data-agent-workspace] .assistant-requests,
 .app-shell[data-assistant-placement] .assistant-requests {
   flex: 1 0 76px;
   align-content: start;
@@ -9949,6 +9987,7 @@ select:focus {
   overscroll-behavior: contain;
 }
 
+.editor-grid[data-agent-workspace] .assistant-composer-frame,
 .app-shell[data-assistant-placement] .assistant-composer-frame {
   margin-block-start: auto;
 }
