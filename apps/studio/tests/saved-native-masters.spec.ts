@@ -132,6 +132,38 @@ test("opens the exact historical master for review without activating its source
     items:[{...original.items[0],fps_num:24,deliverable_id,profile_name:"Retired 16:9 master"}]};
   await resolve(page,1,result);
   await expect(page.getByText("Retired 16:9 master",{exact:true})).toBeVisible();
+  const graph = page.getByRole("region", { name: "Graph provenance for this saved MP4", exact: true });
+  const readGraph = graph.getByRole("button", { name: "Read Graph provenance", exact: true });
+  const graphReply = {
+    ...currentScope, subject: receipt, graph_project: "prj_" + "f".repeat(32),
+    provenance: {
+      schema: "semwright.native-graph-provenance/1",
+      subject_generation: current.generation, subject_revision: String(oldRevision), subject_sha256: sha,
+      view: { snapshot: 8, asset: {
+        asset: { id: "asset_" + "b".repeat(32), label: "Retained MP4", locator: {
+          kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + current.projectId },
+          stable_id: receipt,
+        } }, latest_revision: "rev_" + "d".repeat(32), knowledge: { freshness: "stale" },
+      }, reasons: [{ kind: "input_changed", asset: "asset_" + "e".repeat(32) }], unknown_frontier: false, truncated: false },
+      inputs: [{ asset: "asset_" + "e".repeat(32), label: "Saved project source",
+        used_revision: "rev_" + "1".repeat(32), observed_revision: "rev_" + "2".repeat(32), requires_reconcile: false }],
+    },
+  };
+  await readGraph.click();
+  await expect.poll(async () => (await calls(page)).at(-1)).toMatchObject({
+    command: "native_dependency_provenance", args: { request: {
+      project_id: current.projectId, generation: current.generation, revision: current.revision, subject: receipt,
+      saved_master: { deliverable_id, source_revision: oldRevision, expected_master_sha256: sha },
+    } },
+  });
+  await resolve(page,2,{...graphReply, provenance: {...graphReply.provenance, subject_sha256: "2".repeat(64)}});
+  await expect(graph.getByRole("status")).toContainText("does not match");
+  await expect(graph).not.toContainText("Saved project source");
+  await readGraph.click();
+  await expect.poll(() => calls(page)).toHaveLength(3);
+  await resolve(page,3,graphReply);
+  await expect(graph).toContainText("The input revision changed · Saved project source");
+  await expect(graph).toContainText("Source r"+oldRevision);
   await choose(page).click();
   await expect.poll(async () => (await calls(page)).at(-1)).toMatchObject({
     command:"review_native_av_master", args:{request:{...currentScope,deliverable_id:current.deliverableId,mux_receipt_id:receipt,expected_master_sha256:sha}},
@@ -145,18 +177,19 @@ test("opens the exact historical master for review without activating its source
       artifact_bytes:size,observation:{status:"unknown"},
     },
   };
-  await resolve(page,2,{...recovered,saved_master_technical_readback:{...recovered.saved_master_technical_readback,
+  await resolve(page,4,{...recovered,saved_master_technical_readback:{...recovered.saved_master_technical_readback,
     revision:current.revision}});
   await expect(page.getByRole("button",{name:"Open original in native player"})).toHaveCount(0);
   await page.getByRole("button",{name:"Retry readback"}).click();
-  await expect.poll(async () => (await calls(page)).length).toBe(3);
-  await resolve(page,3,recovered);
+  await expect.poll(async () => (await calls(page)).length).toBe(5);
+  await resolve(page,5,recovered);
   await expect(page.getByRole("button",{name:"Open original in native player"})).toBeVisible();
   await expect(page.getByText("Historical original master from source r"+oldRevision+".")).toBeVisible();
   await expect(page.getByRole("button",{name:/export.*original|prepare.*delivery/i})).toHaveCount(0);
   expect((await selection(page)).revision).toBe(current.revision);
   expect((await calls(page)).map(call=>call.command)).toEqual([
-    "native_av_saved_master_inventory","review_native_av_master","review_native_av_master",
+    "native_av_saved_master_inventory","native_dependency_provenance","native_dependency_provenance",
+    "review_native_av_master","review_native_av_master",
   ]);
   await page.evaluate(value=>window.__NATIVE_AV_AUDIO_QC__.setSelection(value),{...current,revision:current.revision+1});
   await expect(page.getByRole("button",{name:"Open original in native player"})).toHaveCount(0);

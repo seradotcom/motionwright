@@ -908,6 +908,15 @@ struct NativeProvenanceRequest {
     generation: Uuid,
     revision: u64,
     subject: Uuid,
+    saved_master: Option<SavedMasterGraphSelection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedMasterGraphSelection {
+    deliverable_id: Uuid,
+    source_revision: u64,
+    expected_master_sha256: String,
 }
 
 #[tauri::command]
@@ -934,12 +943,47 @@ async fn native_dependency_provenance(
     let identity = connection.identity().map_err(|_| {
         "The selected Semwright connection identity could not be verified.".to_owned()
     })?;
-    let client = ProductionClient::new(connection)
+    let client = ProductionClient::new(connection.clone())
         .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
-    owner.finish_phase();
-    let original =
+    let source_revision = request
+        .saved_master
+        .as_ref()
+        .map(|master| master.source_revision);
+    let original = if let Some(master) = request.saved_master {
+        let service = state.service.clone();
+        let selected = project.clone();
+        let target = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+            ProductionCoordinator::new(service, connection)?.saved_master_graph_target(
+                &selected,
+                master.deliverable_id,
+                master.source_revision,
+                request.subject,
+                &master.expected_master_sha256,
+            )
+        })
+        .await
+        .map_err(|_| "Saved master Graph source could not be read.".to_owned())?;
+        owner.begin_phase()?;
+        checked_effect_scope(&state, project.id, project.generation, project.revision)?;
+        let (current_path, _, current_identity) = graph_connection(&state, project.id)?;
+        if current_path != path || current_identity != identity {
+            return Err("The selected Semwright connection changed before Graph readback.".into());
+        }
+        owner.finish_phase();
+        match target {
+            Ok(target) => {
+                motionwright_native::canonical::read_saved_master_provenance(
+                    &client, &project, target,
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        }
+    } else {
+        owner.finish_phase();
         motionwright_native::canonical::read_native_provenance(&client, &project, request.subject)
-            .await;
+            .await
+    };
     owner.begin_phase()?;
     checked_effect_scope(
         &state,
@@ -957,10 +1001,16 @@ async fn native_dependency_provenance(
         return Err("The selected Semwright connection changed during Graph readback.".into());
     }
     match original {
-        Ok((graph_project, provenance)) => Ok(Some(serde_json::json!({
-            "project_id": project.id, "generation": project.generation, "revision": project.revision,
-            "subject": request.subject, "graph_project": graph_project, "provenance": provenance
-        }))),
+        Ok((graph_project, provenance)) => {
+            let mut reply = serde_json::json!({
+                "project_id": project.id, "generation": project.generation, "revision": project.revision,
+                "subject": request.subject, "graph_project": graph_project, "provenance": provenance
+            });
+            if let Some(source_revision) = source_revision {
+                reply["source_revision"] = serde_json::json!(source_revision);
+            }
+            Ok(Some(reply))
+        }
         Err(error)
             if matches!(
                 error.code,

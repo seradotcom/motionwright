@@ -110,6 +110,8 @@ pub struct CanonicalNativeProvenance {
     schema: String,
     subject_generation: Option<String>,
     subject_revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subject_sha256: Option<graph::composition::Digest>,
     view: graph::ProvenanceView,
     inputs: Vec<CanonicalProvenanceInput>,
 }
@@ -190,6 +192,56 @@ pub async fn read_native_provenance(
             "Native provenance is outside the selected project",
         ));
     }
+    query_native_provenance(client, project, subject).await
+}
+
+/// A completed master selected from durable receipts in the owner's saved project.
+pub struct SavedMasterGraphTarget {
+    pub(crate) project_id: uuid::Uuid,
+    pub(crate) generation: uuid::Uuid,
+    pub(crate) head_revision: u64,
+    pub(crate) source_revision: u64,
+    pub(crate) connection: String,
+    pub(crate) receipt_id: uuid::Uuid,
+    pub(crate) sha256: graph::composition::Digest,
+}
+
+/// Query Graph for the exact retained master. A locator alone cannot establish
+/// the identity of an observed native output.
+pub async fn read_saved_master_provenance(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    target: SavedMasterGraphTarget,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    if client.connection().resource != project.resource_key()
+        || client.connection().identity()? != target.connection
+        || project.id != target.project_id
+        || project.generation != target.generation
+        || project.revision != target.head_revision
+    {
+        return Err(Error::new(
+            ErrorCode::StaleReference,
+            "Saved master Graph scope changed",
+        ));
+    }
+    let (id, result) = query_native_provenance(client, project, target.receipt_id).await?;
+    if result.subject_revision.as_deref() != Some(target.source_revision.to_string().as_str())
+        || result.subject_sha256.as_ref() != Some(&target.sha256)
+        || result.view.producer.is_none()
+    {
+        return Err(graph_protocol(
+            "Graph evidence does not match the original master revision and digest",
+        ));
+    }
+    Ok((id, result))
+}
+
+async fn query_native_provenance(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    subject: uuid::Uuid,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    let resource = project.resource_key();
     let stable_id = subject.to_string();
     let response = client
         .execute(

@@ -619,6 +619,45 @@ impl ProductionCoordinator {
         })
     }
 
+    /// Bind Graph readback to a retained completed mux in the saved owner scope.
+    pub fn saved_master_graph_target(
+        &self,
+        project: &Project,
+        deliverable_id: Uuid,
+        source_revision: u64,
+        receipt_id: Uuid,
+        expected_sha256: &str,
+    ) -> NativeResult<crate::canonical::SavedMasterGraphTarget> {
+        let sha256 =
+            semwright_project_graph::composition::Digest::parse(expected_sha256.to_owned())
+                .map_err(|_| invalid("Saved master Graph digest is invalid"))?;
+        let inventory = self.saved_master_inventory_at_revision(
+            project.id,
+            &project.stamp(),
+            deliverable_id,
+            source_revision,
+        )?;
+        if !inventory
+            .items
+            .iter()
+            .any(|item| item.mux_receipt_id == receipt_id && item.master_sha256 == expected_sha256)
+        {
+            return Err(Error::new(
+                ErrorCode::NotFound,
+                "The original master is not retained in the selected owner scope",
+            ));
+        }
+        Ok(crate::canonical::SavedMasterGraphTarget {
+            project_id: project.id,
+            generation: project.generation,
+            head_revision: project.revision,
+            source_revision,
+            connection: self.client.connection().identity()?,
+            receipt_id,
+            sha256,
+        })
+    }
+
     /// List retained masters across the exact historical profile roster.
     pub fn historical_saved_master_inventory(
         &self,
