@@ -1,5 +1,4 @@
 //! Read-only original imported media; no Native receipt or export authority.
-use crate::av_delivery::MAX_BROWSER_REVIEW_BYTES;
 use motionwright_domain::{Project, RevisionStamp};
 use motionwright_service::StudioService;
 use motionwright_service::{ASSET_MEDIA_RANGE_BYTES, VerifiedAssetMedia};
@@ -11,6 +10,8 @@ use std::{
 use uuid::Uuid;
 
 pub const SCHEME: &str = "motionwright-asset";
+/// Whole-file WebView transfer is limited to small originals and masters.
+pub(super) const MAX_BROWSER_REVIEW_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_STREAMS: usize = 8;
 const UNAVAILABLE: &str =
     "The original imported media is unavailable at this saved project revision.";
