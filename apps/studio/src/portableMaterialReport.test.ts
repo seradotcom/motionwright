@@ -142,7 +142,7 @@ describe("MW05-E11-04 original portable material coverage", () => {
     expect(inspectPortableMaterials(project).blocking).toEqual([]);
   });
 
-  it("refuses a saved alternate branch's exact prohibition while the active branch permits copying", async () => {
+  it("honors a saved branch's font copy prohibition and use rights before requesting export", async () => {
     let project = owner();
     project.schema_version = 2;
     const digest = "d".repeat(64);
@@ -171,6 +171,19 @@ describe("MW05-E11-04 original portable material coverage", () => {
     ]);
 
     savedCopy.production_design.font_portable_copies = [allowed];
+    expect(inspectPortableMaterials(project).blocking).toEqual([]);
+    for (const status of ["restricted", "unknown"] as const) {
+      savedCopy.visual_language.fonts[0].rights_status = status;
+      expect(project.visual_language.fonts[0].rights_status).toBe("cleared");
+      expect(inspectPortableMaterials(project).blocking).toEqual([
+        expect.objectContaining({
+          id: digest, kind: "font_copy_permission",
+          reason: expect.stringMatching(/use rights in another saved branch/),
+        }),
+      ]);
+    }
+
+    savedCopy.visual_language.fonts[0].rights_status = "cleared";
     expect(inspectPortableMaterials(project).blocking).toEqual([]);
   });
 
