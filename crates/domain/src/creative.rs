@@ -189,6 +189,9 @@ pub struct AudioState {
     #[serde(default)]
     pub active_voice_track_id: Option<Uuid>,
     pub transcript: Vec<TranscriptSegment>,
+    /// Retained originals are separate from the editable transcript and its clock.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voice_alignment_results: Vec<crate::VoiceAlignmentApplication>,
     pub cues: Vec<AudioCue>,
     /// Explicit original WAVs, semantic anchors and authored energy envelopes.
     #[serde(default)]
@@ -250,6 +253,7 @@ impl AudioState {
                 return Err(DomainError::Invalid("duplicate audio cue id".into()));
             }
         }
+        crate::voice_alignment::validate_retained_voice_alignments(self)?;
         self.mix.validate()
     }
 }

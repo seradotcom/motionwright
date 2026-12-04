@@ -7,8 +7,9 @@ mod tests;
 
 use super::{AuthenticatedSdkResult, ProductionCoordinator, request_digest, storage_error};
 use motionwright_domain::{
-    AlignmentEvidence, Change, Project, RationalTime, RevisionStamp, TranscriptSegment,
-    VoiceAlignmentApplication, VoiceAlignmentReceiptRef, VoiceAlignmentScriptRef,
+    AlignmentEvidence, Change, MAX_RETAINED_VOICE_ALIGNMENT_RESULTS, Project, RationalTime,
+    RevisionStamp, TranscriptSegment, VoiceAlignmentApplication, VoiceAlignmentReceiptRef,
+    VoiceAlignmentScriptRef,
 };
 use motionwright_storage::{
     APPLY_REQUEST_ENCODING_V1, ApplyReceiptObservation, voice_alignment_receipt_sha256_v1,
@@ -205,6 +206,10 @@ impl ProductionCoordinator {
             let store = handle.lock();
             let project = store.load_project(project_id).map_err(storage_error)?;
             current_project(&project, expected)?;
+            checked(
+                project.audio.voice_alignment_results.len() < MAX_RETAINED_VOICE_ALIGNMENT_RESULTS,
+                "This audio state has reached its retained alignment result limit",
+            )?;
             let track = project
                 .audio
                 .voice_tracks
@@ -450,14 +455,7 @@ impl ProductionCoordinator {
         // The producer may report succeeded only after wait Ok and exit_code 0.
         // Its ability to make that claim is established by admission + the fresh
         // native invocation, never by execution.json or a stored receipt.
-        checked(
-            checked_evidence.unresolved_word_count == 0
-                && checked_evidence
-                    .words
-                    .iter()
-                    .all(|word| word.frames.is_some()),
-            "Alignment contains Unknown words; no transcript will be installed",
-        )?;
+
         let current = self
             .service
             .project(prepared.project_id)
@@ -480,11 +478,18 @@ impl ProductionCoordinator {
             command: receipt.command.clone(),
             receipt_sha256: voice_alignment_receipt_sha256_v1(receipt).map_err(storage_error)?,
         };
-        let mut segments = Vec::with_capacity(checked_evidence.words.len());
-        for word in checked_evidence.words {
-            let (start, end) = word
-                .frames
-                .ok_or_else(|| rejected("Unknown word has no interval"))?;
+        let mut segments = Vec::with_capacity(
+            checked_evidence.words.len() - checked_evidence.unresolved_word_count,
+        );
+        let mut unresolved_word_indices =
+            Vec::with_capacity(checked_evidence.unresolved_word_count);
+        for (index, word) in checked_evidence.words.into_iter().enumerate() {
+            let Some((start, end)) = word.frames else {
+                unresolved_word_indices.push(u16::try_from(index).map_err(|_| {
+                    rejected("Unresolved alignment word exceeds the script word budget")
+                })?);
+                continue;
+            };
             segments.push(TranscriptSegment {
                 emphasis: Vec::new(),
                 id: Uuid::now_v7(),
@@ -509,6 +514,7 @@ impl ProductionCoordinator {
             transcript_sha256: evidence::digest(prepared.intent.transcript_text.as_bytes()),
             transcript_text: prepared.intent.transcript_text,
             approved_script: Some(prepared.approved_script),
+            unresolved_word_indices,
             receipt: receipt_ref,
             segments,
             // No cue ownership has been granted by this initial profile.

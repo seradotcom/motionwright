@@ -212,7 +212,9 @@ function assertAudioMergeUnlocked(project: Project, before: Project["audio"], af
   const newSfx = after.sfx_cues ?? [];
   const sfxChanged = !branchStateEqual(oldSfx, newSfx);
   if (!branchStateEqual(before.voice_tracks, after.voice_tracks)
-      || !branchStateEqual(before.transcript, after.transcript) || sfxChanged) {
+      || !branchStateEqual(before.transcript, after.transcript)
+      || !branchStateEqual(before.voice_alignment_results ?? [], after.voice_alignment_results ?? [])
+      || sfxChanged) {
     assertUnlocked(project, resource, contentAndTiming);
   }
   if (before.active_voice_track_id !== after.active_voice_track_id || !branchStateEqual(before.mix, after.mix)) {

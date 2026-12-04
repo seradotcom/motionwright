@@ -4,8 +4,8 @@
 //! private native caller may construct this Change from an authenticated,
 //! qualified observation; generic adapters must reject the entire variant.
 use crate::{
-    AlignmentEvidence, AudioCue, Change, CueEvidence, DomainError, LockKind, Project, RationalTime,
-    Result, TranscriptSegment,
+    AlignmentEvidence, AudioCue, AudioState, Change, CueEvidence, DomainError, LockKind, Project,
+    RationalTime, Result, TranscriptSegment, VoiceTrack,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 pub const VOICE_ALIGNMENT_PROFILE_V1: &str = "acc007-en-ctc-1";
 pub const MAX_VOICE_ALIGNMENT_TRANSCRIPT_VERSION: u64 = 9_007_199_254_740_991;
+/// Maximum number of original alignment results retained in one audio state.
+pub const MAX_RETAINED_VOICE_ALIGNMENT_RESULTS: usize = 64;
 
 impl TranscriptSegment {
     pub(crate) fn same_alignment_basis(&self, other: &Self) -> bool {
@@ -132,6 +134,9 @@ pub struct VoiceAlignmentApplication {
     pub receipt: VoiceAlignmentReceiptRef,
     pub segments: Vec<TranscriptSegment>,
     pub cues: Vec<AudioCue>,
+    /// Zero-based script word positions with no observed interval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unresolved_word_indices: Vec<u16>,
 }
 
 fn invalid(message: &str) -> DomainError {
@@ -159,7 +164,7 @@ fn word(value: &str) -> bool {
 impl VoiceAlignmentApplication {
     // Structural consistency only. Authentication and qualification belong to
     // the private native boundary; this validator cannot create that authority.
-    fn validate_for(&self, project: &Project) -> Result<()> {
+    fn validate_observation(&self, track: &VoiceTrack) -> Result<()> {
         if self.profile != VOICE_ALIGNMENT_PROFILE_V1
             || !(1..=MAX_VOICE_ALIGNMENT_TRANSCRIPT_VERSION).contains(&self.transcript_version)
             || self.transcript_text.is_empty()
@@ -172,20 +177,28 @@ impl VoiceAlignmentApplication {
                 "unsupported profile or changed transcript snapshot",
             ));
         }
-        if let Some(approved_script) = &self.approved_script
-            && project
-                .approved_voice_alignment_script(self.transcript_version, &self.transcript_text)?
-                != *approved_script
-        {
-            return Err(invalid("editorial script approval changed"));
-        }
         let words: Vec<&str> = self.transcript_text.split(' ').collect();
+        let unresolved = &self.unresolved_word_indices;
         if words.len() > 128
             || words.iter().any(|value| !word(value))
-            || self.segments.len() != words.len()
+            || self.segments.len().checked_add(unresolved.len()) != Some(words.len())
+            || unresolved
+                .last()
+                .is_some_and(|index| usize::from(*index) >= words.len())
+            || unresolved.windows(2).any(|pair| pair[0] >= pair[1])
             || self.cues.len() > self.segments.len()
         {
             return Err(invalid("the complete exact word roster is required"));
+        }
+        if self
+            .approved_script
+            .as_ref()
+            .is_some_and(|approval| approval.script_id.is_nil() || approval.approval_id.is_nil())
+            || (!unresolved.is_empty() && self.approved_script.is_none())
+        {
+            return Err(invalid(
+                "partial alignment requires its exact editorial approval",
+            ));
         }
         if self.receipt.id.is_nil()
             || !token(&self.receipt.request_id)
@@ -196,45 +209,23 @@ impl VoiceAlignmentApplication {
         {
             return Err(invalid("invalid durable observation reference"));
         }
-        let track = project
-            .audio
-            .voice_tracks
-            .iter()
-            .find(|track| track.id == self.voice_track_id)
-            .ok_or_else(|| invalid("selected voice does not exist"))?;
-        if project.audio.active_voice_track_id != Some(self.voice_track_id)
+        if track.id != self.voice_track_id
             || track.asset_id != self.asset_id
             || track.source_sha256 != self.source_sha256
             || track.measured_duration.validate().is_err()
-            || !project.assets.iter().any(|asset| {
-                asset.id == self.asset_id
-                    && asset.media_type.starts_with("audio/")
-                    && asset.content_sha256.as_deref() == Some(self.source_sha256.as_str())
-            })
         {
-            return Err(invalid(
-                "selected voice and exact source asset must still agree",
-            ));
+            return Err(invalid("voice alignment is bound to a different original"));
         }
-        if project
-            .audio
-            .transcript
-            .iter()
-            .any(|segment| segment.voice_track_id == self.voice_track_id)
-        {
-            return Err(invalid(
-                "this add-only profile cannot replace an existing transcript",
-            ));
-        }
-        let mut segment_ids: HashSet<Uuid> = project
-            .audio
-            .transcript
-            .iter()
-            .map(|segment| segment.id)
-            .collect();
+        let measured_words = words.into_iter().enumerate().filter_map(|(index, text)| {
+            unresolved
+                .binary_search(&(index as u16))
+                .is_err()
+                .then_some(text)
+        });
+        let mut segment_ids = HashSet::new();
         let mut previous_end = RationalTime::ZERO;
         let mut observed_engine: Option<&str> = None;
-        for (segment, expected_word) in self.segments.iter().zip(words) {
+        for (segment, expected_word) in self.segments.iter().zip(measured_words) {
             if segment.id.is_nil()
                 || !segment_ids.insert(segment.id)
                 || segment.voice_track_id != self.voice_track_id
@@ -269,7 +260,7 @@ impl VoiceAlignmentApplication {
             }
             previous_end = segment.end;
         }
-        let mut cue_ids: HashSet<Uuid> = project.audio.cues.iter().map(|cue| cue.id).collect();
+        let mut cue_ids = HashSet::new();
         let mut cued_segments = HashSet::new();
         for cue in &self.cues {
             let segment = self
@@ -291,6 +282,67 @@ impl VoiceAlignmentApplication {
         }
         Ok(())
     }
+
+    fn source_track<'a>(&self, audio: &'a AudioState) -> Result<&'a VoiceTrack> {
+        audio
+            .voice_tracks
+            .iter()
+            .find(|track| track.id == self.voice_track_id)
+            .ok_or_else(|| invalid("selected voice does not exist"))
+    }
+
+    fn validate_for(&self, project: &Project) -> Result<()> {
+        let audio = &project.audio;
+        let track = self.source_track(audio)?;
+        self.validate_observation(track)?;
+        if let Some(approved_script) = &self.approved_script
+            && project
+                .approved_voice_alignment_script(self.transcript_version, &self.transcript_text)?
+                != *approved_script
+        {
+            return Err(invalid("editorial script approval changed"));
+        }
+        if audio.active_voice_track_id != Some(self.voice_track_id)
+            || !project.assets.iter().any(|asset| {
+                asset.id == self.asset_id
+                    && asset.media_type.starts_with("audio/")
+                    && asset.content_sha256.as_deref() == Some(self.source_sha256.as_str())
+            })
+        {
+            return Err(invalid(
+                "selected voice and exact source asset must still agree",
+            ));
+        }
+        let segments: HashSet<Uuid> = self.segments.iter().map(|segment| segment.id).collect();
+        let cues: HashSet<Uuid> = self.cues.iter().map(|cue| cue.id).collect();
+        if audio.transcript.iter().any(|saved| {
+            saved.voice_track_id == self.voice_track_id || segments.contains(&saved.id)
+        }) || audio.cues.iter().any(|saved| cues.contains(&saved.id))
+        {
+            return Err(invalid(
+                "this add-only profile cannot replace an existing transcript or cue",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn validate_retained_voice_alignments(audio: &AudioState) -> Result<()> {
+    if audio.voice_alignment_results.len() > MAX_RETAINED_VOICE_ALIGNMENT_RESULTS {
+        return Err(invalid("too many retained alignment results"));
+    }
+    let mut ids = HashSet::new();
+    let mut requests = HashSet::new();
+    for original in &audio.voice_alignment_results {
+        if original.approved_script.is_none()
+            || !ids.insert(original.receipt.id)
+            || !requests.insert(&original.receipt.request_id)
+        {
+            return Err(invalid("invalid or duplicate retained alignment result"));
+        }
+        original.validate_observation(original.source_track(audio)?)?;
+    }
+    Ok(())
 }
 
 impl Project {
@@ -300,10 +352,16 @@ impl Project {
     ) -> Result<()> {
         self.ensure_unlocked(&self.resource_key(), &[LockKind::Content, LockKind::Timing])?;
         application.validate_for(self)?;
-        self.audio
-            .transcript
-            .extend(application.segments.iter().cloned());
-        self.audio.cues.extend(application.cues.iter().cloned());
+        // Do not create an apparently complete caption track from a partial observation.
+        if application.unresolved_word_indices.is_empty() {
+            self.audio
+                .transcript
+                .extend(application.segments.iter().cloned());
+            self.audio.cues.extend(application.cues.iter().cloned());
+        }
+        if application.approved_script.is_some() {
+            self.audio.voice_alignment_results.push(application.clone());
+        }
         // The enclosing clone/validate/assign path also validates all existing
         // dependencies. No rejected Change may leave a partially installed set.
         self.audio.validate()

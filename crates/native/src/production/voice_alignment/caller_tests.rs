@@ -30,6 +30,10 @@ fn refresh_file(e: &mut Value, object: &str, file: &str, summary: &str, name: &s
     e["worker_summary"][summary] = json!(evidence::digest(&bytes));
 }
 fn backend_fixture() -> BackendFixture {
+    backend_fixture_with_envelope(include_bytes!("fixtures/high.envelope.json"))
+}
+
+fn backend_fixture_with_envelope(envelope: &[u8]) -> BackendFixture {
     let temp = tempfile::tempdir().unwrap();
     let service = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
     let project = service
@@ -111,8 +115,7 @@ fn backend_fixture() -> BackendFixture {
         transcript_text: "A B".into(),
     };
     let request_sha = evidence::digest(&evidence::canonical_request(&request).unwrap());
-    let mut envelope: Value =
-        serde_json::from_slice(include_bytes!("fixtures/high.envelope.json")).unwrap();
+    let mut envelope: Value = serde_json::from_slice(envelope).unwrap();
     envelope["request_sha256"] = json!(request_sha);
     envelope["candidate"]["request_sha256"] = json!(request_sha);
     envelope["execution"]["request_sha256"] = json!(request_sha);
@@ -264,6 +267,30 @@ fn synthetic_qualified_result_applies_one_atomic_revision_and_verified_replay() 
     assert_eq!(replay["replayed"], true);
     assert_eq!(coordinator.service.project(project.id).unwrap(), after);
     assert_eq!(coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn synthetic_qualified_partial_alignment_keeps_the_unresolved_word_out_of_the_clock() {
+    let f = backend_fixture_with_envelope(include_bytes!("fixtures/low.envelope.json"));
+    let receipt_id = f.receipt.id;
+    let observed = synthetic_witness(f.receipt, &f.prepared);
+    let mut result = f
+        .coordinator
+        .qualify_voice_alignment(*observed, f.prepared, &f.admission)
+        .unwrap();
+    f.coordinator
+        .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
+        .unwrap();
+    let after = f.coordinator.service.project(f.project.id).unwrap();
+    assert_eq!(after.audio.transcript, f.project.audio.transcript);
+    assert_eq!(after.audio.cues, f.project.audio.cues);
+    let original = &after.audio.voice_alignment_results[0];
+    assert_eq!(original.segments.len(), 1);
+    assert_eq!(original.segments[0].text, "A");
+    assert_eq!(original.receipt.id, receipt_id);
+    assert_eq!(original.transcript_text, "A B");
+    assert_eq!(original.unresolved_word_indices, vec![1]);
+    assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]
