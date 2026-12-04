@@ -54,7 +54,7 @@ pub struct CloseRequest {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlaybackBytesRequest {
+pub struct PlaybackRequest {
     pub project_id: Uuid,
     pub generation: Uuid,
     pub revision: u64,
@@ -154,10 +154,12 @@ impl AssetPreviews {
             size_bytes: source.size_bytes(),
             max_range_bytes: ASSET_MEDIA_RANGE_BYTES,
             media_type: source.media_kind().media_type(),
-            playback_transport: (cfg!(target_os = "linux")
-                && !source.media_kind().is_image()
-                && source.size_bytes() <= MAX_BROWSER_REVIEW_BYTES)
-                .then_some("verified_blob"),
+            playback_transport: (cfg!(target_os = "linux") && !source.media_kind().is_image())
+                .then_some(if source.size_bytes() <= MAX_BROWSER_REVIEW_BYTES {
+                    "verified_blob"
+                } else {
+                    "native_window"
+                }),
         };
         let entry = Arc::new(Entry {
             descriptor: descriptor.clone(),
@@ -190,7 +192,37 @@ impl AssetPreviews {
     pub fn playback_descriptor(
         &self,
         service: &StudioService,
-        request: &PlaybackBytesRequest,
+        request: &PlaybackRequest,
+    ) -> Result<Descriptor, String> {
+        let descriptor = self.current_playback_descriptor(service, request)?;
+        if descriptor.size_bytes > MAX_BROWSER_REVIEW_BYTES {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(descriptor)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn native_playback_descriptor(
+        &self,
+        service: &StudioService,
+        request: &PlaybackRequest,
+    ) -> Result<Descriptor, String> {
+        let descriptor = self.current_playback_descriptor(service, request)?;
+        if descriptor.playback_transport != Some("native_window") {
+            return Err(UNAVAILABLE.into());
+        }
+        Ok(descriptor)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_stream(&self, token: Uuid) -> bool {
+        self.find(token).is_ok()
+    }
+
+    fn current_playback_descriptor(
+        &self,
+        service: &StudioService,
+        request: &PlaybackRequest,
     ) -> Result<Descriptor, String> {
         let entry = self.find(request.stream_token).map_err(|_| UNAVAILABLE)?;
         let descriptor = &entry.descriptor;
@@ -200,14 +232,18 @@ impl AssetPreviews {
             || descriptor.asset_id != request.asset_id
             || descriptor.sha256 != request.sha256
             || !matches!(descriptor.media_type, "video/mp4" | "audio/wav")
-            || descriptor.size_bytes > MAX_BROWSER_REVIEW_BYTES
         {
             return Err(UNAVAILABLE.into());
         }
         let project = service
             .project(request.project_id)
             .map_err(|_| UNAVAILABLE)?;
-        if !descriptor.current(&project) {
+        if !descriptor.current(&project)
+            || !Arc::ptr_eq(
+                &entry,
+                &self.find(request.stream_token).map_err(|_| UNAVAILABLE)?,
+            )
+        {
             return Err(UNAVAILABLE.into());
         }
         Ok(descriptor.clone())
@@ -216,7 +252,7 @@ impl AssetPreviews {
     pub fn playback_bytes(
         &self,
         service: &StudioService,
-        request: &PlaybackBytesRequest,
+        request: &PlaybackRequest,
     ) -> Result<Vec<u8>, String> {
         let descriptor = self.playback_descriptor(service, request)?;
         let mut content = Vec::with_capacity(descriptor.size_bytes as usize);
@@ -514,7 +550,7 @@ mod tests {
             .unwrap();
         assert!(head.body.is_empty());
         assert_eq!(head.content_length, bytes.len() as u64);
-        let playback = PlaybackBytesRequest {
+        let playback = PlaybackRequest {
             project_id: open.project_id,
             generation: open.generation,
             revision: open.revision,
@@ -527,7 +563,7 @@ mod tests {
             registry
                 .playback_bytes(
                     &service,
-                    &PlaybackBytesRequest {
+                    &PlaybackRequest {
                         sha256: "0".repeat(64),
                         ..playback.clone()
                     }
@@ -538,7 +574,7 @@ mod tests {
             registry
                 .playback_bytes(
                     &service,
-                    &PlaybackBytesRequest {
+                    &PlaybackRequest {
                         asset_id: Uuid::new_v4(),
                         ..playback.clone()
                     }
@@ -562,7 +598,7 @@ mod tests {
         );
         let second = registry.prepare(&service, &open).unwrap();
         assert_ne!(first.stream_token, second.stream_token);
-        let playback = PlaybackBytesRequest {
+        let playback = PlaybackRequest {
             stream_token: second.stream_token,
             ..playback
         };

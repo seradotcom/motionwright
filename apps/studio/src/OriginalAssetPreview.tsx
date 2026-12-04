@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Image as ImageIcon,Play,X} from "lucide-react";
 import type {Asset,Project} from "./types";
-import {assetPreviewSupported,closeAssetPreview,openAssetPreview,readAssetPlaybackBlob,
+import {assetPreviewSupported,closeAssetPreview,openAssetPlaybackWindow,openAssetPreview,readAssetPlaybackBlob,
   type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
 
@@ -19,8 +19,11 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
   const [attempt,setAttempt]=useState(0);
-  const [source,setSource]=useState<{descriptor:AssetPreviewDescriptor;url:string}|null>(null);
+  const [source,setSource]=useState<{descriptor:AssetPreviewDescriptor;url:string|null}|null>(null);
   const descriptor=source?.descriptor;
+  const openingNative=useRef<AssetPreviewDescriptor|null>(null);
+  const [nativeBusy,setNativeBusy]=useState(false);
+  const [nativeError,setNativeError]=useState<string|null>(null);
   const [error,setError]=useState<string|null>(null),[ready,setReady]=useState(false),[duration,setDuration]=useState<number|null>(null);
   const [dimensions,setDimensions]=useState<{width:number;height:number}|null>(null);
   useEffect(()=>{
@@ -37,18 +40,19 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
       if(owned){void closeAssetPreview(owned.stream_token).catch(()=>undefined);owned=null;}
     };
     setSource(null);setError(null);setReady(false);setDuration(null);setDimensions(null);
+    setNativeBusy(false);setNativeError(null);
     void openAssetPreview(project,asset).then(async value=>{
       if(!current){void closeAssetPreview(value.stream_token).catch(()=>undefined);return;}
       owned=value;
       const blob=value.playback_transport==="verified_blob"?await readAssetPlaybackBlob(value):null;
       if(!current)return;
       if(blob)blobUrl=URL.createObjectURL(blob);
-      setSource({descriptor:value,url:blobUrl??value.url});
+      setSource({descriptor:value,url:value.playback_transport==="native_window"?null:blobUrl??value.url});
     }).catch(reason=>{
       release();
       if(current)setError(reason instanceof Error?reason.message:"Original media is unavailable.");
     });
-    return()=>{current=false;release();};
+    return()=>{current=false;openingNative.current=null;release();};
   },[project.id,project.generation,project.revision,asset.id,asset.content_sha256,attempt]);
   useEffect(()=>{
     const element=media.current,url=source?.url;
@@ -63,6 +67,22 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
     if(value!==undefined&&Number.isFinite(value)&&value>0)setDuration(value);
   };
   const failed=()=>{setReady(false);setError("This original could not be decoded or its saved source changed. Reopen it after checking the file and available media codecs.");};
+  const playInNativeWindow=async()=>{
+    if(!descriptor||openingNative.current)return;
+    openingNative.current=descriptor;
+    setNativeBusy(true);setNativeError(null);
+    try{
+      await openAssetPlaybackWindow(descriptor);
+    }catch(reason){
+      if(openingNative.current===descriptor)
+        setNativeError(typeof reason==="string"?reason:reason instanceof Error?reason.message:"Native playback failed.");
+    }finally{
+      if(openingNative.current===descriptor){
+        openingNative.current=null;
+        setNativeBusy(false);
+      }
+    }
+  };
   return <dialog className="original-asset-preview" ref={dialog} aria-labelledby="original-asset-preview-title"
     onCancel={event=>{event.preventDefault();onClose();}}>
     <header><div><h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
@@ -70,7 +90,14 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
       <button type="button" className="plain-icon" aria-label="Close original preview" onClick={onClose}><X size={18}/></button></header>
     <p>Review the original file saved with this project. This preview does not change the edit or create a rendered deliverable.</p>
     {asset.media_type.startsWith("image/")&&<p>Static PNG and JPEG previews support files up to 16 MiB, 8,192 pixels per side and 16,777,216 pixels in total.</p>}
-    {descriptor&&(descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
+    {descriptor&&(descriptor.playback_transport==="native_window"?
+      <div>
+        <button type="button" className="button" disabled={nativeBusy} onClick={()=>void playInNativeWindow()}>
+          {nativeBusy?"Native playback in progress":"Open native playback"}
+        </button>
+        {nativeError&&<p role="alert">{nativeError}</p>}
+      </div>:
+      descriptor.media_type==="image/png"||descriptor.media_type==="image/jpeg"?
       <img key={descriptor.stream_token} src={descriptor.url} alt={"Original image "+asset.name}
         onLoad={event=>{const image=event.currentTarget;setDimensions({width:image.naturalWidth,height:image.naturalHeight});setReady(true);}}
         onError={failed}/>:

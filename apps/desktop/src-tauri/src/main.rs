@@ -1546,7 +1546,7 @@ async fn asset_preview_open(
 async fn asset_preview_playback_bytes(
     mut owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
-    request: asset_preview::PlaybackBytesRequest,
+    request: asset_preview::PlaybackRequest,
 ) -> Result<tauri::ipc::Response, String> {
     if !cfg!(target_os = "linux") {
         return Err("This original uses the Desktop streaming preview.".into());
@@ -1569,6 +1569,33 @@ async fn asset_preview_playback_bytes(
         .asset_previews
         .playback_descriptor(&state.service, &request)?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn open_asset_preview_playback(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    request: asset_preview::PlaybackRequest,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        av_delivery::streaming::linux_playback::open_asset(
+            owner.worker_owner(),
+            app,
+            state.service.clone(),
+            state.av_review.clone(),
+            state.asset_previews.clone(),
+            request,
+        )
+        .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        owner.finish_phase();
+        let _ = (state, app, request);
+        Err("Original media is available in the Desktop preview on this platform.".into())
+    }
 }
 
 #[tauri::command]
@@ -6312,6 +6339,7 @@ fn main() {
             registered_capture_png,
             asset_preview_open,
             asset_preview_playback_bytes,
+            open_asset_preview_playback,
             asset_preview_close,
             production_jobs,
             mlt_cleanup_inventory,

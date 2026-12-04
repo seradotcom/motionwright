@@ -3,7 +3,10 @@ use super::{
     MAX_BROWSER_REVIEW_BYTES, MAX_RANGE_BYTES, NativeMasterDeliveryRegistry,
     PreparedPlaybackRequest, ReadPermit, ReviewStream, ReviewStreams, UNAVAILABLE,
 };
-use crate::desktop_owner::{DesktopOwner, OwnerPhase};
+use crate::{
+    asset_preview::{AssetPreviews, PlaybackRequest, RangeRequest},
+    desktop_owner::{DesktopOwner, OwnerPhase},
+};
 use gstreamer::{self as gst, prelude::*};
 use gstreamer_app as gst_app;
 use gtk::{glib, prelude::*};
@@ -22,7 +25,7 @@ use tauri::{AppHandle, Manager, async_runtime};
 use uuid::Uuid;
 
 const OWNER_WINDOW: &str = "main";
-const PLAYBACK_ERROR: &str = "The original MP4 could not be played in the native window.";
+const PLAYBACK_ERROR: &str = "The original media could not be played in the native window.";
 const PLAYER_BUSY: &str = "Close the current native playback window before opening another.";
 const PIPELINE: &str = concat!(
     "appsrc name=source format=bytes stream-type=random-access block=true max-bytes=4194304 ",
@@ -36,23 +39,47 @@ const PIPELINE: &str = concat!(
 struct PlaybackSource {
     owner: DesktopOwner,
     service: StudioService,
-    deliveries: NativeMasterDeliveryRegistry,
     streams: ReviewStreams,
-    stream: Arc<ReviewStream>,
+    media: PlaybackMedia,
     stopped: AtomicBool,
 }
 
+enum PlaybackMedia {
+    Master {
+        deliveries: NativeMasterDeliveryRegistry,
+        stream: Arc<ReviewStream>,
+    },
+    Asset {
+        previews: AssetPreviews,
+        request: PlaybackRequest,
+        size: u64,
+        video: bool,
+    },
+}
+
 impl PlaybackSource {
+    fn size(&self) -> u64 {
+        match &self.media {
+            PlaybackMedia::Master { stream, .. } => stream.size,
+            PlaybackMedia::Asset { size, .. } => *size,
+        }
+    }
+
     fn check_live(&self) -> Result<OwnerPhase, String> {
         let phase = self.owner.phase()?;
         if self.stopped.load(Ordering::Acquire) {
             return Err(UNAVAILABLE.into());
         }
-        let current = self
-            .streams
-            .find(self.stream.token)
-            .map_err(|_| UNAVAILABLE)?;
-        if !Arc::ptr_eq(&current, &self.stream) {
+        let live = match &self.media {
+            PlaybackMedia::Master { stream, .. } => self
+                .streams
+                .find(stream.token)
+                .is_ok_and(|current| Arc::ptr_eq(&current, stream)),
+            PlaybackMedia::Asset {
+                previews, request, ..
+            } => previews.has_stream(request.stream_token),
+        };
+        if !live {
             return Err(UNAVAILABLE.into());
         }
         Ok(phase)
@@ -60,16 +87,25 @@ impl PlaybackSource {
 
     fn check_scope(&self) -> Result<OwnerPhase, String> {
         let phase = self.check_live()?;
-        let project = self
-            .service
-            .project(self.stream.selection.project_id)
-            .map_err(|_| UNAVAILABLE)?;
-        let current = self
-            .streams
-            .resolve_stream(self.stream.token, &project, &self.deliveries)
-            .map_err(|_| UNAVAILABLE)?;
-        if !Arc::ptr_eq(&current, &self.stream) {
-            return Err(UNAVAILABLE.into());
+        match &self.media {
+            PlaybackMedia::Master { deliveries, stream } => {
+                let project = self
+                    .service
+                    .project(stream.selection.project_id)
+                    .map_err(|_| UNAVAILABLE)?;
+                let current = self
+                    .streams
+                    .resolve_stream(stream.token, &project, deliveries)
+                    .map_err(|_| UNAVAILABLE)?;
+                if !Arc::ptr_eq(&current, stream) {
+                    return Err(UNAVAILABLE.into());
+                }
+            }
+            PlaybackMedia::Asset {
+                previews, request, ..
+            } => {
+                previews.native_playback_descriptor(&self.service, request)?;
+            }
         }
         Ok(phase)
     }
@@ -77,17 +113,37 @@ impl PlaybackSource {
     fn read(&self, start: u64, requested: u32) -> Result<Vec<u8>, String> {
         let _phase = self.check_scope()?;
         let _read = self.streams.admit_read().ok_or(UNAVAILABLE)?;
-        if start > self.stream.size || requested == 0 || u64::from(requested) > MAX_RANGE_BYTES {
+        let size = self.size();
+        if start > size || requested == 0 || u64::from(requested) > MAX_RANGE_BYTES {
             return Err(UNAVAILABLE.into());
         }
-        if start == self.stream.size {
+        if start == size {
             return Ok(Vec::new());
         }
-        let end = start + u64::from(requested).min(self.stream.size - start) - 1;
-        let bytes = self
-            .stream
-            .read_range(start, end)
-            .map_err(|_| UNAVAILABLE)?;
+        let end = start + u64::from(requested).min(size - start) - 1;
+        let bytes = match &self.media {
+            PlaybackMedia::Master { stream, .. } => {
+                stream.read_range(start, end).map_err(|_| UNAVAILABLE)?
+            }
+            PlaybackMedia::Asset {
+                previews, request, ..
+            } => {
+                let response = previews
+                    .read(
+                        &self.service,
+                        &RangeRequest {
+                            stream_token: request.stream_token,
+                            method: "GET".into(),
+                            range: Some(format!("bytes={start}-{end}")),
+                        },
+                    )
+                    .map_err(|_| UNAVAILABLE)?;
+                if response.status != 206 || response.body.len() as u64 != end - start + 1 {
+                    return Err(UNAVAILABLE.into());
+                }
+                response.body
+            }
+        };
         let _published = self.check_scope()?;
         Ok(bytes)
     }
@@ -149,11 +205,7 @@ pub(crate) async fn open(
     deliveries: NativeMasterDeliveryRegistry,
     request: PreparedPlaybackRequest,
 ) -> Result<(), String> {
-    let window = streams
-        .active_native_window
-        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-        .map(|_| ReadPermit(streams.active_native_window.clone()))
-        .map_err(|_| PLAYER_BUSY)?;
+    let window = reserve_player(&streams)?;
     let source = crate::desktop_owner::spawn_blocking(owner.clone(), move || {
         let project = service
             .project(request.project_id)
@@ -171,15 +223,58 @@ pub(crate) async fn open(
         Ok(Arc::new(PlaybackSource {
             owner,
             service,
-            deliveries,
             streams,
-            stream,
+            media: PlaybackMedia::Master { deliveries, stream },
             stopped: AtomicBool::new(false),
         }))
     })
     .await
     .map_err(|_| UNAVAILABLE)??;
+    open_window(app, source, window).await
+}
 
+pub(crate) async fn open_asset(
+    owner: DesktopOwner,
+    app: AppHandle,
+    service: StudioService,
+    streams: ReviewStreams,
+    previews: AssetPreviews,
+    request: PlaybackRequest,
+) -> Result<(), String> {
+    let window = reserve_player(&streams)?;
+    let source = crate::desktop_owner::spawn_blocking(owner.clone(), move || {
+        let descriptor = previews.native_playback_descriptor(&service, &request)?;
+        Ok::<_, String>(Arc::new(PlaybackSource {
+            owner,
+            service,
+            streams,
+            media: PlaybackMedia::Asset {
+                previews,
+                request,
+                size: descriptor.size_bytes,
+                video: descriptor.media_type == "video/mp4",
+            },
+            stopped: AtomicBool::new(false),
+        }))
+    })
+    .await
+    .map_err(|_| UNAVAILABLE)??;
+    open_window(app, source, window).await
+}
+
+fn reserve_player(streams: &ReviewStreams) -> Result<ReadPermit, String> {
+    streams
+        .active_native_window
+        .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+        .map(|_| ReadPermit(streams.active_native_window.clone()))
+        .map_err(|_| PLAYER_BUSY.into())
+}
+
+async fn open_window(
+    app: AppHandle,
+    source: Arc<PlaybackSource>,
+    window: ReadPermit,
+) -> Result<(), String> {
     let app_on_main = app.clone();
     let (completion, mut result) = async_runtime::channel(1);
     app.run_on_main_thread(move || {
@@ -207,16 +302,23 @@ fn show(
     let (pipeline, picture, failed) = create_pipeline(source.clone())?;
     let bus = pipeline.bus().ok_or(PLAYBACK_ERROR)?;
 
+    let title = match &source.media {
+        PlaybackMedia::Master { .. } => "Original MP4 playback",
+        PlaybackMedia::Asset { video: true, .. } => "Original imported video",
+        PlaybackMedia::Asset { video: false, .. } => "Original imported audio",
+    };
     let dialog = gtk::Dialog::builder()
-        .title("Original MP4 playback")
+        .title(title)
         .transient_for(&parent)
         .modal(true)
         .destroy_with_parent(true)
         .default_width(720)
-        .default_height(480)
+        .default_height(if picture.is_some() { 480 } else { 80 })
         .build();
     let box_content = dialog.content_area();
-    box_content.pack_start(&picture, true, true, 0);
+    if let Some(picture) = picture {
+        box_content.pack_start(&picture, true, true, 0);
+    }
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let play = gtk::Button::with_label("Play");
     let close = gtk::Button::with_label("Close");
@@ -361,17 +463,18 @@ fn show(
             let _ = pipeline.set_state(gst::State::Paused);
             let _ = pipeline.seek_simple(gst::SeekFlags::FLUSH, gst::ClockTime::ZERO);
         }
-        if let (Some(duration), Some(position)) = (
-            pipeline.query_duration::<gst::ClockTime>(),
-            pipeline.query_position::<gst::ClockTime>(),
-        ) {
+        if let Some(duration) = pipeline.query_duration::<gst::ClockTime>() {
             let duration_secs = duration.mseconds() as f64 / 1_000.0;
             if duration_secs > 0.0 {
                 play.set_sensitive(true);
                 seek.set_sensitive(true);
                 updating_position.set(true);
                 seek.set_range(0.0, duration_secs);
-                seek.set_value(position.mseconds() as f64 / 1_000.0);
+                // Playbin may report a duration during preroll before it
+                // exposes a position. Keep the seek control usable then.
+                if let Some(position) = pipeline.query_position::<gst::ClockTime>() {
+                    seek.set_value(position.mseconds() as f64 / 1_000.0);
+                }
                 updating_position.set(false);
             }
         }
@@ -384,8 +487,11 @@ fn show(
 
 fn create_pipeline(
     source: Arc<PlaybackSource>,
-) -> Result<(gst::Pipeline, gtk::Widget, Arc<AtomicBool>), String> {
+) -> Result<(gst::Pipeline, Option<gtk::Widget>, Arc<AtomicBool>), String> {
     gst::init().map_err(|_| PLAYBACK_ERROR)?;
+    if let PlaybackMedia::Asset { video, .. } = &source.media {
+        return create_asset_pipeline(source.clone(), *video);
+    }
     let pipeline = gst::parse::launch(PIPELINE)
         .map_err(|_| PLAYBACK_ERROR)?
         .downcast::<gst::Pipeline>()
@@ -401,12 +507,56 @@ fn create_pipeline(
         .ok_or(PLAYBACK_ERROR)?;
     let failed = Arc::new(AtomicBool::new(false));
     connect_source(&input, source, failed.clone());
+    Ok((pipeline, Some(picture), failed))
+}
+
+fn create_asset_pipeline(
+    source: Arc<PlaybackSource>,
+    video: bool,
+) -> Result<(gst::Pipeline, Option<gtk::Widget>, Arc<AtomicBool>), String> {
+    let pipeline = gst::ElementFactory::make("playbin")
+        .property("uri", "appsrc://")
+        .build()
+        .map_err(|_| PLAYBACK_ERROR)?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| PLAYBACK_ERROR)?;
+    // Install both sinks explicitly so an audio-only window never opens a
+    // second picture window, even if the container describes cover art.
+    let sink = gst::ElementFactory::make(if video { "gtksink" } else { "fakesink" })
+        .build()
+        .map_err(|_| PLAYBACK_ERROR)?;
+    let picture = if video {
+        Some(
+            sink.property::<Option<gtk::Widget>>("widget")
+                .ok_or(PLAYBACK_ERROR)?,
+        )
+    } else {
+        None
+    };
+    pipeline.set_property("video-sink", sink);
+    let failed = Arc::new(AtomicBool::new(false));
+    let source_failed = failed.clone();
+    pipeline.connect("source-setup", false, move |values| {
+        match values
+            .get(1)
+            .and_then(|value| value.get::<gst::Element>().ok())
+            .and_then(|element| element.downcast::<gst_app::AppSrc>().ok())
+        {
+            Some(input) => connect_source(&input, source.clone(), source_failed.clone()),
+            None => source_failed.store(true, Ordering::Release),
+        }
+        None
+    });
     Ok((pipeline, picture, failed))
 }
 
 fn connect_source(input: &gst_app::AppSrc, source: Arc<PlaybackSource>, failed: Arc<AtomicBool>) {
-    input.set_size(source.stream.size as i64);
-    let size = source.stream.size;
+    input.set_format(gst::Format::Bytes);
+    input.set_stream_type(gst_app::AppStreamType::RandomAccess);
+    input.set_max_bytes(MAX_RANGE_BYTES);
+    input.set_property("block", true);
+    let size = source.size();
+    input.set_size(size as i64);
     let position = Arc::new(AtomicU64::new(0));
     let seek_position = position.clone();
     input.set_callbacks(
@@ -466,7 +616,7 @@ mod tests {
     fn large_original_uses_retained_ranges_in_the_gtk_player() {
         gtk::init().unwrap();
         let path = std::env::var_os("MOTIONWRIGHT_GTK_TEST_MP4").expect("synthetic test MP4");
-        let bytes = fs::read(path).unwrap();
+        let bytes = fs::read(&path).unwrap();
         assert!(bytes.len() as u64 > MAX_BROWSER_REVIEW_BYTES);
         assert!(bytes.len() <= 24 * 1024 * 1024);
         let root = tempfile::tempdir().unwrap();
@@ -519,18 +669,132 @@ mod tests {
             .unwrap();
         let source = Arc::new(PlaybackSource {
             owner: crate::desktop_owner::source_test_owner(),
-            service,
-            deliveries,
-            streams,
-            stream,
+            service: service.clone(),
+            streams: streams.clone(),
+            media: PlaybackMedia::Master { deliveries, stream },
             stopped: AtomicBool::new(false),
         });
+        assert_preroll_seek_and_play(source.clone(), true);
+        revoke(&source.streams, descriptor.stream_token).unwrap();
+        assert!(source.read(0, 16).is_err());
+        assert_eq!(
+            observe_scope(source).recv_timeout(Duration::from_secs(2)),
+            Ok(false)
+        );
+
+        assert_asset_playback(
+            &service,
+            &streams,
+            project,
+            std::path::Path::new(&path),
+            "video/mp4",
+        );
+        if let Some(wav) = std::env::var_os("MOTIONWRIGHT_GTK_TEST_WAV") {
+            let latest = service.project(original.project_id).unwrap();
+            assert_asset_playback(
+                &service,
+                &streams,
+                latest,
+                std::path::Path::new(&wav),
+                "audio/wav",
+            );
+        }
+    }
+
+    fn assert_asset_playback(
+        service: &StudioService,
+        streams: &ReviewStreams,
+        project: motionwright_domain::Project,
+        input: &std::path::Path,
+        media_type: &str,
+    ) {
+        let project = service
+            .import_asset_file(
+                project.id,
+                &project.stamp(),
+                &format!("gtk-import-{media_type}"),
+                input,
+                "Imported GTK original".into(),
+                media_type.into(),
+            )
+            .unwrap()
+            .project;
+        let asset = project.assets.last().unwrap();
+        let sha256 = asset.content_sha256.clone().unwrap();
+        let previews = AssetPreviews::default();
+        let descriptor = previews
+            .prepare(
+                service,
+                &crate::asset_preview::OpenRequest {
+                    project_id: project.id,
+                    generation: project.generation,
+                    revision: project.revision,
+                    asset_id: asset.id,
+                    sha256: sha256.clone(),
+                },
+            )
+            .unwrap();
+        assert_eq!(descriptor.playback_transport, Some("native_window"));
+        let request = PlaybackRequest {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            stream_token: descriptor.stream_token,
+            asset_id: asset.id,
+            sha256,
+        };
+        assert!(previews.playback_bytes(service, &request).is_err());
+        assert!(
+            previews
+                .native_playback_descriptor(
+                    service,
+                    &PlaybackRequest {
+                        asset_id: Uuid::new_v4(),
+                        ..request.clone()
+                    }
+                )
+                .is_err()
+        );
+        let video = media_type == "video/mp4";
+        let source = Arc::new(PlaybackSource {
+            owner: crate::desktop_owner::source_test_owner(),
+            service: service.clone(),
+            streams: streams.clone(),
+            media: PlaybackMedia::Asset {
+                previews: previews.clone(),
+                request: request.clone(),
+                size: descriptor.size_bytes,
+                video,
+            },
+            stopped: AtomicBool::new(false),
+        });
+        assert_eq!(source.read(0, 64).unwrap(), fs::read(input).unwrap()[..64]);
+        assert_preroll_seek_and_play(source.clone(), video);
+        service
+            .apply(
+                project.id,
+                &project.stamp(),
+                &format!("gtk-advance-{media_type}"),
+                &motionwright_domain::Change::RenameProject {
+                    title: "Later revision".into(),
+                },
+            )
+            .unwrap();
+        assert!(source.check_scope().is_err());
+        previews.close(request.stream_token);
+        assert!(source.check_live().is_err());
+    }
+
+    fn assert_preroll_seek_and_play(source: Arc<PlaybackSource>, video: bool) {
         let (pipeline, picture, failed) = create_pipeline(source.clone()).unwrap();
         let view = gtk::Window::builder()
             .default_width(360)
             .default_height(240)
             .build();
-        view.add(&picture);
+        assert_eq!(picture.is_some(), video);
+        if let Some(picture) = picture {
+            view.add(&picture);
+        }
         view.show_all();
 
         let seek_time = gst::ClockTime::from_mseconds(350);
@@ -550,11 +814,13 @@ mod tests {
             }
             .apply(&pipeline, &playing)
             .ok()?;
-            wait_until(&failed, || {
-                pipeline
-                    .query_position::<gst::ClockTime>()
-                    .is_some_and(|position| (315..=385).contains(&position.mseconds()))
-            })?;
+            if matches!(&source.media, PlaybackMedia::Master { .. }) {
+                wait_until(&failed, || {
+                    pipeline
+                        .query_position::<gst::ClockTime>()
+                        .is_some_and(|position| (315..=385).contains(&position.mseconds()))
+                })?;
+            }
             let play_scope = observe_scope(source.clone());
             wait_until(&failed, || play_scope.try_recv() == Ok(true))?;
             PlayerControls {
@@ -563,6 +829,13 @@ mod tests {
             }
             .apply(&pipeline, &playing)
             .ok()?;
+            if matches!(&source.media, PlaybackMedia::Asset { .. }) {
+                wait_until(&failed, || {
+                    pipeline
+                        .query_position::<gst::ClockTime>()
+                        .is_some_and(|position| (315..=485).contains(&position.mseconds()))
+                })?;
+            }
             wait_until(&failed, || {
                 pipeline
                     .query_position::<gst::ClockTime>()
@@ -575,12 +848,6 @@ mod tests {
         assert!(
             playback_completed.is_some(),
             "GTK reader did not preroll, seek and advance"
-        );
-        revoke(&source.streams, descriptor.stream_token).unwrap();
-        assert!(source.read(0, 16).is_err());
-        assert_eq!(
-            observe_scope(source).recv_timeout(Duration::from_secs(2)),
-            Ok(false)
         );
     }
 
