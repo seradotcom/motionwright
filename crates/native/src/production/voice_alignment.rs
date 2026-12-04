@@ -528,6 +528,38 @@ impl ProductionCoordinator {
         Ok((prepared, wav))
     }
 
+    /// A durable refusal is retryable only before the original transport was invoked.
+    pub fn voice_alignment_refused_before_launch(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        request_id: Uuid,
+    ) -> NativeResult<bool> {
+        let head = self.service.project(project_id).map_err(storage_error)?;
+        current_project(&head, expected)?;
+        let request_id = request_id.to_string();
+        let receipts = self
+            .service
+            .original_production_receipt_pair(project_id, &request_id)
+            .map_err(storage_error)?;
+        let Some(dispatch) = receipts.first().filter(|row| row.revision <= head.revision) else {
+            return Ok(false);
+        };
+        let original = original_voice_receipts(
+            &receipts,
+            project_id,
+            head.generation,
+            dispatch.revision,
+            &request_id,
+            &self.client.connection().identity()?,
+        );
+        Ok(original.is_ok_and(|(_, terminal)| {
+            terminal.stage == "failed_known"
+                && terminal.payload["voice_launch_not_started"] == json!(true)
+                && terminal.payload["error"]["outcome_known"] == json!(true)
+        }))
+    }
+
     /// Reconstruct and validate an original successful observation from SQLite.
     /// This path only reads the original source and never stages or executes it.
     pub fn recover_voice_alignment(
@@ -547,13 +579,21 @@ impl ProductionCoordinator {
             .service
             .original_production_receipt_pair(project_id, &request)
             .map_err(storage_error)?;
-        let (context, terminal) = recovery_context(
+        let (context, terminal) = original_voice_receipts(
             &receipts,
             project_id,
             expected.generation,
             expected.revision,
             &request,
             &connection.identity()?,
+        )?;
+        checked(
+            terminal.stage == "completed"
+                && matches!(
+                    terminal.payload["voice_alignment_qualification"].as_str(),
+                    Some("admitted" | "historical")
+                ),
+            "The original alignment does not have a qualified completed terminal",
         )?;
         let mut result = qualify_retained_voice_result(connection, context, &terminal.payload)?;
         if let Some(result) = result.as_object_mut() {
@@ -572,7 +612,7 @@ impl ProductionCoordinator {
     }
 }
 
-fn recovery_context<'a>(
+fn original_voice_receipts<'a>(
     rows: &'a [ProductionReceipt],
     project_id: Uuid,
     generation: Uuid,
@@ -587,16 +627,11 @@ fn recovery_context<'a>(
     };
     checked(
         dispatch.stage == "dispatching"
-            && terminal.stage == "completed"
             && !dispatch.id.is_nil()
             && !terminal.id.is_nil()
             && dispatch.id != terminal.id
             && dispatch.request_sha256 == terminal.request_sha256
             && dispatch.payload["connection"] == connection_identity
-            && matches!(
-                terminal.payload["voice_alignment_qualification"].as_str(),
-                Some("admitted" | "historical")
-            )
             && rows.iter().all(|receipt| {
                 receipt.project_id == project_id
                     && receipt.generation == generation

@@ -639,10 +639,26 @@ function requireRetainedVoiceRequest(project: Project) {
   return requestId;
 }
 
+function releaseVoiceAlignmentRefusal(project: Project, requestId: string, reason: unknown): void {
+  if (!reason || typeof reason !== "object") return;
+  const failure = reason as Record<string, unknown>;
+  if (failure.schema === "motionwright.voice-alignment-failure/1" && failure.request_id === requestId
+      && failure.certainty === "not_started" && typeof failure.message === "string"
+      && failure.message.length > 0) {
+    clearPendingEffect(voiceAlignmentPendingKey(project), requestId);
+    throw new Error(failure.message);
+  }
+}
+
 export async function inspectRetainedVoiceAlignment(project: Project): Promise<VoiceAlignmentRecovery> {
   const requestId = requireRetainedVoiceRequest(project);
   const request = { project_id: project.id, generation: project.generation, revision: project.revision, request_id: requestId };
-  const plan = await invoke<VoiceAlignmentRecovery>("voice_alignment_preflight", { request, recover: true });
+  const plan = await invoke<VoiceAlignmentRecovery>("voice_alignment_preflight", { request, recover: true })
+    .catch(reason => {
+      releaseVoiceAlignmentRefusal(project, requestId, reason);
+      if (typeof reason === "string" || reason instanceof Error) throw reason;
+      throw new Error("The original alignment remains unconfirmed.");
+    });
   if (requireRetainedVoiceRequest(project) !== requestId || !voiceRecoveryMatches(project, plan, requestId)) {
     throw new Error("The original alignment receipt differs from the retained request.");
   }
@@ -698,14 +714,7 @@ export async function measureVoiceAlignment(project: Project, plan: VoiceAlignme
       request: { expected: plan, measurement_grant: measurement.token, save_grant: save.token },
     });
   } catch (reason) {
-    if (reason && typeof reason === "object") {
-      const failure = reason as Record<string, unknown>;
-      if (failure.schema === "motionwright.voice-alignment-failure/1" && failure.request_id === requestId
-          && failure.certainty === "not_started" && typeof failure.message === "string") {
-        clearPendingEffect(key, requestId);
-        throw new Error(failure.message);
-      }
-    }
+    releaseVoiceAlignmentRefusal(project, requestId, reason);
     throw new Error("Voice alignment could not be confirmed. Refresh the saved project to inspect the original request.");
   }
 }

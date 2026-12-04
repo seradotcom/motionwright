@@ -279,7 +279,16 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
       if (["voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment"].includes(command))
         await runtime.recordAlignmentDispatch(command, request);
       if (command === "voice_alignment_preflight") {
-        if (args?.recover && sessionStorage.getItem("synthetic-terminal") !== "available") {
+        const terminal = sessionStorage.getItem("synthetic-terminal");
+        if (args?.recover && (terminal === "refused" || terminal === "foreign-refusal")) {
+          throw {
+            schema: "motionwright.voice-alignment-failure/1",
+            request_id: terminal === "refused" ? request.request_id : "00000000-0000-4000-8000-000000000625",
+            certainty: "not_started",
+            message: "The original voice could not be staged. Measurement never started.",
+          };
+        }
+        if (args?.recover && terminal !== "available") {
           throw new Error("The original alignment does not have a confirmed dispatch and terminal");
         }
         return {
@@ -357,4 +366,27 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   await expect(page.getByLabel("Transcript " + correctedTranscriptId, { exact: true }))
     .toHaveValue("Corrected editorial transcript");
   expect(calls).toHaveLength(8);
+
+  const start = calls.length;
+  await panel.getByRole("button", { name: "Inspect voice alignment" }).click();
+  await panel.getByRole("button", { name: "Measure and save alignment" }).click();
+  await expect(panel.getByRole("status")).toContainText("could not be confirmed");
+  await page.reload();
+  await audio();
+
+  await page.evaluate(() => sessionStorage.setItem("synthetic-terminal", "foreign-refusal"));
+  await panel.getByRole("button", { name: "Refresh alignment result" }).click();
+  await expect(panel.getByRole("status")).toHaveText("The original alignment remains unconfirmed.");
+  await expect(panel.getByRole("button", { name: "Refresh alignment result" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Inspect voice alignment" })).toHaveCount(0);
+
+  await page.evaluate(() => sessionStorage.setItem("synthetic-terminal", "refused"));
+  await panel.getByRole("button", { name: "Refresh alignment result" }).click();
+  await expect(panel.getByRole("status")).toContainText("Measurement never started");
+  await expect(panel.getByRole("button", { name: "Inspect voice alignment" })).toBeEnabled();
+  await expect(saved).toContainText("0 of 2 words measured");
+  expect(calls.slice(start).map(call => call.command)).toEqual([
+    "voice_alignment_preflight", "issue_effect_grant", "issue_effect_grant", "run_voice_alignment",
+    "voice_alignment_preflight", "voice_alignment_preflight",
+  ]);
 });

@@ -6306,6 +6306,7 @@ impl ProductionCoordinator {
                 .map_err(storage_error)?;
         }
 
+        let mut voice_launch_refused = false;
         let dispatched = async {
             if let Some(hybrid) = &self.active_hybrid_budget {
                 // The original WAV is staged only by its closed producer,
@@ -6319,8 +6320,11 @@ impl ProductionCoordinator {
                 // no credit is refunded and no alternate root is created.
                 staging.stage_after_admission(&self.client.connection().output_root)?;
             }
-            if let Some(staging) = voice_staging {
-                staging.stage_after_admission()?;
+            if let Some(staging) = voice_staging
+                && let Err(error) = staging.stage_after_admission()
+            {
+                voice_launch_refused = error.outcome_known;
+                return Err(error);
             }
             match media_binding {
                 Some(binding) => {
@@ -6443,6 +6447,13 @@ impl ProductionCoordinator {
                 } else {
                     "outcome_unknown"
                 };
+                let mut payload = with_context(json!({
+                    "error": &error, "mutation": mutation, "job_ref": job_ref,
+                }));
+                // A staging refusal occurred before any transport was invoked.
+                if voice_launch_refused {
+                    payload["voice_launch_not_started"] = json!(true);
+                }
                 custody.observe(ProductionReceiptInput {
                     project_id,
                     generation: project.generation,
@@ -6451,11 +6462,7 @@ impl ProductionCoordinator {
                     request_sha256: digest,
                     command: command.into(),
                     stage: stage.into(),
-                    payload: with_context(json!({
-                        "error": &error,
-                        "mutation": mutation,
-                        "job_ref": job_ref
-                    })),
+                    payload,
                 });
                 match self
                     .service

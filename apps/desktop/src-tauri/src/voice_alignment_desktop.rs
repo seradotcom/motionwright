@@ -83,6 +83,22 @@ pub(super) struct RunFailure {
     message: String,
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum PreflightFailure {
+    Message(String),
+    Refused(RunFailure),
+}
+
+fn staging_refused(selection: Selection) -> RunFailure {
+    RunFailure {
+        schema: "motionwright.voice-alignment-failure/1",
+        request_id: selection.request_id,
+        certainty: "not_started",
+        message: "The original voice could not be staged. Measurement never started.".into(),
+    }
+}
+
 fn current_project(state: &AppState, selection: Selection) -> Result<Project, String> {
     let project = state
         .service
@@ -181,9 +197,8 @@ async fn admitted_context(
 
 fn recovery_context(
     state: &AppState,
-    selection: Selection,
+    mut original: AlignmentContext,
 ) -> Result<(AlignmentContext, QualifiedVoiceAlignment), String> {
-    let mut original = context(state, selection)?;
     runtime_doctor::require_cli_connection(
         &state.runtime_connections,
         &original.project,
@@ -212,13 +227,28 @@ pub(super) async fn preflight(
     state: &AppState,
     selection: Selection,
     recover: bool,
-) -> Result<Plan, String> {
+) -> Result<Plan, PreflightFailure> {
     if recover {
-        return recovery_context(state, selection).map(|(original, _)| original.plan);
+        let original = context(state, selection).map_err(PreflightFailure::Message)?;
+        if original
+            .coordinator
+            .voice_alignment_refused_before_launch(
+                original.project.id,
+                &original.project.stamp(),
+                selection.request_id,
+            )
+            .map_err(|error| PreflightFailure::Message(error.message))?
+        {
+            return Err(PreflightFailure::Refused(staging_refused(selection)));
+        }
+        return recovery_context(state, original)
+            .map(|(original, _)| original.plan)
+            .map_err(PreflightFailure::Message);
     }
     admitted_context(&mut owner, state, selection)
         .await
         .map(|(ready, _)| ready.plan)
+        .map_err(PreflightFailure::Message)
 }
 
 pub(super) async fn run(
@@ -247,7 +277,8 @@ pub(super) async fn run(
                 "Saving an original alignment accepts only an edit grant.".into(),
             ));
         }
-        let (original, mut result) = recovery_context(state, selection).map_err(not_started)?;
+        let original = context(state, selection).map_err(not_started)?;
+        let (original, mut result) = recovery_context(state, original).map_err(not_started)?;
         if request.expected != original.plan {
             return Err(not_started(
                 "The original alignment or saved voice changed after inspection.".into(),
@@ -310,7 +341,21 @@ pub(super) async fn run(
             &cancelled,
         )
         .await
-        .map_err(|_| unconfirmed())?;
+        .map_err(|error| {
+            if error.outcome_known
+                && coordinator
+                    .voice_alignment_refused_before_launch(
+                        project.id,
+                        &project.stamp(),
+                        selection.request_id,
+                    )
+                    .unwrap_or(false)
+            {
+                staging_refused(selection)
+            } else {
+                unconfirmed()
+            }
+        })?;
     owner.finish_phase();
     let current_admission = coordinator.admit_voice_alignment().await;
     owner.begin_phase().map_err(|_| unconfirmed())?;
