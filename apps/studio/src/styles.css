@@ -6163,6 +6163,9 @@ select:focus {
   padding: 15px 0; border-bottom: 1px solid var(--border-soft);
 }
 .otio-cut-review .portable-plan > div { padding: 0; }
+.otio-cut-source-files { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
+.otio-cut-source-files dt { color: var(--muted); }
+.otio-cut-source-files dd { margin: 0 0 6px; }
 .otio-cut-order,
 .otio-cut-edits,
 .otio-cut-losses { list-style: none; margin: 0; padding: 0; }

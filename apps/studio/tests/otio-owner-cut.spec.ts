@@ -48,12 +48,13 @@ test("owner reviews explicit native changes and accepts one project transaction"
         return {token:"test-only-non-authoritative-grant"};
       }
       if(name==="preview_otio_media_cut"){
-        const request = args?.request as {edited_file: string; effect_grant: string};
-        if (request.edited_file !== "edited.otio" || request.effect_grant !== "synthetic-otio-read-grant")
+        const request = args?.request as {edited_file: string; received_file: string; effect_grant: string};
+        if (request.edited_file !== "edited.otio" || request.received_file !== "received.otio"
+            || request.effect_grant !== "synthetic-otio-read-grant")
           throw new Error("Unexpected synthetic OTIO source");
         return {
-          input_profile: "metadata-preserving-otio", edited_otio_sha256: "a".repeat(64),
-          received_otio_sha256: null, source_project_sha256: proposal.source_project_sha256,
+          input_profile: "kdenlive-otio-pair", edited_otio_sha256: "a".repeat(64),
+          received_otio_sha256: "b".repeat(64), source_project_sha256: proposal.source_project_sha256,
           media_refs_verified: proposal.media_refs_verified, preview: proposal,
           source_media_relinked: false, editor_launched: false, project_modified: false,
         };
@@ -100,16 +101,28 @@ test("owner reviews explicit native changes and accepts one project transaction"
   const change=page.getByRole("button",{name:/Commit reviewed OTIO cut/});
   const reviewBounded = page.getByRole("button",{name:"Review bounded changes"});
   await page.getByLabel("Original OTIO media bundle folder").fill("E:/original-otio-bundle");
+  await page.getByLabel("OTIO cut origin").selectOption("kdenlive");
   await page.getByRole("button",{name:"Preview edited OTIO with verified media"}).click();
   await expect(change).toBeVisible();
   await expect(original).not.toHaveValue("");
+  const hashes = page.getByLabel("Inspected OTIO source files");
+  await expect(hashes).toContainText("received.otio");
+  await expect(hashes).toContainText("b".repeat(64));
+  await expect(hashes).toContainText("edited.otio");
+  await expect(hashes).toContainText("a".repeat(64));
+  await expect(hashes).toContainText(proposal.source_project_sha256);
+  await reviewBounded.click();
+  await expect(hashes).toContainText("b".repeat(64));
+  await expect(hashes).toContainText("a".repeat(64));
   await page.getByLabel("Edited OTIO filename in bundle").fill("another-cut.otio");
+  await expect(hashes).toHaveCount(0);
   await expect(original).toHaveValue("");
   await expect(change).toHaveCount(0);
   await expect(reviewBounded).toBeDisabled();
   await original.fill(JSON.stringify(proposal));
   await reviewBounded.click();
   await expect(page.getByRole("region",{name:"OTIO proposed revision"})).toBeVisible();
+  await expect(hashes).toHaveCount(0);
   await expect(page.getByLabel("Exact supported OTIO edits")).toContainText("End-trim");
   await expect(page.locator(".revision-chip")).toHaveText(rev);
   await expect(change).toBeDisabled();

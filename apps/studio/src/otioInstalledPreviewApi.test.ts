@@ -92,12 +92,13 @@ describe("original Kdenlive export pair", () => {
     });
   }
 
-  for (const substitution of ["profile", "initial-hash", "edited-hash", "revision", "effect"] as const) {
+  for (const substitution of ["profile", "initial-hash", "edited-hash", "edited-hash-list", "revision", "effect"] as const) {
     it("rejects a substituted " + substitution + " response without replay", async () => {
       const receipt = response();
       if (substitution === "profile") receipt.input_profile = "metadata-preserving-otio";
       if (substitution === "initial-hash") receipt.received_otio_sha256 = null;
       if (substitution === "edited-hash") receipt.edited_otio_sha256 = "not-an-original";
+      if (substitution === "edited-hash-list") Object.assign(receipt, {edited_otio_sha256: ["b".repeat(64)]});
       if (substitution === "revision") receipt.preview.expected_project_revision++;
       if (substitution === "effect") receipt.editor_launched = true;
       invokeMock.mockResolvedValueOnce({ token }).mockResolvedValueOnce(receipt);
