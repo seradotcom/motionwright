@@ -48,7 +48,12 @@ const noClaims=(row:Record<string,unknown>,list:string[],where:string)=>{
  for(const key of list)if(row[key]!==false)
    invalid(where+" must not claim human authentication, publication or native execution.");
 };
-export function validateNarrationSourceReply(project:Project,value:unknown):NarrationSourceResponse{
+export function validateNarrationSourceReply(
+ project:Project,value:unknown,sourceRevision=project.revision,
+):NarrationSourceResponse{
+ const historical = sourceRevision !== project.revision;
+ if (!Number.isSafeInteger(sourceRevision) || sourceRevision < 0 || sourceRevision > project.revision)
+   invalid("Narration baseline revision is outside the saved project.");
  const reply=record(value,"Narration source receipt");
  keys(reply,["schema","source","project_revision","recordable_content_sha256",
    "recordable_source_verified","recorded_take","read_only","lock_authenticated",
@@ -65,20 +70,33 @@ export function validateNarrationSourceReply(project:Project,value:unknown):Narr
    "publication_approved"],"Narration baseline");
  if(src.schema!=="motionwright.narration-source-snapshot/1"||
     src.project_id!==project.id||src.generation!==project.generation||
-    src.revision!==project.revision||
+    src.revision!==sourceRevision||
     typeof src.exact_content_sha256!=="string"||!HEX.test(src.exact_content_sha256)||
     !["REQUIRES_MANUAL_TIMING_REVIEW","SOURCE_MANUAL_OR_MEASURED_HIGH_CONFIDENCE_ONLY"].includes(src.timing_review as string)||
     !Array.isArray(src.transcript)||!Array.isArray(src.cues)||
     src.transcript.length<1||src.transcript.length>5000||src.cues.length>5000||
      src.source_classification!=="EXISTING_PROJECT_AUDIO_NOT_IMPORTED_ASR_TRUTH" ||
-     !matchesOriginalNarration(project,src))
+     (!historical&&!matchesOriginalNarration(project,src)))
    invalid("Narration baseline source, timing or digest is invalid.");
  noClaims(src,["human_owner_lock_authenticated","audio_media_bytes_decoded","publication_approved"],"Narration baseline");
  if(typeof reply.recordable_source_verified!=="boolean"||
    !(reply.recordable_content_sha256===null ||
      typeof reply.recordable_content_sha256==="string"&&HEX.test(reply.recordable_content_sha256))||
-   (reply.recordable_source_verified!== (reply.recordable_content_sha256!==null)))
+   (reply.recordable_source_verified!== (reply.recordable_content_sha256!==null))||
+   (historical&&reply.recordable_source_verified))
     invalid("Recordable narration source is inconsistent or unverifiable.");
+ if (historical) {
+   const track=record(src.voice_track,"Saved narration take");
+   const transcript=src.transcript as NarrationSourceSnapshot["transcript"];
+   const cues=src.cues as NarrationSourceSnapshot["cues"];
+   const ids=new Set(transcript.map(segment=>segment?.id));
+   if (typeof track.id!=="string"||typeof track.label!=="string"||
+       typeof track.source_sha256!=="string"||!HEX.test(track.source_sha256)||
+       ids.size!==transcript.length||
+       transcript.some(segment=>typeof segment?.id!=="string"||segment.voice_track_id!==track.id)||
+       cues.some(cue=>typeof cue?.id!=="string"||cue.source_segment_id===null||!ids.has(cue.source_segment_id)))
+     invalid("Saved narration does not bind its transcript and cues to one original take.");
+ }
  const recorded=project.production_design?.narration_take_lock??null;
  if(canonical(reply.recorded_take)!==canonical(recorded))
    invalid("Narration lock readback does not match current canonical project snapshot.");
@@ -146,10 +164,13 @@ export function validateNarrationImpactReply(project:Project,original:NarrationS
    invalid("Narration dependency mapping cannot omit unverified downstream scenes.");
  return reply as unknown as NarrationReplacementResponse;
 }
-export async function nativeNarrationSourceSnapshot(project:Project):Promise<NarrationSourceResponse>{
+export async function nativeNarrationSourceSnapshot(project:Project,sourceRevision?:number):Promise<NarrationSourceResponse>{
  if(!desktop())throw new Error("Narration baseline requires canonical desktop source.");
- const result:unknown=await invoke("native_narration_take_snapshot",{request:scope(project)});
- return validateNarrationSourceReply(project,result);
+ if(sourceRevision!==undefined&&(!Number.isSafeInteger(sourceRevision)||sourceRevision<0||sourceRevision>=project.revision))
+   throw new Error("Select an earlier saved project revision.");
+ const request={...scope(project),...(sourceRevision===undefined?{}:{source_revision:sourceRevision})};
+ const result:unknown=await invoke("native_narration_take_snapshot",{request});
+ return validateNarrationSourceReply(project,result,sourceRevision);
 }
 export async function nativeNarrationReplacementImpact(
  project:Project,original:NarrationSourceSnapshot
