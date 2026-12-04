@@ -91,7 +91,7 @@ pub struct OriginalMixAuditionWindow {
 }
 
 impl OriginalMixAuditionWindow {
-    fn range(self, output_frames: u64) -> Result<std::ops::Range<u64>> {
+    pub(crate) fn range(self, output_frames: u64) -> Result<std::ops::Range<u64>> {
         let end = self
             .start_frame
             .checked_add(self.frame_count)

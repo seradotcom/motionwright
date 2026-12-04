@@ -96,8 +96,6 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
     if (voice.sample_rate_hz !== 48000 || voice.channels !== 2)
       return fail("The saved original mix requires the existing stereo 48-kHz voice source.");
     const recipe = project.production_design?.delivery_recipes?.[profile.id];
-    if (source.mixWindow && !recipe?.original_mix)
-      return fail("A sample window needs an enabled saved original mix.");
     const binding = recipe?.original_mix?.voice_cut_sha256 ?? recipe?.voice_only_cut_sha256;
     if (isOriginalVoiceMontage(project, profile)) {
       if (!binding || !/^[a-f0-9]{64}$/.test(binding))
@@ -111,6 +109,8 @@ export function buildAudioReviewClock(project: Project, source: AudioReviewSourc
         projectStart: at(span.sourceStart), projectEnd: at(span.sourceEnd),
       }))}, source.mixWindow);
     }
+    if (source.mixWindow && !recipe?.original_mix)
+      return fail("A sample window needs an enabled saved original mix or a reviewed voice-only cut.");
     if (binding !== undefined) return fail("Saved voice cut binding is stale; clear or review it.");
     sampleRate = 48000; duration = ZERO; spans = [];
     const scenes = selectedAudioScenes(project, profile.id);

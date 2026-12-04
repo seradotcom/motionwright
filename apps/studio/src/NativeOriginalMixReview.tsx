@@ -159,9 +159,8 @@ export default function NativeOriginalMixReview({
     } else {
       try {
         const frames = measuredVoiceAuditionSource(project, selectedVoice.id).frames;
-        const maximum = savedMix ? MAX_ORIGINAL_MIX_FRAMES : ORIGINAL_MIX_WINDOW_FRAMES;
-        if (frames < 48_000 || frames > maximum)
-          blockers.push("The selected original voice must last from 1 to " + maximum / 48_000 + " seconds for this audition.");
+        if (frames < 48_000 || frames > MAX_ORIGINAL_MIX_FRAMES)
+          blockers.push("The selected original voice must last from 1 to 180 seconds for this audition.");
         else sourceFrames = frames;
       } catch (failure) { blockers.push(explain(failure)); }
     }
@@ -214,8 +213,8 @@ export default function NativeOriginalMixReview({
     } catch (failure) { blockers.push(explain(failure)); }
   }
   const outputFrames = voiceCut.montage ? voiceCut.cut?.outputFrames : sourceFrames;
-  const needsWindow = savedMix && sourceFrames !== null
-    && (sourceFrames > ORIGINAL_MIX_WINDOW_FRAMES || savedMix.music_source_start_sample !== undefined);
+  const needsWindow = (voiceOnly || savedMix) && sourceFrames !== null
+    && (sourceFrames > ORIGINAL_MIX_WINDOW_FRAMES || savedMix?.music_source_start_sample !== undefined);
   const windows = needsWindow && outputFrames ? Math.ceil(outputFrames / ORIGINAL_MIX_WINDOW_FRAMES) : 0;
   const currentPage = Math.min(windowPage, Math.max(0, windows - 1));
   const startFrame = currentPage * ORIGINAL_MIX_WINDOW_FRAMES;
@@ -251,7 +250,7 @@ export default function NativeOriginalMixReview({
     setAudition(null);
     try {
       const wav = voiceOnly
-        ? await readOriginalVoiceCutAudition(project, selectedProfile.id, selfAttested)
+        ? await readOriginalVoiceCutAudition(project, selectedProfile.id, selfAttested, outputWindow)
         : await nativeOriginalMixAudition(project, options!);
       if (!mounted.current || ticket !== serial.current || liveScope.current !== originalScope) return;
       const owned = new Uint8Array(wav.length);
