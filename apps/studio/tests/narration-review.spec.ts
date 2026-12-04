@@ -243,7 +243,12 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   project.narrative.editing = { ...emptyNarrativeEditing(), script };
   project.audio.voice_tracks = [take];
   project.audio.active_voice_track_id = take.id;
-  project.audio.transcript = [];
+  const correctedTranscriptId = "00000000-0000-4000-8000-000000000624";
+  project.audio.transcript = [{
+    id: correctedTranscriptId, voice_track_id: take.id, text: "Corrected editorial transcript",
+    speaker: null, start: { num: "0", den: "1" }, end: { num: "1", den: "1" },
+    alignment: { kind: "manual" },
+  }];
   const measurementGrant = "00000000-0000-4000-8000-000000000621";
   const saveGrant = "00000000-0000-4000-8000-000000000622";
   const receiptId = "00000000-0000-4000-8000-000000000623";
@@ -300,6 +305,7 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   const panel = page.getByRole("region", { name: "Measure approved script" });
   await audio();
   await panel.getByRole("button", { name: "Inspect voice alignment" }).click();
+  await expect(panel).toContainText("The saved transcript and cues will stay in use.");
   await panel.getByRole("button", { name: "Measure and save alignment" }).click();
   await expect(panel.getByRole("status")).toContainText("could not be confirmed");
   const source = calls[0].request;
@@ -348,5 +354,7 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   await saved.locator("summary").click();
   await expect(saved).toContainText("Approved · UNKNOWN");
   await expect(saved).toContainText("words · UNKNOWN");
+  await expect(page.getByLabel("Transcript " + correctedTranscriptId, { exact: true }))
+    .toHaveValue("Corrected editorial transcript");
   expect(calls).toHaveLength(8);
 });

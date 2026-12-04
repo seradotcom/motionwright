@@ -853,6 +853,8 @@ function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; 
       <button type="button" className="button" disabled={busy} onClick={() => void action("inspect")}>Inspect voice alignment</button>
       {plan && <>
         <p>The selected owner runtime will measure the original take against the approved script and save the result.</p>
+        {project.audio.transcript.some(segment => segment.voice_track_id === plan.voice_track_id) &&
+          <p>The saved transcript and cues will stay in use.</p>}
         <button type="button" className="button" disabled={busy} onClick={() => void action("measure")}>Measure and save alignment</button>
       </>}
     </>}
