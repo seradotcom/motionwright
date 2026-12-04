@@ -155,6 +155,30 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
     );
     drop(foreign);
     let recovered = ProductionCoordinator::new(service.clone(), connection).unwrap();
+    recovered
+        .verify_voice_alignment_source(project.id, &project.stamp(), intent.clone())
+        .unwrap();
+    let digest = &project.audio.voice_tracks[0].source_sha256;
+    let blob = service
+        .store()
+        .lock()
+        .blob_root()
+        .join("sha256")
+        .join(&digest[..2])
+        .join(digest);
+    let retained = blob.with_extension("retained");
+    fs::rename(&blob, &retained).unwrap();
+    assert!(
+        recovered
+            .verify_voice_alignment_source(project.id, &project.stamp(), intent.clone())
+            .is_err()
+    );
+    fs::rename(retained, blob).unwrap();
+    assert_eq!(
+        service.production_receipt_watermark(project.id).unwrap(),
+        before
+    );
+    assert!(!root.exists());
     let mut newer = project.stamp();
     newer.revision += 1;
     assert!(

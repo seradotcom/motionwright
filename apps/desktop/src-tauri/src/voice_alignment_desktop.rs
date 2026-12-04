@@ -157,7 +157,15 @@ async fn admitted_context(
     selection: Selection,
 ) -> Result<(AlignmentContext, AdmittedVoiceAlignment), String> {
     let mut original = context(state, selection)?;
-    owner.finish_phase();
+    let coordinator = original.coordinator.clone();
+    let expected = original.project.stamp();
+    let intent = original.intent.clone();
+    crate::desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        coordinator.verify_voice_alignment_source(selection.project_id, &expected, intent)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.message)?;
     let admission = original.coordinator.admit_voice_alignment().await;
     owner.begin_phase()?;
     let current = current_project(state, selection)?;
