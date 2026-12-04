@@ -14,9 +14,10 @@ export type AssistantComposer = {
 
 type ConversationProject = Pick<Project, "id" | "generation" | "active_branch">;
 export type AgentConversationLink = { id: string; project: ConversationProject };
-export type SavedAgentConversation = {
-  link: AgentConversationLink;
-  title: string;
+export type RecentAgentConversation = { link: AgentConversationLink; title: string; projectTitle?: string };
+export type SavedAgentConversation = RecentAgentConversation & {
+  pinned: boolean;
+  savedAt: number;
   draft: string;
   requests: Array<Pick<PreparedRequest, "text" | "scene" | "scope" | "revision">>;
   proposals: string[];
@@ -25,7 +26,15 @@ export type SavedAgentConversation = {
 const emptyComposer: AssistantComposer = { intention: "", requests: [], references: [] };
 const storeName = "conversations";
 
-type Conversation = { id: string; scope: string; composer: AssistantComposer; savedAt: number; version: number };
+type Conversation = {
+  id: string;
+  scope: string;
+  composer: AssistantComposer;
+  savedAt: number;
+  version: number;
+  pinned?: boolean;
+  projectTitle?: string;
+};
 type Session = {
   activeId: string;
   lastActivity: number;
@@ -37,14 +46,20 @@ type Session = {
 
 function openConversationStore(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("motionwright-agent", 1);
+    const request = indexedDB.open("motionwright-agent", 2);
     let blocked = false;
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(storeName, { keyPath: "id" }).createIndex("scope", "scope");
+    request.onupgradeneeded = event => {
+      const store = event.oldVersion === 0
+        ? request.result.createObjectStore(storeName, { keyPath: "id" })
+        : request.transaction!.objectStore(storeName);
+      if (event.oldVersion === 0) store.createIndex("scope", "scope");
+      store.createIndex("savedAt", "savedAt");
     };
     request.onsuccess = () => {
-      if (blocked) request.result.close();
-      else resolve(request.result);
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      if (blocked) database.close();
+      else resolve(database);
     };
     request.onerror = () => reject(request.error);
     request.onblocked = () => { blocked = true; reject(new Error("Conversation storage is busy.")); };
@@ -86,7 +101,7 @@ async function saveConversation(conversation: Conversation): Promise<boolean> {
       current.onsuccess = () => {
         const saved = current.result;
         matches = saved ? saved.scope === conversation.scope && saved.version === conversation.version : conversation.version === 0;
-        if (matches) store.put({ ...conversation, version: conversation.version + 1 });
+        if (matches) store.put({ ...conversation, pinned: saved?.pinned, version: conversation.version + 1 });
       };
       transaction.oncomplete = () => resolve(matches);
       transaction.onabort = () => reject(transaction.error);
@@ -94,8 +109,50 @@ async function saveConversation(conversation: Conversation): Promise<boolean> {
   } finally { database.close(); }
 }
 
-function createConversation(scope: string, composer = emptyComposer): Conversation {
-  return { id: crypto.randomUUID(), scope, composer, savedAt: Date.now(), version: 0 };
+function createConversation(scope: string, projectTitle: string, composer = emptyComposer): Conversation {
+  return { id: crypto.randomUUID(), scope, projectTitle, composer, savedAt: Date.now(), version: 0 };
+}
+
+function byActivity(a: Conversation, b: Conversation) {
+  return b.savedAt - a.savedAt || a.id.localeCompare(b.id);
+}
+
+function byPinnedFirst(a: Conversation, b: Conversation) {
+  return Number(b.pinned === true) - Number(a.pinned === true) || byActivity(a, b);
+}
+
+function conversationLink(row: Conversation): AgentConversationLink | null {
+  try {
+    const scope: unknown = JSON.parse(row.scope);
+    if (Array.isArray(scope) && scope.length === 3 && scope.every(value => typeof value === "string")) {
+      const [id, generation, active_branch] = scope as [string, string, string];
+      return { id: row.id, project: { id, generation, active_branch } };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function setAgentConversationPinned(link: AgentConversationLink, pinned: boolean): Promise<boolean> {
+  const { project } = link;
+  const scope = JSON.stringify([project.id, project.generation, project.active_branch]);
+  const database = await openConversationStore();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(storeName, "readwrite");
+      const store = transaction.objectStore(storeName);
+      const read = store.get(link.id) as IDBRequest<Conversation | undefined>;
+      let found = false;
+      read.onsuccess = () => {
+        const row = read.result;
+        found = row?.scope === scope;
+        if (row && found && Boolean(row.pinned) !== pinned) store.put({ ...row, pinned });
+      };
+      transaction.oncomplete = () => resolve(found);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally { database.close(); }
 }
 
 function conversationTitle(composer: AssistantComposer) {
@@ -103,17 +160,40 @@ function conversationTitle(composer: AssistantComposer) {
   return text.trim().replace(/\s+/g, " ").slice(0, 90) || "New conversation";
 }
 
+export async function readRecentAgentConversations(): Promise<RecentAgentConversation[]> {
+  const database = await openConversationStore();
+  try {
+    return await new Promise((resolve, reject) => {
+      const rows: RecentAgentConversation[] = [];
+      const transaction = database.transaction(storeName);
+      const read = transaction.objectStore(storeName).index("savedAt").openCursor(null, "prev");
+      read.onsuccess = () => {
+        const cursor = read.result;
+        if (!cursor) return;
+        const row = cursor.value as Conversation;
+        const link = conversationLink(row);
+        if (link) rows.push({ link, title: conversationTitle(row.composer), projectTitle: row.projectTitle });
+        if (rows.length < 6) cursor.continue();
+      };
+      transaction.oncomplete = () => resolve(rows);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally { database.close(); }
+}
+
 export async function readProjectAgentConversations(project: Pick<Project, "id" | "generation">): Promise<SavedAgentConversation[]> {
   const prefix = JSON.stringify([project.id, project.generation]).slice(0, -1) + ",";
   const rows = await loadConversations(IDBKeyRange.bound(prefix, prefix + "\uffff"));
-  return rows.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id)).flatMap(row => {
-    const scope: unknown = JSON.parse(row.scope);
-    if (!Array.isArray(scope) || scope.length !== 3 || scope[0] !== project.id ||
-        scope[1] !== project.generation || typeof scope[2] !== "string") return [];
+  return rows.sort(byPinnedFirst).flatMap(row => {
+    const link = conversationLink(row);
+    if (link?.project.id !== project.id || link.project.generation !== project.generation) return [];
     const { intention, requests, planningProposals } = row.composer;
     return [{
-      link: { id: row.id, project: { id: project.id, generation: project.generation, active_branch: scope[2] } },
+      link,
       title: conversationTitle(row.composer),
+      projectTitle: row.projectTitle,
+      pinned: row.pinned === true,
+      savedAt: row.savedAt,
       draft: intention,
       requests: requests.map(({ text, scene, scope, revision }) => ({ text, scene, scope, revision })),
       proposals: planningProposals?.map(({ proposal }) => proposal.kind === "new-scene" ? proposal.name : "Scene order proposal") ?? [],
@@ -121,7 +201,7 @@ export async function readProjectAgentConversations(project: Pick<Project, "id" 
   });
 }
 
-export function useAgentConversations(scope: string | null, open: boolean, persistent: boolean) {
+export function useAgentConversations(scope: string | null, projectTitle: string, open: boolean, persistent: boolean) {
   const sessions = useRef(new Map<string, Session>());
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const session = scope ? sessions.current.get(scope) : undefined;
@@ -131,8 +211,8 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     let disposed = false;
     const ready = (stored: Conversation[], loadFailed: boolean) => {
       if (disposed) return;
-      const rows = stored.sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id));
-      const active = rows[0] ?? createConversation(scope);
+      const rows = stored.sort(byActivity);
+      const active = rows[0] ?? createConversation(scope, projectTitle);
       if (!rows.length) rows.push(active);
       sessions.current.set(scope, { activeId: active.id, lastActivity: active.savedAt,
         conversations: new Map(rows.map(row => [row.id, row])),
@@ -142,7 +222,7 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     if (persistent) void loadConversations(scope).then(rows => ready(rows, false), () => ready([], true));
     else ready([], false);
     return () => { disposed = true; };
-  }, [scope, open, persistent]);
+  }, [scope, projectTitle, open, persistent]);
 
   async function persist(owner: Session, id: string) {
     if (!persistent || owner.saving.has(id) || owner.failures.get(id) === "conflict") return;
@@ -181,13 +261,13 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
       || before.composer.references !== composer.references || before.composer.brand !== composer.brand
       || before.composer.planningProposals !== composer.planningProposals || before.composer.assetReferences !== composer.assetReferences;
     if (changed) session.lastActivity = Math.max(Date.now(), session.lastActivity + 1);
-    session.conversations.set(active.id, { ...before, composer, savedAt: changed ? session.lastActivity : before.savedAt });
+    session.conversations.set(active.id, { ...before, composer, projectTitle, savedAt: changed ? session.lastActivity : before.savedAt });
     if (changed) void persist(session, active.id);
   }
 
   function start(keepDraft = false) {
     if (!scope || !session) return;
-    const row = createConversation(scope, keepDraft && active ? { ...active.composer, historyOpen: true } : emptyComposer);
+    const row = createConversation(scope, projectTitle, keepDraft && active ? { ...active.composer, historyOpen: true } : emptyComposer);
     session.lastActivity = Math.max(row.savedAt, session.lastActivity + 1);
     session.conversations.set(row.id, { ...row, savedAt: session.lastActivity });
     session.activeId = row.id;
@@ -203,6 +283,18 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     redraw();
   }
 
+  async function setPinned(id: string, pinned: boolean) {
+    const stored = session?.conversations.get(id);
+    const link = stored && conversationLink(stored);
+    if (!persistent || !session || !link || !await setAgentConversationPinned(link, pinned)) return false;
+    const current = session.conversations.get(id);
+    if (current) {
+      session.conversations.set(id, { ...current, pinned });
+      redraw();
+    }
+    return true;
+  }
+
   async function resume(id: string, selected: () => boolean) {
     if (!persistent || !scope || !session) return false;
     const saved = await loadConversation(id);
@@ -210,6 +302,8 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
     const local = session.conversations.get(id);
     if (!local || (saved.version > local.version && !session.saving.has(id) && !session.failures.has(id))) {
       session.conversations.set(id, saved);
+    } else if (local.pinned !== saved.pinned) {
+      session.conversations.set(id, { ...local, pinned: saved.pinned });
     }
     session.activeId = id;
     session.lastActivity = Math.max(session.lastActivity, saved.savedAt);
@@ -218,14 +312,14 @@ export function useAgentConversations(scope: string | null, open: boolean, persi
   }
 
   return {
-    id: active?.id ?? null, composer: active?.composer ?? emptyComposer, update, start, select, resume,
+    id: active?.id ?? null, composer: active?.composer ?? emptyComposer, update, start, select, resume, setPinned,
     loading: open && !session,
     loadFailed: Boolean(session?.loadFailed),
     writeStatus: active && session ? (session.saving.has(active.id) ? "saving" : session.failures.get(active.id) ?? (active.version > 0 ? "saved" : null)) : null,
     retry: active && session ? () => { void persist(session, active.id); } : undefined,
     index: session ? Array.from(session.conversations.values())
-      .sort((a, b) => b.savedAt - a.savedAt || a.id.localeCompare(b.id))
-      .map(row => ({ id: row.id, title: conversationTitle(row.composer) })) : [],
+      .sort(byPinnedFirst)
+      .map(row => ({ id: row.id, title: conversationTitle(row.composer), pinned: row.pinned === true, saved: row.version > 0 })) : [],
   };
 }
 
