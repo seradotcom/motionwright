@@ -136,7 +136,7 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
   await expect(disclosure).toHaveAttribute("data-edge", "left");
   await expect(disclosure).toHaveAttribute("data-open", "false");
   expect((await expand.boundingBox())?.width).toBe(44);
-  expect(await expand.evaluate(button => getComputedStyle(button, "::before").inlineSize)).toBe("28px");
+  expect(await expand.locator(".panel-disclosure-hit").evaluate(glyph => getComputedStyle(glyph, "::before").inlineSize)).toBe("28px");
   await expand.press("Enter");
   await expect(collapse).toBeFocused();
   await expect(collapse.locator(".panel-disclosure-icon")).toHaveAttribute("data-open", "true");

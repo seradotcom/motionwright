@@ -606,7 +606,6 @@
   padding-block: 4px;
 }
 .timeline-folded .timeline-fold-toggle {
-  background: var(--accent-wash);
   white-space: nowrap;
 }
 .timeline-with-navigation button:is(.timeline-beat,.timeline-transcript,.timeline-range[aria-haspopup="menu"]) { touch-action: pan-y; }
