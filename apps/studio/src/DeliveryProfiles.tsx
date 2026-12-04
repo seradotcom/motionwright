@@ -1726,6 +1726,7 @@ export default function DeliveryProfiles({
     if (result) revealDeliverySection(result);
   }, [currentPreflight, mltObservationBlocked]);
   const profileHeading = useRef<HTMLHeadingElement>(null);
+  const profileCustomization = useRef<HTMLDetailsElement>(null);
   const openFilmProfileReview = (event: MouseEvent<HTMLAnchorElement>) => {
     jumpToDeliverySection(event);
     if (!event.defaultPrevented) return;
@@ -1733,7 +1734,9 @@ export default function DeliveryProfiles({
     if (reviewingFilmProfile && profileHeading.current) revealDeliverySection(profileHeading.current);
   };
   useLayoutEffect(() => {
-    if (reviewingFilmProfile && profileHeading.current) revealDeliverySection(profileHeading.current);
+    if (!reviewingFilmProfile || !profileHeading.current) return;
+    if (profileCustomization.current) profileCustomization.current.open = true;
+    revealDeliverySection(profileHeading.current);
   }, [reviewingFilmProfile]);
   useLayoutEffect(() => {
     if (!profileCreationFocus || profileCreationFocus.profileId !== selected?.id) return;
@@ -1974,53 +1977,54 @@ export default function DeliveryProfiles({
 
         {draft && selected && (
           <div className="delivery-profile-editor" id="delivery-profile-settings" tabIndex={-1}>
-            <div className="delivery-profile-editor-head">
-              <h3 ref={profileHeading} tabIndex={-1} aria-describedby={reviewingFilmProfile ? filmProfileReviewHint : undefined}>{selected.name}</h3>
-              {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>Back to jobs</button>}
-              {profileDraftBlocked && <span className="status-pill status-stale">
-                {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
-              </span>}
+            <div className="delivery-profile-summary">
+              <div className="delivery-profile-editor-head">
+                <h3 ref={profileHeading} tabIndex={-1} aria-describedby={reviewingFilmProfile ? filmProfileReviewHint : undefined}>{selected.name}</h3>
+                {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>Back to jobs</button>}
+                {profileDraftBlocked && <span className="status-pill status-stale">
+                  {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
+                </span>}
+              </div>
+
+              <div className="delivery-overview-actions">
+                {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
+                  Review the framing below. Film checks the saved output profile.
+                </p>}
+                <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
+                  {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
+                </a>
+              </div>
+
+              <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
+                <button type="button" className="button" onClick={openCaptionReview}>
+                  <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
+                </button>
+                <button type="button" className="button" onClick={() => {
+                  if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
+                }}>
+                  <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
+                    : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
+                </button>
+              </div>
+
+              <DeliveryFramingComparison project={project} active={selected} scene={scene}
+                playhead={playhead} resume={framingResume} outputStatus={outputStatus}
+                previewHost={previewHost} portable={activeSection === "delivery-portable-project"}
+                profileSelector={profilesInPreview ? profileSelector : undefined}
+                profilePicker={compactProfilePicker && <button type="button" className="button compact delivery-profile-chooser-trigger"
+                  ref={profilePickerLauncher} aria-controls={profilePickerId} aria-expanded={showProfilePicker}
+                  onClick={() => showProfilePicker ? closeProfilePicker() : setShowProfilePicker(true)} onKeyDown={event => {
+                    if (event.key !== "Escape" || !showProfilePicker) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeProfilePicker();
+                  }}>Profiles <ChevronRight size={13} aria-hidden="true" /></button>}
+                onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
+                onInspectImpact={variantReviewBasis ? openVariantReview : undefined}
+                impactBasis={variantReviewBasis}
+                impactLauncherRef={variantReviewEntry}
+                audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
             </div>
-
-
-            <div className="delivery-overview-actions">
-              {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
-                Review the framing below. Film checks the saved output profile.
-              </p>}
-              <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
-                {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
-              </a>
-            </div>
-
-            <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
-              <button type="button" className="button" onClick={openCaptionReview}>
-                <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
-              </button>
-              <button type="button" className="button" onClick={() => {
-                if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
-              }}>
-                <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
-                  : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
-              </button>
-            </div>
-
-            <DeliveryFramingComparison project={project} active={selected} scene={scene}
-              playhead={playhead} resume={framingResume} outputStatus={outputStatus}
-              previewHost={previewHost} portable={activeSection === "delivery-portable-project"}
-              profileSelector={profilesInPreview ? profileSelector : undefined}
-              profilePicker={compactProfilePicker && <button type="button" className="button compact delivery-profile-chooser-trigger"
-                ref={profilePickerLauncher} aria-controls={profilePickerId} aria-expanded={showProfilePicker}
-                onClick={() => showProfilePicker ? closeProfilePicker() : setShowProfilePicker(true)} onKeyDown={event => {
-                  if (event.key !== "Escape" || !showProfilePicker) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  closeProfilePicker();
-                }}>Profiles <ChevronRight size={13} aria-hidden="true" /></button>}
-              onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
-              onInspectImpact={variantReviewBasis ? openVariantReview : undefined}
-              impactBasis={variantReviewBasis}
-              impactLauncherRef={variantReviewEntry}
-              audioFormat={audioCodecLabel[selected.audio_codec] + ", " + selected.audio_sample_rate_hz / 1000 + " kHz"} />
 
             <fieldset className="delivery-profile-settings" disabled={filmDraft.pending} aria-label="Output profile settings">
             {parentProfile && (
@@ -2029,167 +2033,173 @@ export default function DeliveryProfiles({
               </div>
             )}
 
-            <section className="delivery-settings-group" aria-label="Format">
-              <h4 ref={frameRateHeading} tabIndex={-1}>Format</h4>
-              <div className="delivery-field-grid">
-                <label className="span-2">
-                  <span className="field-label">Profile name</span>
-                  <input ref={profileNameInput} value={profileDraft.values.name} maxLength={160}
-                    onChange={(event) => setProfileField("name", event.target.value)} />
-                </label>
-                <label>
-                  <span className="field-label">Width</span>
-                  <input type="text" inputMode="numeric" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
-                </label>
-                <label>
-                  <span className="field-label">Height</span>
-                  <input type="text" inputMode="numeric" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
-                </label>
-                <label>
-                  <span className="field-label">Language / locale</span>
-                  <input value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
-                </label>
-                <label>
-                  <span className="field-label">Framing</span>
-                  <select
-                    aria-label="Framing"
-                    value={draft.framing_strategy}
-                    onChange={(event) => {
-                      const framing = event.target.value as DeliverableProfile["framing_strategy"];
-                      setDraft({ ...draft, framing_strategy: framing, crop_approved: framing === "crop" ? draft.crop_approved : false });
-                    }}
-                  >
-                    <option value="replan">Replan composition</option>
-                    <option value="crop">Approved crop</option>
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Frame rate</span>
-                  <select
-                    ref={frameRateField}
-                    aria-label="Frame rate"
-                    value={draft.frame_rate.num + "/" + draft.frame_rate.den}
-                    onChange={(event) => {
-                      const [num, den] = event.target.value.split("/");
-                      setDraft({ ...draft, frame_rate: { num, den } });
-                    }}
-                  >
-                    {!["24/1", "25/1", "30000/1001", "30/1", "60000/1001", "60/1"].includes(draft.frame_rate.num + "/" + draft.frame_rate.den)
-                      && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps (saved rate)</option>}
-                    <option value="24/1">24 fps</option>
-                    <option value="25/1">25 fps</option>
-                    <option value="30000/1001">29.97 fps</option>
-                    <option value="30/1">30 fps</option>
-                    <option value="60000/1001">59.94 fps</option>
-                    <option value="60/1">60 fps</option>
-                  </select>
-                </label>
-                {frameRateEntry && <div className="span-2 delivery-framerate-return">
-                  <button type="button" className="button compact" onClick={frameRateEntry.onReturn}>
-                    Back to timeline
-                  </button>
-                </div>}
-                <label>
-                  <span className="field-label">Color space</span>
-                  <select value={draft.color_space} onChange={(event) => setDraft({ ...draft, color_space: event.target.value as DeliverableProfile["color_space"] })}>
-                    <option value="rec709">Rec.709</option>
-                    <option value="display_p3">Display P3</option>
-                    <option value="rec2020">Rec.2020</option>
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Container</span>
-                  <select value={draft.container} onChange={(event) => setDraft({ ...draft, container: event.target.value as DeliverableProfile["container"] })}>
-                    <option value="mp4">MP4</option>
-                    <option value="mov">MOV</option>
-                    <option value="webm">WebM</option>
-                    <option value="mkv">Matroska</option>
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Video codec</span>
-                  <select value={draft.video_codec} onChange={(event) => setDraft({ ...draft, video_codec: event.target.value as DeliverableProfile["video_codec"] })}>
-                    <option value="h264">H.264</option>
-                    <option value="hevc">HEVC</option>
-                    <option value="prores_422_hq">ProRes 422 HQ</option>
-                    <option value="vp9">VP9</option>
-                    <option value="av1">AV1</option>
-                  </select>
-                </label>
+            <details ref={profileCustomization} className="delivery-profile-customization detail-disclosure"
+              open={previewHost === undefined ? true : undefined}>
+              <summary><ChevronRight size={14} aria-hidden="true" />Customize profile</summary>
+              <div className="delivery-profile-customization-fields">
+                <section className="delivery-settings-group" aria-label="Format">
+                  <h4 ref={frameRateHeading} tabIndex={-1}>Format</h4>
+                  <div className="delivery-field-grid">
+                    <label className="span-2">
+                      <span className="field-label">Profile name</span>
+                      <input ref={profileNameInput} value={profileDraft.values.name} maxLength={160}
+                        onChange={(event) => setProfileField("name", event.target.value)} />
+                    </label>
+                    <label>
+                      <span className="field-label">Width</span>
+                      <input type="text" inputMode="numeric" value={profileDraft.values.width} onChange={(event) => setProfileField("width", event.target.value)} />
+                    </label>
+                    <label>
+                      <span className="field-label">Height</span>
+                      <input type="text" inputMode="numeric" value={profileDraft.values.height} onChange={(event) => setProfileField("height", event.target.value)} />
+                    </label>
+                    <label>
+                      <span className="field-label">Language / locale</span>
+                      <input value={profileDraft.values.language} maxLength={64} onChange={(event) => setProfileField("language", event.target.value)} />
+                    </label>
+                    <label>
+                      <span className="field-label">Framing</span>
+                      <select
+                        aria-label="Framing"
+                        value={draft.framing_strategy}
+                        onChange={(event) => {
+                          const framing = event.target.value as DeliverableProfile["framing_strategy"];
+                          setDraft({ ...draft, framing_strategy: framing, crop_approved: framing === "crop" ? draft.crop_approved : false });
+                        }}
+                      >
+                        <option value="replan">Replan composition</option>
+                        <option value="crop">Approved crop</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span className="field-label">Frame rate</span>
+                      <select
+                        ref={frameRateField}
+                        aria-label="Frame rate"
+                        value={draft.frame_rate.num + "/" + draft.frame_rate.den}
+                        onChange={(event) => {
+                          const [num, den] = event.target.value.split("/");
+                          setDraft({ ...draft, frame_rate: { num, den } });
+                        }}
+                      >
+                        {!["24/1", "25/1", "30000/1001", "30/1", "60000/1001", "60/1"].includes(draft.frame_rate.num + "/" + draft.frame_rate.den)
+                          && <option value={draft.frame_rate.num + "/" + draft.frame_rate.den}>{draft.frame_rate.num}/{draft.frame_rate.den} fps (saved rate)</option>}
+                        <option value="24/1">24 fps</option>
+                        <option value="25/1">25 fps</option>
+                        <option value="30000/1001">29.97 fps</option>
+                        <option value="30/1">30 fps</option>
+                        <option value="60000/1001">59.94 fps</option>
+                        <option value="60/1">60 fps</option>
+                      </select>
+                    </label>
+                    {frameRateEntry && <div className="span-2 delivery-framerate-return">
+                      <button type="button" className="button compact" onClick={frameRateEntry.onReturn}>
+                        Back to timeline
+                      </button>
+                    </div>}
+                    <label>
+                      <span className="field-label">Color space</span>
+                      <select value={draft.color_space} onChange={(event) => setDraft({ ...draft, color_space: event.target.value as DeliverableProfile["color_space"] })}>
+                        <option value="rec709">Rec.709</option>
+                        <option value="display_p3">Display P3</option>
+                        <option value="rec2020">Rec.2020</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span className="field-label">Container</span>
+                      <select value={draft.container} onChange={(event) => setDraft({ ...draft, container: event.target.value as DeliverableProfile["container"] })}>
+                        <option value="mp4">MP4</option>
+                        <option value="mov">MOV</option>
+                        <option value="webm">WebM</option>
+                        <option value="mkv">Matroska</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span className="field-label">Video codec</span>
+                      <select value={draft.video_codec} onChange={(event) => setDraft({ ...draft, video_codec: event.target.value as DeliverableProfile["video_codec"] })}>
+                        <option value="h264">H.264</option>
+                        <option value="hevc">HEVC</option>
+                        <option value="prores_422_hq">ProRes 422 HQ</option>
+                        <option value="vp9">VP9</option>
+                        <option value="av1">AV1</option>
+                      </select>
+                    </label>
+                  </div>
+                </section>
+                <section className="delivery-settings-group" aria-label="Audio and timing">
+                  <h4>Audio and timing</h4>
+                  <div className="delivery-field-grid">
+                    <label>
+                      <span className="field-label">Audio codec</span>
+                      <select value={draft.audio_codec} onChange={(event) => setDraft({ ...draft, audio_codec: event.target.value as DeliverableProfile["audio_codec"] })}>
+                        {Object.entries(audioCodecLabel).map(([codec, label]) => <option key={codec} value={codec}>{label}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="field-label">Sample rate</span>
+                      <select value={draft.audio_sample_rate_hz} onChange={(event) => setDraft({ ...draft, audio_sample_rate_hz: Number(event.target.value) })}>
+                        <option value={44100}>44.1 kHz</option>
+                        <option value={48000}>48 kHz</option>
+                        <option value={96000}>96 kHz</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span className="field-label">Voice take</span>
+                      <select id="delivery-voice-take"
+                        value={draft.voice_track_id ?? ""}
+                        onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
+                      >
+                        <option value="">Unbound / single transcript only</option>
+                        {project.audio.voice_tracks.map((track) => (
+                          <option key={track.id} value={track.id}>{track.label} ({track.measured_duration.num}/{track.measured_duration.den} s)</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="delivery-inline-check">
+                      <input
+                        type="checkbox"
+                        checked={draft.timing_locked}
+                        onChange={(event) => setDraft({ ...draft, timing_locked: event.target.checked })}
+                      />
+                      <span><strong>Lock source timing</strong><small>Require the saved voice duration.</small></span>
+                    </label>
+                  </div>
+                </section>
+                <section className="delivery-settings-group" aria-label="Adaptation">
+                  <h4>Adaptation</h4>
+                  <div className="delivery-field-grid">
+                    <label>
+                      <span className="field-label">Cut label</span>
+                      <input value={profileDraft.values.cut_label} maxLength={256} placeholder="e.g. social-short" onChange={(event) => setProfileField("cut_label", event.target.value)} />
+                    </label>
+                    <label>
+                      <span className="field-label">Brand profile</span>
+                      <input value={profileDraft.values.brand_profile} maxLength={256} placeholder="Optional" onChange={(event) => setProfileField("brand_profile", event.target.value)} />
+                    </label>
+                    <label className="delivery-inline-check">
+                      <input
+                        type="checkbox"
+                        checked={draft.crop_approved}
+                        disabled={draft.framing_strategy !== "crop"}
+                        onChange={(event) => setDraft({ ...draft, crop_approved: event.target.checked })}
+                      />
+                      <span><strong>Approve crop</strong><small>Required for crop framing.</small></span>
+                    </label>
+                    <label className="span-2">
+                      <span className="field-label">Adaptation notes (one decision per line)</span>
+                      <textarea
+                        rows={3}
+                        aria-label="Adaptation notes (one decision per line)"
+                        value={profileDraft.values.adaptation_notes}
+                        placeholder="Why this variant differs from its parent."
+                        onChange={(event) => setProfileField("adaptation_notes", event.target.value)}
+                      />
+                    </label>
+                  </div>
+                </section>
+
               </div>
-            </section>
-            <section className="delivery-settings-group" aria-label="Audio and timing">
-              <h4>Audio and timing</h4>
-              <div className="delivery-field-grid">
-                <label>
-                  <span className="field-label">Audio codec</span>
-                  <select value={draft.audio_codec} onChange={(event) => setDraft({ ...draft, audio_codec: event.target.value as DeliverableProfile["audio_codec"] })}>
-                    {Object.entries(audioCodecLabel).map(([codec, label]) => <option key={codec} value={codec}>{label}</option>)}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Sample rate</span>
-                  <select value={draft.audio_sample_rate_hz} onChange={(event) => setDraft({ ...draft, audio_sample_rate_hz: Number(event.target.value) })}>
-                    <option value={44100}>44.1 kHz</option>
-                    <option value={48000}>48 kHz</option>
-                    <option value={96000}>96 kHz</option>
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Voice take</span>
-                  <select id="delivery-voice-take"
-                    value={draft.voice_track_id ?? ""}
-                    onChange={(event) => setDraft({ ...draft, voice_track_id: event.target.value || null })}
-                  >
-                    <option value="">Unbound / single transcript only</option>
-                    {project.audio.voice_tracks.map((track) => (
-                      <option key={track.id} value={track.id}>{track.label} ({track.measured_duration.num}/{track.measured_duration.den} s)</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="delivery-inline-check">
-                  <input
-                    type="checkbox"
-                    checked={draft.timing_locked}
-                    onChange={(event) => setDraft({ ...draft, timing_locked: event.target.checked })}
-                  />
-                  <span><strong>Lock source timing</strong><small>Require the saved voice duration.</small></span>
-                </label>
-              </div>
-            </section>
-            <section className="delivery-settings-group" aria-label="Adaptation">
-              <h4>Adaptation</h4>
-              <div className="delivery-field-grid">
-                <label>
-                  <span className="field-label">Cut label</span>
-                  <input value={profileDraft.values.cut_label} maxLength={256} placeholder="e.g. social-short" onChange={(event) => setProfileField("cut_label", event.target.value)} />
-                </label>
-                <label>
-                  <span className="field-label">Brand profile</span>
-                  <input value={profileDraft.values.brand_profile} maxLength={256} placeholder="Optional" onChange={(event) => setProfileField("brand_profile", event.target.value)} />
-                </label>
-                <label className="delivery-inline-check">
-                  <input
-                    type="checkbox"
-                    checked={draft.crop_approved}
-                    disabled={draft.framing_strategy !== "crop"}
-                    onChange={(event) => setDraft({ ...draft, crop_approved: event.target.checked })}
-                  />
-                  <span><strong>Approve crop</strong><small>Required for crop framing.</small></span>
-                </label>
-                <label className="span-2">
-                  <span className="field-label">Adaptation notes (one decision per line)</span>
-                  <textarea
-                    rows={3}
-                    aria-label="Adaptation notes (one decision per line)"
-                    value={profileDraft.values.adaptation_notes}
-                    placeholder="Why this variant differs from its parent."
-                    onChange={(event) => setProfileField("adaptation_notes", event.target.value)}
-                  />
-                  <small>Raw spacing and blank lines stay while editing. Save turns each nonblank line into one trimmed note.</small>
-                </label>
-              </div>
-            </section>
+            </details>
 
             <section className="caption-export-panel variant-cut-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Variant content">
               <header>

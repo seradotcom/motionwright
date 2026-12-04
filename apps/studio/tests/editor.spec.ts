@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { applyChange } from "../src/api";
@@ -871,6 +871,8 @@ test("delivery profiles are versioned and filesystem claims remain truthful", as
 
   await expect(page.getByRole("region", { name: "Delivery profiles" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Manage profiles", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Video codec")).toBeHidden();
+  await openDeliveryProfileCustomization(page);
   await expect(page.getByLabel("Video codec")).toHaveValue("h264");
   await expect(page.getByLabel("Audio codec")).toHaveValue("aac");
 

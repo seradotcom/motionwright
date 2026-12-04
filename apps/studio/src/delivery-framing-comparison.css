@@ -37,9 +37,9 @@
 .delivery-overview-actions > .button { text-decoration: none; }
 .delivery-profile-overview dl {
   min-inline-size: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px clamp(12px, 2.25cqi, 28px);
   margin: 0;
 }
 .delivery-profile-overview dt,
@@ -54,7 +54,6 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.delivery-overview-output { grid-column: 1 / -1; }
 .delivery-profile-preview {
   flex: 0 1 152px;
   min-inline-size: 0;

@@ -1,3 +1,4 @@
+import { openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { openProductionTool } from "./support/productionTools";
 import {expect,test} from "@playwright/test";
 import {proposalButton as button,readStudioProject} from "./support/scopedPaintMotionJourney";
@@ -127,6 +128,7 @@ test("a recovered craft recipe cannot adopt a changed output clock through objec
   expect(JSON.parse(raw).recipeSource).toEqual({kind:"focus_transfer",revision:base.revision});
   await button(page,"Deliver").click();
   await page.locator('.delivery-profile-row[data-profile-id="'+profile.id+'"]').click();
+  await openDeliveryProfileCustomization(page);
   await page.getByLabel("Frame rate",{exact:true}).selectOption("25/1");
   await button(page,"Save profile").click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(base.revision+1));

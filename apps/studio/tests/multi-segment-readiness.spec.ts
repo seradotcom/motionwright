@@ -1,4 +1,4 @@
-import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
+import { openDeliveryProfileCustomization, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 import { defaultOriginalMix } from "../src/deliveryRecipe";
@@ -246,6 +246,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await page.setViewportSize({ width: 320, height: 720 });
   await expect.poll(() => cut.evaluate(panel => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
+  await openDeliveryProfileCustomization(page);
   await page.getByLabel("Frame rate", { exact: true }).selectOption("24/1");
   await expect(capacity.getByRole("status")).toContainText("Use the saved dimensions and frame rate");
   await expect(capacity).not.toContainText("Draft cut180");

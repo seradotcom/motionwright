@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 /**
  * Synthetic authoring inputs over the existing real StudioService JSONL,
  * grants, CAS and SQLite. Transport timing/storage corruption are explicit
@@ -111,6 +111,7 @@ async function delivery(page: Page, profile?: DeliverableProfile) {
   await button(page, "Deliver").click();
   await expect(page.getByRole("region", { name: "Delivery profiles", exact: true })).toBeVisible();
   if (profile) await page.locator('.delivery-profile-row[data-profile-id="' + profile.id + '"]').click();
+  await openDeliveryProfileCustomization(page);
   await expect(review(page)).toBeVisible();
 }
 async function selectProfile(page: Page, profile: DeliverableProfile) {
