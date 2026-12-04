@@ -103,6 +103,6 @@ export default function StoryOrderComparison({ project, branch, playhead, exactP
     </div>
     <p>Editorial source preview. Imported media and native output need their own review.</p>
     {voice && <p>Shared active take · {voice.label}</p>}
-    {comparisonAudio && <VoiceTakeAudition project={project} desktopMode audioReview={comparisonAudio} />}
+    {comparisonAudio && voice && <VoiceTakeAudition project={project} desktopMode audioReview={comparisonAudio} fixedTrackId={voice.id} />}
   </section>;
 }
