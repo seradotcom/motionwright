@@ -110,6 +110,26 @@ describe("combination uses the branch recovery authority",()=>{
     expect(another.name).toBe(next.name);expect(another.combination?.rationale).toBe(next.combination?.rationale);
     expect(another.combination?.candidateId).toBe(second);expect(another.combination?.completed).toBeNull();
   });
+  test("a recorded combination origin must identify the exact reviewed donor revision", () => {
+    const value = submitted(), receipt = reply(value), derived = receipt.branches.at(-1)!;
+    const origin = {
+      kind: "combined" as const,
+      donor_branch_id: value.input.donor_branch_id,
+      donor_head_revision: value.input.donor_head_revision,
+    };
+    derived.creative_origin = origin;
+    expect(acknowledgeBranchDraft(value.draft, attempt, receipt, value.preview).pending).toBeNull();
+    for (const forged of [
+      { ...origin, donor_branch_id: value.input.base_branch_id },
+      { ...origin, donor_head_revision: origin.donor_head_revision + 1 },
+      { ...origin, approval_inherited: true },
+    ]) {
+      derived.creative_origin = forged;
+      expect(() => acknowledgeBranchDraft(value.draft, attempt, receipt, value.preview))
+        .toThrow("exact derived branch");
+      expect(branchUnknown(value.draft)).toBe(true);
+    }
+  });
   test.each(["parent","review","candidate","nodes","undo"])("an unrelated %s mutation in a reply preserves UNKNOWN",mode=>{
     const value=submitted(),receipt=reply(value);
     if(mode==="parent")receipt.branch_workspaces[0].current_state.scenes[0].objective="forged";
