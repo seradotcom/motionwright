@@ -568,17 +568,21 @@ export default function DeliveryProfiles({
   }, [compactProfilePicker, showProfilePicker]);
   useEffect(() => {
     if (!showProfilePicker || !previewHost) return;
-    const document = previewHost.ownerDocument;
+    const ownerDocument = previewHost.ownerDocument;
     const dismiss = (event: Event) => {
       if (!(event.target instanceof Node) || previewHost.contains(event.target)) return;
+      const focus = ownerDocument.activeElement;
+      if (event.type === "click" && (focus === ownerDocument.body || profileSelectorRef.current?.contains(focus))) {
+        profilePickerLauncher.current?.focus({ preventScroll: true });
+      }
       setShowProfilePicker(false);
       setShowProfileActions(false);
     };
-    document.addEventListener("focusin", dismiss);
-    document.addEventListener("pointerdown", dismiss);
+    ownerDocument.addEventListener("focusin", dismiss);
+    ownerDocument.addEventListener("click", dismiss);
     return () => {
-      document.removeEventListener("focusin", dismiss);
-      document.removeEventListener("pointerdown", dismiss);
+      ownerDocument.removeEventListener("focusin", dismiss);
+      ownerDocument.removeEventListener("click", dismiss);
     };
   }, [previewHost, showProfilePicker]);
   const [profileCreationFocus, setProfileCreationFocus] = useState<{
@@ -1921,7 +1925,9 @@ export default function DeliveryProfiles({
   </nav>;
 
   const profileSelector = (
-    <aside ref={profileSelectorRef} className="delivery-profile-selector" aria-label="Output profiles"
+    <aside ref={profileSelectorRef}
+      className={"delivery-profile-selector" + (compactProfilePicker ? " delivery-profile-selector-popup" : "")}
+      aria-label="Output profiles"
       id={selected ? profilePickerId : "delivery-profile-settings"} tabIndex={selected ? undefined : -1}
       hidden={compactProfilePicker && !showProfilePicker}
       onKeyDown={event => {

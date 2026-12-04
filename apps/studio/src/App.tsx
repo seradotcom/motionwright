@@ -1516,8 +1516,10 @@ function DeliverView({
   const deliveryView = useRef<HTMLDivElement>(null);
   const [deliveryNavigationHost, setDeliveryNavigationHost] = useState<HTMLDivElement | null>(null);
   const [deliveryPreviewHost, setDeliveryPreviewHost] = useState<HTMLDivElement | null>(null);
-  const compactDeliveryProfiles = useCompactLayout("(max-width: 720px)");
+  const narrowDelivery = useCompactLayout("(max-width: 720px)");
+  const shortDelivery = useCompactLayout("(max-height: 520px)");
   const [deliveryPreviewStacked, setDeliveryPreviewStacked] = useState<boolean | null>(null);
+  const compactDeliveryProfiles = narrowDelivery || (shortDelivery && deliveryPreviewStacked === true);
   useLayoutEffect(() => {
     const viewport = deliveryView.current;
     if (!viewport || !deliveryPreviewHost) return;

@@ -114,9 +114,12 @@ test("Deliver comparison shows exactly the saved profile and never mutates the p
 });
 
 test("the saved profile preview follows all delivery stages", async ({ browser, baseURL }, info) => {
-  for (const width of [320, 390, 900, 1440]) {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 568 },
+    { width: 900, height: 480 }, { width: 900, height: 900 }, { width: 1440, height: 900 }]) {
+    const { width, height } = viewport;
+    const compact = width <= 390 || height <= 520;
     const page = await browser.newPage({
-      baseURL, viewport: { width, height: width <= 390 ? 568 : 900 },
+      baseURL, viewport,
       colorScheme: width === 1440 ? "dark" : "light",
       forcedColors: width === 390 ? "active" : "none",
     });
@@ -131,19 +134,23 @@ test("the saved profile preview follows all delivery stages", async ({ browser, 
     const prepare = page.getByRole("link", { name: "Prepare render", exact: true });
     await expect(preview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
     await expect(preview).toBeInViewport({ ratio: 1 });
-    if (width <= 390) {
+    if (compact) {
       await expect(prepare).toBeInViewport({ ratio: 1 });
       await expect(profiles).toBeHidden();
       await picker.press("Enter");
       await expect(profiles.getByRole("button", { name: /^Master 16:9/ })).toBeFocused();
     }
     await profiles.getByRole("button", { name: /^Vertical 9:16/ }).click();
-    if (width <= 390) {
+    if (compact) {
       await expect(picker).toBeFocused();
       await expect(profiles).toBeHidden();
       await picker.press("Enter");
       await expect(profiles.getByRole("button", { name: /^Vertical 9:16/ })).toBeFocused();
       await page.keyboard.press("Escape");
+      await expect(picker).toBeFocused();
+      await expect(profiles).toBeHidden();
+      await picker.press("Enter");
+      await page.getByRole("heading", { name: "Deliver", exact: true }).click();
       await expect(picker).toBeFocused();
       await expect(profiles).toBeHidden();
       await picker.press("Enter");
