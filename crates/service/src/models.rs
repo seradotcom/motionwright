@@ -527,12 +527,17 @@ fn disclosure_for(
     if let Some(id) =
         uuid_suffix(resource_ref, "node:").or_else(|| uuid_suffix(resource_ref, "canvas-node:"))
     {
-        let node = project
+        let mut owners = project
             .scenes
             .iter()
             .flat_map(|scene| scene.nodes.iter())
-            .find(|node| node.id == id)
+            .filter(|node| node.id == id);
+        let node = owners
+            .next()
             .ok_or_else(|| invalid("model request references an unknown canvas node"))?;
+        if owners.next().is_some() {
+            return Err(invalid("model request references an ambiguous canvas node"));
+        }
         return match class {
             DataClass::Metadata => metadata_disclosure(
                 resource_ref,
@@ -831,6 +836,118 @@ mod tests {
         assert!(message.contains("unknown scene"));
         assert!(!message.contains("Foreign scene"));
         assert!(!message.contains("Hidden cross-project objective"));
+    }
+
+    #[test]
+    fn model_scope_rejects_canvas_ids_with_more_than_one_saved_owner() {
+        use motionwright_domain::{CanvasNode, CoordinateSpace, NodeStyle};
+
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("scope.sqlite3");
+        let mut store = Store::open(&database).unwrap();
+        let mut project = store.create_named_project("Exact object context").unwrap();
+        for (request, name) in [("scene-a", "Opening"), ("scene-b", "Closing")] {
+            project = store
+                .apply(
+                    project.id,
+                    &project.stamp(),
+                    request,
+                    &Change::AddScene {
+                        name: name.into(),
+                        objective: "Explain the selected label".into(),
+                        duration_seconds: 4,
+                    },
+                )
+                .unwrap()
+                .project;
+        }
+        let first = CanvasNode {
+            id: Uuid::now_v7(),
+            name: "Opening title".into(),
+            kind: "text".into(),
+            parent_id: None,
+            x: 16.0,
+            y: 24.0,
+            width: 240.0,
+            height: 48.0,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            text: Some("First scene source text".into()),
+            coordinate_space: CoordinateSpace::ProjectPixels,
+            z_index: 0,
+            style: NodeStyle::default(),
+            relations: vec![],
+            property_locks: BTreeSet::new(),
+            keyframes: vec![],
+        };
+        let id = first.id;
+        project = store
+            .apply(
+                project.id,
+                &project.stamp(),
+                "node-a",
+                &Change::AddCanvasNode {
+                    scene_id: project.scenes[0].id,
+                    node: first.clone(),
+                },
+            )
+            .unwrap()
+            .project;
+        let draft = |prefix: &str| ModelRequestDraft {
+            provider_kind: ModelProviderKind::ExternalAgent,
+            provider: "external-agent".into(),
+            model: "client-selected".into(),
+            resource_refs: vec![format!("{prefix}:{id}")],
+            data_classes: vec![DataClass::Text, DataClass::Metadata],
+            budget: InvocationBudget {
+                max_calls: 1,
+                max_tokens: 500,
+                max_cost_microunits: None,
+            },
+        };
+        let aliases = ["node", "canvas-node"];
+        for prefix in aliases {
+            let plan = build_model_request_preflight(&store, &project, &draft(prefix)).unwrap();
+            assert_eq!(plan.disclosures.len(), 2);
+            assert!(plan.disclosures.iter().all(|row| row.label == first.name));
+            assert_eq!(
+                plan.disclosures[1].preview.as_deref(),
+                first.text.as_deref()
+            );
+            assert!(!plan.network_dispatched);
+        }
+
+        project = store
+            .apply(
+                project.id,
+                &project.stamp(),
+                "node-b",
+                &Change::AddCanvasNode {
+                    scene_id: project.scenes[1].id,
+                    node: CanvasNode {
+                        name: "Closing title".into(),
+                        text: Some("Second scene source text".into()),
+                        ..first
+                    },
+                },
+            )
+            .unwrap()
+            .project;
+        drop(store);
+        let store = Store::open(database).unwrap();
+        let reopened = store.load_project(project.id).unwrap();
+        assert_eq!(reopened, project);
+        let results = aliases.map(|prefix| {
+            build_model_request_preflight(&store, &reopened, &draft(prefix))
+                .err()
+                .map(|error| error.to_string())
+        });
+        for result in results {
+            let reason = result.expect("an ambiguous object ID must yield no disclosure plan");
+            assert!(reason.contains("model request references an ambiguous canvas node"));
+            assert!(!reason.contains("source text") && !reason.contains("title"));
+        }
+        assert_eq!(store.load_project(project.id).unwrap(), reopened);
     }
 
     #[test]
