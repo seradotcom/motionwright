@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import ConceptualChangeReview, { type ConceptualFieldChange } from "./ConceptualChangeReview";
 import { conceptContinuity } from "./narrativeEditing";
 import type { ConceptAppearance, ConceptContinuity, Project } from "./types";
 
@@ -14,6 +15,16 @@ interface Props {
 
 function validText(text: string, maximum: number): boolean {
   return !!text.trim() && new TextEncoder().encode(text).length <= maximum && !/\p{Cc}/u.test(text);
+}
+
+function changedReference(field: string, saved: { id: string; label: string }, proposed: { id: string; label: string }): ConceptualFieldChange[] {
+  if (saved.id === proposed.id) return [];
+  const duplicateName = saved.label === proposed.label;
+  return [{
+    field,
+    saved: duplicateName ? saved.label + " · " + saved.id : saved.label,
+    proposed: duplicateName ? proposed.label + " · " + proposed.id : proposed.label,
+  }];
 }
 
 export default function ConceptContinuityEditor({ project, blocked, value, authored, input, conflict, save }: Props) {
@@ -40,10 +51,18 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
   const nodeId = scene && concept ? value(nodeKey, appearance?.node_id) : "";
   const availableNodes = scene?.nodes.filter(node => !saved.appearances.some(entry =>
     entry.scene_id === scene.id && entry.node_id === node.id && entry.id !== appearance?.id)) ?? [];
-  const canSaveAppearance = !!scene && !!concept && !locked(scene.id)
-    && representations.some(entry => entry.id === representationId)
-    && availableNodes.some(node => node.id === nodeId)
+  const chosenRepresentation = representations.find(entry => entry.id === representationId);
+  const chosenObject = availableNodes.find(node => node.id === nodeId);
+  const previousRepresentation = representations.find(entry => entry.id === appearance?.representation_id);
+  const previousObject = scene?.nodes.find(node => node.id === appearance?.node_id);
+  const canSaveAppearance = !!scene && !!concept && !locked(scene.id) && !!chosenRepresentation && !!chosenObject
     && (appearance?.representation_id !== representationId || appearance?.node_id !== nodeId);
+  const appearanceChanges = [
+    ...(previousRepresentation && chosenRepresentation
+      ? changedReference("Representation", previousRepresentation, chosenRepresentation) : []),
+    ...(previousObject && chosenObject ? changedReference("Canvas object",
+      { id: previousObject.id, label: previousObject.name }, { id: chosenObject.id, label: chosenObject.name }) : []),
+  ];
 
   function saveAppearance() {
     if (blocked || !canSaveAppearance || !concept || !scene) return;
@@ -74,6 +93,14 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
       </select></label>
       <p>Concept ID <code>{concept.id}</code></p>
       {input("Concept meaning", meaningKey, concept.meaning)}
+      {revisedMeaning !== concept.meaning && <ConceptualChangeReview
+        label="Concept meaning" subject={concept.meaning} revision={project.revision}
+        changes={[{ field: "Meaning", saved: concept.meaning, proposed: revisedMeaning }]}
+        references={appearances.flatMap(entry => {
+          const owner = project.scenes.find(candidate => candidate.id === entry.scene_id);
+          const node = owner?.nodes.find(candidate => candidate.id === entry.node_id);
+          return owner && node ? [{ id: entry.id, label: "Appearance · " + owner.name + " · " + node.name }] : [];
+        })} />}
       <button type="button" disabled={blocked || !validText(revisedMeaning, 1024) || revisedMeaning === concept.meaning
         || appearances.some(entry => locked(entry.scene_id))} onClick={() => {
           save({ ...saved, concepts: saved.concepts.map(entry => entry.id === concept.id
@@ -121,6 +148,11 @@ export default function ConceptContinuityEditor({ project, blocked, value, autho
           {availableNodes.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
         </select></label>
         {conflict(nodeKey)}
+        {appearance && appearanceChanges.length > 0 && <ConceptualChangeReview
+          label="Scene appearance" subject={scene.name + " · " + concept.meaning} revision={project.revision}
+          changes={appearanceChanges} references={[{
+            id: appearance.id, label: "Scene appearance · " + appearance.id,
+          }]} />}
         {availableNodes.length === 0 && <p>Add a Canvas object to this scene before linking an appearance.</p>}
         {locked(scene.id) && <p>This scene has a content lock.</p>}
         <button type="button" disabled={blocked || !canSaveAppearance} onClick={saveAppearance}>

@@ -1,4 +1,5 @@
 import NarrativeEditingPanel from "./NarrativeEditingPanel";
+import ConceptualChangeReview, { type ConceptualReference } from "./ConceptualChangeReview";
 import { Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
@@ -146,6 +147,23 @@ export default function NarrativeWorkspace({ project, scene, commit }: Props) {
   </div>;
 }
 
+function objectiveReferences(project: Project, sceneId: string): ConceptualReference[] {
+  const beats = new Map(project.narrative.beats.map(beat => [beat.id, beat]));
+  const bound = new Set((project.narrative.editing?.bindings ?? [])
+    .filter(binding => binding.target.scene_id === sceneId).map(binding => binding.beat_id));
+  return [
+    ...Array.from(bound).flatMap(id => {
+      const beat = beats.get(id);
+      return beat ? [{ id: "beat:" + id, label: "Narrative beat · " + beat.label }] : [];
+    }),
+    ...(project.production_design?.plan?.shots ?? []).flatMap((shot, index) => shot.scene_id === sceneId
+      ? [{ id: "shot:" + index, label: "Planned shot · " + shot.purpose }] : []),
+    ...project.proposal_sets.flatMap(set => set.proposals.flatMap(proposal =>
+      proposal.edits.some(edit => edit.kind === "scene_objective" && edit.scene_id === sceneId)
+        ? [{ id: "strategy:" + set.id + ":" + proposal.id, label: "Saved strategy · " + proposal.title }] : [])),
+  ];
+}
+
 function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { target: NarrativeTarget }) {
   const [session] = useState(() => getSession(project, target));
   const [, redraw] = useState(0);
@@ -160,10 +178,12 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
   const busy = projectBusy(project);
   const conflict = narrativeConflict(draft, project);
   const saved = narrativeValue(project, target);
+  const proposed = proposedNarrativeValue(draft);
+  const targetScene = target.kind === "objective" ? project.scenes.find(scene => scene.id === target.sceneId) : undefined;
   const locked = project.locks.some(lock => lock.kind === "content" && (lock.resource === "project:" + project.id
     || (target.kind === "objective" && lock.resource === "scene:" + target.sceneId)));
   const blocked = busy || locked || session.backupError !== null || session.recoveryProblem !== null || narrativeUnconfirmed(draft) || conflict
-    || proposedNarrativeValue(draft) === saved || (target.kind === "objective" && !draft.raw.trim());
+    || proposed === saved || (target.kind === "objective" && !proposed);
 
   useEffect(() => {
     mounted.current = true;
@@ -386,12 +406,16 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
   const earlierCopies = session.copies.filter(copy => copy.writerId !== session.custody.writerId);
   return <section className="narrative-sheet" aria-label={label + " editor"}>
     <span className="sheet-label">{target.kind === "premise" ? "Project premise" : "Selected scene objective"}</span>
-    {target.kind === "objective" && <h3>{project.scenes.find(scene => scene.id === target.sceneId)?.name}</h3>}
+    {targetScene && <h3>{targetScene.name}</h3>}
     <textarea aria-label={label} rows={8} value={draft.raw} aria-invalid={conflict}
       onChange={event => { session.error = null; session.notice = null; setReview(null);
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
+    {saved !== proposed && !narrativeUnconfirmed(draft) && <ConceptualChangeReview
+      label={label} subject={targetScene?.name ?? "Project narrative"} revision={project.revision}
+      changes={[{ field: label, saved, proposed }]}
+      references={targetScene ? objectiveReferences(project, targetScene.id) : []} />}
     <div className="sheet-actions"><span>{target.kind === "premise" ? project.narrative.beats.length + " narrative beats"
-      : new TextEncoder().encode(proposedNarrativeValue(draft)).length + " / 4000 bytes"}</span>
+      : new TextEncoder().encode(proposed).length + " / 4000 bytes"}</span>
       <button type="button" className="button button-primary" disabled={blocked} onClick={() => void save()}>Commit {short}</button></div>
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}

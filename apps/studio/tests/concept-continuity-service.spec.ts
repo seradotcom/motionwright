@@ -73,11 +73,31 @@ test("reuses a concept across two scenes and reopens its replaced representation
     expect(closing.concept_id).toBe(concept.id);
     expect(opening.id).not.toBe(closing.id);
 
+    const revisedMeaning = "The original evidence supports a conclusion.";
+    await control("Concept meaning").fill(revisedMeaning);
+    const meaningDiff = editor.getByRole("region", { name: "Concept meaning change review", exact: true });
+    await expect(meaningDiff.getByTestId("concept-edit-proposed")).toHaveText(revisedMeaning);
+    const meaningRefs = meaningDiff.getByRole("list", { name: "Saved references", exact: true });
+    await expect(meaningRefs.getByRole("listitem")).toHaveText([
+      "Appearance · Evidence scene · Evidence diagram object",
+      "Appearance · Conclusion scene · Conclusion diagram object",
+    ]);
+    await control("Concept meaning").fill(concept.meaning);
+    await expect(meaningDiff).toHaveCount(0);
+
     await control("Appearance scene").selectOption(evidence.id);
     await control("Saved appearance").selectOption(opening.id);
     await control("Appearance representation").selectOption(quoteRep.id);
     await control("Appearance Canvas object").selectOption(quotation.id);
+    const diff = editor.getByRole("region", { name: "Scene appearance change review", exact: true });
+    await expect(diff).toContainText("r" + saved.revision);
+    await expect(diff.getByTestId("concept-edit-saved")).toHaveText([diagramRep.label, diagram.name]);
+    await expect(diff.getByTestId("concept-edit-proposed")).toHaveText([quoteRep.label, quotation.name]);
+    await expect(diff).toContainText(evidence.name);
+    await expect(diff).not.toContainText(conclusion.name);
+    expect(await service.project(saved.id)).toEqual(saved);
     await commit("Save appearance representation");
+    await expect(diff).toHaveCount(0);
 
     const current = conceptContinuity(saved);
     expect(current.concepts).toEqual(beforeSwitch.concepts);
