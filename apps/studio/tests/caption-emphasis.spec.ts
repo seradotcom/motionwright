@@ -132,3 +132,55 @@ test("the transcript marks the same exact cue as Program and keeps unverified ti
   }
   await expect(revision).toHaveText(before);
 });
+
+test("saved partial voice alignment reopens with UNKNOWN words outside the transcript clock", async ({ page }) => {
+  const sourceSha = "5f".repeat(32);
+  const assetId = "00000000-0000-7000-8000-000000000031";
+  const receiptId = "44444444-4444-4444-8444-444444444444";
+  const first = {
+    id: segmentId, voice_track_id: voiceId, text: "Alpha", speaker: null,
+    start: { num: "1", den: "50" }, end: { num: "3", den: "50" },
+    alignment: { kind: "measured", engine: "Synthetic fixture", source_sha256: sourceSha, confidence_millis: null },
+  };
+  const partial = {
+    profile: "acc007-en-ctc-1", voice_track_id: voiceId, asset_id: assetId, source_sha256: sourceSha,
+    transcript_text: "Alpha Beta Alpha", transcript_version: 1, transcript_sha256: "42".repeat(32),
+    approved_script: { script_id: "55555555-5555-4555-8555-555555555555", approval_id: "66666666-6666-4666-8666-666666666666" },
+    receipt: { id: receiptId }, segments: [first], unresolved_word_indices: [1, 2], cues: [],
+  };
+  await page.route("**/src/fixture.ts*", async route => {
+    const response = await route.fetch(), body = await response.text();
+    const audio = {
+      voice_tracks: [{ id: voiceId, asset_id: assetId, label: "Synthetic original take",
+        sample_rate_hz: 16000, channels: 1, measured_duration: { num: "2", den: "1" },
+        source_sha256: sourceSha, loudness_lufs: null, true_peak_dbfs: null }],
+      active_voice_track_id: voiceId, transcript: [], cues: [],
+      voice_alignment_results: [
+        partial,
+        { ...partial, source_sha256: "3a".repeat(32), transcript_text: "Another original",
+          receipt: { id: "77777777-7777-4777-8777-777777777777" } },
+      ],
+    };
+    await route.fulfill({ response, body: body + "\nObject.assign(fixtureProject.audio," + JSON.stringify(audio) + ");"
+      + "\nfixtureBootstrap.project=structuredClone(fixtureProject);" });
+  });
+  await page.goto("/");
+  const checkResult = async () => {
+    await page.getByRole("button", { name: "Audio", exact: true }).click();
+    const savedResults = page.getByRole("region", { name: "Saved alignment results", exact: true });
+    await expect(savedResults.locator("details")).toHaveCount(1);
+    await savedResults.locator("summary").click();
+    await expect(savedResults.getByRole("listitem")).toHaveText([
+      "Alpha · Measured · 1/50–3/50 s", "Beta · UNKNOWN", "Alpha · UNKNOWN",
+    ]);
+    await expect(savedResults).toContainText(receiptId);
+    await expect(savedResults).not.toContainText("Another original");
+    await expect(page.locator(".audio-transcript-row")).toHaveCount(0);
+  };
+  await checkResult();
+  const revision = page.locator(".command-bar .revision-chip");
+  const initial = await revision.innerText();
+  await page.reload();
+  await checkResult();
+  await expect(revision).toHaveText(initial);
+});

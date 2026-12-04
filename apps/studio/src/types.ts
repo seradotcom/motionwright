@@ -336,9 +336,22 @@ export interface MixIntent {
   voice_gain_db: number; music_gain_db: number;
   target_lufs: number | null; target_true_peak_dbfs: number | null;
 }
+export interface SavedVoiceAlignment {
+  voice_track_id: string;
+  asset_id: string;
+  source_sha256: string;
+  transcript_version: number;
+  transcript_text: string;
+  transcript_sha256: string;
+  approved_script: { script_id: string; approval_id: string };
+  receipt: { id: string };
+  segments: TranscriptSegment[];
+  unresolved_word_indices?: number[];
+}
 export interface AudioState {
   voice_tracks: VoiceTrack[]; active_voice_track_id: string | null;
   transcript: TranscriptSegment[]; cues: AudioCue[];
+  voice_alignment_results?: SavedVoiceAlignment[];
   sfx_cues?: SemanticSfxCue[]; mix: MixIntent;
 }
 export interface VisualToken { name: string; value: string; }

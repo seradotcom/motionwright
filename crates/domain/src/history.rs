@@ -475,6 +475,7 @@ impl Project {
         let sfx_changed = before.sfx_cues != after.sfx_cues;
         if before.voice_tracks != after.voice_tracks
             || before.transcript != after.transcript
+            || before.voice_alignment_results != after.voice_alignment_results
             || sfx_changed
         {
             self.ensure_unlocked(&resource, &content_and_timing)?;

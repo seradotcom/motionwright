@@ -17,7 +17,7 @@ Supported decode formats are determined by the pinned Symphonia dependency confi
 
 ## Transcript and cues
 
-Transcript intervals use rational time and stable IDs. A manual edit records manual alignment evidence. Measured alignment may be stored only when its engine/source digest/confidence is supplied by a qualified alignment path. Unknown remains a first-class state.
+Transcript intervals use rational time and stable IDs. A manual edit records manual alignment evidence. Measured alignment may be stored only when its engine/source digest/confidence is supplied by a qualified alignment path. Saved alignment results retain the approved wording, original take, receipt, and either an observed interval or UNKNOWN for each word. Partial results stay available in Audio for review. The editable transcript and its captions change only when the alignment covers every word.
 
 Cues also use stable IDs, rational timestamps and explicit evidence. A transcript segment cannot be removed while a cue references it.
 

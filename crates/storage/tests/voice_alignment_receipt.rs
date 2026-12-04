@@ -188,6 +188,7 @@ impl Fixture {
             transcript_text: "Hello world".into(),
             transcript_sha256: sha(b"Hello world"),
             approved_script,
+            unresolved_word_indices: Vec::new(),
             receipt: VoiceAlignmentReceiptRef {
                 id: receipt.id,
                 request_id: receipt.request_id.clone(),
@@ -266,6 +267,9 @@ impl Fixture {
 #[test]
 fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() {
     let mut fixture = Fixture::new_with_script("completed", true);
+    fixture.application.segments.truncate(1);
+    fixture.application.cues.truncate(1);
+    fixture.application.unresolved_word_indices = vec![1];
     let stamp = fixture.stamp();
     let mut wrong = fixture.application.clone();
     wrong.approved_script.as_mut().unwrap().approval_id = Uuid::new_v4();
@@ -304,8 +308,8 @@ fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() 
     let reopened = Store::open(&database).unwrap();
     let loaded = reopened.load_project(project.id).unwrap();
     assert_eq!(loaded, expected);
-    assert_eq!(loaded.audio.transcript, segments);
-    assert_eq!(loaded.audio.cues, cues);
+    assert!(loaded.audio.transcript.is_empty());
+    assert!(loaded.audio.cues.is_empty());
     loaded.validate().unwrap();
     let event: String = fixture::open_v6_writer(&database)
         .query_row(
@@ -321,6 +325,10 @@ fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() 
         panic!("expected committed alignment event");
     };
     assert_eq!(application.approved_script, Some(approved_script));
+    assert_eq!(application.unresolved_word_indices, vec![1]);
+    assert_eq!(application.segments, segments);
+    assert_eq!(application.cues, cues);
+    assert_eq!(loaded.audio.voice_alignment_results, vec![application]);
     drop(reopened);
     drop(directory);
 }

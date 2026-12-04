@@ -89,6 +89,7 @@ fn fixture() -> (Project, VoiceAlignmentApplication) {
         transcript_text: "Exact words work".into(),
         transcript_sha256: sha("Exact words work"),
         approved_script: None,
+        unresolved_word_indices: Vec::new(),
         receipt: VoiceAlignmentReceiptRef {
             id: id(900),
             request_id: id(901).to_string(),
@@ -651,4 +652,108 @@ fn alignment_source_requires_the_current_approval_for_exact_saved_words() {
         },
     );
     assert!(project.approved_voice_alignment_script(1, text).is_err());
+}
+
+#[test]
+fn qualified_words_with_no_interval_remain_unknown_in_the_saved_observation() {
+    let (mut project, application) = fixture();
+    let script_id = id(220);
+    let text = application.transcript_text.clone();
+    for edit in [
+        NarrativeEdit::SetScript {
+            script_id,
+            expected_version: None,
+            text: text.clone(),
+        },
+        NarrativeEdit::ApproveScript {
+            approval_id: id(221),
+            script_id,
+            expected_version: 1,
+            expected_sha256: sha(&text),
+            reviewer: "Editorial reviewer".into(),
+            reason: "Approved the exact transcript".into(),
+        },
+    ] {
+        project
+            .apply_change(&Change::EditNarrative {
+                expected: NarrativeEditSource::from(&project),
+                edit: Box::new(edit),
+            })
+            .unwrap();
+    }
+
+    let mut partial = serde_json::to_value(&application).unwrap();
+    partial["approved_script"] =
+        serde_json::to_value(project.approved_voice_alignment_script(1, &text).unwrap()).unwrap();
+    partial["unresolved_word_indices"] = serde_json::json!([1]);
+    partial["segments"].as_array_mut().unwrap().remove(1);
+
+    for invalid_indices in [
+        serde_json::json!([0]),
+        serde_json::json!([1, 1]),
+        serde_json::json!([3]),
+    ] {
+        let mut forged = partial.clone();
+        forged["unresolved_word_indices"] = invalid_indices;
+        rejected(
+            project.clone(),
+            serde_json::from_value(forged).unwrap(),
+            "unresolved index cannot stand in for another word",
+        );
+    }
+
+    let mut fully_unknown = partial.clone();
+    fully_unknown["segments"] = serde_json::json!([]);
+    fully_unknown["cues"] = serde_json::json!([]);
+    fully_unknown["unresolved_word_indices"] = serde_json::json!([0, 1, 2]);
+    let mut no_timing = project.clone();
+    no_timing
+        .apply_change(&Change::ApplyVoiceAlignment {
+            application: serde_json::from_value(fully_unknown.clone()).unwrap(),
+        })
+        .unwrap();
+    assert_eq!(no_timing.audio.transcript, project.audio.transcript);
+    assert_eq!(
+        serde_json::to_value(&no_timing.audio).unwrap()["voice_alignment_results"][0],
+        fully_unknown
+    );
+    reopens(&no_timing);
+
+    let prior_transcript = project.audio.transcript.clone();
+    let prior_cues = project.audio.cues.clone();
+    project
+        .apply_change(&Change::ApplyVoiceAlignment {
+            application: serde_json::from_value(partial.clone()).unwrap(),
+        })
+        .unwrap();
+    assert_eq!(project.audio.transcript, prior_transcript);
+    assert_eq!(project.audio.cues, prior_cues);
+    assert_eq!(
+        serde_json::to_value(&project.audio).unwrap()["voice_alignment_results"][0],
+        partial
+    );
+    reopens(&project);
+    rejected(
+        project.clone(),
+        serde_json::from_value(partial.clone()).unwrap(),
+        "a second install of the same observation cannot add another result",
+    );
+
+    let mut complete = application;
+    complete.approved_script = Some(project.approved_voice_alignment_script(1, &text).unwrap());
+    complete.receipt.id = id(910);
+    complete.receipt.request_id = id(911).to_string();
+    project
+        .apply_change(&Change::ApplyVoiceAlignment {
+            application: complete.clone(),
+        })
+        .unwrap();
+    assert_eq!(project.audio.voice_alignment_results.len(), 2);
+    assert_eq!(
+        serde_json::to_value(&project.audio.voice_alignment_results[0]).unwrap(),
+        partial
+    );
+    assert_eq!(project.audio.voice_alignment_results[1], complete);
+    assert_eq!(&project.audio.transcript[1..], complete.segments.as_slice());
+    reopens(&project);
 }

@@ -756,6 +756,7 @@ function AudioWorkspaceEditor({
               segment={segment} voice={active} project={project} commit={commit}
               playhead={playhead} exactPlayhead={exactPlayhead} onSeek={onSeek}
               referencedByCue={anchoredSegmentIds.has(segment.id)}/>)}
+            {active && <SavedVoiceAlignmentResults project={project} voice={active}/>}
             <NewTranscript key={activeId ?? "no-voice"} project={project} commit={commit} voiceId={activeId}/>
           </section>
 
@@ -779,6 +780,35 @@ function AudioWorkspaceEditor({
       </div>
     </section>
   );
+}
+
+function SavedVoiceAlignmentResults({ project, voice }: { project: Project; voice: VoiceTrack }) {
+  const results = (project.audio.voice_alignment_results ?? []).filter(result =>
+    result.voice_track_id === voice.id && result.asset_id === voice.asset_id && result.source_sha256 === voice.source_sha256);
+  if (!results.length) return null;
+  const script = project.narrative.editing?.script;
+  return <div role="region" aria-label="Saved alignment results">
+    {results.slice().reverse().map(result => {
+      const words = result.transcript_text.split(" ");
+      const unresolved = new Set(result.unresolved_word_indices ?? []);
+      const measured = result.segments.values();
+      const currentApproval = script?.id === result.approved_script.script_id
+        && script.version === result.transcript_version && script.sha256 === result.transcript_sha256
+        && script.approval?.id === result.approved_script.approval_id;
+      return <details key={result.receipt.id}>
+        <summary>Script v{result.transcript_version} · {result.segments.length} of {words.length} words measured</summary>
+        <p>{currentApproval ? "Current script approval" : "Earlier script approval"} · Receipt <code>{result.receipt.id}</code></p>
+        {unresolved.size > 0 && <p>Partial result. Transcript and captions are unchanged.</p>}
+        <ol>{words.map((word, index) => {
+          const interval = unresolved.has(index) ? undefined : measured.next().value;
+          return <li key={index}>
+            {word} · {interval?.text === word && interval.alignment.kind === "measured" ? "Measured · " + interval.start.num + "/" + interval.start.den
+              + "–" + interval.end.num + "/" + interval.end.den + " s" : "UNKNOWN"}
+          </li>;
+        })}</ol>
+      </details>;
+    })}
+  </div>;
 }
 
 function ActiveVoiceSelection({ project, commit }: { project: Project; commit: Commit }) {
