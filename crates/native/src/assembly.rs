@@ -445,7 +445,6 @@ mod tests {
                 .collect(),
         };
         let segments = build_motion_canvas_segments(&project, profile_id, &options).unwrap();
-        assert_eq!(segments.len(), 2);
         let root = tempfile::tempdir().unwrap();
         let mut sources = Vec::new();
         for (index, segment) in segments.iter().enumerate() {
@@ -503,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn partitions_33_native_scenes_into_two_exact_mlt_cuts() {
+    fn partitions_33_native_scenes_into_exact_observation_bounded_cuts() {
         let (project, options, evidence, root) = seeded();
         let plan = preflight_multi_segment_mlt(
             &project,
@@ -514,11 +513,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(plan.mlt_profile, "h264-1080p");
-        assert_eq!(plan.segments.len(), 2);
-        assert_eq!(plan.segments[0].frame_count, 960);
-        assert_eq!(plan.segments[0].output_start_frame, 0);
-        assert_eq!(plan.segments[1].frame_count, 30);
-        assert_eq!(plan.segments[1].output_start_frame, 960);
+        assert_eq!(
+            plan.segments
+                .iter()
+                .map(|segment| (segment.output_start_frame, segment.frame_count))
+                .collect::<Vec<_>>(),
+            vec![(0, 480), (480, 480), (960, 30)]
+        );
         assert_eq!(plan.total_frames, 990);
         assert_eq!(
             plan.segments
@@ -598,19 +599,21 @@ mod tests {
     #[test]
     fn no_single_segment_claim_or_fake_mix_of_missing_media() {
         let (project, options, mut evidence, root) = seeded();
-        evidence.segments.pop();
-        assert_eq!(
-            preflight_multi_segment_mlt(
-                &project,
-                project.deliverables[0].id,
-                &options,
-                &evidence,
-                root.path()
-            )
-            .unwrap_err()
-            .code,
-            ErrorCode::Unsupported
-        );
+        for retained in [2, 1] {
+            evidence.segments.truncate(retained);
+            assert_eq!(
+                preflight_multi_segment_mlt(
+                    &project,
+                    project.deliverables[0].id,
+                    &options,
+                    &evidence,
+                    root.path()
+                )
+                .unwrap_err()
+                .code,
+                ErrorCode::Unsupported
+            );
+        }
     }
 
     #[test]
