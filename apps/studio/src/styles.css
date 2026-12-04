@@ -9022,6 +9022,21 @@ select:focus {
 .integration-boundaries {
   display: grid;
 }
+.integration-runtime-diagnostics {
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.integration-runtime-diagnostics > summary {
+  display: list-item;
+  align-content: center;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+.integration-runtime-diagnostics dl { display: grid; gap: 8px; margin: 0; }
+.integration-runtime-diagnostics dd { margin: 0; color: var(--text); }
+.integration-runtime-diagnostics p { margin: 0 0 8px; }
 
 .integration-runtime-details {
   border-block-start: 1px solid var(--border-soft);
@@ -9070,7 +9085,7 @@ select:focus {
 }
 
 .integration-runtime-actions button {
-  min-height: 34px;
+  min-block-size: 44px;
 }
 
 .integration-runtime-setup .integration-runtime-note {

@@ -69,6 +69,28 @@ test("local CLI compatibility keeps the project access check visible", async ({ 
   expect((await snapshot(page)).calls.map(call => call.command)).toEqual(["production_runtime_status"]);
 });
 
+test("runtime diagnostics track the current revision and can be rechecked without a chooser", async ({ page }) => {
+  const scheduled = (await snapshot(page)).calls[0];
+  await button(page, "Advance revision").click();
+  await count(page, 2);
+  const revised = { ...scheduled.request, expected_revision: Number(scheduled.request.expected_revision) + 1 };
+  expect((await snapshot(page)).calls[1].request).toEqual(revised);
+  await settle(page, 1, "reject", "CURRENT PROBE FAILED");
+  await settle(page, 0, "status", "PREVIOUS REVISION RESULT");
+  await expect(boundary(page)).not.toContainText("PREVIOUS REVISION RESULT");
+  await button(page, "Recheck runtime").press("Enter");
+  await count(page, 3);
+  const retry = (await snapshot(page)).calls[2];
+  expect(retry.command).toBe("production_runtime_status");
+  expect(retry.request).toEqual(revised);
+  await settle(page, 2, "status", "CURRENT REVISION RESULT");
+  await expect(page.getByRole("heading", { name: "Connect a Semwright runtime", exact: true })).toBeFocused();
+  const details = boundary(page).locator("details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await details.locator("summary").press("Enter");
+  await expect(details.getByText(/CURRENT REVISION RESULT/)).toBeVisible();
+});
+
 test("late initial success cannot replace a completed owner selection and clear invalidates its current view", async ({ page }) => {
   // Initial probe 0 is still pending when the actual UI starts owner action 1.
   await button(page, "Choose Semwright connection").click(); await count(page, 2);

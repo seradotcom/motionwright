@@ -1,5 +1,5 @@
 import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "./studioIcons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CreativeRuntimeDoctorPanel from "./CreativeRuntimeDoctorPanel";
 import RuntimeProfilesPanel from "./RuntimeProfilesPanel";
 import {sameValue} from "./creativeProduction";
@@ -39,11 +39,13 @@ function BoundaryRow({
   name,
   status,
   body,
+  details,
   tone = "unknown",
 }: {
   name: string;
   status: string;
   body: string;
+  details?: ReactNode;
   tone?: "current" | "unknown" | "stale";
 }) {
   return (
@@ -51,6 +53,7 @@ function BoundaryRow({
       <div>
         <strong>{name}</strong>
         <span>{body}</span>
+        {details}
       </div>
       <span className={"status-pill status-" + tone}>{status}</span>
     </div>
@@ -145,7 +148,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
   const [runtimeCompatibility, setRuntimeCompatibility] =
     useState<ProductionRuntimeCompatibility | null>(null);
   const [runtimeProbeFailed, setRuntimeProbeFailed] = useState(false);
-  const [runtimeBusy, setRuntimeBusy] = useState(false);
+  const [runtimeAction, setRuntimeAction] = useState<"choose" | "clear" | "font" | "check" | null>(null);
+  const runtimeBusy = runtimeAction !== null;
+  const runtimeRecheckButton = useRef<HTMLButtonElement>(null);
   const [runtimeActionNote, setRuntimeActionNote] = useState<string | null>(null);
   const handoffDraft:HandoffBinding={
     id:input.handoffId,system:"launchwright",direction:input.handoffDirection,external_kind:input.handoffKind,
@@ -165,11 +170,13 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
     [project.extensions],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const epoch = ++runtimeEpoch.current;
     const current = () => mounted.current && runtimeEpoch.current === epoch;
     setRuntimeCompatibility(null);
     setRuntimeProbeFailed(false);
+    setRuntimeAction(null);
+    setRuntimeActionNote(null);
     void productionRuntimeCompatibility(project)
       .then((status) => {
         if (current()) setRuntimeCompatibility(status);
@@ -180,9 +187,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
     return () => {
       if (runtimeEpoch.current === epoch) runtimeEpoch.current++;
     };
-  }, [project.id, project.generation, nativeSdk.mode]);
+  }, [project.id, project.generation, project.active_branch, project.revision, nativeSdk.mode]);
 
-  const updateRuntimeSelection = async (action: "choose" | "clear" | "font") => {
+  const updateRuntimeSelection = async (action: "choose" | "clear" | "font" | "check") => {
     if (runtimeBusy || nativeSdk.mode !== "tauri" || !mounted.current) return;
     // Initial compatibility reads and explicit owner actions share authority.
     // Starting an action revokes older reads; it does not cancel native work.
@@ -190,9 +197,18 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
     const current = () => mounted.current && runtimeEpoch.current === epoch;
     setRuntimeCompatibility(null);
     setRuntimeProbeFailed(false);
-    setRuntimeBusy(true);
+    setRuntimeAction(action);
     setRuntimeActionNote(null);
     try {
+      if (action === "check") {
+        const status = await productionRuntimeCompatibility(project);
+        if (!current()) return;
+        setRuntimeCompatibility(status);
+        if (status.status !== "unavailable" && document.activeElement === runtimeRecheckButton.current) {
+          runtimeSetupHeading.current?.focus({ preventScroll: true });
+        }
+        return;
+      }
       const changed = action === "choose"
         ? await chooseSemwrightConnection(project)
         : action === "clear"
@@ -218,6 +234,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
               : "No saved project connection was present. An explicit environment connection may still apply."));
     } catch (error) {
       if (!current()) return;
+      if (action === "check") { setRuntimeProbeFailed(true); return; }
       setRuntimeActionNote(error instanceof Error ? error.message : String(error));
       // An invalid selection must not overwrite a previously working
       // connection. Probe again; report its actual live state.
@@ -230,7 +247,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
         if (current()) setRuntimeProbeFailed(true);
       }
     } finally {
-      if (current()) setRuntimeBusy(false);
+      if (current()) setRuntimeAction(null);
     }
   };
 
@@ -239,66 +256,58 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
       return {
         status: "UNAVAILABLE",
         tone: "stale" as const,
-        body: "The desktop bridge could not return the bounded Semwright runtime probe. No compatibility is assumed.",
+        body: "Studio could not check the runtime. Retry or check the connection.",
       };
     }
     if (!runtimeCompatibility) {
       return {
         status: "CHECKING",
         tone: "unknown" as const,
-        body: "Validating the owner-provisioned connection and digest-pinned Semwright CLI without mutating project state.",
+        body: "Checking the Semwright connection.",
       };
     }
-    const sourcePin =
-      " Motionwright source pin " + runtimeCompatibility.pinned_revision.slice(0, 12) +
-      "… is dependency evidence, not a binary source-revision attestation.";
     switch (runtimeCompatibility.status) {
       case "ready":
         return {
           status: "CLI COMPATIBLE",
           tone: "current" as const,
-          body:
-            "Semwright CLI " + runtimeCompatibility.observed_version +
-            " matches supported " + runtimeCompatibility.expected_version +
-            "; executable " + (runtimeCompatibility.executable_sha256?.slice(0, 12) ?? "unknown") +
-            "… and connection " + (runtimeCompatibility.connection_identity?.slice(0, 12) ?? "unknown") +
-            "… passed local validation. Project access is checked when opening a workflow." + sourcePin,
+          body: "Project access is checked when opening a workflow.",
         };
       case "incompatible":
         return {
           status: "INCOMPATIBLE",
           tone: "stale" as const,
-          body: (runtimeCompatibility.reason ?? "The configured Semwright CLI version is not supported.") + sourcePin,
+          body: "The installed Semwright CLI version is unsupported.",
         };
       case "browser_demo":
         return {
           status: "BROWSER DEMO",
           tone: "unknown" as const,
-          body: runtimeCompatibility.reason ?? "Runtime compatibility is unavailable outside the desktop shell.",
+          body: "Open this project in Studio Desktop to use the native runtime.",
         };
       case "unconfigured":
         return {
           status: "UNCONFIGURED",
           tone: "unknown" as const,
-          body: runtimeCompatibility.reason ?? "No canonical Semwright connection is configured.",
+          body: "Choose a Semwright connection for this project.",
         };
       case "resource_mismatch":
         return {
           status: "WRONG RESOURCE",
           tone: "stale" as const,
-          body: (runtimeCompatibility.reason ?? "The configured connection belongs to another project.") + sourcePin,
+          body: "Choose a connection issued for this project.",
         };
       case "invalid":
         return {
           status: "INVALID",
           tone: "stale" as const,
-          body: (runtimeCompatibility.reason ?? "The owner-provisioned connection failed validation.") + sourcePin,
+          body: "Studio could not validate this connection. Choose it again or check the diagnostics.",
         };
       case "unavailable":
         return {
           status: "UNAVAILABLE",
           tone: "stale" as const,
-          body: (runtimeCompatibility.reason ?? "The bounded Semwright runtime probe could not complete.") + sourcePin,
+          body: "Studio could not check this connection. Retry or check the diagnostics.",
         };
     }
   }, [runtimeCompatibility, runtimeProbeFailed]);
@@ -371,16 +380,28 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
         </div>
         <div className="integration-boundaries">
           <BoundaryRow
-            name="Semwright Native SDK"
-            status={nativeSdk.mode === "tauri" ? "CONNECTED" : "BROWSER DEMO"}
+            name="Desktop bridge"
+            status={nativeSdk.mode === "tauri" ? "AVAILABLE" : "BROWSER DEMO"}
             tone={nativeSdk.mode === "tauri" ? "current" : "unknown"}
-            body={"Semwright " + nativeSdk.version + " (source " + nativeSdk.pinned_revision.slice(0, 12) + "…)"}
+            body={nativeSdk.mode === "tauri" ? "Studio can check the native runtime." : "Local editing is available in the browser."}
           />
           <BoundaryRow
             name="Semwright production runtime"
             status={runtimePresentation.status}
             tone={runtimePresentation.tone}
             body={runtimePresentation.body}
+            details={runtimeCompatibility && <details className="integration-runtime-diagnostics">
+              <summary>Runtime diagnostics</summary>
+              {runtimeCompatibility.reason && <p>{runtimeCompatibility.reason}</p>}
+              <dl>
+                <div><dt>SDK version</dt><dd>{nativeSdk.version}</dd></div>
+                <div><dt>Supported CLI version</dt><dd>{runtimeCompatibility.expected_version}</dd></div>
+                {runtimeCompatibility.observed_version && <div><dt>Detected CLI version</dt><dd>{runtimeCompatibility.observed_version}</dd></div>}
+                <div><dt>Pinned dependency revision</dt><dd><code>{runtimeCompatibility.pinned_revision}</code></dd></div>
+                {runtimeCompatibility.executable_sha256 && <div><dt>Executable digest</dt><dd><code>{runtimeCompatibility.executable_sha256}</code></dd></div>}
+                {runtimeCompatibility.connection_identity && <div><dt>Connection identity</dt><dd><code>{runtimeCompatibility.connection_identity}</code></dd></div>}
+              </dl>
+            </details>}
           />
         </div>
         <section className="integration-runtime-setup" aria-label="Configure Semwright runtime">
@@ -396,7 +417,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("choose")}
             >
-              {runtimeBusy ? "Validating…" : "Choose Semwright connection"}
+              {runtimeAction === "choose" ? "Validating…" : "Choose Semwright connection"}
             </button>
             <button
               type="button"
@@ -414,6 +435,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             >
               Choose font media folder
             </button>
+            {nativeSdk.mode === "tauri" && (runtimeProbeFailed || runtimeCompatibility?.status === "unavailable" || runtimeAction === "check") &&
+              <button type="button" className="button secondary" ref={runtimeRecheckButton} aria-disabled={runtimeBusy || undefined}
+                onClick={() => void updateRuntimeSelection("check")}>{runtimeAction === "check" ? "Checking…" : "Recheck runtime"}</button>}
             {deliveryReturn && (
               <button type="button" className="button secondary" disabled={runtimeBusy} onClick={deliveryReturn.onReturn}>
                 <ArrowLeft size={13} aria-hidden="true" /> {deliveryReturn.label}

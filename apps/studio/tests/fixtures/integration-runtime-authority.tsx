@@ -118,6 +118,11 @@ function Fixture() {
     <nav aria-label="Synthetic source controls">
       <button onClick={() => setProject(projectA)}>Source A</button>
       <button onClick={() => setProject(projectB)}>Source B</button>
+      <button onClick={() => {
+        const next = { ...project, revision: project.revision + 1 };
+        projects.set(next.id, next);
+        setProject(next);
+      }}>Advance revision</button>
     </nav>
     <IntegrationsWorkspace project={project} nativeSdk={sdk} commit={rejectCanonicalCommit} />
   </main>;
