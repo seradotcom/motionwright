@@ -23,6 +23,7 @@ mod hero;
 mod history;
 mod identity_origin;
 mod integrations;
+mod local_canvas_layout;
 mod local_story_order;
 mod measured_data;
 mod music_clock;
@@ -72,6 +73,7 @@ pub use hero::*;
 pub use history::*;
 pub use identity_origin::*;
 pub use integrations::*;
+pub use local_canvas_layout::{CanvasLayout, CanvasLayoutTemplate};
 pub use measured_data::*;
 pub use music_clock::*;
 pub use music_conform::*;
@@ -1070,6 +1072,10 @@ impl Project {
         require_current_scene_order: bool,
     ) -> Result<()> {
         proposal_set.validate()?;
+        if !require_current_scene_order && proposal_set.canvas_layout().is_some() {
+            // The saved layout still names its original scene, beat and objects.
+            return Ok(());
+        }
         match &proposal_set.scope {
             ProposalScope::Project => {}
             ProposalScope::Scene { scene_id } => {
@@ -1136,6 +1142,13 @@ impl Project {
                                 "proposal scene order must be a complete project permutation"
                                     .into(),
                             ));
+                        }
+                    }
+                    CreativeEdit::CanvasLayout { .. } => {
+                        if require_current_scene_order {
+                            // Only a validated visual layout round may contain this edit.
+                            self.admit_canvas_layouts(proposal_set)?;
+                            return Ok(());
                         }
                     }
                     CreativeEdit::BeatRewrite { beat_id, .. } => {
@@ -1459,6 +1472,17 @@ impl Project {
         }
         match change {
             Change::CombineCreativeBranches { input } => self.combine_creative_branches(input)?,
+            Change::MaterializeCanvasLayout {
+                proposal_set_id,
+                proposal_id,
+                candidate_branch_id,
+                candidate_name,
+            } => self.materialize_canvas_layout(
+                *proposal_set_id,
+                *proposal_id,
+                *candidate_branch_id,
+                candidate_name,
+            )?,
             Change::MaterializeStoryOrder {
                 proposal_set_id,
                 proposal_id,
@@ -3672,6 +3696,12 @@ pub enum Change {
         rationale: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         rejected: Vec<StoryOrderRejection>,
+    },
+    MaterializeCanvasLayout {
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
+        candidate_branch_id: Uuid,
+        candidate_name: String,
     },
     MaterializeStoryOrder {
         proposal_set_id: Uuid,

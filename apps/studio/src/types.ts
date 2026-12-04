@@ -354,7 +354,12 @@ export type ProposalScope =
   | { kind: "scene"; scene_id: string }
   | { kind: "selection"; resource_refs: string[] };
 export interface SearchBudget { candidates: number; model_calls: number; max_tokens: number; }
+export type CanvasLayoutTemplate = "comparison" | "sequence" | "focus";
+export interface CanvasLayout {
+  scene_id: string; beat_id: string; node_ids: [string, string, string]; template: CanvasLayoutTemplate;
+}
 export type CreativeEdit =
+  | { kind: "canvas_layout"; layout: CanvasLayout }
   | { kind: "scene_objective"; scene_id: string; objective: string }
   | { kind: "scene_order"; scene_ids: string[] }
   | { kind: "beat_rewrite"; beat_id: string; objective: string }
@@ -1005,7 +1010,7 @@ export type Change =
   | { type: "add_proposal_set"; proposal_set: ProposalSet }
   | { type: "select_proposal"; proposal_set_id: string; proposal_id: string }
   | { type: "select_story_order_with_reason"; proposal_set_id: string; proposal_id: string; decision_id: string; author: string; rationale: string; rejected: StoryOrderRejection[] }
-  | { type: "materialize_story_order"; proposal_set_id: string; proposal_id: string; candidate_branch_id: string; candidate_name: string }
+  | { type: "materialize_story_order" | "materialize_canvas_layout"; proposal_set_id: string; proposal_id: string; candidate_branch_id: string; candidate_name: string }
   | { type: "upsert_extension"; extension: ExtensionProfile }
   | { type: "remove_extension"; extension_id: string }
   | { type: "upsert_handoff"; binding: HandoffBinding }

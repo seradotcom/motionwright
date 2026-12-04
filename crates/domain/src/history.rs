@@ -1129,6 +1129,10 @@ impl Project {
 
         let candidate_id = match change {
             Change::CombineCreativeBranches { input } => Some(input.candidate_branch_id),
+            Change::MaterializeCanvasLayout {
+                candidate_branch_id,
+                ..
+            } => Some(*candidate_branch_id),
             Change::MaterializeStoryOrder {
                 candidate_branch_id,
                 ..
@@ -1156,6 +1160,7 @@ impl Project {
             change,
             Change::CombineCreativeBranches { .. }
                 | Change::MaterializeStoryOrder { .. }
+                | Change::MaterializeCanvasLayout { .. }
                 | Change::CreateBranch { .. }
                 | Change::CheckoutBranch { .. }
                 | Change::AddReview { .. }

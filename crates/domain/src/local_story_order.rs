@@ -167,6 +167,18 @@ impl Project {
                 "a local story candidate must contain one scene order".into(),
             ));
         };
+        self.validate_proposal_branch_identity(branch_id, name)?;
+        let change = self.proposed_story_move(source, scene_ids)?;
+        let mut derived = self.clone();
+        derived.apply_change(&change)?;
+        self.save_inactive_proposal_branch(&derived, branch_id, name)
+    }
+
+    pub(crate) fn validate_proposal_branch_identity(
+        &self,
+        branch_id: Uuid,
+        name: &str,
+    ) -> Result<()> {
         if branch_id.is_nil()
             || name.trim().is_empty()
             || name.len() > 120
@@ -182,9 +194,15 @@ impl Project {
                 "candidate branch identity or name is invalid or already used".into(),
             ));
         }
-        let change = self.proposed_story_move(source, scene_ids)?;
-        let mut derived = self.clone();
-        derived.apply_change(&change)?;
+        Ok(())
+    }
+
+    pub(crate) fn save_inactive_proposal_branch(
+        &mut self,
+        derived: &Project,
+        branch_id: Uuid,
+        name: &str,
+    ) -> Result<()> {
         let mut result = self.clone();
         result.branches.push(Branch {
             id: branch_id,
