@@ -489,7 +489,7 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     expect(arranged.production_design?.delivery_recipes).toEqual(baseline.production_design?.delivery_recipes);
     const selectedFrames = arranged.scenes.filter(scene => profile.included_scene_ids.includes(scene.id))
       .reduce((total, scene) => total + exactFrames(scene.duration), 0);
-    const onsetInCut = 15, tailFrames = 30, endInCut = onsetInCut + tailFrames;
+    const onsetInCut = 18, tailFrames = 30, endInCut = onsetInCut + tailFrames;
     expect(selectedFrames).toBe(60);
     expect(onsetInCut).toBeLessThan(sourceFrames);
     expect(endInCut).toBeGreaterThan(sourceFrames);
@@ -559,7 +559,7 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     expect(afterAddCounts.projectEditGrants).toBe(counts.projectEditGrants + 1);
     await page.reload(); await revision(page, saved.revision); await openSound(page, savedCue.id);
     await expect(field(editor, "SFX Tail policy")).toHaveValue("continue_across_cuts");
-    await expect(field(editor, "SFX Offset frames")).toHaveValue("15");
+    await expect(field(editor, "SFX Offset frames")).toHaveValue(String(onsetInCut));
     await expect(field(editor, "SFX Source frames")).toHaveValue("30");
     expect(await observe("reload retained the cross-cut policy without repeating Add")).toEqual(saved);
     expect(mutationCounts(service)).toEqual(afterAddCounts);
@@ -587,12 +587,29 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     const countsBeforeRestart = mutationCounts(service);
     expect(countsBeforeRestart).toEqual({ apply: counts.apply + 2, projectEditGrants: counts.projectEditGrants + 2 });
     expect(edited.audio.sfx_cues).toEqual(saved.audio.sfx_cues?.map(cue => cue.id === savedCue.id ? editedCue : cue));
+    await button(page, "Timeline").click();
+    await page.locator(".tree-row").filter({ has: page.getByText(sourceScene.name, { exact: true }) }).click();
+    const timebase = page.getByLabel("Editor preview timebase", { exact: true });
+    await timebase.selectOption(baseline.deliverables.find(item => item.name === "24 fps sound preview")!.id);
+    const cutSeconds = sourceStart / 30 + 0.5;
+    await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
+    const address = field(page, "Go to timecode");
+    await address.fill(cutSeconds + "s");
+    await address.press("Enter");
+    await button(page, "Split scene").press("Enter");
+    const split = page.getByRole("dialog", { name: "Split scene", exact: true });
+    const soundStarts = split.getByText("Sound effect start times", { exact: true });
+    await expect(soundStarts).toBeVisible();
+    await soundStarts.click();
+    await expect(split.locator(".scene-timing-sound-starts li")).toHaveText(assetA.name + (sourceStart / 30 + 0.6) + " s");
+    await button(split, "Close").press("Enter");
+    expect(mutationCounts(service)).toEqual(countsBeforeRestart);
     const reopened = await restart(edited, savedCue.id);
     await expect(field(reopened, "SFX Tail policy")).toHaveValue("continue_across_cuts");
     await expect(field(reopened, "SFX Gain milli dB")).toHaveValue("-9000");
     expect((await service.project(baseline.id)).audio.sfx_cues?.find(cue => cue.id === savedCue.id)).toEqual(editedCue);
     expect(mutationCounts(service)).toEqual(countsBeforeRestart);
-  });
+  }, true);
 });
 
 test("raw SFX 1e survives target navigation, Audio navigation and reload before one explicit Save", async ({ page }, info) => {

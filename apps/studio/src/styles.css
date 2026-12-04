@@ -4839,8 +4839,14 @@ select:focus {
 }
 
 .canvas-properties {
+  display: flex;
+  flex-direction: column;
   border-left: 1px solid var(--border);
+  overflow: hidden;
 }
+
+.canvas-properties > .canvas-panel-heading { flex: none; position: static; }
+.canvas-property-scroll { flex: 1 1 auto; min-block-size: 0; overflow: auto; }
 
 .canvas-panel-heading {
   min-height: 35px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
