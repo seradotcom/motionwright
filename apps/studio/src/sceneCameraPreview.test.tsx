@@ -89,12 +89,19 @@ describe("one saved camera across scene-relative authoring and review", () => {
   });
   it("the saved Program monitor samples the same camera and preserves profile text selection", () => {
     const p = structuredClone(fixtureProject), scene = shot();
-    scene.nodes = [box()]; p.scenes = [scene];
+    const title = { ...box(), kind: "text", text: "Saved title" };
+    scene.nodes = [title]; p.scenes = [scene];
     p.production_design = { ...emptyProductionDesign(), camera_reframes: [move()] };
-    const markup = renderToStaticMarkup(<ProgramDesignStudy project={p} scene={scene} time={1} profile={p.deliverables[0]}/>);
+    const profile = p.deliverables[0];
+    profile.text_overrides[title.id] = "Title for this output";
+    const markup = renderToStaticMarkup(<ProgramDesignStudy project={p} scene={scene} time={1} profile={profile}/>);
     expect(markup).toContain('data-camera-center-x="940"');
+    expect(markup).toContain('data-camera-center-y="520"');
     expect(markup).toContain('data-source-revision="' + p.revision + '"');
-    expect(markup).toContain("Saved scene camera sampled at 1.000 s");
+    expect(markup).toContain('data-selected-profile-id="' + profile.id + '"');
+    expect(markup).toContain('data-text-origin="profile"');
+    expect(markup).toContain("Title for this output");
+    expect(scene.nodes[0].text).toBe("Saved title");
     expect(p.scenes[0].camera.center_x).toBe(980);
   });
 });

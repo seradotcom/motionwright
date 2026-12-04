@@ -94,7 +94,9 @@ describe("audio draft field preservation (unit; no service or native claim)", ()
     const p = project(); let draft = editAudioField(createAudioDraft(p, segment), "start", " ");
     expect(() => prepareAudioSubmission(draft, p)).toThrow("blank");
     draft = editAudioField(draft, "start", "1.0001"); draft = editAudioField(draft, "end", "1.0002");
-    expect(() => prepareAudioSubmission(draft, p)).toThrow("millisecond");
+    expect(() => prepareAudioSubmission(draft, p)).toThrow("Transcript end must be after its start");
+    expect(draft.fields.start.raw).toBe("1.0001");
+    expect(draft.fields.end.raw).toBe("1.0002");
   });
   it.each(["1e100", "-121", "25"])("rejects mix value beyond canonical bounds %s", raw => {
     const p = project(); expect(() => prepareAudioSubmission(editAudioField(createAudioDraft(p, mix), "voiceGain", raw), p)).toThrow();
