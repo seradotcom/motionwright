@@ -289,7 +289,7 @@ export function PreviewSurface({
 }) {
   const receipt = resolveSceneRenderReceipt(project, scene, profile, renderEvidence);
   const nativeFrame = nativeFrameAtPlayhead(project, scene, profile, renderEvidence, playhead, exactPlayhead);
-  const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead);
+  const nativeAv = programMasterAtPlayhead(project, scene, profile, renderEvidence, avEvidence, playhead, exactPlayhead);
   const windowDraftKey = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id, profile?.id]);
   let defaultBounds = { start: "", end: "" };
   let windowInputIssue: string | null = null;
@@ -639,6 +639,9 @@ export function PreviewSurface({
       <footer className="preview-footer">
         <span>{profile ? "Delivery profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
         <span>{timebaseLabel(rate, mode)} · editorial display</span>
+        {showingAv && nativeAv?.adjustedMediaFrameIndex !== undefined && <span role="status">
+          This exact editorial seek uses original MP4 frame {nativeAv.adjustedMediaFrameIndex + 1}.
+        </span>}
         <span className={"preview-evidence receipt-" + (receipt?.kind ?? "none")} aria-label="Scene native render receipt">
           {receipt?.kind === "current" ? (
             <>

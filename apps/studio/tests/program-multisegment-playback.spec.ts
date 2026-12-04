@@ -42,6 +42,32 @@ test("one original MP4 continues across Program segment handoff and releases on 
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).paused)).toBe(true);
   await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeCloseTo(3,4);
   await expect(page.getByLabel("Observed Program playhead")).toHaveText("3.000000");
+
+  const observeNextFrame = () => video.evaluate(element=>{
+    const player=element as HTMLVideoElement;
+    delete player.dataset.presentedPts;
+    player.requestVideoFrameCallback((_,frame)=>{player.dataset.presentedPts=String(frame.mediaTime);});
+  });
+  const presentedPts = () => video.evaluate(element=>Number((element as HTMLVideoElement).dataset.presentedPts));
+  await expect.poll(()=>video.evaluate(element=>(element as HTMLVideoElement).seeking)).toBe(false);
+  await observeNextFrame();
+  await page.getByRole("button",{name:"Seek just before the cut",exact:true}).click();
+  await expect(page.getByLabel("Observed Program playhead")).toHaveText("2.000000");
+  await expect(page.getByLabel("Observed source scene")).toHaveText("First original segment");
+  await expect(video).toBeVisible();
+  await expect.poll(()=>video.evaluate(el=>({time:(el as HTMLVideoElement).currentTime,seeking:(el as HTMLVideoElement).seeking})))
+    .toEqual({time:expect.closeTo(59.5/30,4),seeking:false});
+  await expect.poll(presentedPts).toBeCloseTo(59/30,5);
+  await expect(program.getByText("This exact editorial seek uses original MP4 frame 60.",{exact:true})).toBeVisible();
+  expect(await original!.evaluate(node=>node===document.querySelector('[aria-label="Program preview"] video'))).toBe(true);
+
+  await observeNextFrame();
+  await page.getByRole("button",{name:"Seek to the exact cut",exact:true}).click();
+  await expect(page.getByLabel("Observed source scene")).toHaveText("Second original segment");
+  await expect.poll(()=>video.evaluate(el=>(el as HTMLVideoElement).currentTime)).toBeCloseTo(2,4);
+  await expect.poll(presentedPts).toBeCloseTo(2,5);
+  await expect(program.getByText(/This exact editorial seek uses original MP4 frame/)).toHaveCount(0);
+  expect(await original!.evaluate(node=>node===document.querySelector('[aria-label="Program preview"] video'))).toBe(true);
   await video.evaluate(async el=>{const media=el as HTMLVideoElement;media.currentTime=.5;await media.play();});
   await page.getByRole("button",{name:"Change saved revision"}).click();
   await expect(video).toHaveCount(0);
