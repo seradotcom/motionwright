@@ -158,19 +158,53 @@ export default function CodeExperimentWorkbench({ project, scene, busy }: Props)
 
   async function install() {
     if (!report?.installation_candidate || retained.current?.plan_id !== report.descriptor.plan_id) return;
-    retained.current = null;
-    setWorking(true);
-    setMessage("");
-    rememberInstallation({
+    const attempted: InstallationLocator = {
       installation_id: report.descriptor.plan_id,
       source_sha256: report.descriptor.source_sha256,
       result_sha256: report.installation_candidate.result_sha256,
-    });
+    };
+    const attemptRaw = JSON.stringify(attempted);
+    let storage: Storage;
+    let previousRaw: string | null;
+    try {
+      storage = window.localStorage;
+      previousRaw = storage.getItem(locatorKey);
+      storage.setItem(locatorKey, attemptRaw);
+      if (storage.getItem(locatorKey) !== attemptRaw) throw new Error("Installation request did not persist");
+    } catch {
+      setMessage("Could not retain the original installation request. Check local storage before trying again.");
+      return;
+    }
+    retained.current = null;
+    setWorking(true);
+    setMessage("");
+    setLocator(attempted);
+    setInstallationId(attempted.installation_id);
+
     try {
       const receipt = await installCodeExperiment(report);
-      if (!mounted.current) return;
-      setInstallation(receipt);
-      if (!receipt) setMessage("Installation cancelled.");
+      if (receipt) {
+        if (mounted.current) setInstallation(receipt);
+        return;
+      }
+
+      // Native returned a definite cancellation. Preserve a concurrent change
+      // to the recovery selection, even if this editor has already been closed.
+      let notice = "Installation cancelled.";
+      try {
+        if (storage.getItem(locatorKey) === attemptRaw) {
+          if (previousRaw === null) storage.removeItem(locatorKey);
+          else storage.setItem(locatorKey, previousRaw);
+        }
+      } catch {
+        notice += " The previous recovery selection could not be restored.";
+      }
+      if (mounted.current) {
+        const restored = readInstallationLocator(locatorKey);
+        setLocator(restored);
+        setInstallationId(restored?.installation_id ?? "");
+        setMessage(notice);
+      }
     } catch {
       if (mounted.current) setMessage("Installation outcome unconfirmed. Read the original receipt before trying again.");
     } finally {

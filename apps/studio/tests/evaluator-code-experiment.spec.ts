@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
 
-async function experimentInstall(page: Page, loseReply: boolean) {
+async function experimentInstall(page: Page, outcome: "installed" | "lost" | "malformed" | "cancelled") {
   const boot = structuredClone(fixtureBootstrap);
   boot.native_sdk.mode = "tauri";
-  await page.addInitScript(({ initial, loseReply }) => {
+  await page.addInitScript(({ initial, outcome }) => {
     const runtime = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
@@ -16,6 +16,22 @@ async function experimentInstall(page: Page, loseReply: boolean) {
 
     const plan = "00000000-0000-4000-8000-0000000000e3";
     const rerunPlan = "00000000-0000-4000-8000-0000000000e4";
+    const previousId = "00000000-0000-4000-8000-0000000000e2";
+    const locatorKey = "motionwright.code-installation.locator.v1:" + initial.project.id + ":" + initial.project.generation;
+    const previous = {installation_id: previousId, source_sha256: "d".repeat(64), result_sha256: "e".repeat(64)};
+    if (outcome === "cancelled" && sessionStorage.getItem("fixture.prior-installed") === null) {
+      localStorage.setItem(locatorKey, JSON.stringify(previous));
+      sessionStorage.setItem("fixture.prior-installed", "1");
+    }
+    if (outcome === "cancelled") {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (this === localStorage && key === locatorKey && sessionStorage.getItem("fixture.no-custody")) {
+          throw new Error("Original installation storage is unavailable");
+        }
+        return set.call(this, key, value);
+      };
+    }
     const expected = { resource: "project:" + initial.project.id, generation: initial.project.generation, revision: initial.project.revision };
     const descriptor = {
       plan_id: plan, project_id: initial.project.id, expected, source_sha256: sha,
@@ -69,6 +85,9 @@ async function experimentInstall(page: Page, loseReply: boolean) {
             "source" in request) {
           throw new Error("Installation requires the retained result and original source.");
         }
+        const calls = Number(sessionStorage.getItem("fixture.install.calls") ?? 0);
+        sessionStorage.setItem("fixture.install.calls", String(calls + 1));
+        if (outcome === "cancelled") return null;
         if (stored) throw new Error("Unexpected duplicate installation");
         stored = {
           installation_id: plan, project_id: initial.project.id, generation: expected.generation,
@@ -77,7 +96,8 @@ async function experimentInstall(page: Page, loseReply: boolean) {
           coverage: descriptor.coverage, limitations: descriptor.limitations, revoked: false,
         };
         sessionStorage.setItem(receiptKey, JSON.stringify(stored));
-        if (loseReply) throw new Error("Installation response lost after commit");
+        if (outcome === "lost") throw new Error("Installation response lost after commit");
+        if (outcome === "malformed") return false;
         return stored;
       }
       if (command === "revoke_code_installation") {
@@ -87,6 +107,12 @@ async function experimentInstall(page: Page, loseReply: boolean) {
         return stored;
       }
       if (command === "read_code_installation") {
+        if (outcome === "cancelled" && request?.installation_id === previousId &&
+            request?.project_id === initial.project.id && JSON.stringify(request?.expected) === JSON.stringify(expected)) {
+          return { ...previous, project_id: initial.project.id, generation: expected.generation, revision: expected.revision,
+            plan_id: previousId, method: "Previous installed version", version: 1, units: descriptor.units,
+            coverage: descriptor.coverage, limitations: descriptor.limitations, revoked: false };
+        }
         if (request?.installation_id !== plan || request?.project_id !== initial.project.id ||
             JSON.stringify(request?.expected) !== JSON.stringify(expected)) {
           throw new Error("Read requires the exact installation receipt and current revision.");
@@ -99,7 +125,7 @@ async function experimentInstall(page: Page, loseReply: boolean) {
       if (command === "discard_code_experiment") return null;
       throw new Error("Unexpected synthetic command " + command);
     }};
-  }, { initial: boot, loseReply });
+  }, { initial: boot, outcome });
   await page.goto("/");
   await page.getByRole("button", { name: "Production", exact: true }).click();
   await page.getByRole("button", { name: "Evaluators", exact: true }).click();
@@ -117,8 +143,30 @@ async function experimentInstall(page: Page, loseReply: boolean) {
   await expect(report).toContainText("Experiment only. Installation and gate admission are pending.");
   await expect(report.getByText("b".repeat(64), { exact: true })).toBeVisible();
   const install = report.getByRole("button", { name: "Request versioned installation" });
+  if (outcome === "cancelled") {
+    const previous = "00000000-0000-4000-8000-0000000000e2";
+    const calls = () => page.evaluate(() => Number(sessionStorage.getItem("fixture.install.calls") ?? 0));
+    await expect(page.getByLabel("Installation receipt ID")).toHaveValue(previous);
+    await page.evaluate(() => sessionStorage.setItem("fixture.no-custody", "1"));
+    await install.click();
+    await expect(page.getByText("Could not retain the original installation request.", { exact: false })).toBeVisible();
+    expect(await calls()).toBe(0);
+    await expect(install).toBeEnabled();
+    await page.evaluate(() => sessionStorage.removeItem("fixture.no-custody"));
+    await install.click();
+    await expect(page.getByText("Installation cancelled.", { exact: true })).toBeVisible();
+    expect(await calls()).toBe(1);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Production", exact: true }).click();
+    await page.getByRole("button", { name: "Evaluators", exact: true }).click();
+    await expect(page.getByLabel("Installation receipt ID")).toHaveValue(previous);
+    await page.getByRole("button", { name: "Read installation receipt" }).click();
+    await expect(page.getByRole("region", { name: "Read a local code installation" })).toContainText("Previous installed version");
+    expect(await calls()).toBe(1);
+    return;
+  }
   await install.click();
-  if (loseReply) {
+  if (outcome === "lost" || outcome === "malformed") {
     await expect(page.getByText("Installation outcome unconfirmed.", { exact: false })).toBeVisible();
     await expect(install).toBeDisabled();
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -142,7 +190,7 @@ async function experimentInstall(page: Page, loseReply: boolean) {
   await expect(report).toContainText("Installed Visible node count v1");
   await expect(install).toBeDisabled();
   await expect(run).toBeDisabled();
-  if (!loseReply) {
+  {
     await page.getByRole("button", { name: "Inspect installed version" }).click();
     await expect(page.getByLabel("Inspected code experiment").getByText("a".repeat(64), { exact: true })).toBeVisible();
     await expect(run).toBeEnabled();
@@ -160,10 +208,20 @@ async function experimentInstall(page: Page, loseReply: boolean) {
 }
 
 test("only the second approval request installs the exact inspected version", async ({ page }) => {
-  await experimentInstall(page, false);
+  await experimentInstall(page, "installed");
 });
 
 test("a lost installation response recovers the original version without enabling replay", async ({ page }) => {
   test.setTimeout(60_000);
-  await experimentInstall(page, true);
+  await experimentInstall(page, "lost");
+});
+
+test("a malformed installation acknowledgement preserves the original for recovery", async ({ page }) => {
+  test.setTimeout(60_000);
+  await experimentInstall(page, "malformed");
+});
+
+test("a cancelled installation preserves the previous receipt and requires durable custody before sending", async ({ page }) => {
+  test.setTimeout(60_000);
+  await experimentInstall(page, "cancelled");
 });
