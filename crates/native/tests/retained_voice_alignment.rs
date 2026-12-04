@@ -110,15 +110,15 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
         &serde_json::to_vec(&(COMMAND, json!({"args":args,(RECEIPT_CONTEXT):context}))).unwrap(),
     );
     let request_id = fixture.intent.request_id.to_string();
-    let append = |stage: &str, payload: Value| {
+    let append = |request_id: &str, digest: &str, stage: &str, payload: Value| {
         fixture
             .service
             .append_production_receipt(ProductionReceiptInput {
                 project_id: fixture.project.id,
                 generation: fixture.project.generation,
                 revision: fixture.project.revision,
-                request_id: request_id.clone(),
-                request_sha256: digest.clone(),
+                request_id: request_id.to_owned(),
+                request_sha256: digest.to_owned(),
                 command: COMMAND.into(),
                 stage: stage.into(),
                 payload,
@@ -126,10 +126,14 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
             .unwrap()
     };
     append(
+        &request_id,
+        &digest,
         "dispatching",
         json!({"mutation":true,"connection":identity,"job_ref":null,(RECEIPT_CONTEXT):context}),
     );
     let terminal = append(
+        &request_id,
+        &digest,
         "completed",
         json!({
             "mutation":true,"result":result,"broker_request_id":EXECUTION,"job_ref":null,
@@ -137,6 +141,30 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
             (RECEIPT_CONTEXT):context,
         }),
     );
+    let refusal_id = uuid::Uuid::new_v4();
+    let other_id = uuid::Uuid::new_v4();
+    for (id, stage, known, refused) in [
+        (refusal_id, "failed_known", true, true),
+        (other_id, "outcome_unknown", false, false),
+    ] {
+        let request = id.to_string();
+        let digest = evidence::digest(request.as_bytes());
+        append(
+            &request,
+            &digest,
+            "dispatching",
+            json!({"mutation":true,"connection":identity,(RECEIPT_CONTEXT):context}),
+        );
+        append(
+            &request,
+            &digest,
+            stage,
+            json!({
+                "mutation":true,(RECEIPT_CONTEXT):context,
+                "voice_launch_not_started":refused,"error":{"outcome_known":known}
+            }),
+        );
+    }
     let db = temp.path().join("motionwright.sqlite3");
     let project = fixture.project;
     let intent = fixture.intent;
@@ -153,8 +181,23 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
             .recover_voice_alignment(project.id, &project.stamp(), intent.clone())
             .is_err()
     );
+    assert!(
+        !foreign
+            .voice_alignment_refused_before_launch(project.id, &project.stamp(), refusal_id)
+            .unwrap()
+    );
     drop(foreign);
     let recovered = ProductionCoordinator::new(service.clone(), connection).unwrap();
+    assert!(
+        recovered
+            .voice_alignment_refused_before_launch(project.id, &project.stamp(), refusal_id)
+            .unwrap()
+    );
+    assert!(
+        !recovered
+            .voice_alignment_refused_before_launch(project.id, &project.stamp(), other_id)
+            .unwrap()
+    );
     recovered
         .verify_voice_alignment_source(project.id, &project.stamp(), intent.clone())
         .unwrap();
@@ -203,6 +246,12 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
         before
     );
     assert!(!root.exists());
+    let head = service.project(project.id).unwrap();
+    assert!(
+        recovered
+            .voice_alignment_refused_before_launch(project.id, &head.stamp(), refusal_id)
+            .unwrap()
+    );
     drop(recovered);
     drop(service);
     let saved = StudioService::open(&db)

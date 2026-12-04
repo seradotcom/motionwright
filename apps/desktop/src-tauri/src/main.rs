@@ -1593,7 +1593,7 @@ async fn voice_alignment_preflight(
     state: State<'_, AppState>,
     request: voice_alignment_desktop::Selection,
     recover: Option<bool>,
-) -> Result<voice_alignment_desktop::Plan, String> {
+) -> Result<voice_alignment_desktop::Plan, voice_alignment_desktop::PreflightFailure> {
     voice_alignment_desktop::preflight(owner, &state, request, recover == Some(true)).await
 }
 
