@@ -88,7 +88,7 @@ test("the actual API sends the retained caller id and exact original args after 
     project_id: sent.request.project_id, generation: sent.request.generation, revision: sent.request.revision,
     args: { name: "Original candidate", description: "Original description", trace_ids: ["trace-A"] } });
   expect(Object.keys(sent.request).sort()).toEqual(["project_id", "generation", "revision", "request_id", "action", "args", "effect_grant"].sort());
-  expect(grant.request.subject).toBe("workflow.compile"); expect(grant.originalCopyAtGrant).not.toContain("effect_grant");
+  expect(grant.request.subject).toBe("workflow.compile:" + "8".repeat(64)); expect(grant.originalCopyAtGrant).not.toContain("effect_grant");
   expect(sent.request.effect_grant).toMatch(/^[0-9a-f-]{36}$/); await expect(retained(page)).toContainText(sent.request.request_id);
   await page.evaluate(index => window.__WORKFLOW_RECOVERY_FIXTURE__.resolve(index), sent.index);
   await expect(retained(page)).toHaveCount(0); await expect(field(page, "Candidate name")).toHaveValue("");
@@ -103,6 +103,50 @@ test("incomplete replay JSON remains raw and cannot request a grant or invoke a 
   await expect(page.getByRole("alert")).toContainText("Replay inputs must be valid JSON");
   expect(await requests(page)).toHaveLength(0); expect(await grants(page)).toHaveLength(0);
   await page.reload(); await ready(page); await expect(field(page, "Replay inputs JSON")).toHaveValue(raw);
+  await writeConsent(page).check();
+  await field(page, "Promotion slug").fill("reviewed-recipe");
+  const promote = button(page, "Promote after replay");
+  await expect(promote).toBeDisabled();
+  async function refreshEvidence(evidence: Parameters<WorkflowFixtureHarness["setPromotionEvidence"]>[0]) {
+    const reads = await page.evaluate(value => {
+      const fixture = window.__WORKFLOW_RECOVERY_FIXTURE__;
+      fixture.setPromotionEvidence(value);
+      return fixture.overviewReads();
+    }, evidence);
+    await button(page, "Refresh").click();
+    await expect.poll(() => page.evaluate(() => window.__WORKFLOW_RECOVERY_FIXTURE__.overviewReads())).toBe(reads + 1);
+    await expect(page.getByRole("region", { name: "Candidate verification and replay", exact: true })).toBeVisible();
+  }
+  const valid = { verified: true, replays: 1, status: "valid" };
+  for (const evidence of [{ ...valid, replays: 0 }, { ...valid, replays: "1" },
+    { ...valid, status: "stale" }, { ...valid, duplicate: true }]) {
+    await refreshEvidence(evidence);
+    await expect(promote).toBeDisabled();
+  }
+  expect(await requests(page)).toHaveLength(0); expect(await grants(page)).toHaveLength(0);
+
+  await refreshEvidence(valid);
+  await page.evaluate(() => window.__WORKFLOW_RECOVERY_FIXTURE__.holdGrants(true));
+  await promote.click();
+  await expect.poll(async () => (await grants(page)).length).toBe(1);
+  await refreshEvidence({ ...valid, status: "stale" });
+  await page.evaluate(() => window.__WORKFLOW_RECOVERY_FIXTURE__.releaseGrant(1));
+  await expect(retained(page)).toContainText("NOT_SENT");
+  expect(await requests(page)).toHaveLength(0);
+  await button(page, "Acknowledge known outcome and keep drafting").click();
+  await expect(field(page, "Promotion slug")).toHaveValue("reviewed-recipe");
+  await expect(field(page, "Replay inputs JSON")).toHaveValue(raw);
+
+  await refreshEvidence(valid);
+  await page.evaluate(() => window.__WORKFLOW_RECOVERY_FIXTURE__.holdGrants(false));
+  await promote.click();
+  await expect.poll(async () => (await requests(page)).length).toBe(1);
+  expect((await requests(page))[0].request).toMatchObject({ action: "promote", args: {
+    candidate_id: "candidate-A", slug: "reviewed-recipe",
+  } });
+  expect((await grants(page))[1].request.subject).toBe("workflow.promote:" + "8".repeat(64));
+  await page.evaluate(() => window.__WORKFLOW_RECOVERY_FIXTURE__.resolve(1));
+  await expect(retained(page)).toHaveCount(0);
 });
 
 test("native structured UNKNOWN diagnostics and original identity survive refresh, export and reload", async ({ page }) => {
