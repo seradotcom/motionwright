@@ -835,6 +835,9 @@ impl Project {
                         }
                     }
                 }
+                if target.narrative != merged.narrative {
+                    self.ensure_unlocked(&project_resource, &[LockKind::Content])?;
+                }
                 self.ensure_concept_continuity_unlocked(
                     target.narrative.concept_continuity.as_ref(),
                     merged.narrative.concept_continuity.as_ref(),

@@ -79,6 +79,26 @@ it("rejects a merge that binds localized timing to a different implicit parent v
 });
 
 describe("browser branch merge", () => {
+  it("rejects a premise merge under a project content lock and admits it after release", async () => {
+    const seed = structuredClone(fixtureProject);
+    const branchName = "Alternate premise";
+    const created = await applyChange(seed, { type: "create_branch", name: branchName });
+    const alternate = created.branches.find(branch => branch.name === branchName)!.id;
+    const branch = await applyChange(created, { type: "checkout_branch", branch_id: alternate });
+    const authored = await applyChange(branch, { type: "set_narrative_premise", premise: "Alternate authored premise" });
+    const target = await applyChange(authored, { type: "checkout_branch", branch_id: seed.active_branch });
+    const resource = "project:" + target.id;
+    const locked = await applyChange(target, { type: "set_lock", resource, kind: "content", note: "Preserve the current premise" });
+    const before = structuredClone(locked);
+    const merge = { type: "merge_branch", source_branch_id: alternate } as const;
+    await expect(applyChange(locked, merge).then(() => undefined)).rejects.toThrow("resource is locked: " + resource);
+    expect(locked).toEqual(before);
+    const lock = locked.locks.find(entry => entry.resource === resource && entry.kind === "content")!;
+    const released = await applyChange(locked, { type: "remove_lock", lock_id: lock.id });
+    const merged = await applyChange(released, merge);
+    expect(merged.narrative).toEqual(authored.narrative);
+    expect(merged.active_branch).toBe(seed.active_branch);
+  });
   it.each(["same claim", "other claim", "project brief"] as const)("protects the current %s before publishing a merge", async field => {
     let seed = structuredClone(fixtureProject);
     for (const text of ["First measured statement", "Second measured statement"]) {
