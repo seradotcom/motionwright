@@ -393,6 +393,45 @@ it.each(["unlock only", "position", "position animation", "text"] as const)(
 );
 
 describe("browser branch canvas authority", () => {
+  it.each(["write key", "add keyed node", "remove keyed node", "static pose"] as const)(
+    "checks destination timing for alternate operation %s",
+    async operation => {
+      let project = structuredClone(fixtureProject);
+      const scene = project.scenes[1], node = scene.nodes[0];
+      const subject = {scene_id: scene.id, node_id: node.id};
+      const key = {at: {num: "1", den: "1"}, property: "x", value: node.x + 10, interpolation: "linear"} as const;
+      if (operation === "remove keyed node" || operation === "static pose") {
+        project = await applyChange(project, {type: "set_canvas_keyframe", ...subject, keyframe: key});
+      }
+      const fork = await applyChange(project, {type: "create_branch", name: "Alternate motion"});
+      const sourceId = fork.branches.at(-1)!.id;
+      const source = await applyChange(fork, {type: "checkout_branch", branch_id: sourceId});
+      const edits: Record<typeof operation, Change> = {
+        "write key": {type: "set_canvas_keyframe", ...subject, keyframe: key},
+        "add keyed node": {type: "add_canvas_node", scene_id: scene.id,
+          node: {...node, id: crypto.randomUUID(), keyframes: [key]}},
+        "remove keyed node": {type: "remove_canvas_node", ...subject},
+        "static pose": {type: "transform_canvas_node", ...subject, transform: {x: node.x + 20, y: node.y,
+          width: node.width, height: node.height, rotation_deg: node.rotation_deg, opacity: node.opacity}},
+      };
+      const edited = await applyChange(source, edits[operation]);
+      const target = await applyChange(edited, {type: "checkout_branch", branch_id: project.active_branch});
+      const resource = "scene:" + scene.id;
+      const locked = await applyChange(target, {type: "set_lock", resource, kind: "timing", note: "Keep animation timing"});
+      const before = structuredClone(locked);
+      const merge = {type: "merge_branch", source_branch_id: sourceId} as const;
+      if (operation === "static pose") {
+        const merged = await applyChange(locked, merge);
+        expect(merged.scenes[1].nodes[0]).toEqual({...before.scenes[1].nodes[0], x: node.x + 20});
+        expect(merged.locks).toEqual(before.locks);
+      } else {
+        const rejected = await applyChange(locked, merge).then(() => "", reason => String(reason));
+        expect(rejected).toContain(resource + " (timing)");
+      }
+      expect(locked).toEqual(before);
+    },
+  );
+
   it("protects a locked canvas from alternate transforms without blocking text edits", async () => {
     const project = structuredClone(fixtureProject);
     const scene = project.scenes[1];

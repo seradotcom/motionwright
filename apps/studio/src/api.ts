@@ -250,6 +250,13 @@ function canvasStyleChanged(before: BranchState["scenes"][number], after: Branch
   return after.nodes.some(node => styles.has(node.id) && !branchStateEqual(styles.get(node.id), node.style));
 }
 
+function canvasMotionTracksChanged(before: BranchState["scenes"][number], after?: BranchState["scenes"][number]): boolean {
+  const previous = before.nodes.filter(node => node.keyframes.length);
+  const proposed = new Map(after?.nodes.filter(node => node.keyframes.length).map(node => [node.id, node.keyframes]));
+  return previous.length !== proposed.size
+    || previous.some(node => !branchStateEqual(node.keyframes, proposed.get(node.id)));
+}
+
 function canvasLayoutChanged(before: BranchState["scenes"][number], after: BranchState["scenes"][number]): boolean {
   return !branchStateEqual(before.camera, after.camera) || before.nodes.length !== after.nodes.length
     || before.nodes.some((left, index) => {
@@ -2516,6 +2523,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     }
     case "add_canvas_node": {
       assertUnlocked(next, sceneResource(change.scene_id), ["content", "position"]);
+      if (change.node.keyframes.length) assertUnlocked(next, sceneResource(change.scene_id), ["timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
       if (!change.node.name.trim() || !change.node.kind.trim()) throw new Error("canvas node identity is invalid");
@@ -2533,8 +2541,11 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (!scene) throw new Error("resource not found: scene:" + change.scene_id);
       const node = scene.nodes.find((node) => node.id === change.node_id);
       if (!node) throw new Error("resource not found: node:" + change.node_id);
-      const removalIssue = canvasRemovalLockIssue(node) ?? canvasConceptRemovalIssue(next, scene.id, node.id);
-      if (removalIssue) throw new Error(removalIssue);
+      const objectLock = canvasRemovalLockIssue(node);
+      if (objectLock) throw new Error(objectLock);
+      if (node.keyframes.length) assertUnlocked(next, sceneResource(scene.id), ["timing"]);
+      const conceptReference = canvasConceptRemovalIssue(next, scene.id, node.id);
+      if (conceptReference) throw new Error(conceptReference);
       if (scene.nodes.some((node) => node.parent_id === change.node_id)) throw new Error("canvas node still has children; reparent them before removal");
       if (scene.nodes.some((node) => node.relations.some((relation) => relation.target_id === change.node_id))) {
         throw new Error("canvas node still has incoming relations; remove them before removal");
@@ -2551,7 +2562,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     }
     case "set_canvas_keyframe": {
-      assertUnlocked(next, sceneResource(change.scene_id), ["position"]);
+      assertUnlocked(next, sceneResource(change.scene_id), ["position", "timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
@@ -2591,7 +2602,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     }
     case "set_canvas_position_keyframe": {
-      assertUnlocked(next, sceneResource(change.scene_id), ["position"]);
+      assertUnlocked(next, sceneResource(change.scene_id), ["position", "timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!scene || !node) throw new Error("resource not found: node:" + change.node_id);
@@ -2626,7 +2637,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     }
     case "set_canvas_linear_position_motion":
     case "set_canvas_out_cubic_position_motion": {
-      assertUnlocked(next, sceneResource(change.scene_id), ["position"]);
+      assertUnlocked(next, sceneResource(change.scene_id), ["position", "timing"]);
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const profile = next.deliverables.find((entry) => entry.id === change.deliverable_id);
       if (!scene || !profile) throw new Error("native linear motion source scene or saved delivery profile is missing");
@@ -2680,7 +2691,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       break;
     }
     case "remove_canvas_keyframe": {
-      assertUnlocked(next, sceneResource(change.scene_id), ["position"]);
+      assertUnlocked(next, sceneResource(change.scene_id), ["position", "timing"]);
       const node = next.scenes.find((entry) => entry.id === change.scene_id)?.nodes.find((entry) => entry.id === change.node_id);
       if (!node) throw new Error("resource not found: node:" + change.node_id);
       const lock = change.property === "x" || change.property === "y"
@@ -3296,6 +3307,9 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         }
         if (after && !branchStateEqual(before.beats, after.beats))
           assertUnlocked(next, resource, ["content", "timing"]);
+        if (target.locks.some(lock => lock.resource === resource && lock.kind === "timing")
+          && canvasMotionTracksChanged(before, after))
+          assertUnlocked(next, resource, ["timing"]);
         assertSceneBeatRosterUnlocked(next, before.beats, after?.beats ?? []);
         if (after && sceneContentChanged(before, after))
           assertUnlocked(next, resource, ["content"]);

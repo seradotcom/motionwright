@@ -4,7 +4,7 @@ import CanvasInlineTextEditor from "./CanvasInlineTextEditor";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,
   canvasConceptRemovalIssue, canvasDraftHasWork, canvasDraftReparentProposal, canvasFieldHasInput, canvasFieldIssue,
-  canvasRemovalLockIssue } from "./canvasWorkspaceDraft";
+  canvasRemovalLockIssue, canvasRemovalTimingIssue } from "./canvasWorkspaceDraft";
 import type { CanvasDraftField, CanvasWorkspaceDraft } from "./canvasWorkspaceDraft";
 import type {
   CanvasNode,
@@ -57,8 +57,9 @@ export default function CanvasStructureEditor({
   const orderLocked = node.property_locks.includes("order");
   const positionLocked = node.property_locks.includes("position");
   const removalLock = canvasRemovalLockIssue(node);
-  const conceptReference = canvasConceptRemovalIssue(project, scene.id, node.id);
-  const removalIssue = removalLock ? "Unlock this object's protected properties before removing it." : conceptReference;
+  const removalIssue = removalLock
+    ? "Unlock this object's protected properties before removing it."
+    : canvasRemovalTimingIssue(project, scene.id, node) ?? canvasConceptRemovalIssue(project, scene.id, node.id);
   const draftRetained = canvasDraftHasWork(draft);
   const removalDisabled = pending || draftRetained || removalIssue !== null;
   const aligned = scene.renderer === "motion-canvas" ? resolveCanvasRelations(scene.nodes, undefined,

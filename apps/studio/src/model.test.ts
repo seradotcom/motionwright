@@ -34,6 +34,13 @@ it("shows only the exact selected Canvas object or scene beat in a local context
   await expect(modelRequestPreflight(source, draft)).rejects.toThrow("ambiguous");
 });
 
+function unlockedMotionFixture() {
+  const source = structuredClone(fixtureProject);
+  const resource = "scene:" + source.scenes[0].id;
+  source.locks = source.locks.filter(lock => lock.resource !== resource || lock.kind !== "timing");
+  return source;
+}
+
 describe("creative project fixture", () => {
   it("uses stable unique scene identities and monotonic timeline positions", () => {
     const ids = new Set(fixtureProject.scenes.map((scene) => scene.id));
@@ -58,7 +65,7 @@ describe("creative project fixture", () => {
   });
 
   it("commits paired X/Y auto-keys as one semantic revision without changing base pose", async () => {
-    const source = structuredClone(fixtureProject);
+    const source = unlockedMotionFixture();
     const scene = source.scenes[0];
     const node = scene.nodes[0];
     const initialRevision = source.revision;
@@ -121,7 +128,7 @@ describe("creative project fixture", () => {
   });
 
   it("admits single and paired Canvas keys one exact tick before the exclusive end", async () => {
-    const source = structuredClone(fixtureProject);
+    const source = unlockedMotionFixture();
     const scene = source.scenes[0], node = scene.nodes[0];
     scene.beats = [];
     scene.duration = { num: "1", den: "1" };
@@ -144,7 +151,7 @@ describe("creative project fixture", () => {
   });
 
   it("orders Canvas keys by their exact times even when Number gives both the same value", async () => {
-    const source = structuredClone(fixtureProject);
+    const source = unlockedMotionFixture();
     const scene = source.scenes[0], node = scene.nodes[0];
     const earlier = { num: "1", den: "1" };
     const later = { num: "36028797018963970", den: "36028797018963969" };
@@ -157,7 +164,7 @@ describe("creative project fixture", () => {
   });
 
   it("authors exactly four native-linear X/Y source keys in one revision from a saved FPS", async () => {
-    const source = structuredClone(fixtureProject);
+    const source = unlockedMotionFixture();
     const scene = source.scenes[0];
     scene.beats = [];
     const node = scene.nodes[0];

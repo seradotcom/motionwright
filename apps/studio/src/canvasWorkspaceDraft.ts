@@ -695,6 +695,16 @@ export function canvasRemovalLockIssue(node: CanvasNode): string | null {
     : null;
 }
 
+export function canvasSceneTimingLocked(project: Project, sceneId: string): boolean {
+  return project.locks.some(lock => lock.resource === "scene:" + sceneId && lock.kind === "timing");
+}
+
+export function canvasRemovalTimingIssue(project: Project, sceneId: string, node: CanvasNode): string | null {
+  return node.keyframes.length && canvasSceneTimingLocked(project, sceneId)
+    ? "Unlock scene timing before removing an object with saved keyframes."
+    : null;
+}
+
 export function canvasConceptRemovalIssue(project: Project, sceneId: string, nodeId: string): string | null {
   const linked = project.narrative.concept_continuity?.appearances.some(
     appearance => appearance.scene_id === sceneId && appearance.node_id === nodeId,
@@ -710,7 +720,8 @@ export function prepareCanvasRemovalSubmission(
   const current = reconcileCanvasDraft(draft, project);
   if (canvasDraftHasWork(current)) throw new Error("Commit or review the retained Canvas draft before removing this object.");
   const node = canvasDraftNode(current, project);
-  const removalIssue = canvasRemovalLockIssue(node) ?? canvasConceptRemovalIssue(project, current.sceneId, current.nodeId);
+  const removalIssue = canvasRemovalLockIssue(node) ?? canvasRemovalTimingIssue(project, current.sceneId, node)
+    ?? canvasConceptRemovalIssue(project, current.sceneId, current.nodeId);
   if (removalIssue) throw new Error(removalIssue);
   const submission: CanvasSubmission = { id, scope: current.scope, revision: project.revision,
     group: "removal", context: nodeContext(node), fields: {} };

@@ -7,7 +7,7 @@ import {previewTransform} from "./canvasMotion";
 import {sampleProfileLayout} from "./profileComposition";
 import {contextLabelNode} from "./contextLabel";
 import {sampledSceneCamera,CAMERA_REFRAME_MANIM_VERSION} from "./cameraReframe";
-import {rationalSeconds,type CanvasNode,type Scene} from "./types";
+import {rationalSeconds,type CanvasNode,type Change,type Scene} from "./types";
 
 function source(){
   const project=structuredClone(fixtureProject);
@@ -85,6 +85,48 @@ describe("MW05-E01-01/E01-04 editorial beats and a continuous visual clock",()=>
     const before=structuredClone(project);
     await expect(applyChange(project,{type:"upsert_camera_reframe",reframe:{...camera(scene),component_version:CAMERA_REFRAME_MANIM_VERSION}})).rejects.toThrow();
     expect(project).toEqual(before);
+  });
+  it("preserves timed Canvas tracks across every edit when only scene timing is locked", async () => {
+    const {project, scene, node, profile} = source();
+    const target = {scene_id: scene.id, node_id: node.id};
+    const at = rationalSeconds(1);
+    const key = {at, property: "x", value: node.x - 40, interpolation: "linear"} as const;
+    const preset = {...target, deliverable_id: profile.id, start_x: node.x - 40, start_y: node.y, end_frame: 30};
+    const changes: Change[] = [
+      {type: "set_canvas_keyframe", ...target, keyframe: key},
+      {type: "set_canvas_position_keyframe", ...target, at, x: key.value, y: node.y, interpolation: "linear"},
+      {type: "set_canvas_linear_position_motion", ...preset},
+      {type: "set_canvas_out_cubic_position_motion", ...preset},
+      {type: "set_canvas_motion_keyframes", ...target, keyframes: [key]},
+      {type: "remove_canvas_keyframe", ...target, at, property: "x"},
+      {type: "add_canvas_node", scene_id: scene.id, node: {...node, id: crypto.randomUUID(), keyframes: [key]}},
+      {type: "remove_canvas_node", ...target},
+    ];
+    for (const change of changes) {
+      const source = change.type === "remove_canvas_keyframe" || change.type === "remove_canvas_node"
+        ? await applyChange(project, {type: "set_canvas_keyframe", ...target, keyframe: key})
+        : project;
+      // Each command has valid inputs and is usable before locking Timing.
+      const edited = await applyChange(source, change);
+      const tracks = (nodes: CanvasNode[]) => nodes.filter(node => node.keyframes.length).map(node => [node.id, node.keyframes]);
+      expect.soft(tracks(edited.scenes[0].nodes)).not.toEqual(tracks(source.scenes[0].nodes));
+      const locked = await applyChange(source, {
+        type: "set_lock", resource: "scene:" + scene.id, kind: "timing", note: "Keep the animation clock",
+      });
+      const before = structuredClone(locked);
+      const rejection = await applyChange(locked, change).then(() => "", error => String(error));
+      expect.soft(rejection, change.type).toMatch(/locked/i);
+      expect(locked).toEqual(before);
+    }
+    const locked = await applyChange(project, {
+      type: "set_lock", resource: "scene:" + scene.id, kind: "timing", note: "Keep the animation clock",
+    });
+    const moved = await applyChange(locked, {type: "transform_canvas_node", ...target, transform: {
+      x: node.x + 12, y: node.y, width: node.width, height: node.height,
+      rotation_deg: node.rotation_deg, opacity: node.opacity,
+    }});
+    expect(moved.scenes[0].nodes[0].x).toBe(node.x + 12);
+    expect(moved.scenes[0].nodes[0].keyframes).toEqual([]);
   });
   it("retains source locks and rejects replacement of existing motion",async()=>{
     const {project,scene,node,profile}=source();
