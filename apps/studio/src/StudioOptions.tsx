@@ -63,9 +63,11 @@ function SettingsAccessCheck({ project, desktopRuntime, kind, onOpenIntegrations
   };
   return <div className="studio-settings-action">
     <div><h4>{workflow ? "Semwright workflow access" : "Semwright runtime"}</h4>
-      <p>{desktopRuntime ? workflow ? "Check access for this project’s current session." : "Check runtime compatibility for this project."
-        : "Available in Motionwright Studio Desktop."}</p>
-      {desktopRuntime && <p className="studio-settings-check-status" role="status">{reading ? "Checking…" : status}</p>}
+      {desktopRuntime ? <>
+        {!reading && !status && <p>{workflow ? "Check access for this project’s current session."
+          : "Check runtime compatibility for this project."}</p>}
+        <p className="studio-settings-check-status" role="status">{reading ? "Checking…" : status}</p>
+      </> : <p>Available in Motionwright Studio Desktop.</p>}
     </div>
     {desktopRuntime && <div className="studio-settings-action-controls">
       <button type="button" className="button" aria-disabled={reading || undefined}
