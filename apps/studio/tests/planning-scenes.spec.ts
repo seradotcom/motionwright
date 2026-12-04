@@ -112,11 +112,60 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     const expanded = await service.project(base.id);
     expect(expanded.scenes.slice(0, -1)).toEqual(stored.scenes);
     expect(expanded.scenes.at(-1)).toMatchObject({ name: "Closing card", objective: "", nodes: [] });
+
+    await button(page.locator(".command-bar"), "Agent").press("Enter");
+    await agent.locator(".assistant-edit-scope summary").press("Enter");
+    await agent.getByRole("combobox", { name: "Editing scope" }).selectOption("scene-order");
+    await agent.getByLabel("Editing instruction").fill("Open with the card.");
+    await button(agent, "Prepare request").press("Enter");
+    const [orderDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      agent.getByRole("button", { name: /^Download request 2 for / }).click(),
+    ]);
+    const orderRequest = JSON.parse(await readFile(await orderDownload.path(), "utf8"));
+    const closing = expanded.scenes.at(-1)!;
+    const sceneIds = [closing.id, ...expanded.scenes.slice(0, -1).map(scene => scene.id)];
+    expect(orderRequest).toMatchObject({ schema: "motionwright.assistant-scene-order-request/1",
+      source: { project_id: expanded.id, revision: expanded.revision },
+      scenes: expanded.scenes.map(scene => ({ id: scene.id, name: scene.name })),
+    });
+    const orderFile = {
+      schema: orderRequest.response_contract.schema, source: orderRequest.source,
+      scene_ids: sceneIds, rationale: "Use the card as an opening title.",
+    };
+    await button(agent, "Change files").press("Enter");
+    await files.getByText("Paste change text", { exact: true }).press("Enter");
+    const changes = files.getByLabel("Change file contents");
+    await changes.fill(JSON.stringify({ ...orderFile, scene_ids: [...sceneIds.slice(0, -1), closing.id] }));
+    await button(files, "Review pasted changes").press("Enter");
+    await expect(files.getByRole("alert")).toContainText("List every saved scene ID once");
+    await changes.fill(JSON.stringify(orderFile));
+    await button(files, "Review pasted changes").press("Enter");
+    const order = files.getByRole("region", { name: "Scene order proposal" });
+    await expect(order.getByRole("heading")).toBeFocused();
+    await expect(order.getByRole("row").nth(1).getByRole("cell").last()).toHaveText("Closing card");
+    await page.screenshot({ path: info.outputPath("scene-order-review.png") });
+
+    const previewOrder = button(page, "Preview draft in Timeline");
+    await button(order, "Use as order draft").press("Enter");
+    await expect(previewOrder).toBeFocused();
+    expect(await service.project(base.id)).toEqual(expanded);
+    await previewOrder.press("Enter");
+    const timeline = page.getByRole("region", { name: "Draft timeline", exact: true });
+    await expect(timeline.getByRole("heading")).toBeFocused();
+    await button(timeline, "Show saved cut").press("Enter");
+    await expect(previewOrder).toBeFocused();
+    await button(page, "Save order").press("Enter");
+    await revision(expanded.revision + 1);
+    const reordered = await service.project(base.id);
+    expect(reordered.scenes.map(scene => scene.id)).toEqual(sceneIds);
+    expect(reordered.scenes.map(scene => scene.objective)).toEqual(["", ...expanded.scenes.slice(0, -1).map(scene => scene.objective)]);
+
     await service.close();
     await service.start();
     await page.reload();
-    await revision(expanded.revision);
-    expect(await service.project(base.id)).toEqual(expanded);
+    await revision(reordered.revision);
+    expect(await service.project(base.id)).toEqual(reordered);
   }finally{await service.close();}
 });
 

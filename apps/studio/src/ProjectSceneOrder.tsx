@@ -92,6 +92,24 @@ export function useProjectSceneOrder({
     }
   }
 
+  function stageOrder(sceneIds: string[]) {
+    if (pending.current || working || recovery?.error || (desktop && readSceneOrderAttempt(window.localStorage, project))) {
+      throw new Error("Resolve the earlier scene order attempt before using this proposal.");
+    }
+    if (localDraft || readSceneOrderDraft(window.sessionStorage, project)) {
+      throw new Error("Save or discard the existing scene order draft before using this proposal.");
+    }
+    const next: SceneOrderChange = { type: "reorder_scenes", expected: narrativeEditingSource(project), scene_ids: sceneIds };
+    applyGeneralSceneTiming({ ...project }, next);
+    setReviewSaved(false);
+    updateDraft(next);
+    setIssue("");
+    setMessage("Proposed scene order ready to review.");
+    requestAnimationFrame(() => {
+      if (liveScope.current === scope) controlsRef.current?.querySelector<HTMLButtonElement>("[data-scene-order-preview-trigger]")?.focus();
+    });
+  }
+
   function clearConfirmedDraft(confirmed: SceneOrderChange) {
     if (liveScope.current === scope) {
       setDraft(current => sameSceneOrderDraft(current, confirmed) ? null : current);
@@ -363,7 +381,7 @@ export function useProjectSceneOrder({
     {draftStorageIssue && <p role="status">{draftStorageIssue}</p>}
   </div>;
 
-  return { displayedOrder, hasDraft: Boolean(draft), reviewingSavedOrder: reviewSaved, disabled, controls, message, drag, begin, update, end, keyDown, wasDragged };
+  return { displayedOrder, hasDraft: Boolean(draft), reviewingSavedOrder: reviewSaved, disabled, controls, message, drag, begin, update, end, keyDown, wasDragged, stageOrder };
 }
 
 export function SceneOrderLift({ scene, drag, thumbnail }: {
