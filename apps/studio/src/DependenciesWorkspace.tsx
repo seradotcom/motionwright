@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { assetIntegrityPage } from "./api";
+import { provenanceExplanation, readCanonicalProvenance, type CanonicalProvenance } from "./canonicalProvenance";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
 } from "./types";
@@ -39,15 +40,39 @@ export default function DependenciesWorkspace({
   const epochRef = useRef(0);
   const requestRef = useRef(false);
   const sourceStamp = [project.id, project.generation, project.revision].join(":");
+  const graphEpoch = useRef(0);
+  const [graphSubject, setGraphSubject] = useState(project.id);
+  const [graph, setGraph] = useState<CanonicalProvenance | null>(null);
+  const [graphBusy, setGraphBusy] = useState(false);
+  const [graphMessage, setGraphMessage] = useState<string | null>(null);
 
   useEffect(() => {
     // Unmount/change of project invalidates in-flight readback.
-    return () => { epochRef.current++; };
+    return () => { epochRef.current++; graphEpoch.current++; };
   }, [sourceStamp]);
 
   const summaries = new Map(rows.map((row) => [row.asset_id, row]));
   const problems = rows.filter((row) => isProblem(row.status)).length;
   const verified = rows.filter((row) => row.status === "verified").length;
+
+  async function inspectGraph() {
+    if (!desktopMode || graphBusy) return;
+    const epoch = ++graphEpoch.current;
+    setGraph(null);
+    setGraphMessage(null);
+    setGraphBusy(true);
+    try {
+      const report = await readCanonicalProvenance(project, graphSubject);
+      if (epoch !== graphEpoch.current) return;
+      setGraph(report);
+      if (!report) setGraphMessage("Canonical provenance is unavailable for this source.");
+    } catch (reason) {
+      if (epoch === graphEpoch.current)
+        setGraphMessage(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Canonical Graph read failed.");
+    } finally {
+      if (epoch === graphEpoch.current) setGraphBusy(false);
+    }
+  }
 
   async function inspect(cursor: number | null) {
     if (!desktopMode || requestRef.current) return;
@@ -103,13 +128,50 @@ export default function DependenciesWorkspace({
         <div>
           <h2>Dependencies</h2>
           <p>
-            Real project asset and voice-track references. Project Graph
-            admission, cross-renderer consumers and CURRENT/STALE status
-            remain unverified.
+            Inspect saved sources and read dependency evidence from the canonical Project Graph.
           </p>
         </div>
-        <span className="status-pill status-unknown">GRAPH · UNKNOWN</span>
+        <span className="status-pill status-unknown">
+          GRAPH · {graph?.view.asset.knowledge.freshness.toUpperCase() ?? "UNKNOWN"}
+        </span>
       </header>
+      <section className="asset-audit" aria-label="Canonical Graph provenance">
+        <div className="asset-audit-head">
+          <label>Graph source
+            <select value={graphSubject} onChange={event => {
+              graphEpoch.current++;
+              setGraphSubject(event.currentTarget.value);
+              setGraph(null);
+              setGraphBusy(false);
+              setGraphMessage(null);
+            }}>
+              <option value={project.id}>Saved project</option>
+              {project.assets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="button compact" disabled={!desktopMode || graphBusy}
+            onClick={() => void inspectGraph()}>{graphBusy ? "Reading…" : "Read Graph provenance"}</button>
+        </div>
+        {graphMessage && <p role="status">{graphMessage}</p>}
+        {graph && <>
+          <p>Graph snapshot {graph.view.snapshot} · {graph.view.asset.asset.label}
+            {graph.view.asset.latest_revision && <> · {graph.view.asset.latest_revision}</>}</p>
+          {graph.inputs.length > 0 && <ul aria-label="Recorded source revisions">
+            {graph.inputs.map((input, index) => <li key={input.asset + ":" + index}>
+              <strong>{input.label}</strong> · Used {input.used_revision}
+              {input.observed_revision && <> · Observed {input.observed_revision}</>}
+              {input.requires_reconcile && <> · Source observation required</>}
+            </li>)}
+          </ul>}
+          {graph.view.reasons.length > 0 && <ul aria-label="Graph reasons">
+            {graph.view.reasons.map((reason, index) => <li key={reason.kind + ":" + index}>
+              {provenanceExplanation(reason, graph.inputs.find(input => input.asset === reason.asset))}
+            </li>)}
+          </ul>}
+          {graph.view.unknown_frontier && <p>Some dependency evidence is unavailable within this scope.</p>}
+          {graph.view.truncated && <p>The result reached the derivative limit.</p>}
+        </>}
+      </section>
       <section className="asset-audit" aria-label="Local asset SHA-256 integrity">
         <div className="asset-audit-head">
           <div>

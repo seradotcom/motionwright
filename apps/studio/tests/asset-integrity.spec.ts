@@ -29,13 +29,35 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
     const app = window as unknown as {
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __ASSET_INSPECTIONS__: Array<Record<string, unknown>>;
+      __GRAPH_INSPECTIONS__: Array<Record<string, unknown>>;
     };
     let project = structuredClone(initial.project);
     let truncateTerminalPage = true;
     app.__ASSET_INSPECTIONS__ = [];
+    app.__GRAPH_INSPECTIONS__ = [];
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, { ...initial, project: structuredClone(project) });
+      }
+      if (command === "native_dependency_provenance") {
+        const request = args?.request as { project_id: string; generation: string; revision: number; subject: string };
+        app.__GRAPH_INSPECTIONS__.push(request);
+        const input = "asset_" + "a".repeat(32);
+        return {
+          ...request, graph_project: "prj_" + "f".repeat(32),
+          provenance: {
+            schema: "semwright.native-graph-provenance/1",
+            view: { snapshot: 7, asset: {
+              asset: { id: "asset_" + "b".repeat(32), label: "Retained native original", locator: {
+                kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + project.id },
+                stable_id: project.id,
+              } },
+              latest_revision: "rev_" + "c".repeat(32), knowledge: { freshness: "stale" },
+            }, reasons: [{ kind: "input_changed", asset: input }], unknown_frontier: true, truncated: false },
+            inputs: [{ asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
+              observed_revision: "rev_" + "2".repeat(32), requires_reconcile: false }],
+          },
+        };
       }
       if (command === "asset_integrity_page") {
         const request = args?.request as {
@@ -124,6 +146,26 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
     && request.limit === 8
     && !("path" in request) && !("digest" in request) && !("effect_grant" in request)
   )).toBe(true);
+
+  const provenance = page.getByRole("region", { name: "Canonical Graph provenance" });
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(page.getByText("GRAPH · STALE")).toBeVisible();
+  await expect(provenance).toContainText("Graph snapshot 7");
+  await expect(provenance.getByRole("list", { name: "Recorded source revisions" }))
+    .toContainText("Original production source · Used rev_" + "1".repeat(32) + " · Observed rev_" + "2".repeat(32));
+  await expect(provenance.getByRole("list", { name: "Graph reasons" }))
+    .toContainText("The input revision changed · Original production source");
+  const selected = boot.project.assets[0].id;
+  await provenance.getByRole("combobox", { name: "Graph source" }).selectOption(selected);
+  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
+  await expect(provenance).not.toContainText("Retained native original");
+  const graphRequests = await page.evaluate(() => (window as unknown as { __GRAPH_INSPECTIONS__: unknown[] }).__GRAPH_INSPECTIONS__);
+  expect(graphRequests).toEqual([boot.project.id, selected].map(subject => ({
+    project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision, subject,
+  })));
+  await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.locator("#project-title-rich").fill("Changed after integrity readback");
