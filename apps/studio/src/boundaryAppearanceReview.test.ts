@@ -75,6 +75,30 @@ describe("authored focal appearance at a cut", () => {
     f.profile.included_scene_ids = [f.next.id, f.previous.id];
     expect(reviewBoundaryAppearance(f.project, f.next, f.profile, f.predecessor, f.endpoint(f.next), f.appearance).detail).toMatch(/adjacent/);
   });
+  it("admits a continuous source clock with saved beats and rejects an exact gap", () => {
+    const f = fixture();
+    for (const scene of [f.previous, f.next]) {
+      scene.duration = { num: "2", den: "1" };
+      scene.beats = [
+        { id: crypto.randomUUID(), label: "Setup", objective: "Introduce the shape", start: { num: "0", den: "1" }, duration: { num: "1", den: "1" } },
+        { id: crypto.randomUUID(), label: "Payoff", objective: "Keep the shape", start: { num: "1", den: "1" }, duration: { num: "1", den: "1" } },
+      ];
+    }
+    const review = () => reviewBoundaryAppearance(f.project, f.next, f.profile, f.predecessor, f.endpoint(f.next), f.appearance);
+    expect(review()).toMatchObject({ status: "matching_pose", displacement: 0 });
+    f.next.beats[1].start = { num: "11", den: "10" };
+    f.next.beats[1].duration = { num: "9", den: "10" };
+    expect(review()).toMatchObject({ status: "unsupported", detail: expect.stringContaining("cover the scene exactly") });
+  });
+  it("does not report a pose match for a source with an off-frame opacity envelope", () => {
+    const f = fixture();
+    f.to.keyframes.push(
+      { at: { num: "0", den: "1" }, property: "opacity", value: 1, interpolation: "linear" },
+      { at: { num: "1", den: "7" }, property: "opacity", value: 0, interpolation: "linear" },
+    );
+    expect(reviewBoundaryAppearance(f.project, f.next, f.profile, f.predecessor, f.endpoint(f.next), f.appearance))
+      .toMatchObject({ status: "unsupported", detail: expect.stringContaining("frame-aligned opacity") });
+  });
   it("accounts for camera translation and refuses an unsupported hierarchy", () => {
     const f = fixture();
     f.next.camera.center_x += 30;

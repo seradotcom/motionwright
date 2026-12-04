@@ -4,6 +4,8 @@ import type { CanvasNode, DeliverableProfile, Project, Scene, SceneBoundary, Sce
 import { seconds } from "./types";
 import { nativeStaticShapeRotation, previewTransform } from "./canvasMotion";
 import { sameValue } from "./creativeProduction";
+import { exactCanvasOpacitySpans } from "./canvasOpacity";
+import { inspectBeatCoverage } from "./sceneBeatTiming";
 
 export interface AppearanceReview {
   status: "matching_pose" | "loss" | "unsupported";
@@ -12,7 +14,8 @@ export interface AppearanceReview {
 }
 
 function cutPose(project: Project, scene: Scene, node: CanvasNode, profile: DeliverableProfile, entering: boolean) {
-  const pose = previewTransform(node, entering ? 0 : seconds(scene.duration));
+  const at = entering ? { num: "0", den: "1" } : scene.duration;
+  const pose = previewTransform(node, seconds(at), at);
   const reframe = project.production_design?.camera_reframes?.find(item => item.scene_id === scene.id);
   const cx = entering && reframe ? reframe.start_center_x : scene.camera.center_x;
   const cy = entering && reframe ? reframe.start_center_y : scene.camera.center_y;
@@ -55,11 +58,20 @@ export function reviewBoundaryAppearance(project: Project, scene: Scene, profile
       !sameValue(exit.camera, previous.camera) || !sameValue(entry.camera, scene.camera))
     return loss("Mapped snapshots differ from saved objects or camera. Copy current source.");
   for (const [shot, node] of [[previous, from], [scene, to]] as const) {
-    if (shot.renderer !== "motion-canvas" || shot.beats.length || !["shape", "rectangle", "circle"].includes(node.kind) ||
+    if (shot.renderer !== "motion-canvas" || !["shape", "rectangle", "circle"].includes(node.kind) ||
         node.parent_id || node.relations.length || shot.nodes.some(item => item.parent_id === node.id) ||
         node.coordinate_space !== "project_pixels" || node.style.blend_mode !== "normal" ||
         node.opacity !== 1 || (node.rotation_deg !== 0 && !nativeStaticShapeRotation(node)) || shot.camera.zoom !== 1 || shot.camera.rotation_deg !== 0)
       return unsupported("Only independent planar Motion Canvas shapes have a bounded cut projection.");
+    if (shot.beats.length) {
+      const coverage = inspectBeatCoverage(shot.beats, shot.duration);
+      if (!coverage.ok || !coverage.exact) return unsupported("Saved beats must cover the scene exactly, without gaps or overlaps.");
+    }
+    try {
+      exactCanvasOpacitySpans(node, shot, profile.frame_rate);
+    } catch (reason) {
+      return unsupported(reason instanceof Error ? reason.message : "The saved opacity has no exact cut projection.");
+    }
     if (project.production_design?.heroes.some(hero => hero.scene_id === shot.id) &&
         profile.framing_strategy === "replan" && (profile.width !== 1920 || profile.height !== 1080))
       return unsupported("Responsive component layout requires native source admission.");
