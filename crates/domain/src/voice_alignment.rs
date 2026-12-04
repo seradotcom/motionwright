@@ -27,6 +27,41 @@ impl TranscriptSegment {
 }
 
 impl Project {
+    /// Resolves the currently approved editorial wording before voice alignment.
+    pub fn approved_voice_alignment_script(
+        &self,
+        version: u64,
+        text: &str,
+    ) -> Result<VoiceAlignmentScriptRef> {
+        let script = self
+            .narrative
+            .editing
+            .as_ref()
+            .and_then(|editing| editing.script.as_ref())
+            .filter(|script| script.version == version && script.text == text)
+            .ok_or_else(|| {
+                invalid("alignment text is not the presently approved editorial script")
+            })?;
+        let approval = script
+            .approval
+            .as_ref()
+            .filter(|approval| {
+                !script.id.is_nil()
+                    && !approval.id.is_nil()
+                    && approval.script_id == script.id
+                    && approval.script_version == version
+                    && approval.script_sha256 == script.sha256
+                    && script.sha256 == crate::script_sha256(text)
+            })
+            .ok_or_else(|| {
+                invalid("alignment text is not the presently approved editorial script")
+            })?;
+        Ok(VoiceAlignmentScriptRef {
+            script_id: script.id,
+            approval_id: approval.id,
+        })
+    }
+
     /// A saved presentation edit can carry the same qualified timing only
     /// when its entire measured basis is unchanged in the current revision.
     /// Callers still enforce the ordinary editing grant and revision CAS.
@@ -72,6 +107,14 @@ pub struct VoiceAlignmentReceiptRef {
     pub receipt_sha256: String,
 }
 
+/// Identifies the specific approval of the text and version held by the result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAlignmentScriptRef {
+    pub script_id: Uuid,
+    pub approval_id: Uuid,
+}
+
 /// Initial add-only profile. IDs and the whole payload are retained by the
 /// caller for exact idempotency; the domain generates no identities or times.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +127,8 @@ pub struct VoiceAlignmentApplication {
     pub transcript_version: u64,
     pub transcript_text: String,
     pub transcript_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_script: Option<VoiceAlignmentScriptRef>,
     pub receipt: VoiceAlignmentReceiptRef,
     pub segments: Vec<TranscriptSegment>,
     pub cues: Vec<AudioCue>,
@@ -126,6 +171,13 @@ impl VoiceAlignmentApplication {
             return Err(invalid(
                 "unsupported profile or changed transcript snapshot",
             ));
+        }
+        if let Some(approved_script) = &self.approved_script
+            && project
+                .approved_voice_alignment_script(self.transcript_version, &self.transcript_text)?
+                != *approved_script
+        {
+            return Err(invalid("editorial script approval changed"));
         }
         let words: Vec<&str> = self.transcript_text.split(' ').collect();
         if words.len() > 128

@@ -88,6 +88,7 @@ fn fixture() -> (Project, VoiceAlignmentApplication) {
         transcript_version: 1,
         transcript_text: "Exact words work".into(),
         transcript_sha256: sha("Exact words work"),
+        approved_script: None,
         receipt: VoiceAlignmentReceiptRef {
             id: id(900),
             request_id: id(901).to_string(),
@@ -593,4 +594,61 @@ fn content_timing_and_narration_locks_take_precedence_over_admission() {
     ));
     assert_eq!(project, before);
     reopens(&project);
+}
+
+#[test]
+fn alignment_source_requires_the_current_approval_for_exact_saved_words() {
+    let (mut project, _) = fixture();
+    let script_id = id(210);
+    let approval_id = id(211);
+    let text = "Exact words work";
+    let apply = |project: &mut Project, edit: NarrativeEdit| {
+        project
+            .apply_change(&Change::EditNarrative {
+                expected: NarrativeEditSource::from(&*project),
+                edit: Box::new(edit),
+            })
+            .unwrap();
+    };
+
+    assert!(project.approved_voice_alignment_script(1, text).is_err());
+    apply(
+        &mut project,
+        NarrativeEdit::SetScript {
+            script_id,
+            expected_version: None,
+            text: text.into(),
+        },
+    );
+    assert!(project.approved_voice_alignment_script(1, text).is_err());
+    apply(
+        &mut project,
+        NarrativeEdit::ApproveScript {
+            approval_id,
+            script_id,
+            expected_version: 1,
+            expected_sha256: sha(text),
+            reviewer: "Editorial reviewer".into(),
+            reason: "Approved exact words for the take".into(),
+        },
+    );
+    let approved = project.approved_voice_alignment_script(1, text).unwrap();
+    assert_eq!(approved.script_id, script_id);
+    assert_eq!(approved.approval_id, approval_id);
+    assert!(project.approved_voice_alignment_script(2, text).is_err());
+    assert!(
+        project
+            .approved_voice_alignment_script(1, "Exact words changed")
+            .is_err()
+    );
+    apply(
+        &mut project,
+        NarrativeEdit::ReleaseScriptApproval {
+            approval_id,
+            expected_sha256: sha(text),
+            reviewer: "Editorial reviewer".into(),
+            reason: "Withdraw approval before recording".into(),
+        },
+    );
+    assert!(project.approved_voice_alignment_script(1, text).is_err());
 }
