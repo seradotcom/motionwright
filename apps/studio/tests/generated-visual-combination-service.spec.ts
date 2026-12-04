@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { planContentDigest, type ProductionPlan } from "../src/creativeProduction";
 import { seconds, type Project } from "../src/types";
 import { ScopedChangeService } from "./support/scopedChangeService";
 
@@ -61,6 +62,19 @@ test("combines two generated visual strategies from one propagation beat and reo
       type: "resolve_review", review_id: saved.reviews.at(-1)!.id,
       resolution: "Fixture review remains attached to its original source.",
     });
+    const plan: ProductionPlan = {
+      objective: scene.objective, audience: "Readers of the propagation study",
+      concept: "Follow the emitter, relay and destination",
+      reference_constraints: [], exclusions: [],
+      shots: [{ scene_id: scene.id, purpose: "Explain the signal",
+        claim_ids: [], asset_ids: [], evidence_kind: "graphic_study" }],
+      clock: { kind: "timeline" }, approval: null,
+    };
+    const approvedPlan = { ...plan, approval: {
+      reviewer: "Fixture editor", note: "Source concept decision",
+      content_sha256: await planContentDigest(plan),
+    } };
+    saved = await service.apply(saved, { type: "set_production_plan", plan: approvedPlan });
     const before = saved;
     await service.attachFixturePage(page, before.id);
     await page.goto("/");
@@ -176,7 +190,11 @@ test("combines two generated visual strategies from one propagation beat and reo
     expect(saved.active_branch).toBe(focus.id);
     expect(saved.reviews).toEqual(reviewsBeforeCombination);
     expect(saved.reviews.some(review => review.anchor.branch_id === combined.id)).toBe(false);
-    const candidate = saved.branch_workspaces.find(item => item.branch_id === combined.id)!.current_state;
+    const workspace = saved.branch_workspaces.find(item => item.branch_id === combined.id)!;
+    expect(saved.production_design?.plan).toEqual(approvedPlan);
+    expect(workspace.base_state.production_design?.plan).toEqual(approvedPlan);
+    const candidate = workspace.current_state;
+    expect(candidate.production_design?.plan).toEqual(plan);
     const candidateScene = candidate.scenes.find(item => item.id === scene.id)!;
     expect(candidateScene.beats).toEqual([beat]);
     expect(candidateScene.nodes.map(node => [node.id, node.x, node.width])).toEqual([
