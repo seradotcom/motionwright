@@ -86,6 +86,7 @@ CASE_NAMES = {
         "explicit_voice_montage_uses_exact_original_samples_and_reopens_without_replay",
         "saved_silence_release_keeps_original_pcm_clock_and_protects_reviewed_voice_after_reopen",
         "localized_saved_mixes_follow_explicit_voice_and_survive_reopen_without_switching_active_take",
+        "saved_voice_and_sfx_mix_reopens_without_music_or_duck_windows",
     ),
     "saved_mix_native_consumers": (
         "single_saved_mix_supplies_exact_cas_pcm_to_mux",
@@ -156,7 +157,7 @@ def context(environment, expected_source, selection, platform=None):
     require(selection == "saved-mix" and environment.get("SAVED_MIX_SELECTION") == selection,
             "requires explicit saved-mix selection")
     require(platform == "linux" and environment.get("RUNNER_OS") == "Linux",
-            "the 74-case roster requires a real Linux runner")
+            "the 75-case roster requires a real Linux runner")
     require(environment.get("GITHUB_ACTIONS") == "true"
             and environment.get("GITHUB_EVENT_NAME") == "workflow_dispatch",
             "selected execution requires explicit GitHub dispatch")
@@ -262,7 +263,7 @@ def generated_permissions(repo, source_before=None):
     matched = re.fullmatch(pattern, build, re.DOTALL)
     require(matched is not None, "unsupported Desktop permission generator")
     body = matched.group(1)
-    require(re.fullmatch(r'(?:\s*"[a-z][a-z0-9_]{0,95}"\s*,){1,128}\s*', body) is not None,
+    require(re.fullmatch(r'(?:\s*"[a-z][a-z0-9_]{0,95}"\s*,){1,129}\s*', body) is not None,
             "permission commands must be a bounded literal roster")
     commands = re.findall(r'"([a-z][a-z0-9_]{0,95})"', body)
     require(len(commands) == len(set(commands))
@@ -601,7 +602,7 @@ def run(repo, expected_source, output, target, selection):
     receipt = {
         "schema": "motionwright.saved-original-mix-selected-execution/1",
         "status": "FAIL", "started_utc": custody.now(), "expected_source": expected_source,
-        "scope": "74 selected Rust/SQLite/CAS source contracts; provider consumers use protocol doubles",
+        "scope": "75 selected Rust/SQLite/CAS source contracts; provider consumers use protocol doubles",
         "not_evidence_of": ["physical MLT output", "audio mastering", "listening approval",
                             "installed Desktop UI", "release or contractual acceptance"],
         "expected_counts": {name: len(group["names"]) for name, group in GROUPS.items()},
@@ -675,8 +676,8 @@ def run(repo, expected_source, output, target, selection):
         receipt["selected_rosters"] = {
             group: admit_group(group, rosters[spec["binary"]]) for group, spec in GROUPS.items()
         }
-        require(sum(map(len, receipt["selected_rosters"].values())) == 74,
-                "selected roster does not contain exactly 74 cases")
+        require(sum(map(len, receipt["selected_rosters"].values())) == 75,
+                "selected roster does not contain exactly 75 cases")
         for index, case in enumerate(receipt["cases"]):
             binary = compiled[GROUPS[case["group"]]["binary"]]
             before = {"absolute_path": binary["absolute_path"],
