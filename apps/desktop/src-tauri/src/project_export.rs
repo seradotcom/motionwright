@@ -72,6 +72,17 @@ pub struct BundleExportResponse {
     pub total_blob_bytes: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct BundleExportFailure {
+    schema: &'static str,
+    certainty: &'static str,
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    path: String,
+    message: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VerifyBundleExportRequest {
@@ -124,9 +135,35 @@ pub fn export_project_bundle<P>(
     request: ExportBundleRequest,
     approve_private: impl FnOnce(&Path, u64) -> bool,
     admit_publication: impl FnOnce() -> std::io::Result<P>,
-) -> Result<BundleExportResponse, String> {
-    let prepared = prepare_project_export(service, grants, request)?;
-    execute_bundle_export(service, prepared, approve_private, admit_publication)
+) -> Result<BundleExportResponse, BundleExportFailure> {
+    let (project_id, generation, revision, path) = (
+        request.project_id,
+        request.generation,
+        request.revision,
+        request.path.trim().to_owned(),
+    );
+    let mut publication_admitted = false;
+    let result = prepare_project_export(service, grants, request).and_then(|prepared| {
+        execute_bundle_export(service, prepared, approve_private, || {
+            let permit = admit_publication()?;
+            publication_admitted = true;
+            Ok(permit)
+        })
+    });
+    // Only errors before publication admission can settle the retained attempt.
+    result.map_err(|message| BundleExportFailure {
+        schema: "motionwright.portable-export-failure/1",
+        certainty: if publication_admitted {
+            "unknown"
+        } else {
+            "not_started"
+        },
+        project_id,
+        generation,
+        revision,
+        path,
+        message,
+    })
 }
 
 pub fn verify_bundle_export(
@@ -1086,7 +1123,13 @@ mod tests {
                 Err::<(), _>(std::io::ErrorKind::PermissionDenied.into())
             },
         );
-        assert!(publication_checked && refused.is_err());
+        assert!(publication_checked);
+        let refusal = refused.unwrap_err();
+        assert_eq!(refusal.certainty, "not_started");
+        assert_eq!(refusal.project_id, f.project.id);
+        assert_eq!(refusal.generation, f.project.generation);
+        assert_eq!(refusal.revision, f.project.revision);
+        assert_eq!(refusal.path, destination.to_str().unwrap());
         assert!(
             fs::read_dir(destination.parent().unwrap())
                 .unwrap()
@@ -1094,6 +1137,19 @@ mod tests {
                 .is_none()
         );
         assert!(consume_again(&grants, &f.project, &destination, denied_token).is_err());
+
+        let raced = f.root.path().join("exports/competing-bundle");
+        let competing = request(&f, &grants, &raced);
+        let failure = export_project_bundle(
+            &f.service,
+            &grants,
+            competing,
+            |_, _| false,
+            || fs::create_dir(&raced),
+        )
+        .unwrap_err();
+        assert_eq!(failure.certainty, "unknown");
+        assert!(raced.is_dir() && !raced.join("manifest.json").exists());
 
         let req = request(&f, &grants, &destination);
         let token = req.effect_grant;

@@ -267,6 +267,12 @@ test("a pending portable restore cannot race source edits or publish into anothe
           throw new Error("Unexpected export request");
         }
         const replies = state.calls.filter(call => call === "export_project_bundle").length;
+        if (replies === 4 || replies === 5) throw {
+          schema: "motionwright.portable-export-failure/1", certainty: "not_started",
+          project_id: current.id, generation: current.generation,
+          revision: replies === 4 ? current.revision : current.revision - 1, path: request.path,
+          message: "The owner declined private creative export.",
+        };
         return {
           destination: replies === 1 ? "E:/Unrelated project.motionwright" : request.path,
           project_id: current.id, generation: current.generation,
@@ -374,6 +380,18 @@ test("a pending portable restore cannot race source edits or publish into anothe
   await expect(page.locator(".portable-project .portable-message.success"))
     .toContainText("Saved r" + initial.project.revision);
 
+  await exportButton.click();
+  await expect(page.locator(".portable-project .portable-message.error")).toContainText("The owner declined private creative export.");
+  await expect(retained).toHaveCount(0);
+  await expect(exportButton).toBeEnabled();
+
+  await exportButton.click();
+  await expect(page.locator(".portable-project .portable-message.error")).toContainText("Inspect the original destination");
+  await expect(retained).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+  await retained.getByRole("button", { name: "Verify original export", exact: true }).click();
+  await expect(retained).toHaveCount(0);
+
   await page.evaluate(() => Reflect.set(window, "__PAUSE_PORTABLE_EXPORT_GRANT__", true));
   await page.getByRole("button", { name: "Export bundle", exact: true }).click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__RELEASE_PORTABLE_EXPORT_GRANT__")))
@@ -385,7 +403,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
     await new Promise(requestAnimationFrame);
     return (Reflect.get(window, "__RESTORE_FIXTURE__").calls as string[])
       .filter(command => command === "export_project_bundle").length;
-  })).toBe(3);
+  })).toBe(5);
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
