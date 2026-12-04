@@ -122,6 +122,9 @@ pub struct VoiceAlignmentScriptRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VoiceAlignmentApplication {
+    /// An earlier measured revision when retaining its evidence in a new edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_revision: Option<u64>,
     pub profile: String,
     pub voice_track_id: Uuid,
     pub asset_id: Uuid,
@@ -328,6 +331,14 @@ impl VoiceAlignmentApplication {
             return Err(invalid(
                 "alignment reuses an existing transcript or cue identity",
             ));
+        }
+        if let Some(original) = self.original_revision {
+            if original >= project.revision || self.approved_script.is_none() {
+                return Err(invalid(
+                    "retained earlier measurement requires an earlier approved source",
+                ));
+            }
+            return Ok(false);
         }
         let has_transcript = audio
             .transcript

@@ -337,6 +337,7 @@ export interface MixIntent {
   target_lufs: number | null; target_true_peak_dbfs: number | null;
 }
 export interface SavedVoiceAlignment {
+  original_revision?: number;
   voice_track_id: string;
   asset_id: string;
   source_sha256: string;

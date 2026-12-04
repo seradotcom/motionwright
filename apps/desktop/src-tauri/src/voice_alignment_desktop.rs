@@ -40,6 +40,8 @@ pub(super) struct Plan {
 struct RecoveryReceipt {
     id: Uuid,
     sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original_revision: Option<u64>,
 }
 
 impl Plan {
@@ -55,10 +57,17 @@ impl Plan {
             self.connection_identity,
         );
         match &self.recovery_receipt {
-            Some(receipt) => format!(
-                "voice-alignment-save/1|{source}|{}|{}",
-                receipt.id, receipt.sha256
-            ),
+            Some(receipt) => {
+                let mut subject = format!(
+                    "voice-alignment-save/1|{source}|{}|{}",
+                    receipt.id, receipt.sha256,
+                );
+                if let Some(revision) = receipt.original_revision {
+                    subject.push('|');
+                    subject.push_str(&revision.to_string());
+                }
+                subject
+            }
             None => format!(
                 "voice-alignment/1|{source}|{}",
                 self.admission_sha256.as_deref().unwrap_or_default(),
@@ -218,6 +227,7 @@ fn recovery_context(
     original.plan.recovery_receipt = Some(RecoveryReceipt {
         id: receipt.id,
         sha256: receipt.receipt_sha256.clone(),
+        original_revision: result.original_revision(),
     });
     Ok((original, result))
 }

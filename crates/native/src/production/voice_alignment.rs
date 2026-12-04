@@ -134,6 +134,13 @@ impl QualifiedVoiceAlignment {
             _ => None,
         }
     }
+
+    pub fn original_revision(&self) -> Option<u64> {
+        match &self.change {
+            Change::ApplyVoiceAlignment { application } => application.original_revision,
+            _ => None,
+        }
+    }
 }
 
 /// The owner-configured writer for the same input root the Broker admits read-only.
@@ -339,7 +346,13 @@ impl ProductionCoordinator {
             .voice_alignment
             .as_ref()
             .ok_or_else(|| rejected("The owner voice alignment workspace is not configured"))?;
-        self.prepare_voice_source(project_id, expected, intent, &workspace.source_commit)?;
+        self.prepare_voice_source(
+            project_id,
+            expected,
+            expected.revision,
+            intent,
+            &workspace.source_commit,
+        )?;
         Ok(())
     }
 
@@ -390,8 +403,13 @@ impl ProductionCoordinator {
             "Voice alignment was cancelled before dispatch",
         )?;
         admission.check_connection(self)?;
-        let (prepared, wav) =
-            self.prepare_voice_source(project_id, expected, intent, &admission.source_commit)?;
+        let (prepared, wav) = self.prepare_voice_source(
+            project_id,
+            expected,
+            expected.revision,
+            intent,
+            &admission.source_commit,
+        )?;
         let production_request = prepared.intent.request_id.to_string();
         checked(
             self.service
@@ -438,6 +456,7 @@ impl ProductionCoordinator {
         &self,
         project_id: Uuid,
         expected: &RevisionStamp,
+        original_revision: u64,
         intent: VoiceAlignmentIntent,
         source_commit: &str,
     ) -> NativeResult<(PreparedAlignment, Vec<u8>)> {
@@ -450,9 +469,19 @@ impl ProductionCoordinator {
         )?;
         let (project, wav) = {
             let handle = self.service.store();
-            let store = handle.lock();
-            let project = store.load_project(project_id).map_err(storage_error)?;
-            current_project(&project, expected)?;
+            let mut store = handle.lock();
+            let head = store.load_project(project_id).map_err(storage_error)?;
+            current_project(&head, expected)?;
+            let project = if original_revision == head.revision {
+                head
+            } else {
+                store
+                    .historical_project(project_id, expected, original_revision)
+                    .map_err(storage_error)?
+                    .ok_or_else(|| {
+                        rejected("The original alignment project revision is unavailable")
+                    })?
+            };
             checked(
                 project.audio.voice_alignment_results.len() < MAX_RETAINED_VOICE_ALIGNMENT_RESULTS,
                 "This audio state has reached its retained alignment result limit",
@@ -517,7 +546,7 @@ impl ProductionCoordinator {
         let args = json!({"file_name":file_name,"request":request});
         let prepared = PreparedAlignment {
             project_id,
-            expected: expected.clone(),
+            expected: project.stamp(),
             intent,
             approved_script,
             asset_id: track.asset_id,
@@ -579,11 +608,18 @@ impl ProductionCoordinator {
             .service
             .original_production_receipt_pair(project_id, &request)
             .map_err(storage_error)?;
+        let original_revision = receipts
+            .first()
+            .filter(|dispatch| dispatch.revision <= expected.revision)
+            .map(|dispatch| dispatch.revision)
+            .ok_or_else(|| {
+                rejected("The original alignment does not have a confirmed dispatch and terminal")
+            })?;
         let (context, terminal) = original_voice_receipts(
             &receipts,
             project_id,
             expected.generation,
-            expected.revision,
+            original_revision,
             &request,
             &connection.identity()?,
         )?;
@@ -600,14 +636,20 @@ impl ProductionCoordinator {
             result.remove("provider_bound");
         }
         check_policy_and_shape(&result)?;
-        let (prepared, _) =
-            self.prepare_voice_source(project_id, expected, intent, source_commit)?;
+        let (prepared, _) = self.prepare_voice_source(
+            project_id,
+            expected,
+            original_revision,
+            intent,
+            source_commit,
+        )?;
         self.qualify_voice_receipt(
             terminal,
             prepared,
             &result,
             Some((RECEIPT_CONTEXT, context)),
             None,
+            Some(expected),
         )
     }
 }
@@ -794,6 +836,7 @@ impl ProductionCoordinator {
             &result,
             context.as_ref().map(|(key, value)| (*key, value)),
             Some(&admission.admission_binding_sha256),
+            None,
         )
     }
 
@@ -804,6 +847,7 @@ impl ProductionCoordinator {
         result: &Value,
         context: Option<(&str, &Value)>,
         admission_sha256: Option<&str>,
+        adoption: Option<&RevisionStamp>,
     ) -> NativeResult<QualifiedVoiceAlignment> {
         checked(
             receipt.stage == "completed"
@@ -865,7 +909,17 @@ impl ProductionCoordinator {
             .service
             .project(prepared.project_id)
             .map_err(storage_error)?;
-        current_project(&current, &prepared.expected)?;
+        let adoption = adoption.unwrap_or(&prepared.expected);
+        current_project(&current, adoption)?;
+        checked(
+            current.audio.active_voice_track_id == Some(prepared.intent.voice_track_id)
+                && current.audio.voice_tracks.iter().any(|track| {
+                    track.id == prepared.intent.voice_track_id
+                        && track.asset_id == prepared.asset_id
+                        && track.source_sha256 == prepared.source.sha256
+                }),
+            "The active voice take changed while qualifying alignment",
+        )?;
         checked(
             current
                 .approved_voice_alignment_script(
@@ -911,6 +965,8 @@ impl ProductionCoordinator {
             });
         }
         let application = VoiceAlignmentApplication {
+            original_revision: (prepared.expected.revision < adoption.revision)
+                .then_some(prepared.expected.revision),
             profile: evidence::CONTRACT.into(),
             voice_track_id: prepared.intent.voice_track_id,
             asset_id: prepared.asset_id,
@@ -927,7 +983,7 @@ impl ProductionCoordinator {
         };
         Ok(QualifiedVoiceAlignment {
             project_id: prepared.project_id,
-            expected: prepared.expected,
+            expected: adoption.clone(),
             apply_request_id: format!("voice-alignment-apply:{}", prepared.intent.request_id),
             change: Change::ApplyVoiceAlignment { application },
             apply_attempted: false,

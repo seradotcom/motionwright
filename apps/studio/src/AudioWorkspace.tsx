@@ -846,7 +846,9 @@ function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; 
       <p>The original alignment request is awaiting confirmation.</p>
       <button type="button" className="button" disabled={busy} onClick={() => void action("refresh")}>Refresh alignment result</button>
       {recovery && <>
-        <p>The original measurement completed. Save its observed result to this revision.</p>
+        <p>{recovery.recovery_receipt.original_revision === undefined
+          ? "The original measurement completed. Save its observed result to this revision."
+          : "Measured in r" + recovery.recovery_receipt.original_revision + ". Save the result in the alignment history."}</p>
         <button type="button" className="button" disabled={busy} onClick={() => void action("save")}>Save original alignment</button>
       </>}
     </> : <>
@@ -883,6 +885,7 @@ function SavedVoiceAlignmentResults({ project }: { project: Project }) {
         <summary>{voice.label} · Script v{result.transcript_version} · {result.segments.length} of {words.length} words measured</summary>
         <p>{voice.id === project.audio.active_voice_track_id ? "Active take" : "Previous take"} ·{" "}
           {currentApproval ? "Current script approval" : "Earlier script approval"} · Receipt <code>{result.receipt.id}</code></p>
+        {result.original_revision !== undefined && <p>Measured in r{result.original_revision}</p>}
         <dl className="audio-alignment-origin">
           <dt>Original voice SHA-256</dt>
           <dd><code>{result.source_sha256}</code></dd>

@@ -581,7 +581,7 @@ type VoiceAlignmentSource = {
 
 export type VoiceAlignmentPlan = VoiceAlignmentSource & { admission_sha256: string };
 export type VoiceAlignmentRecovery = VoiceAlignmentSource & {
-  recovery_receipt: { id: string; sha256: string };
+  recovery_receipt: { id: string; sha256: string; original_revision?: number };
 };
 
 function voiceAlignmentPendingKey(project: Project) {
@@ -625,8 +625,12 @@ function voicePlanMatches(project: Project, plan: VoiceAlignmentPlan, requestId:
 
 function voiceRecoveryMatches(project: Project, plan: VoiceAlignmentRecovery, requestId: string) {
   const receipt = plan?.recovery_receipt;
+  if (receipt == null) return false;
+  const original = receipt.original_revision;
   return voiceSourceMatches(project, plan, requestId)
-    && receipt != null && Object.keys(receipt).length === 2
+    && (original === undefined ? Object.keys(receipt).length === 2
+      : Object.keys(receipt).length === 3 && Number.isSafeInteger(original)
+        && original >= 0 && original < project.revision)
     && typeof receipt.id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(receipt.id)
     && receipt.id !== "00000000-0000-0000-0000-000000000000" && isVoiceDigest(receipt.sha256);
 }
@@ -670,9 +674,11 @@ export async function saveRetainedVoiceAlignment(project: Project, plan: VoiceAl
   if (!voiceRecoveryMatches(project, plan, requestId)) {
     throw new Error("Inspect the original completed alignment before saving.");
   }
-  const { id, sha256 } = plan.recovery_receipt;
+  const { id, sha256, original_revision } = plan.recovery_receipt;
   const subject = ["voice-alignment-save/1", requestId, plan.voice_track_id, plan.source_sha256,
-    plan.script_id, plan.approval_id, plan.script_sha256, plan.connection_identity, id, sha256].join("|");
+    plan.script_id, plan.approval_id, plan.script_sha256, plan.connection_identity, id, sha256,
+    ...(original_revision === undefined ? [] : [String(original_revision)]),
+  ].join("|");
   checkCurrent();
   const grant = await issueEffectGrant("project_edit", project, subject);
   checkCurrent();

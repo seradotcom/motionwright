@@ -1,4 +1,5 @@
 //! Reopen a retained, synthetic bound result with the real project Store and CAS.
+use motionwright_domain::Change;
 use motionwright_native::production::{
     ProductionConnection, ProductionCoordinator, VoiceAlignmentIntent, VoiceAlignmentWorkspace,
 };
@@ -27,7 +28,7 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
     let temp = tempfile::tempdir().unwrap();
     let fixture = test_fixture::seed_voice_alignment(
         temp.path(),
-        include_bytes!("../src/production/voice_alignment/fixtures/low.envelope.json"),
+        include_bytes!("../src/production/voice_alignment/fixtures/high.envelope.json"),
     );
     fs::remove_file(temp.path().join("synthetic.wav")).unwrap();
     let root = temp.path().join("audio-input");
@@ -233,13 +234,44 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
         .recover_voice_alignment(project.id, &project.stamp(), intent.clone())
         .unwrap();
     assert_eq!(result.receipt_ref().unwrap().id, terminal.id);
+    assert_eq!(result.original_revision(), None);
     assert_eq!(service.project(project.id).unwrap(), project);
     assert_eq!(
         service.production_receipt_watermark(project.id).unwrap(),
         before
     );
+
+    let edited = service
+        .apply(
+            project.id,
+            &project.stamp(),
+            "rename-after-measurement",
+            &Change::RenameProject {
+                title: "A later editorial title".into(),
+            },
+        )
+        .unwrap()
+        .project;
+    assert!(
+        recovered
+            .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
+            .is_err()
+    );
+    let mut changed_intent = intent.clone();
+    changed_intent.transcript_text = "Changed script".into();
+    assert!(
+        recovered
+            .recover_voice_alignment(edited.id, &edited.stamp(), changed_intent)
+            .is_err()
+    );
+    let mut original = recovered
+        .recover_voice_alignment(edited.id, &edited.stamp(), intent.clone())
+        .unwrap();
+    assert_eq!(original.original_revision(), Some(project.revision));
+    assert_eq!(original.receipt_ref().unwrap().id, terminal.id);
+    assert_eq!(service.project(project.id).unwrap(), edited);
     recovered
-        .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
+        .apply_qualified_voice_alignment(&mut original, &AtomicBool::new(false))
         .unwrap();
     assert_eq!(
         service.production_receipt_watermark(project.id).unwrap(),
@@ -258,8 +290,11 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
         .unwrap()
         .project(project.id)
         .unwrap();
-    assert_eq!(saved.revision, project.revision + 1);
+    assert_eq!(saved.revision, edited.revision + 1);
+    assert_eq!(saved.title, edited.title);
+    assert_eq!(saved.audio.voice_alignment_results.len(), 1);
     let alignment = &saved.audio.voice_alignment_results[0];
+    assert_eq!(alignment.original_revision, Some(project.revision));
     assert_eq!(alignment.receipt.id, terminal.id);
     assert_eq!(
         alignment.source_sha256,
@@ -269,7 +304,8 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
         alignment.receipt.receipt_sha256,
         motionwright_storage::voice_alignment_receipt_sha256_v1(&terminal).unwrap()
     );
-    assert_eq!(alignment.unresolved_word_indices, [1]);
-    assert_eq!(alignment.segments.len(), 1);
+    assert!(alignment.unresolved_word_indices.is_empty());
+    assert_eq!(alignment.segments.len(), 2);
     assert!(saved.audio.transcript.is_empty());
+    assert!(saved.audio.cues.is_empty());
 }
