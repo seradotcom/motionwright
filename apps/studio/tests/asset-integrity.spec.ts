@@ -270,13 +270,20 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(record).toBeDisabled();
   expect(await graphEffects()).toHaveLength(3);
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
-  await expect(provenance).toContainText("Graph snapshot 9");
-  await expect(page.getByText("GRAPH · CURRENT")).toBeVisible();
+  await expect(provenance.getByRole("status")).toHaveText(
+    "Select the original Semwright connection to confirm this Graph recording.",
+  );
+  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  await expect(provenance).not.toContainText("Graph snapshot 9");
   await expect(record).toBeDisabled();
+  const pendingKey = "motionwright.project-graph/" + boot.project.id + "/" + boot.project.generation;
+  expect(await page.evaluate(key => localStorage.getItem(key), pendingKey))
+    .toBe(boot.project.revision + "/" + "a".repeat(64));
   expect(await graphEffects()).toHaveLength(3);
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
   await expect(provenance).toContainText("Graph snapshot 7");
   await expect(record).toBeEnabled();
+  expect(await page.evaluate(key => localStorage.getItem(key), pendingKey)).toBeNull();
   expect(await graphEffects()).toHaveLength(3);
   await record.click();
   await expect(provenance.getByRole("status")).toHaveText(

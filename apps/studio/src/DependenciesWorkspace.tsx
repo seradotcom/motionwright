@@ -27,9 +27,14 @@ function isProblem(status: AssetIntegrityStatus): boolean {
 /** Render actual app-owned asset/voice associations, never fabricated scene
  * or Graph edges. SHA-256 checks are explicit and read-only in desktop.
  */
-function pendingGraphRecord(key: string, revision: string): boolean {
-  try { return window.localStorage.getItem(key)?.startsWith(revision + "/") === true; }
-  catch { return false; }
+function pendingGraphConnection(key: string, revision: string): string | null {
+  try {
+    const prefix = revision + "/";
+    const retained = window.localStorage.getItem(key);
+    return retained?.startsWith(prefix) ? retained.slice(prefix.length) : null;
+  } catch {
+    return null;
+  }
 }
 
 function clearGraphRecord(key: string, revision: string, connectionIdentity: string) {
@@ -66,7 +71,7 @@ export default function DependenciesWorkspace({
   const graphRevision = String(project.revision);
   const observedProjectRevision = graphSubject === project.id ? graph?.subject_revision : null;
   const earlierGraphRevision = observedProjectRevision != null && observedProjectRevision !== graphRevision;
-  const [graphPending, setGraphPending] = useState(() => pendingGraphRecord(graphRecordKey, graphRevision));
+  const [graphPending, setGraphPending] = useState(() => pendingGraphConnection(graphRecordKey, graphRevision) !== null);
 
   useEffect(() => {
     // Unmount/change of project invalidates in-flight readback.
@@ -88,7 +93,7 @@ export default function DependenciesWorkspace({
     try {
       const result = record
         ? await recordCanonicalProjectRevision(project, isCurrent, connectionIdentity => {
-          if (pendingGraphRecord(graphRecordKey, graphRevision)) {
+          if (pendingGraphConnection(graphRecordKey, graphRevision) !== null) {
             setGraphPending(true);
             throw new Error(projectGraphUnconfirmed);
           }
@@ -99,8 +104,17 @@ export default function DependenciesWorkspace({
       if (result && "outcome" in result) {
         clearGraphRecord(graphRecordKey, graphRevision, result.connectionIdentity);
         if (isCurrent()) {
-          setGraphPending(pendingGraphRecord(graphRecordKey, graphRevision));
+          setGraphPending(pendingGraphConnection(graphRecordKey, graphRevision) !== null);
           setGraphMessage(result.message);
+        }
+        return;
+      }
+      const originalConnection = graphSubject === project.id
+        ? pendingGraphConnection(graphRecordKey, graphRevision) : null;
+      if (result && originalConnection !== null && result.connectionIdentity !== originalConnection) {
+        if (isCurrent()) {
+          setGraphPending(true);
+          setGraphMessage("Select the original Semwright connection to confirm this Graph recording.");
         }
         return;
       }
@@ -109,7 +123,7 @@ export default function DependenciesWorkspace({
         clearGraphRecord(graphRecordKey, graphRevision, result.connectionIdentity);
       if (!isCurrent()) return;
       setGraph(report);
-      const pending = pendingGraphRecord(graphRecordKey, graphRevision);
+      const pending = pendingGraphConnection(graphRecordKey, graphRevision) !== null;
       setGraphPending(pending);
       if (record) setGraphMessage("Saved revision recorded in Graph.");
       else if (!report && !(pending && graphSubject === project.id))
