@@ -449,7 +449,7 @@ try {
 
   const program = page.getByRole("region", { name: "Program preview", exact: true });
   await check(program.getByRole("heading", { name: "Program", level: 2, exact: true })).toBeVisible();
-  const assistantLauncher = button(page.locator(".command-bar"), "Agent");
+  const assistantLauncher = button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent");
   await assistantLauncher.press("Enter");
   const assistant = page.getByRole("complementary", { name: "Agent", exact: true });
   await check(assistant).toBeFocused();
@@ -563,6 +563,12 @@ try {
   await check(prepared).toHaveCount(3);
   await check(prepared.last().locator("p").first()).toHaveCSS("-webkit-line-clamp", "4");
   await check(instruction).toHaveValue("");
+  const requestHistory = button(assistant, "Request history");
+  await check(requestHistory).toHaveAttribute("aria-expanded", "true");
+  await requestHistory.press("Enter");
+  await check(prepared).toHaveCount(0);
+  await requestHistory.press("Enter");
+  await check(prepared).toHaveCount(3);
 
   const changeFilesLauncher = button(program, "Change files");
   await changeFilesLauncher.press("Enter");

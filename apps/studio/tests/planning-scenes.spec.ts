@@ -67,7 +67,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     expect(stored.scenes.slice(0, -1)).toEqual(created.scenes.slice(0, -1));
 
     await button(narrative, "Open storyboard").press("Enter");
-    await button(page.locator(".command-bar"), "Agent").press("Enter");
+    await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
     await agent.locator(".assistant-edit-scope summary").press("Enter");
     await agent.getByRole("combobox", { name: "Editing scope" }).selectOption("new-scene");
@@ -113,7 +113,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     expect(expanded.scenes.slice(0, -1)).toEqual(stored.scenes);
     expect(expanded.scenes.at(-1)).toMatchObject({ name: "Closing card", objective: "", nodes: [] });
 
-    await button(page.locator(".command-bar"), "Agent").press("Enter");
+    await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
     await agent.locator(".assistant-edit-scope summary").press("Enter");
     await agent.getByRole("combobox", { name: "Editing scope" }).selectOption("scene-order");
     await agent.getByLabel("Editing instruction").fill("Open with the card.");
@@ -199,7 +199,7 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await expect(narrative.locator(".narrative-scene-context")).toContainText(scene.name);
     const objective = narrative.getByRole("textbox", { name: "Scene objective", exact: true });
     await objective.fill("A separate local draft.");
-    await button(page.locator(".command-bar"), "Agent").press("Enter");
+    await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
     const composer = agent.getByLabel("Editing instruction", { exact: true });
     await composer.fill(instruction);

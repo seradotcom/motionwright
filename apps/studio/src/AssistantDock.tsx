@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, AssistantAI, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, Layers, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, reviewAssistantObjectiveAgain,
@@ -39,7 +39,7 @@ type ProposalFile = { name: string; raw: string; revision: number; nodeId: strin
 type ObjectiveReview = { proposal: AssistantObjectiveProposal; saved: string };
 type ComposerReference = AssistantReference & { label: string };
 type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
-export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[] };
+export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[]; historyOpen?: boolean };
 export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [], references: [] };
 
 const assistantPrepareCopy = {
@@ -72,7 +72,9 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const [objectiveReview, setObjectiveReview] = useState<ObjectiveReview | null>(null);
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
-  const [{ intention, requests, references }, setComposer] = useState(initialComposer);
+  const [composer, setComposer] = useState(initialComposer);
+  const { intention, requests, references, historyOpen = false } = composer;
+  const requestHistoryId = useId();
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
   const preparedRequests = useRef<HTMLOListElement>(null);
@@ -97,9 +99,10 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   }, [references]);
   useLayoutEffect(() => {
     const list = preparedRequests.current;
-    if (open && list) list.scrollTop = list.scrollHeight;
-  }, [open, requests.length]);
-  const updateComposer = (next: AssistantComposer) => {
+    if (open && historyOpen && list) list.scrollTop = list.scrollHeight;
+  }, [open, historyOpen, requests.length]);
+  const updateComposer = (fields: Partial<AssistantComposer>) => {
+    const next = { ...composer, ...fields };
     onComposerChange(next);
     setComposer(next);
   };
@@ -296,7 +299,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       if (!raw) return;
       const request = { text: intention, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
         revision: project.revision, references: resolvedReferences.map(item => item.label) };
-      updateComposer({ intention: "", requests: [...requests, request], references: [] });
+      updateComposer({ intention: "", requests: [...requests, request], references: [], historyOpen: true });
       setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
@@ -416,22 +419,25 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Agent">
     <header className="inspector-heading">
       {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
-      <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
+      <div className="assistant-header-actions">
+        {requests.length > 0 && <button type="button" className="icon-button assistant-history-toggle"
+          aria-label="Request history" aria-expanded={historyOpen} aria-controls={requestHistoryId}
+          data-studio-tooltip={historyOpen ? "Hide request history" : "Show request history"}
+          onClick={() => updateComposer({ historyOpen: !historyOpen })}><Clock3 size={16} aria-hidden="true" /></button>}
+        <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
+      </div>
     </header>
-    {!scene && !onUsePlanning ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <div className="assistant-fields">
-      <div className="assistant-source">
+    <div className="assistant-fields">
+      {(scene || onUsePlanning) && <div className="assistant-source">
         <strong>{planningTarget ? project.title : scene?.name}</strong>
         <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
-      </div>
-      <>
-        {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
-          {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
-        </p>}
-        <div className="sr-only" role="status">{preparedNotice}</div>
-        <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests">
-          {requests.map((request, index) => <li key={index}>
+      </div>}
+      <div className="sr-only" role="status">{preparedNotice}</div>
+      <ol id={requestHistoryId} ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests"
+        hidden={!historyOpen || requests.length === 0}>
+        {requests.map((request, index) => <li key={index}>
+          <div className="assistant-request-summary">
             <div className="assistant-request-scope">
-              <span className="assistant-request-state"><FileText size={13} aria-hidden="true" /> Prepared locally</span>
               <strong dir="auto">{request.scene}</strong>
               <div className="assistant-request-details">
                 <span dir="auto">{request.scope}</span>
@@ -439,16 +445,21 @@ export default function AssistantDock({ project, open, panelRef, placementContro
                 <span>r{request.revision}</span>
               </div>
             </div>
-            <p dir="auto">{request.text}</p>
-            {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
-              {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
-            </ul>}
-            <button className="button compact" type="button"
+            <button className="icon-button assistant-request-download" type="button" data-studio-tooltip="Download request"
               aria-label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)}>
-              <Download size={14} aria-hidden="true" /> Download request
+              <Download size={15} aria-hidden="true" />
             </button>
-          </li>)}
-        </ol>
+          </div>
+          <p dir="auto">{request.text}</p>
+          {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
+            {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
+          </ul>}
+        </li>)}
+      </ol>
+      {!scene && !onUsePlanning ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <>
+        {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
+          {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
+        </p>}
         <form className="assistant-composer-frame" data-reference-drop={referenceDrop || undefined}
           onDragOver={event => {
             if (!event.dataTransfer.types.includes(assistantReferenceTransferType)) return;
@@ -519,16 +530,16 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </div>
           <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
         </form>
-      </>
-      <div className="production-button-row assistant-context-actions">
-        {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <button type="button" className="button compact" aria-haspopup="dialog"
-          onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}
-        {scene && exchangeTarget === "objects" && <button type="button" className="button compact" disabled={busy || reviewing}
-          onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>}
-        {scene && <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
-          onClick={() => onOpenReview(nodeId)}>Review comments</button>}
-      </div>
-    </div>}
+        <div className="production-button-row assistant-context-actions">
+          {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <button type="button" className="button compact" aria-haspopup="dialog"
+            onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}
+          {scene && exchangeTarget === "objects" && <button type="button" className="button compact" disabled={busy || reviewing}
+            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>}
+          {scene && <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
+            onClick={() => onOpenReview(nodeId)}>Review comments</button>}
+        </div>
+      </>}
+    </div>
   </aside>
     {createPortal(<dialog className="assistant-change-files" ref={filesDialog} aria-labelledby={filesTitleId}
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
@@ -678,37 +689,27 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   </>;
 }
 
-type AssistantPlacement = "left" | "right" | "floating";
-export type AssistantPosition = { placement: AssistantPlacement; x: number; y: number };
+type AssistantPlacement = "left" | "right";
+export type AssistantPosition = { placement: AssistantPlacement };
 
 const placementKey = "motionwright.assistant.position";
-const defaultPosition: AssistantPosition = { placement: "right", x: 0.5, y: 0.25 };
+const defaultPosition: AssistantPosition = { placement: "left" };
 const positions = [
   { value: "left", label: "Dock left", icon: PanelLeft },
   { value: "right", label: "Dock right", icon: PanelRight },
-  { value: "floating", label: "Float over editor", icon: PanelsTopLeft },
 ] as const;
-const clampFraction = (value: number) => Math.max(0, Math.min(1, value));
 
 export function readAssistantPosition(): AssistantPosition {
   try {
     const value = JSON.parse(window.localStorage.getItem(placementKey) ?? "null");
-    if (positions.some(({ value: placement }) => placement === value?.placement)
-      && Number.isFinite(value.x) && Number.isFinite(value.y)) {
-      return { placement: value.placement, x: clampFraction(value.x), y: clampFraction(value.y) };
-    }
+    if (value?.placement === "left" || value?.placement === "right") return { placement: value.placement };
   } catch { /* Keep the default if browser storage is unavailable. */ }
-  const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 1180px)").matches;
-  return wide ? { ...defaultPosition, placement: "left" } : defaultPosition;
+  return defaultPosition;
 }
 
 export function rememberAssistantPosition(position: AssistantPosition) {
   try { window.localStorage.setItem(placementKey, JSON.stringify(position)); }
   catch { /* Position still applies for this session. */ }
-}
-
-export function assistantPositionStyle(position: AssistantPosition) {
-  return { "--assistant-x": position.x, "--assistant-y": position.y } as CSSProperties;
 }
 
 export const assistantWidthMin = 256;
@@ -830,13 +831,7 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
     const edge = Math.min(96, bounds.width * 0.12);
     if (clientX <= leftEdge + edge) return { ...current, placement: "left" };
     if (clientX >= rightEdge - edge) return { ...current, placement: "right" };
-    const floatHeight = Math.min(600, height - 24);
-    return {
-      placement: "floating",
-      x: clampFraction((clientX - bounds.left - panel.offsetWidth / 2 - 12)
-        / Math.max(1, bounds.width - panel.offsetWidth - 24)),
-      y: clampFraction((clientY - top - 28 - 12) / Math.max(1, height - floatHeight - 24)),
-    };
+    return null;
   };
   return <div ref={control} className="assistant-placement-control"
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
@@ -885,7 +880,7 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
         }}><Icon size={16} aria-hidden="true" />{label}{current.placement === value && <Check size={14} aria-hidden="true" />}</button>)}
     </div>}
     {preview && shell && createPortal(<div aria-hidden="true" className="assistant-placement-preview"
-      data-preview-placement={preview.placement} style={assistantPositionStyle(preview)}>
+      data-preview-placement={preview.placement}>
       {positions.find(({ value }) => value === preview.placement)?.label}
     </div>, shell)}
   </div>;

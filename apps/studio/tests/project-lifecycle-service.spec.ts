@@ -1346,7 +1346,7 @@ test("project rail width follows the viewport and survives reopening the editor"
   await dragBy(-72);
   await page.mouse.up();
   await expectWidth(318);
-  const assistant = button(page.locator(".command-bar"), "Agent");
+  const assistant = button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent");
   await assistant.click();
   await expectWidth(318);
   await expect(page.getByRole("heading", { name: "Program", exact: true })).toBeInViewport();

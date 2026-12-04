@@ -170,7 +170,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const desktopViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: desktopViewport.height });
   await page.goto("/");
-  const assistantEntry = page.locator(".command-bar").getByRole("button", { name: "Agent", exact: true });
+  const assistantEntry = page.getByRole("navigation", { name: "Workspace tools", exact: true }).getByRole("button", { name: "Agent", exact: true });
   const coldDock = page.getByRole("complementary", { name: "Agent", exact: true });
   const programFiles = page.getByRole("region", { name: "Program preview", exact: true })
     .getByRole("button", { name: "Change files", exact: true });
@@ -251,7 +251,18 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await coldInstruction.press("Enter");
   const requests = coldDock.getByRole("list", { name: "Prepared requests", exact: true });
   await expect(coldInstruction).toBeFocused();
-  await expect(requests.getByText("Prepared locally", { exact: true })).toBeVisible();
+  await expect(requests.getByText("Make the existing statement shorter.", { exact: true })).toBeVisible();
+  const history = coldDock.getByRole("button", { name: "Request history", exact: true });
+  await expect(history).toHaveAttribute("aria-expanded", "true");
+  await history.press("Enter");
+  await expect(requests).toBeHidden();
+  await assistantEntry.press("Enter");
+  await expect(coldDock).toBeHidden();
+  await assistantEntry.press("Enter");
+  await expect(history).toHaveAttribute("aria-expanded", "false");
+  await expect(requests).toBeHidden();
+  await history.press("Enter");
+  await expect(requests.getByText("Make the existing statement shorter.", { exact: true })).toBeVisible();
   const downloadButtons = requests.getByRole("button", { name: /^Download request \d+ for / });
   const coldBytes = await downloadRequest(downloadButtons.first());
   const coldRequest = JSON.parse(coldBytes);
@@ -440,7 +451,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     await returnToEditor.press("Enter");
     await expect(dockFiles).toBeFocused();
     await expect(dock).toBeVisible();
-    await expect(assistant).toHaveCount(0);
+    await expect(assistant).toHaveAttribute("aria-expanded", "true");
     await openPaste(dockFiles);
     await expect(paste).toHaveValue(rawProposal);
     await paste.press("Escape");
@@ -594,12 +605,12 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(currentRevision);
 });
 
-test("the Assistant can dock or float without losing its draft", async ({ page }, info) => {
+test("Agent switches sides and closes without losing its draft", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const program = page.getByRole("region", { name: "Program preview", exact: true });
-  const launcher = page.locator(".command-bar").getByRole("button", { name: "Agent", exact: true });
+  const launcher = page.getByRole("navigation", { name: "Workspace tools", exact: true }).getByRole("button", { name: "Agent", exact: true });
   const shell = page.locator(".app-shell");
   const move = page.getByRole("button", { name: "Agent position", exact: true });
   const instruction = page.getByRole("complementary", { name: "Agent", exact: true }).getByLabel("Editing instruction");
@@ -607,7 +618,7 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   const revision = await page.locator(".revision-chip").first().innerText();
   await expect(program.getByRole("button", { name: "Agent", exact: true })).toHaveCount(0);
   await launcher.press("Enter");
-  await expect(launcher).toHaveCount(0);
+  await expect(launcher).toHaveAttribute("aria-expanded", "true");
   await expect(shell).toHaveAttribute("data-assistant-placement", "left");
   expect((await panel.boundingBox())?.width).toBeGreaterThanOrEqual(400);
   const resize = page.getByRole("separator", { name: "Resize Agent", exact: true });
@@ -673,9 +684,9 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
     .toBeGreaterThanOrEqual(240);
 
   await move.press("Enter");
-  await positions.getByRole("button", { name: "Float over editor" }).press("Enter");
-  await expect(resize).toHaveCount(0);
-  await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
+  await expect(positions.getByRole("button")).toHaveCount(2);
+  await move.press("Escape");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "right");
   await expect(instruction).toHaveValue("Keep this draft while moving the panel.");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(move).toHaveCount(0);
@@ -688,8 +699,12 @@ test("the Assistant can dock or float without losing its draft", async ({ page }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
   await launcher.press("Enter");
-  await expect(shell).toHaveAttribute("data-assistant-placement", "floating");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "right");
   await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBe(persistedWidth);
+  await page.evaluate(() => localStorage.setItem("motionwright.assistant.position", JSON.stringify({ placement: "floating", x: .5, y: .25 })));
+  await page.reload();
+  await launcher.press("Enter");
+  await expect(shell).toHaveAttribute("data-assistant-placement", "left");
 });
 
 test("dragging a scene or layer adds a reference without editing the cut", async ({page}) => {
