@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { brandLocked } from "./brandAuthoringDraft";
 import { sameValue } from "./creativeProduction";
 import type { Change, Project, ProposalSet } from "./types";
 import type { StoryOrderRejection } from "./brandGovernance";
@@ -38,7 +39,8 @@ export default function StoryOrderDecision({ project, set, commit, onRetained }:
     return note ? [{ proposal_id: proposal.id, rationale: note }] : [];
   });
   const eligible = !!set.story_order_source && !set.selected && project.revision === set.base_revision + 1;
-  const ready = eligible && set.proposals.some(choice => choice.id === proposalId) &&
+  const decisionLocked = brandLocked(project);
+  const ready = eligible && !decisionLocked && set.proposals.some(choice => choice.id === proposalId) &&
     textFits(author, 160) && textFits(rationale, 2000) && rejected.every(choice => textFits(choice.rationale, 2000));
 
   async function save() {
@@ -120,6 +122,7 @@ export default function StoryOrderDecision({ project, set, commit, onRetained }:
         onClick={() => void save()}>Save reason and select</button>
       {retained && !issue && <p role="status">{working ? "Saving the private choice…" :
         "Check the saved project before making another choice."}</p>}
+      {decisionLocked && <p role="status">The project content lock protects private decisions.</p>}
       {!eligible && !retained && <p role="status">The offer changed. Your draft remains in this editor.</p>}
       {issue && <p role="alert">{issue}</p>}
     </details>
