@@ -4685,6 +4685,7 @@ export default function App() {
           renderImport={close => <ProjectAssetImportForm ingestAsset={ingestAsset} onImported={close} />} />;
       case "Brief":
         return <RichBriefView project={project} commit={commitReportedRequired} commitClaim={commitCamera}
+          onAddScene={() => openSceneForm("Brief")}
           claimReview={activeReviewNavigation?.destination === "Brief" && activeReviewNote && returnToReview
             ? {
               claimId: activeReviewNavigation.claimId, note: activeReviewNote, onReturn: returnToReview,

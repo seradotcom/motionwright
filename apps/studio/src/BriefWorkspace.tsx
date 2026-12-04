@@ -20,6 +20,7 @@ type Props = {
   project: Project;
   commit: (change: Change) => Promise<void>;
   commitClaim?: (change: Change) => Promise<Project>;
+  onAddScene?: () => void;
   claimReview?: ClaimReviewEntry;
 };
 const SESSION_POINTER_PREFIX = "motionwright.brief-session.v1:";
@@ -66,7 +67,7 @@ export default function BriefWorkspace(props: Props) {
   return <BriefEditor key={briefDraftScope(props.project)} {...props}/>;
 }
 
-function BriefEditor({ project, commit, commitClaim, claimReview }: Props) {
+function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: Props) {
   const scope = briefDraftScope(project);
   const heading = useRef<HTMLHeadingElement>(null);
   const claimsHeading = useRef<HTMLHeadingElement>(null);
@@ -389,8 +390,12 @@ function BriefEditor({ project, commit, commitClaim, claimReview }: Props) {
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading brief-heading"><h2 ref={heading} tabIndex={-1}>Project brief</h2>
+    <header className="workspace-heading brief-heading"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2>
       <div className="brief-heading-actions">
+        {onAddScene && !claimReview && project.scenes.length === 0 && (
+          <button className="button button-primary compact" type="button" data-scene-form-launcher
+            disabled={pending} onClick={onAddScene}>Add a scene</button>
+        )}
         {commitClaim && <button className="button compact" type="button" onClick={() => {
           claimsHeading.current?.focus({ preventScroll: true });
           claimsHeading.current?.scrollIntoView({ block: "start" });
