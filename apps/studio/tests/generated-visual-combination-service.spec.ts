@@ -138,9 +138,13 @@ test("combines two generated visual strategies from one propagation beat and reo
     expect(sequenceState.audio).toEqual(before.audio);
 
     await button("Changes").click();
-    const focusRow = page.getByRole("table", { name: "Creative branches", exact: true }).getByRole("row").filter({
-      has: page.getByText(focus.name, { exact: true }),
-    });
+    const branches = page.getByRole("table", { name: "Creative branches", exact: true });
+    await expect(branches.getByRole("columnheader")).toHaveText(["Branch", "Base / head", "Lineage", "Actions"]);
+    const focusRow = branches.getByRole("row", { name: focus.name, exact: true });
+    const sequenceRow = branches.getByRole("row", { name: sequence.name, exact: true });
+    await expect(focusRow.getByRole("cell")).toHaveCount(4);
+    await expect(sequenceRow.getByRole("cell", { name: sequence.name, exact: true })).toBeVisible();
+    await expect(sequenceRow.getByRole("button", { name: "Checkout", exact: true })).toBeEnabled();
     await focusRow.getByRole("button", { name: "Checkout", exact: true }).click();
     await revision(sources.revision + 1);
     const comparisonBase = await service.project(before.id);
