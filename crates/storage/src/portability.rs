@@ -1240,6 +1240,29 @@ impl PreparedProjectBundleExport {
                 "portable bundle contains too many blobs".into(),
             ));
         }
+        // The bundle transfers these bytes alongside every saved branch.
+        // Only the saved branch heads participate in the current copy decision.
+        let project = &backup.project;
+        let prohibited_in_branch = project
+            .branch_workspaces
+            .iter()
+            .filter(|workspace| workspace.branch_id != project.active_branch)
+            .flat_map(|workspace| {
+                &workspace
+                    .current_state
+                    .production_design
+                    .font_portable_copies
+            })
+            .any(|declaration| {
+                declaration.permission
+                    == motionwright_domain::FontPortableCopyPermission::Prohibited
+                    && digests.contains(&declaration.content_sha256)
+            });
+        if prohibited_in_branch {
+            return Err(StorageError::InvalidBackup(
+                "portable copy of original font bytes is recorded as prohibited in another saved branch".into(),
+            ));
+        }
         // Four bytes select the existing font inspector, without enlarging
         // the ordinary content-policy prefix. In particular SVG import keeps
         // its original prefix and size contract.
@@ -3788,6 +3811,115 @@ mod font_portable_copy_export_tests {
         assert_eq!(admission.calls.get(), 0);
         assert_eq!(store.load_project(project.id).unwrap(), project);
         no_publication(root.path(), &destination);
+    }
+
+    #[test]
+    fn export_respects_prohibition_in_another_saved_branch() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut store, mut project) = fixture(
+            root.path(),
+            Some(FontPortableCopyPermission::Allowed),
+            RightsStatus::Cleared,
+        );
+        let main = project.active_branch;
+        let asset = project.assets[0].clone();
+        let branch_name = "Alternate edition";
+        project = store
+            .apply(
+                project.id,
+                &project.stamp(),
+                "font-branch-create",
+                &Change::CreateBranch {
+                    name: branch_name.into(),
+                },
+            )
+            .unwrap()
+            .project;
+        let alternate = project
+            .branches
+            .iter()
+            .find(|branch| branch.name == branch_name)
+            .unwrap()
+            .id;
+        for (request, change) in [
+            (
+                "font-branch-enter",
+                Change::CheckoutBranch {
+                    branch_id: alternate,
+                },
+            ),
+            (
+                "font-branch-prohibit",
+                Change::UpsertFontPortableCopy {
+                    declaration: declaration(&asset, FontPortableCopyPermission::Prohibited),
+                },
+            ),
+            (
+                "font-branch-exit",
+                Change::CheckoutBranch { branch_id: main },
+            ),
+        ] {
+            project = store
+                .apply(project.id, &project.stamp(), request, &change)
+                .unwrap()
+                .project;
+        }
+        assert_eq!(
+            project.production_design.font_portable_copies[0].permission,
+            FontPortableCopyPermission::Allowed
+        );
+
+        drop(store);
+        let mut store = Store::open(root.path().join("original/state.sqlite3")).unwrap();
+        assert_eq!(store.load_project(project.id).unwrap(), project);
+        let admission = PermitTechnicalFixture::new();
+        let destination = root.path().join("must-not-export-branch-font");
+        let result = store.export_project_bundle_at_with_admission(
+            project.id,
+            &project.stamp(),
+            &destination,
+            &admission,
+        );
+        assert!(
+            matches!(result, Err(StorageError::InvalidBackup(reason)) if reason.contains("prohibited"))
+        );
+        assert_eq!(admission.calls.get(), 0);
+        no_publication(root.path(), &destination);
+        assert_eq!(store.load_project(project.id).unwrap(), project);
+
+        for (request, change) in [
+            (
+                "font-branch-correction-enter",
+                Change::CheckoutBranch {
+                    branch_id: alternate,
+                },
+            ),
+            (
+                "font-branch-correction-allow",
+                Change::UpsertFontPortableCopy {
+                    declaration: declaration(&asset, FontPortableCopyPermission::Allowed),
+                },
+            ),
+            (
+                "font-branch-correction-exit",
+                Change::CheckoutBranch { branch_id: main },
+            ),
+        ] {
+            project = store
+                .apply(project.id, &project.stamp(), request, &change)
+                .unwrap()
+                .project;
+        }
+        store
+            .export_project_bundle_at_with_admission(
+                project.id,
+                &project.stamp(),
+                &destination,
+                &admission,
+            )
+            .unwrap();
+        assert_eq!(admission.calls.get(), 1);
+        assert_eq!(store.load_project(project.id).unwrap(), project);
     }
 
     #[test]

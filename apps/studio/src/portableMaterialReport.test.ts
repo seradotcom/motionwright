@@ -142,6 +142,38 @@ describe("MW05-E11-04 original portable material coverage", () => {
     expect(inspectPortableMaterials(project).blocking).toEqual([]);
   });
 
+  it("refuses a saved alternate branch's exact prohibition while the active branch permits copying", async () => {
+    let project = owner();
+    project.schema_version = 2;
+    const digest = "d".repeat(64);
+    project.assets = [{
+      id: one, name: "Recorded font", media_type: "font/woff2",
+      content_sha256: digest, source_revision: null,
+    }];
+    project.visual_language.fonts = [{
+      family: "Recorded family", source: "asset:" + one, rights_status: "cleared",
+    }];
+    const allowed = {
+      version: 1 as const, asset_id: one, content_sha256: digest, permission: "allowed" as const,
+      origin: "Original author", license: "Review copy permission",
+    };
+    project.production_design ??= { plan: null, heroes: [], capsules: [] };
+    project.production_design.font_portable_copies = [allowed];
+    project = await applyChange(project, { type: "create_branch", name: "Alternate edition" });
+    const alternate = project.branches.find(branch => branch.name === "Alternate edition")!.id;
+    const savedCopy = project.branch_workspaces.find(branch => branch.branch_id === alternate)!.current_state;
+    savedCopy.production_design ??= { plan: null, heroes: [], capsules: [] };
+    savedCopy.production_design.font_portable_copies = [{ ...allowed, permission: "prohibited" }];
+
+    expect(project.production_design?.font_portable_copies).toEqual([allowed]);
+    expect(inspectPortableMaterials(project).blocking).toEqual([
+      expect.objectContaining({ id: digest, kind: "font_copy_permission", reason: expect.stringMatching(/saved branch/) }),
+    ]);
+
+    savedCopy.production_design.font_portable_copies = [allowed];
+    expect(inspectPortableMaterials(project).blocking).toEqual([]);
+  });
+
   it("reports installed renderers, native editors, extensions and handoffs without claiming to bundle them", () => {
     const project = owner();
     project.assets = [{
