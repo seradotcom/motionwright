@@ -1437,6 +1437,7 @@ function DeliverView({
   project,
   scene,
   playhead,
+  onAddScene,
   onOpenCanvas,
   onReviewFilmTiming,
   renderResume,
@@ -1474,6 +1475,7 @@ function DeliverView({
   project: Project;
   scene: Scene | null;
   playhead: number;
+  onAddScene: () => void;
   onOpenCanvas: OpenDeliveryCanvas;
   onReviewFilmTiming: (target: DeliveryFilmTimingTarget) => void;
   renderResume?: DeliveryRenderResume;
@@ -1744,7 +1746,8 @@ function DeliverView({
       <div ref={setDeliveryPreviewHost} className="delivery-preview-host" />
       <DeliveryProfiles navigationHost={deliveryPreviewStacked === null ? null : deliveryNavigationHost}
         previewHost={deliveryPreviewStacked === null ? null : deliveryPreviewHost}
-        compactProfiles={compactDeliveryProfiles} useProfileRail={deliveryPreviewStacked === false} project={project} scene={scene} playhead={playhead} onOpenCanvas={onOpenCanvas}
+        compactProfiles={compactDeliveryProfiles} useProfileRail={deliveryPreviewStacked === false} project={project} scene={scene} playhead={playhead}
+        onAddScene={onAddScene} onOpenCanvas={onOpenCanvas}
         onReviewFilmTiming={onReviewFilmTiming}
         renderResume={renderResume} savedRenderResume={savedRenderResume} onConfigureRuntime={onConfigureRuntime}
         onReturnToNativeInspection={onReturnToNativeInspection} framingResume={framingResume}
@@ -5238,6 +5241,7 @@ export default function App() {
             project={project}
             scene={selectedScene}
             playhead={playhead}
+            onAddScene={() => openSceneForm("Deliver")}
             onOpenCanvas={target => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)
                 || !project.deliverables.some(profile => profile.id === target.profileId)) return;
