@@ -1099,6 +1099,7 @@ fn expected_authority(command: &str) -> Option<ExpectedAuthority> {
             crate::canonical::PROVENANCE_COMMAND
                 | crate::canonical::OBSERVE_GRAPH_MOUNT
                 | crate::canonical::RECONCILE_PROJECT
+                | crate::canonical::RECORD_MASTER
         )
     {
         Some(ExpectedAuthority {
@@ -1447,7 +1448,10 @@ impl ProductionClient {
                 || HYPERFRAMES_MUTATING_COMMANDS.contains(&command)
                 || BLENDER_PRODUCT_MUTATING_COMMANDS.contains(&command)
                 || command == manim_graph::START_COMMAND
-                || command == crate::canonical::RECONCILE_PROJECT;
+                || matches!(
+                    command,
+                    crate::canonical::RECONCILE_PROJECT | crate::canonical::RECORD_MASTER
+                );
             self.connection.validate()?;
             let encoded = serde_json::to_vec(&args)
                 .map_err(|_| invalid("Production command arguments are malformed"))?;
@@ -1686,6 +1690,7 @@ impl ProductionClient {
                 crate::canonical::PROVENANCE_COMMAND
                     | crate::canonical::OBSERVE_GRAPH_MOUNT
                     | crate::canonical::RECONCILE_PROJECT
+                    | crate::canonical::RECORD_MASTER
             ) && (envelope.execution.backend != "core"
                 || !matches!(
                     envelope.execution.policy_decision.as_str(),
@@ -10729,6 +10734,7 @@ os._exit(0)
             crate::canonical::PROVENANCE_COMMAND,
             crate::canonical::OBSERVE_GRAPH_MOUNT,
             crate::canonical::RECONCILE_PROJECT,
+            crate::canonical::RECORD_MASTER,
         ] {
             let authority = expected_authority(command).unwrap();
             assert_eq!(authority.provider, "semwright-core");

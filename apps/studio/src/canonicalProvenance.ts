@@ -77,13 +77,10 @@ export async function readSavedMasterGraphProvenance(
   return result === null ? null : parseCanonicalProvenance(project, receiptId, result, { sourceRevision, sha256 });
 }
 
-export async function recordCanonicalProjectRevision(
-  project: Project,
-  isCurrent: () => boolean,
-): Promise<CanonicalProvenance> {
+async function requestGraphGrant(project: Project, subject: string, isCurrent: () => boolean) {
   const scope = { project_id: project.id, generation: project.generation, revision: project.revision };
   const grant = await invoke<EffectGrantReceipt>("issue_effect_grant", {
-    request: { ...scope, effect: "reconcile_graph", subject: project.id },
+    request: { ...scope, effect: "reconcile_graph", subject },
   });
   if (!isCurrent()) throw new Error("The selected project changed before Graph reconciliation.");
   if (grant?.effect !== "reconcile_graph" || grant.project_id !== scope.project_id
@@ -92,9 +89,15 @@ export async function recordCanonicalProjectRevision(
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(grant.token)) {
     throw new Error("Graph permission did not match the saved project revision.");
   }
-  const result = await invoke<unknown>("reconcile_native_project_graph", {
-    request: { ...scope, effect_grant: grant.token },
-  });
+  return { ...scope, effect_grant: grant.token };
+}
+
+export async function recordCanonicalProjectRevision(
+  project: Project,
+  isCurrent: () => boolean,
+): Promise<CanonicalProvenance> {
+  const request = await requestGraphGrant(project, project.id, isCurrent);
+  const result = await invoke<unknown>("reconcile_native_project_graph", { request });
   try {
     const report = parseCanonicalProvenance(project, project.id, result);
     if (report.view.asset.knowledge.freshness !== "current" || report.view.asset.latest_revision === null)
@@ -103,6 +106,47 @@ export async function recordCanonicalProjectRevision(
   } catch {
     throw new Error("Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.");
   }
+}
+
+interface SavedMasterSelection {
+  receiptId: string;
+  deliverableId: string;
+  sourceRevision: number;
+  sha256: string;
+}
+
+type MasterGraphWrite =
+  | { outcome: "recorded"; report: CanonicalProvenance }
+  | { outcome: "not_recorded"; message: string }
+  | { outcome: "unknown" };
+
+export async function recordSavedMasterGraphProvenance(
+  project: Project, master: SavedMasterSelection, isCurrent: () => boolean, beforeDispatch: () => void,
+): Promise<MasterGraphWrite> {
+  const grant = await requestGraphGrant(project, "saved-master|" + master.receiptId, isCurrent);
+  beforeDispatch();
+  try {
+    const result = await invoke<{ outcome?: string; message?: string }>("reconcile_native_project_graph", {
+      request: {
+        ...grant,
+        saved_master: { receipt_id: master.receiptId, source: {
+          deliverable_id: master.deliverableId, source_revision: master.sourceRevision,
+          expected_master_sha256: master.sha256,
+        } },
+      },
+    });
+    if (result?.outcome === "recorded") {
+      const report = parseCanonicalProvenance(project, master.receiptId, result, master);
+      if (report.view.asset.latest_revision !== null) return { outcome: "recorded", report };
+    }
+    if (result?.outcome === "not_recorded" && typeof result.message === "string"
+      && result.message.length > 0 && result.message.length <= 240) {
+      return { outcome: "not_recorded", message: result.message };
+    }
+  } catch {
+    // The Desktop command may already have sent the owner-authorized write.
+  }
+  return { outcome: "unknown" };
 }
 
 function parseCanonicalProvenance(project: Project, subject: string, result: unknown,

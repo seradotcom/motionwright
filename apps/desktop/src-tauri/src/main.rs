@@ -881,15 +881,13 @@ async fn issue_effect_grant(
         else {
             return Err("Graph reconciliation requires a saved project scope.".into());
         };
-        if request.subject != project_id.to_string() {
-            return Err("Graph reconciliation requires the saved project as its source.".into());
-        }
+        let master = graph_grant_target(project_id, &request.subject)?;
         let scope = checked_effect_scope(&state, project_id, generation, revision)?;
         let (_, _, identity) = graph_connection(&state, project_id)?;
         return state.effect_grants.issue(
             EffectKind::ReconcileGraph,
             scope,
-            &graph_reconciliation_subject(&identity),
+            &graph_reconciliation_subject(&identity, master),
         );
     }
     let service = state.service.clone();
@@ -911,7 +909,7 @@ struct NativeProvenanceRequest {
     saved_master: Option<SavedMasterGraphSelection>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedMasterGraphSelection {
     deliverable_id: Uuid,
@@ -1046,8 +1044,33 @@ fn graph_connection(
     Ok((path, connection, identity))
 }
 
-fn graph_reconciliation_subject(connection: &str) -> String {
-    format!("native-project-graph|{connection}")
+fn graph_grant_target(project: Uuid, subject: &str) -> Result<Option<Uuid>, String> {
+    if subject == project.to_string() {
+        return Ok(None);
+    }
+    subject
+        .strip_prefix("saved-master|")
+        .and_then(|value| {
+            Uuid::parse_str(value)
+                .ok()
+                .filter(|id| !id.is_nil() && id.to_string() == value)
+        })
+        .map(Some)
+        .ok_or_else(|| "Graph reconciliation requires an exact saved project or master.".into())
+}
+
+fn graph_reconciliation_subject(connection: &str, master: Option<Uuid>) -> String {
+    match master {
+        Some(receipt_id) => format!("native-saved-master-graph|{connection}|{receipt_id}"),
+        None => format!("native-project-graph|{connection}"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedMasterGraphWrite {
+    receipt_id: Uuid,
+    source: SavedMasterGraphSelection,
 }
 
 #[derive(Deserialize)]
@@ -1057,6 +1080,7 @@ struct NativeGraphReconcileRequest {
     generation: Uuid,
     revision: u64,
     effect_grant: Uuid,
+    saved_master: Option<SavedMasterGraphWrite>,
 }
 
 #[tauri::command]
@@ -1066,6 +1090,10 @@ async fn reconcile_native_project_graph(
     request: NativeGraphReconcileRequest,
 ) -> Result<Value, String> {
     use motionwright_native::canonical::{observe_project_graph_mount, reconcile_native_project};
+
+    if let Some(master) = &request.saved_master {
+        return Ok(reconcile_saved_master_graph(owner, &state, &request, master).await);
+    }
 
     let scope = checked_effect_scope(
         &state,
@@ -1084,7 +1112,7 @@ async fn reconcile_native_project_graph(
         request.effect_grant,
         EffectKind::ReconcileGraph,
         scope,
-        &graph_reconciliation_subject(&identity),
+        &graph_reconciliation_subject(&identity, None),
     )?;
     owner.finish_phase();
     let mount = observe_project_graph_mount(&client, &project)
@@ -1125,6 +1153,85 @@ async fn reconcile_native_project_graph(
         "project_id": project.id, "generation": project.generation, "revision": project.revision,
         "subject": project.id, "graph_project": graph_project, "provenance": provenance
     }))
+}
+
+async fn reconcile_saved_master_graph(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: &AppState,
+    request: &NativeGraphReconcileRequest,
+    master: &SavedMasterGraphWrite,
+) -> Value {
+    use motionwright_native::canonical::{
+        observe_project_graph_mount, record_saved_master_provenance,
+    };
+
+    let mut sent = false;
+    let recorded: Result<Value, String> = async {
+        let scope = checked_effect_scope(state, request.project_id, request.generation, request.revision)?;
+        let project = state.service.project(request.project_id).map_err(sanitized)?;
+        let (path, connection, identity) = graph_connection(state, project.id)?;
+        let client = ProductionClient::new(connection.clone())
+            .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
+        let service = state.service.clone();
+        let selected = project.clone();
+        let source = master.source.clone();
+        let receipt_id = master.receipt_id;
+        let target = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+            ProductionCoordinator::new(service, connection)?.saved_master_graph_target(
+                &selected, source.deliverable_id, source.source_revision,
+                receipt_id, &source.expected_master_sha256,
+            )
+        })
+        .await
+        .map_err(|_| "Saved master Graph source could not be read.".to_owned())?
+        .map_err(|_| "The selected master does not match the saved original.".to_owned())?;
+        let mount = observe_project_graph_mount(&client, &project).await
+            .map_err(|_| "The local Semwright connection could not authorize a Graph mount.".to_owned())?;
+        owner.begin_phase()?;
+        checked_effect_scope(state, project.id, request.generation, request.revision)?;
+        let (current_path, _, current_identity) = graph_connection(state, project.id)?;
+        if path != current_path || identity != current_identity {
+            return Err("The selected Semwright connection changed before Graph recording.".into());
+        }
+        state.effect_grants.consume(
+            request.effect_grant,
+            EffectKind::ReconcileGraph,
+            scope,
+            &graph_reconciliation_subject(&identity, Some(receipt_id)),
+        )?;
+        sent = true;
+        let (graph_project, provenance) =
+            match record_saved_master_provenance(&client, &project, target, mount).await {
+                Ok(result) => result,
+                Err(error) => {
+                    sent = !error.outcome_known;
+                    return Err(if matches!(
+                        error.code,
+                        semwright_native_sdk::ErrorCode::NotFound | semwright_native_sdk::ErrorCode::Unsupported
+                    ) {
+                        "The selected Semwright connection does not expose saved master Graph recording."
+                    } else {
+                        "The selected Semwright connection could not record this saved master."
+                    }.into());
+                }
+            };
+        owner.begin_phase()?;
+        checked_effect_scope(state, project.id, request.generation, request.revision)?;
+        let (current_path, _, current_identity) = graph_connection(state, project.id)?;
+        if path != current_path || identity != current_identity {
+            return Err("The selected Semwright connection changed during Graph recording.".into());
+        }
+        Ok(serde_json::json!({
+            "outcome":"recorded", "project_id":project.id, "generation":project.generation,
+            "revision":project.revision, "source_revision":master.source.source_revision,
+            "subject":receipt_id, "graph_project":graph_project, "provenance":provenance
+        }))
+    }.await;
+    match recorded {
+        Ok(value) => value,
+        Err(message) if !sent => serde_json::json!({"outcome":"not_recorded","message":message}),
+        Err(_) => serde_json::json!({"outcome":"unknown"}),
+    }
 }
 
 /// Explicit, read-only asset SHA-256 audit. No path/digest sources or broad
@@ -6740,6 +6847,58 @@ mod v01_first_owner_runtime_probe_contracts {
             "effect_grant": "forged"
         });
         assert!(serde_json::from_value::<ProductionRuntimeStatusRequest>(invalid).is_err());
+    }
+}
+
+#[cfg(test)]
+mod graph_master_grant_tests {
+    use super::*;
+
+    #[test]
+    fn master_grants_are_disjoint_from_project_and_other_master_writes() {
+        let project = Uuid::new_v4();
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        assert_eq!(
+            graph_grant_target(project, &project.to_string()).unwrap(),
+            None
+        );
+        assert_eq!(
+            graph_grant_target(project, &format!("saved-master|{first}")).unwrap(),
+            Some(first)
+        );
+        assert!(graph_grant_target(project, &format!("saved-master|{}", first.simple())).is_err());
+
+        let grants = EffectGrantRegistry::default();
+        let scope = EffectScope::project(project, Uuid::new_v4(), 3);
+        let original = graph_reconciliation_subject("owner-connection", Some(first));
+        for wrong in [
+            graph_reconciliation_subject("owner-connection", None),
+            graph_reconciliation_subject("owner-connection", Some(second)),
+            graph_reconciliation_subject("another-connection", Some(first)),
+        ] {
+            let grant = grants
+                .issue(EffectKind::ReconcileGraph, scope, &original)
+                .unwrap();
+            assert!(
+                grants
+                    .consume(grant.token, EffectKind::ReconcileGraph, scope, &wrong)
+                    .is_err()
+            );
+        }
+        let grant = grants
+            .issue(EffectKind::ReconcileGraph, scope, &original)
+            .unwrap();
+        assert!(
+            grants
+                .consume(grant.token, EffectKind::ReconcileGraph, scope, &original)
+                .is_ok()
+        );
+        assert!(
+            grants
+                .consume(grant.token, EffectKind::ReconcileGraph, scope, &original)
+                .is_err()
+        );
     }
 }
 

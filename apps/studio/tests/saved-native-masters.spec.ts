@@ -113,6 +113,86 @@ test("reads QC for the selected saved mux when another receipt has the same SHA-
   expect(await calls(page)).toHaveLength(5);
 });
 
+test("records only the selected saved master and recovers a lost Graph acknowledgement by reading", async ({page}) => {
+  await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&graph-record=1");
+  const current = await selection(page), sha = "1".repeat(64);
+  const scope = {project_id:current.projectId,generation:current.generation,revision:current.revision};
+  const graph = page.getByRole("region",{name:"Graph provenance for this saved MP4",exact:true});
+  const record = graph.getByRole("button",{name:"Record saved MP4 in Graph",exact:true});
+  const read = graph.getByRole("button",{name:"Read Graph provenance",exact:true});
+  const grant = {...scope, token, effect:"reconcile_graph", one_time:true};
+  await find(page).click();
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await resolve(page,1,inventory(current,sha));
+
+  await record.click();
+  await expect.poll(async()=> (await calls(page)).at(-1)).toMatchObject({
+    command:"issue_effect_grant",args:{request:{...scope,effect:"reconcile_graph",subject:"saved-master|"+receipt}},
+  });
+  await resolve(page,2,{...grant,revision:current.revision+1});
+  await expect(graph.getByRole("status")).toContainText("permission did not match");
+  expect(await calls(page)).toHaveLength(2);
+
+  await record.click();
+  await expect.poll(()=>calls(page)).toHaveLength(3);
+  await resolve(page,3,grant);
+  await expect.poll(async()=> (await calls(page)).at(-1)).toMatchObject({
+    command:"reconcile_native_project_graph",args:{request:{...scope,effect_grant:token,
+      saved_master:{receipt_id:receipt,source:{
+        deliverable_id:current.deliverableId,source_revision:current.revision,expected_master_sha256:sha,
+      }},
+    }},
+  });
+  await resolve(page,4,{outcome:"not_recorded",message:"The selected connection did not record the master."});
+  await expect(graph.getByRole("status")).toContainText("did not record");
+  await expect(record).toBeEnabled();
+
+  await record.click();
+  await expect.poll(()=>calls(page)).toHaveLength(5);
+  await resolve(page,5,grant);
+  await expect.poll(()=>calls(page)).toHaveLength(6);
+  await page.evaluate(()=>window.__NATIVE_AV_AUDIO_QC__.reject(6,"Transport closed"));
+  await expect(graph.getByRole("status")).toContainText("could not be confirmed");
+  await expect(record).toBeDisabled();
+
+  await page.reload();
+  await find(page).click();
+  await expect.poll(()=>calls(page)).toHaveLength(1);
+  await resolve(page,1,inventory(current,sha));
+  await expect(record).toBeDisabled();
+  await read.click();
+  await expect.poll(()=>calls(page)).toHaveLength(2);
+  await resolve(page,2,null);
+  await expect(record).toBeDisabled();
+
+  await read.click();
+  await expect.poll(()=>calls(page)).toHaveLength(3);
+  await resolve(page,3,{
+    ...scope,source_revision:current.revision,subject:receipt,graph_project:"prj_"+"f".repeat(32),
+    provenance:{
+      schema:"semwright.native-graph-provenance/1",subject_generation:current.generation,
+      subject_revision:String(current.revision),subject_sha256:sha,
+      view:{snapshot:8,asset:{asset:{id:"asset_"+"b".repeat(32),label:"Saved MP4 master",locator:{
+        kind:"native",resource:{provider:"driver:motionwright",resource:"project:"+current.projectId},
+        stable_id:receipt,
+      }},latest_revision:"rev_"+"d".repeat(32),knowledge:{freshness:"unknown"}},
+        reasons:[{kind:"observation_required"}],unknown_frontier:true,truncated:false},
+      inputs:[
+        {asset:"asset_"+"a".repeat(32),label:"Original mux audio",used_revision:"rev_"+"1".repeat(32),
+          observed_revision:"rev_"+"1".repeat(32),requires_reconcile:true},
+        {asset:"asset_"+"e".repeat(32),label:"Original mux video",used_revision:"rev_"+"2".repeat(32),
+          observed_revision:"rev_"+"2".repeat(32),requires_reconcile:true},
+      ],
+    },
+  });
+  await expect(graph).toContainText("Original mux video");
+  await expect(graph).toContainText("Original mux audio");
+  await expect(record).toHaveCount(0);
+  expect((await calls(page)).map(call=>call.command)).toEqual([
+    "native_av_saved_master_inventory","native_dependency_provenance","native_dependency_provenance",
+  ]);
+});
+
 test("opens the exact historical master for review without activating its source", async ({page}) => {
   await page.goto("/tests/fixtures/native-av-audio-qc.html?saved=1&playback=1&export=1&retired-profile=1");
   const initial = await selection(page);
