@@ -1,3 +1,4 @@
+import { openPortableImport } from "./support/portableBundleActions";
 import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -796,6 +797,8 @@ test("portable project delivery is truthful in browser demo mode", async ({ page
 
   await expect(page.getByRole("region", { name: "Portable project" })).toBeVisible();
   await expect(page.getByLabel("Portable export path")).toBeDisabled();
+  await expect(page.getByLabel("Portable import path")).toBeHidden();
+  await openPortableImport(page);
   await expect(page.getByLabel("Portable import path")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export bundle", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Inspect bundle", exact: true })).toBeDisabled();
@@ -830,7 +833,7 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   await expect(heading).toBeInViewport();
   const notice = page.locator(".project-format-notice");
   const openBackup = notice.getByRole("button", { name: "Back up project", exact: true });
-  for (const width of [1440, 768, 390, 320]) {
+  for (const width of [1657, 1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await canvas.click();
     await expect(notice.getByRole("status")).toHaveText("Editing upgrades the project format.");
@@ -862,6 +865,7 @@ test("legacy backup opens Portable project and delivery forms reflow without los
   const hyperframes = page.getByRole("region", { name: "HyperFrames editable source" });
   const destination = hyperframes.getByLabel("Full destination path ending in index.html", { exact: true });
   const inspect = hyperframes.getByRole("button", { name: "Inspect saved HyperFrames source", exact: true });
+  await openPortableImport(page);
   for (const control of [destination, inspect, backup.getByLabel("Portable export path"), backup.getByLabel("Portable import path")]) {
     await control.scrollIntoViewIfNeeded();
     await expect(control).toBeInViewport({ ratio: 1 });

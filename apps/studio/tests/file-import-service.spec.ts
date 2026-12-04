@@ -5,6 +5,7 @@
  * no Project, receipt, measurement or service response is manufactured.
  * These gates do not certify installed Tauri, native delivery or human quality.
  */
+import { openPortableImport } from "./support/portableBundleActions";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -588,6 +589,7 @@ test("real portable handoff preserves authored audio, isolates an old import req
     await revision(targetPage, targetOriginal.revision);
     await button(targetPage, "Deliver").click();
     expect((await copies(targetPage, project.id))[0].raw).toBe(originalCopy.raw);
+    await openPortableImport(targetPage);
     await field(targetPage, "Portable import path").fill(bundle);
     await button(targetPage, "Inspect bundle").click();
     await expect(targetPage.getByLabel("Portable bundle preflight", { exact: true })).toContainText(donor.title);
