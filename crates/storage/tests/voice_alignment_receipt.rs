@@ -180,6 +180,7 @@ impl Fixture {
             })
             .collect();
         let application = VoiceAlignmentApplication {
+            original_revision: None,
             profile: VOICE_ALIGNMENT_PROFILE_V1.into(),
             voice_track_id,
             asset_id,

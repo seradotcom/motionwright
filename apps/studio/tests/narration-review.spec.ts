@@ -264,13 +264,18 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
       if (["bootstrap", "project_projection_head", "open_project"].includes(command)) {
         const saved = localStorage.getItem("synthetic-saved-alignment");
         const snapshot = structuredClone(boot);
+        if (sessionStorage.getItem("synthetic-later-revision") === "1") {
+          snapshot.project.revision++;
+          snapshot.project.title = "Saved title after alignment";
+        }
         if (saved) {
           snapshot.project.revision++;
           snapshot.project.audio.voice_alignment_results = [{
             voice_track_id: take.id, asset_id: take.asset_id, source_sha256: take.source_sha256,
             transcript_version: script.version, transcript_text: script.text, transcript_sha256: script.sha256,
             approved_script: { script_id: script.id, approval_id: script.approval.id },
-            receipt: { id: receiptId, request_id: saved }, segments: [], unresolved_word_indices: [0, 1],
+            receipt: { id: receiptId, request_id: saved }, original_revision: boot.project.revision,
+            segments: [], unresolved_word_indices: [0, 1],
           }];
         }
         return window.__SYNTHETIC_PROJECT_READ__(command, args, snapshot);
@@ -295,7 +300,8 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
           selection: request, voice_track_id: take.id, source_sha256: take.source_sha256,
           script_id: script.id, approval_id: script.approval.id, script_sha256: script.sha256,
           connection_identity: "b".repeat(64),
-          ...(args?.recover ? { recovery_receipt: { id: receiptId, sha256: "d".repeat(64) } }
+          ...(args?.recover ? { recovery_receipt: { id: receiptId, sha256: "d".repeat(64),
+            ...(Number(request.revision) > boot.project.revision ? { original_revision: boot.project.revision } : {}) } }
             : { admission_sha256: "c".repeat(64) }),
         };
       }
@@ -336,8 +342,14 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   await expect(panel.getByRole("status")).toContainText("does not have a confirmed dispatch and terminal");
   await expect(panel.getByRole("button", { name: "Save original alignment" })).toHaveCount(0);
   expect(calls).toHaveLength(5);
-  await page.evaluate(() => sessionStorage.setItem("synthetic-terminal", "available"));
+  await page.evaluate(() => {
+    sessionStorage.setItem("synthetic-terminal", "available");
+    sessionStorage.setItem("synthetic-later-revision", "1");
+  });
+  await page.reload();
+  await audio();
   await panel.getByRole("button", { name: "Refresh alignment result" }).click();
+  await expect(panel).toContainText("Measured in r" + project.revision);
   await panel.getByRole("button", { name: "Save original alignment" }).click();
   const saved = page.getByRole("region", { name: "Saved alignment results" });
   await expect(saved).toContainText("0 of 2 words measured");
@@ -347,20 +359,24 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
     "voice_alignment_preflight", "voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment",
   ]);
   expect(calls[4].request).toEqual(source);
-  expect(calls[5].request).toEqual(source);
+  const laterScope = { ...source, revision: project.revision + 1 };
+  expect(calls[5].request).toEqual(laterScope);
   expect(calls[6].request).toMatchObject({
-    effect: "project_edit", revision: project.revision,
+    effect: "project_edit", revision: project.revision + 1,
     subject: ["voice-alignment-save/1", source.request_id, take.id, take.source_sha256,
-      script.id, script.approval.id, script.sha256, "b".repeat(64), receiptId, "d".repeat(64)].join("|"),
+      script.id, script.approval.id, script.sha256, "b".repeat(64), receiptId, "d".repeat(64),
+      String(project.revision)].join("|"),
   });
   expect(calls[7].request).not.toHaveProperty("measurement_grant");
   expect(calls[7].request).toMatchObject({
-    expected: { selection: source, recovery_receipt: { id: receiptId, sha256: "d".repeat(64) } },
+    expected: { selection: laterScope, recovery_receipt: { id: receiptId, sha256: "d".repeat(64),
+      original_revision: project.revision } },
     save_grant: saveGrant,
   });
   await page.reload();
   await audio();
   await saved.locator("summary").click();
+  await expect(saved).toContainText("Measured in r" + project.revision);
   await expect(saved).toContainText("Approved · UNKNOWN");
   await expect(saved).toContainText("words · UNKNOWN");
   await expect(page.getByLabel("Transcript " + correctedTranscriptId, { exact: true }))

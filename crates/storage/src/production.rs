@@ -264,14 +264,14 @@ pub(crate) fn verify_voice_alignment_receipt(
     let history = request_history(conn, project.id, &reference.request_id)?;
     let invalid = || {
         StorageError::Domain(DomainError::Invalid(
-            "voice alignment requires its exact current completed production observation".into(),
+            "voice alignment requires its exact completed production observation".into(),
         ))
     };
     let observed = history.last().ok_or_else(invalid)?;
     if observed.id != reference.id
         || observed.project_id != project.id
         || observed.generation != project.generation
-        || observed.revision != project.revision
+        || observed.revision != application.original_revision.unwrap_or(project.revision)
         || observed.request_id != reference.request_id
         || observed.request_sha256 != reference.request_sha256
         || observed.command != reference.command
@@ -285,6 +285,30 @@ pub(crate) fn verify_voice_alignment_receipt(
         || voice_alignment_receipt_sha256_v1(observed)? != reference.receipt_sha256
     {
         return Err(invalid());
+    }
+    if let Some(original_revision) = application.original_revision {
+        let original = super::apply_receipt_binding::historical_project_in_snapshot(
+            conn,
+            project,
+            original_revision,
+        )?
+        .ok_or_else(invalid)?;
+        let approval = original
+            .approved_voice_alignment_script(
+                application.transcript_version,
+                &application.transcript_text,
+            )
+            .map_err(|_| invalid())?;
+        if application.approved_script.as_ref() != Some(&approval)
+            || original.audio.active_voice_track_id != Some(application.voice_track_id)
+            || !original.audio.voice_tracks.iter().any(|track| {
+                track.id == application.voice_track_id
+                    && track.asset_id == application.asset_id
+                    && track.source_sha256 == application.source_sha256
+            })
+        {
+            return Err(invalid());
+        }
     }
     // Matching a command string is an integrity check only. The private
     // qualified native caller owns the admitted alignment command allowlist;

@@ -81,6 +81,7 @@ fn fixture() -> (Project, VoiceAlignmentApplication) {
     });
     project.validate().unwrap();
     let application = VoiceAlignmentApplication {
+        original_revision: None,
         profile: VOICE_ALIGNMENT_PROFILE_V1.into(),
         voice_track_id: id(20),
         asset_id: id(10),
