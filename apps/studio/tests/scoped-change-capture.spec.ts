@@ -913,7 +913,7 @@ function evidenceOwnerFixture(port: ServiceRawStreamCapture & ServiceEvidenceCap
   const owner: ServiceRawStreamCapture & ServiceEvidenceCapture & ServiceProcessOwner = Object.assign(port, {
     async environmentForNewClient() {
       if (sealed) throw new Error("Synthetic owner admissions sealed");
-      return {};
+      return { MOTIONWRIGHT_GRAPH_STORE_FILE_BYTES: "4194304" };
     },
     sealClientAdmissions() { sealed = true; },
     async closeAfterClients(barrier: ServiceClosureBarrier) {
