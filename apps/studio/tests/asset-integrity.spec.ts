@@ -30,14 +30,43 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
       __ASSET_INSPECTIONS__: Array<Record<string, unknown>>;
       __GRAPH_INSPECTIONS__: Array<Record<string, unknown>>;
+      __GRAPH_EFFECTS__: Array<{ command: string; request: Record<string, unknown> }>;
     };
     let project = structuredClone(initial.project);
     let truncateTerminalPage = true;
     app.__ASSET_INSPECTIONS__ = [];
     app.__GRAPH_INSPECTIONS__ = [];
+    app.__GRAPH_EFFECTS__ = [];
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, { ...initial, project: structuredClone(project) });
+      }
+      if (command === "issue_effect_grant" || command === "reconcile_native_project_graph") {
+        const request = args?.request as Record<string, unknown>;
+        app.__GRAPH_EFFECTS__.push({ command, request });
+        if (command === "issue_effect_grant") return {
+          token: "019d9999-0000-7000-8000-000000000002",
+          effect: request.effect,
+          project_id: project.id,
+          generation: project.generation,
+          revision: app.__GRAPH_EFFECTS__.length === 1 ? project.revision + 1 : project.revision,
+          one_time: true,
+        };
+        return {
+          project_id: project.id, generation: project.generation, revision: project.revision, subject: project.id,
+          graph_project: "prj_" + "f".repeat(32),
+          provenance: {
+            schema: "semwright.native-graph-provenance/1", subject_generation: project.generation,
+            subject_revision: String(app.__GRAPH_EFFECTS__.length === 3 ? project.revision + 1 : project.revision),
+            view: { snapshot: 8, asset: {
+              asset: { id: "asset_" + "b".repeat(32), label: "Motionwright project", locator: {
+                kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + project.id },
+                stable_id: project.id,
+              } },
+              latest_revision: "rev_" + "d".repeat(32), knowledge: { freshness: "current" },
+            }, reasons: [], unknown_frontier: false, truncated: false }, inputs: [],
+          },
+        };
       }
       if (command === "native_dependency_provenance") {
         const request = args?.request as { project_id: string; generation: string; revision: number; subject: string };
@@ -178,6 +207,34 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   expect(graphRequests).toEqual([boot.project.id, boot.project.id, boot.project.id, boot.project.id, selected].map(subject => ({
     project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision, subject,
   })));
+  await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
+
+  const graphEffects = () => page.evaluate(() => (
+    window as unknown as { __GRAPH_EFFECTS__: unknown[] }
+  ).__GRAPH_EFFECTS__);
+  expect(await graphEffects()).toEqual([]);
+  await expect(provenance.getByRole("button", { name: "Record saved revision in Graph" })).toHaveCount(0);
+  await provenance.getByRole("combobox", { name: "Graph source" }).selectOption(boot.project.id);
+  const record = provenance.getByRole("button", { name: "Record saved revision in Graph" });
+  await record.click();
+  await expect(provenance.getByRole("status")).toHaveText("Graph permission did not match the saved project revision.");
+  expect(await graphEffects()).toHaveLength(1);
+  await record.click();
+  await expect(provenance.getByRole("status")).toHaveText(
+    "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.",
+  );
+  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  expect(await graphEffects()).toHaveLength(3);
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance).toContainText("Graph snapshot 7");
+  expect(await graphEffects()).toHaveLength(3);
+  await record.click();
+  await expect(provenance).toContainText("Graph snapshot 8");
+  await expect(provenance.getByRole("status")).toHaveText("Saved revision recorded in Graph.");
+  const scope = { project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision };
+  const grant = { command: "issue_effect_grant", request: { ...scope, effect: "reconcile_graph", subject: boot.project.id } };
+  const write = { command: "reconcile_native_project_graph", request: { ...scope, effect_grant: "019d9999-0000-7000-8000-000000000002" } };
+  expect(await graphEffects()).toEqual([grant, grant, write, grant, write]);
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();

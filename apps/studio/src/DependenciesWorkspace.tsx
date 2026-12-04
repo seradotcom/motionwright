@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleDashed, RefreshCw, TriangleAlert } from "lucide-react";
 import { assetIntegrityPage } from "./api";
-import { provenanceExplanation, readCanonicalProvenance, type CanonicalProvenance } from "./canonicalProvenance";
+import {
+  provenanceExplanation, readCanonicalProvenance, recordCanonicalProjectRevision, type CanonicalProvenance,
+} from "./canonicalProvenance";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
 } from "./types";
@@ -41,6 +43,7 @@ export default function DependenciesWorkspace({
   const requestRef = useRef(false);
   const sourceStamp = [project.id, project.generation, project.revision].join(":");
   const graphEpoch = useRef(0);
+  const graphRequest = useRef(false);
   const [graphSubject, setGraphSubject] = useState(project.id);
   const [graph, setGraph] = useState<CanonicalProvenance | null>(null);
   const [graphBusy, setGraphBusy] = useState(false);
@@ -55,22 +58,28 @@ export default function DependenciesWorkspace({
   const problems = rows.filter((row) => isProblem(row.status)).length;
   const verified = rows.filter((row) => row.status === "verified").length;
 
-  async function inspectGraph() {
-    if (!desktopMode || graphBusy) return;
+  async function inspectGraph(record = false) {
+    if (!desktopMode || graphRequest.current || (record && graphSubject !== project.id)) return;
     const epoch = ++graphEpoch.current;
+    const isCurrent = () => epoch === graphEpoch.current;
+    graphRequest.current = true;
     setGraph(null);
     setGraphMessage(null);
     setGraphBusy(true);
     try {
-      const report = await readCanonicalProvenance(project, graphSubject);
-      if (epoch !== graphEpoch.current) return;
+      const report = record
+        ? await recordCanonicalProjectRevision(project, isCurrent)
+        : await readCanonicalProvenance(project, graphSubject);
+      if (!isCurrent()) return;
       setGraph(report);
-      if (!report) setGraphMessage("Canonical provenance is unavailable for this source.");
+      if (record) setGraphMessage("Saved revision recorded in Graph.");
+      else if (!report) setGraphMessage("Canonical provenance is unavailable for this source.");
     } catch (reason) {
-      if (epoch === graphEpoch.current)
-        setGraphMessage(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Canonical Graph read failed.");
+      if (isCurrent())
+        setGraphMessage(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Canonical Graph request failed.");
     } finally {
-      if (epoch === graphEpoch.current) setGraphBusy(false);
+      graphRequest.current = false;
+      if (isCurrent()) setGraphBusy(false);
     }
   }
 
@@ -138,7 +147,7 @@ export default function DependenciesWorkspace({
       <section className="asset-audit" aria-label="Canonical Graph provenance">
         <div className="asset-audit-head">
           <label>Graph source
-            <select value={graphSubject} onChange={event => {
+            <select value={graphSubject} disabled={graphBusy} onChange={event => {
               graphEpoch.current++;
               setGraphSubject(event.currentTarget.value);
               setGraph(null);
@@ -150,7 +159,10 @@ export default function DependenciesWorkspace({
             </select>
           </label>
           <button type="button" className="button compact" disabled={!desktopMode || graphBusy}
-            onClick={() => void inspectGraph()}>{graphBusy ? "Reading…" : "Read Graph provenance"}</button>
+            onClick={() => void inspectGraph()}>Read Graph provenance</button>
+          {desktopMode && graphSubject === project.id &&
+            <button type="button" className="button compact" disabled={graphBusy}
+              onClick={() => void inspectGraph(true)}>Record saved revision in Graph</button>}
         </div>
         {graphMessage && <p role="status">{graphMessage}</p>}
         {graph && <>

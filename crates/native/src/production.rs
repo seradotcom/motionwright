@@ -1093,6 +1093,12 @@ fn expected_authority(command: &str) -> Option<ExpectedAuthority> {
     } else if WORKFLOW_READ_COMMANDS.contains(&command)
         || WORKFLOW_ACTION_COMMANDS.contains(&command)
         || command == "doctor"
+        || matches!(
+            command,
+            crate::canonical::PROVENANCE_COMMAND
+                | crate::canonical::OBSERVE_GRAPH_MOUNT
+                | crate::canonical::RECONCILE_PROJECT
+        )
     {
         Some(ExpectedAuthority {
             provider: "semwright-core",
@@ -1439,7 +1445,8 @@ impl ProductionClient {
                 || WORKFLOW_MUTATING_COMMANDS.contains(&command)
                 || HYPERFRAMES_MUTATING_COMMANDS.contains(&command)
                 || BLENDER_PRODUCT_MUTATING_COMMANDS.contains(&command)
-                || command == manim_graph::START_COMMAND;
+                || command == manim_graph::START_COMMAND
+                || command == crate::canonical::RECONCILE_PROJECT;
             self.connection.validate()?;
             let encoded = serde_json::to_vec(&args)
                 .map_err(|_| invalid("Production command arguments are malformed"))?;
@@ -1672,6 +1679,27 @@ impl ProductionClient {
                     ))
                 });
                 return Err(error);
+            }
+            if matches!(
+                command,
+                crate::canonical::PROVENANCE_COMMAND
+                    | crate::canonical::OBSERVE_GRAPH_MOUNT
+                    | crate::canonical::RECONCILE_PROJECT
+            ) && (envelope.execution.backend != "core"
+                || !matches!(
+                    envelope.execution.policy_decision.as_str(),
+                    "allow" | "allow_after_confirmation"
+                )
+                || !envelope.execution.fallbacks_attempted.is_empty()
+                || envelope
+                    .execution
+                    .provenance
+                    .as_ref()
+                    .is_some_and(|value| value.untrusted_metadata))
+            {
+                return Err(post_spawn_error(backend(
+                    "Canonical Graph response did not come directly from Core",
+                )));
             }
             let provenance = envelope.execution.provenance.as_ref().ok_or_else(|| {
                 post_spawn_error(backend("Canonical production response has no provenance"))
@@ -10692,6 +10720,22 @@ os._exit(0)
         );
         assert_eq!(std::fs::read(&counter).unwrap(), b"invoked\n");
         assert_eq!(reopened.project(project.id).unwrap(), project);
+    }
+
+    #[test]
+    fn canonical_graph_commands_require_builtin_authority() {
+        for command in [
+            crate::canonical::PROVENANCE_COMMAND,
+            crate::canonical::OBSERVE_GRAPH_MOUNT,
+            crate::canonical::RECONCILE_PROJECT,
+        ] {
+            let authority = expected_authority(command).unwrap();
+            assert_eq!(authority.provider, "semwright-core");
+            assert_eq!(authority.source, SourceKind::Builtin);
+            assert!(!authority.provider_generation_required);
+        }
+        assert!(expected_authority("project.asset.reconcile").is_none());
+        assert!(expected_authority("project.asset.register").is_none());
     }
 
     #[test]

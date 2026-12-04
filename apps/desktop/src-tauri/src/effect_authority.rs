@@ -44,6 +44,9 @@ pub fn issue_effect_grant(
             "Use the dedicated project creation command with its exact retained intent.".into(),
         );
     }
+    if request.effect == EffectKind::ReconcileGraph {
+        return Err("Graph reconciliation requires the exact selected connection.".into());
+    }
     let scope = match (request.project_id, request.generation, request.revision) {
         (Some(project_id), Some(generation), Some(revision)) => {
             checked_effect_scope(service, project_id, generation, revision)?

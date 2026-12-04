@@ -875,6 +875,23 @@ async fn issue_effect_grant(
     state: State<'_, AppState>,
     request: IssueEffectGrantRequest,
 ) -> Result<EffectGrantReceipt, String> {
+    if request.effect == EffectKind::ReconcileGraph {
+        let (Some(project_id), Some(generation), Some(revision)) =
+            (request.project_id, request.generation, request.revision)
+        else {
+            return Err("Graph reconciliation requires a saved project scope.".into());
+        };
+        if request.subject != project_id.to_string() {
+            return Err("Graph reconciliation requires the saved project as its source.".into());
+        }
+        let scope = checked_effect_scope(&state, project_id, generation, revision)?;
+        let (_, _, identity) = graph_connection(&state, project_id)?;
+        return state.effect_grants.issue(
+            EffectKind::ReconcileGraph,
+            scope,
+            &graph_reconciliation_subject(&identity),
+        );
+    }
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
@@ -959,6 +976,105 @@ async fn native_dependency_provenance(
                 .into(),
         ),
     }
+}
+
+fn graph_connection(
+    state: &AppState,
+    project_id: Uuid,
+) -> Result<(PathBuf, ProductionConnection, String), String> {
+    let path = selected_connection_path(state, project_id)?.ok_or_else(|| {
+        "Select a local Semwright connection before recording a Graph revision.".to_owned()
+    })?;
+    let connection = ProductionConnection::load(&path)
+        .map_err(|_| "The selected Semwright connection could not be verified.".to_owned())?;
+    if connection.resource != format!("project:{project_id}") {
+        return Err("The selected Semwright connection belongs to a different project.".into());
+    }
+    let identity = connection.identity().map_err(|_| {
+        "The selected Semwright connection identity could not be verified.".to_owned()
+    })?;
+    Ok((path, connection, identity))
+}
+
+fn graph_reconciliation_subject(connection: &str) -> String {
+    format!("native-project-graph|{connection}")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeGraphReconcileRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    effect_grant: Uuid,
+}
+
+#[tauri::command]
+async fn reconcile_native_project_graph(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: NativeGraphReconcileRequest,
+) -> Result<Value, String> {
+    use motionwright_native::canonical::{observe_project_graph_mount, reconcile_native_project};
+
+    let scope = checked_effect_scope(
+        &state,
+        request.project_id,
+        request.generation,
+        request.revision,
+    )?;
+    let project = state
+        .service
+        .project(request.project_id)
+        .map_err(sanitized)?;
+    let (path, connection, identity) = graph_connection(&state, project.id)?;
+    let client = ProductionClient::new(connection)
+        .map_err(|_| "The selected Semwright connection was rejected.".to_owned())?;
+    state.effect_grants.consume(
+        request.effect_grant,
+        EffectKind::ReconcileGraph,
+        scope,
+        &graph_reconciliation_subject(&identity),
+    )?;
+    owner.finish_phase();
+    let mount = observe_project_graph_mount(&client, &project)
+        .await
+        .map_err(|_| {
+            "The local Semwright connection could not authorize a Graph mount.".to_owned()
+        })?;
+    owner.begin_phase()?;
+    checked_effect_scope(&state, project.id, request.generation, request.revision)?;
+    let (current_path, _, current_identity) = graph_connection(&state, project.id)?;
+    if path != current_path || identity != current_identity {
+        return Err(
+            "The selected Semwright connection changed before Graph reconciliation.".into(),
+        );
+    }
+    let (graph_project, provenance) = reconcile_native_project(&client, &project, mount)
+        .await
+        .map_err(|error| {
+            if !error.outcome_known {
+                "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt."
+            } else if matches!(
+                error.code,
+                semwright_native_sdk::ErrorCode::NotFound | semwright_native_sdk::ErrorCode::Unsupported
+            ) {
+                "The selected Semwright connection does not expose Graph reconciliation."
+            } else {
+                "The selected Semwright connection did not record this Graph revision."
+            }
+            .to_owned()
+        })?;
+    owner.begin_phase()?;
+    checked_effect_scope(&state, project.id, request.generation, request.revision)?;
+    let (current_path, _, current_identity) = graph_connection(&state, project.id)?;
+    if path != current_path || identity != current_identity {
+        return Err("The selected Semwright connection changed during Graph reconciliation. Read Graph provenance to verify the original.".into());
+    }
+    Ok(serde_json::json!({
+        "project_id": project.id, "generation": project.generation, "revision": project.revision,
+        "subject": project.id, "graph_project": graph_project, "provenance": provenance
+    }))
 }
 
 /// Explicit, read-only asset SHA-256 audit. No path/digest sources or broad
@@ -6399,6 +6515,7 @@ fn main() {
             project_history_recent,
             asset_integrity_page,
             native_dependency_provenance,
+            reconcile_native_project_graph,
             model_request_preflight,
             production_runtime_status,
             creative_runtime_doctor,

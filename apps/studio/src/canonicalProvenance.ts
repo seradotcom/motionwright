@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Project } from "./types";
+import type { EffectGrantReceipt, Project } from "./types";
 
 const revision = /^rev_[a-f0-9]{32}$/;
 const assetId = /^asset_[a-f0-9]{32}$/;
@@ -63,7 +63,38 @@ export async function readCanonicalProvenance(project: Project, subject: string)
   const result = await invoke<unknown>("native_dependency_provenance", { request: {
     project_id: project.id, generation: project.generation, revision: project.revision, subject,
   } });
-  if (result === null) return null;
+  return result === null ? null : parseCanonicalProvenance(project, subject, result);
+}
+
+export async function recordCanonicalProjectRevision(
+  project: Project,
+  isCurrent: () => boolean,
+): Promise<CanonicalProvenance> {
+  const scope = { project_id: project.id, generation: project.generation, revision: project.revision };
+  const grant = await invoke<EffectGrantReceipt>("issue_effect_grant", {
+    request: { ...scope, effect: "reconcile_graph", subject: project.id },
+  });
+  if (!isCurrent()) throw new Error("The selected project changed before Graph reconciliation.");
+  if (grant?.effect !== "reconcile_graph" || grant.project_id !== scope.project_id
+    || grant.generation !== scope.generation || grant.revision !== scope.revision
+    || grant.one_time !== true || typeof grant.token !== "string"
+    || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(grant.token)) {
+    throw new Error("Graph permission did not match the saved project revision.");
+  }
+  const result = await invoke<unknown>("reconcile_native_project_graph", {
+    request: { ...scope, effect_grant: grant.token },
+  });
+  try {
+    const report = parseCanonicalProvenance(project, project.id, result);
+    if (report.view.asset.knowledge.freshness !== "current" || report.view.asset.latest_revision === null)
+      throw new Error("Missing current Graph revision.");
+    return report;
+  } catch {
+    throw new Error("Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.");
+  }
+}
+
+function parseCanonicalProvenance(project: Project, subject: string, result: unknown): CanonicalProvenance {
   const response = result as { project_id?: string; generation?: string; revision?: number; subject?: string;
     graph_project?: string; provenance?: CanonicalProvenance } | null;
   const report = response?.provenance;

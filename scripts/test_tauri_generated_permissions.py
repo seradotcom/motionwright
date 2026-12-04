@@ -50,6 +50,7 @@ REAL_COMMANDS = (
     "project_history_recent",
     "asset_integrity_page",
     "native_dependency_provenance",
+    "reconcile_native_project_graph",
     "model_request_preflight",
     "production_runtime_status",
     "creative_runtime_doctor",

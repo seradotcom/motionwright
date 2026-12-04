@@ -846,6 +846,7 @@ export type EffectKind =
   | "deliver_local"
   | "promote_private_delivery"
   | "workflow_mutation"
+  | "reconcile_graph"
   | "close_mlt_project"
   | "remote_egress"
   | "upload_external"

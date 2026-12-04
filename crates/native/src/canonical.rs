@@ -10,6 +10,10 @@ use semwright_project_graph as graph;
 use serde::{Deserialize, Serialize};
 
 const PROVIDER: &str = "driver:motionwright";
+const ROOT: &str = "motionwright-data";
+pub(crate) const PROVENANCE_COMMAND: &str = "project.asset.provenance";
+pub(crate) const OBSERVE_GRAPH_MOUNT: &str = "providers.mount.observe";
+pub(crate) const RECONCILE_PROJECT: &str = "project.asset.reconcile_native";
 
 fn graph_error(error: graph::GraphError) -> Error {
     Error::new(
@@ -189,9 +193,9 @@ pub async fn read_native_provenance(
     let stable_id = subject.to_string();
     let response = client
         .execute(
-            "project.asset.provenance",
+            PROVENANCE_COMMAND,
             json!({
-                "root":"motionwright-data",
+                "root":ROOT,
                 "native":{"provider":PROVIDER,"resource":resource,"stable_id":stable_id},
                 "limit":64
             }),
@@ -205,6 +209,120 @@ pub async fn read_native_provenance(
         )
     })?;
     decode_native_provenance(data, project, subject)
+}
+
+/// A short-lived, Broker-issued binding for an exact saved project version.
+pub struct NativeProjectGraphMount {
+    binding: String,
+    connection: String,
+    version: ResourceVersion,
+}
+
+fn graph_protocol(message: &'static str) -> Error {
+    Error::new(ErrorCode::ProtocolMismatch, message)
+}
+
+/// Observe the protected project mount before the desktop admits a Graph write.
+pub async fn observe_project_graph_mount(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+) -> NativeResult<NativeProjectGraphMount> {
+    let version = project_version(project)?;
+    if client.connection().resource != version.resource {
+        return Err(Error::new(
+            ErrorCode::PolicyDenied,
+            "Graph mount is outside the selected project",
+        ));
+    }
+    let response = client
+        .execute(
+            OBSERVE_GRAPH_MOUNT,
+            json!({"provider":PROVIDER,"root":ROOT}),
+            false,
+        )
+        .await?;
+    let mount = &response.value["data"];
+    let binding = mount["binding_ref"]
+        .as_str()
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
+        })
+        .ok_or_else(|| graph_protocol("The Graph mount binding is missing"))?;
+    if mount["provider"].as_str() != Some(PROVIDER)
+        || mount["mount"]["root"].as_str() != Some(ROOT)
+        || mount["mount"]["read"].as_bool() != Some(true)
+        || mount["provider_generation"].as_u64().is_none()
+        || !mount["admission_ttl_ms"]
+            .as_u64()
+            .is_some_and(|ttl| ttl > 0)
+    {
+        return Err(graph_protocol(
+            "The selected Graph mount could not be verified",
+        ));
+    }
+    Ok(NativeProjectGraphMount {
+        binding: binding.to_owned(),
+        connection: client.connection().identity()?,
+        version,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphWriteResponse {
+    project: graph::ProjectId,
+    graph_schema: u32,
+    result: graph::AssetView,
+}
+
+/// Record only the exact version for which the owner obtained the mount binding.
+/// Confirm the acknowledgement with a separate, strictly read-only Graph query.
+pub async fn reconcile_native_project(
+    client: &crate::production::ProductionClient,
+    project: &Project,
+    mount: NativeProjectGraphMount,
+) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    let resource = project.resource_key();
+    if client.connection().resource != resource
+        || client.connection().identity()? != mount.connection
+        || project_version(project)? != mount.version
+    {
+        return Err(Error::new(
+            ErrorCode::StaleReference,
+            "Graph reconciliation scope changed after mount observation",
+        ));
+    }
+    let response = client
+        .execute(
+            RECONCILE_PROJECT,
+            json!({
+                "root": ROOT, "binding_ref": mount.binding, "resource": resource,
+                "generation": project.generation, "revision": project.revision,
+            }),
+            true,
+        )
+        .await?;
+    let original: GraphWriteResponse = serde_json::from_value(response.value["data"].clone())
+        .map_err(|_| graph_protocol("The Graph acknowledgement was malformed").uncertain())?;
+    if original.graph_schema != graph::SCHEMA_VERSION
+        || original.result.tombstoned
+        || original.result.latest_revision.is_none()
+    {
+        return Err(graph_protocol("The Graph acknowledgement was incomplete").uncertain());
+    }
+    let (graph_project, provenance) = read_native_provenance(client, project, project.id)
+        .await
+        .map_err(|error| error.uncertain())?;
+    if graph_project != original.project
+        || provenance.view.asset.asset != original.result.asset
+        || provenance.view.asset.latest_revision != original.result.latest_revision
+        || provenance.view.asset.knowledge.freshness != graph::Freshness::Current
+    {
+        return Err(
+            graph_protocol("Graph readback differs from the recorded revision").uncertain(),
+        );
+    }
+    Ok((graph_project, provenance))
 }
 
 /// Prepare Semwright's protected Effects specification from canonical JSON input.
