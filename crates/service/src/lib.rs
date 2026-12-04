@@ -102,11 +102,11 @@ pub use motionwright_storage::{ApplyReceiptObservation, StorageError};
 pub use motionwright_storage::{
     AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, BlobDescriptor,
     BundleFingerprint, BundleImportCommit, BundleImportPlan, BundleImportRecoveryRequest,
-    DerivedCacheHit, DerivedCacheRecord, FileImportIntent, ImportPlan, InspectedProjectBundle,
-    OtioBridgeOperation, PortableBlob, ProductionReceipt, ProductionReceiptInput,
-    ProductionReceiptWatermark, ProjectBackup, ProjectBundleManifest, ProjectCreationIntent,
-    ProjectCreationOutcome, ProjectCursor, ProjectEvent, ProjectPage, ProjectSummary,
-    RenderWindowCacheKey, RenderWindowEvictionDrainReport, RenderWindowPurgeReport,
+    DerivedCacheHit, DerivedCacheRecord, FileImportIntent, ImportPlan, InitialProjectBrief,
+    InspectedProjectBundle, OtioBridgeOperation, PortableBlob, ProductionReceipt,
+    ProductionReceiptInput, ProductionReceiptWatermark, ProjectBackup, ProjectBundleManifest,
+    ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectEvent, ProjectPage,
+    ProjectSummary, RenderWindowCacheKey, RenderWindowEvictionDrainReport, RenderWindowPurgeReport,
     RootBudgetUnits, RootDispatchBudgetInput, RootDispatchBudgetOutcome, RootOperationBudget,
     RootOperationBudgetInput,
 };

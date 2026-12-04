@@ -15,6 +15,7 @@ use motionwright_service::{
     ProjectCreationIntent, ProjectCreationOutcome, ProjectCursor, ProjectSummary, StudioService,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const DEFAULT_PROJECT_PAGE_SIZE: usize = 20;
@@ -99,6 +100,11 @@ fn creation_subject(
         &intent.request_id.to_string(),
         &intent.title,
     )?;
+    if let Some(brief) = &intent.initial_brief {
+        let bytes = serde_json::to_vec(brief).map_err(|error| error.to_string())?;
+        let digest = hex::encode(Sha256::digest(bytes));
+        return Ok(format!("{subject}|brief:{digest}"));
+    }
     Ok(match intent.template {
         None => subject,
         Some(template) => format!("{subject}|template:{}", template.id()),
@@ -432,6 +438,7 @@ mod tests {
     fn creation_intent() -> ProjectCreationIntent {
         ProjectCreationIntent {
             template: None,
+            initial_brief: None,
             request_id: Uuid::now_v7(),
             title: "  Original creation title  ".into(),
         }
@@ -442,12 +449,31 @@ mod tests {
         let (_directory, service) = service();
         let grants = EffectGrantRegistry::default();
         let session = Uuid::now_v7();
-        let intent = creation_intent();
-        let grant = issue_creation_grant(&grants, session, "main", &intent).unwrap();
+        let mut intent = creation_intent();
+        intent.initial_brief = Some(motionwright_service::InitialProjectBrief {
+            objective: "Show the assembly in one take.".into(),
+            audience: "New operators".into(),
+        });
+        let token = issue_creation_grant(&grants, session, "main", &intent)
+            .unwrap()
+            .token;
+        let mut changed = intent.clone();
+        changed.initial_brief.as_mut().unwrap().audience = "Different audience".into();
         assert!(
-            first_page(&service, 20).items.is_empty(),
-            "issuing a grant cannot create a Project"
+            create_project(
+                &service,
+                &grants,
+                session,
+                "main",
+                CreateProjectRequest {
+                    intent: changed,
+                    effect_grant: token
+                },
+            )
+            .is_err()
         );
+        assert!(first_page(&service, 20).items.is_empty());
+        let grant = issue_creation_grant(&grants, session, "main", &intent).unwrap();
         let request = CreateProjectRequest {
             intent: intent.clone(),
             effect_grant: grant.token,
@@ -456,7 +482,17 @@ mod tests {
         assert_eq!(created.request_id, intent.request_id);
         assert_eq!(created.project.title, intent.title);
         assert_eq!(created.project.revision, 0);
+        assert_eq!(
+            created.project.brief.objective,
+            "Show the assembly in one take."
+        );
+        assert_eq!(created.project.brief.audience, "New operators");
         assert!(!created.replayed);
+        let original = recover_project_creation(&service, &intent)
+            .unwrap()
+            .unwrap();
+        assert!(original.replayed);
+        assert_eq!(original.project, created.project);
         assert!(create_project(&service, &grants, session, "main", request).is_err());
         assert_eq!(first_page(&service, 20).items.len(), 1);
         assert_eq!(
@@ -525,16 +561,19 @@ mod tests {
         for bad in [
             ProjectCreationIntent {
                 template: None,
+                initial_brief: None,
                 request_id: Uuid::nil(),
                 title: intent.title.clone(),
             },
             ProjectCreationIntent {
                 template: None,
+                initial_brief: None,
                 request_id: intent.request_id,
                 title: " ".into(),
             },
             ProjectCreationIntent {
                 template: None,
+                initial_brief: None,
                 request_id: intent.request_id,
                 title: "x".repeat(201),
             },

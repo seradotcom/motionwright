@@ -147,6 +147,7 @@ fn historical_project_read_binds_original_revision_without_writing() {
             request_id: uuid::Uuid::new_v4(),
             title: "Original project before a revision".into(),
             template: None,
+            initial_brief: None,
         })
         .unwrap()
         .project;
@@ -1053,6 +1054,7 @@ fn typed_creation_rejects_generic_apply_binding_markers_without_repair() {
         let mut store = Store::open(directory.path().join("creation.sqlite3")).unwrap();
         let intent = motionwright_storage::ProjectCreationIntent {
             template: None,
+            initial_brief: None,
             request_id: uuid::Uuid::now_v7(),
             title: "Typed creation".into(),
         };

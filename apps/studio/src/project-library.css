@@ -576,15 +576,36 @@
   font-size: 12px;
 }
 
-.project-library-create input {
+.project-library-create :is(input, textarea) {
   min-width: 0;
   width: 100%;
   padding: 9px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border-state, var(--field-border));
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--text);
 }
+
+.project-library-brief-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  min-block-size: 44px;
+  padding-inline: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.project-library-brief-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+.project-library-brief:not([hidden]) { display: grid; gap: 6px; }
+.project-library-brief { grid-column: 1 / -1; margin-block-end: 8px; }
+.project-library-brief textarea { min-block-size: 72px; resize: vertical; }
 
 .project-library-create p {
   grid-row: auto;
