@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, FileCheck2, ShieldAlert } from "lucide-react";
 import type { Change, Project } from "./types";
 import {
@@ -8,7 +8,7 @@ import {
 } from "./api";
 import {
   emptyOtioMediaBinding, inspectOtioCutPreview, readOtioCutProposalFile,
-  otioHasAbsoluteAnchors, reconcileOtioMediaBindings,
+  otioHasAbsoluteAnchors, otioOwnerReviewTextError, reconcileOtioMediaBindings,
   type OtioEditPreview, type OtioOwnerCutReview,
 } from "./otioCutReview";
 
@@ -267,14 +267,18 @@ export default function OtioCutReviewWorkbench({
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
   };
   const current=selected?.scope===scope;
+  const reviewerText = reviewer.trim();
+  const rationaleText = rationale.trim();
+  const reviewTextError = otioOwnerReviewTextError(reviewerText, rationaleText);
+  const reviewTextErrorId = useId();
   const approved=!!(current&&losses&&(!absolute||anchors)&&
-    reviewer.trim()&&rationale.trim()&&desktopMode&&!operationBusy);
+    reviewerText&&rationaleText&&!reviewTextError&&desktopMode&&!operationBusy);
   const apply=async()=>{
     if(!approved || !selected || latest.current!==scope)return;
     if(!desktopMode){setError("The browser demo cannot commit external cut proposals.");return;}
     setWorking(true);setError(null);setStatus(null);
     const review:OtioOwnerCutReview={
-      preview:selected.preview,reviewer_declaration:reviewer.trim(),rationale:rationale.trim(),
+      preview:selected.preview,reviewer_declaration:reviewerText,rationale:rationaleText,
       acknowledges_property_losses:true,
       acknowledges_absolute_audio_marker_positions:anchors,
       confirms_single_revision_change:true,
@@ -596,10 +600,13 @@ export default function OtioCutReviewWorkbench({
       <div className="otio-cut-approval" aria-label="Explicit owner cut approval">
         <label><span className="field-label">Reviewer's declared identity (not independently authenticated)</span>
           <input aria-label="OTIO reviewer declaration" value={reviewer} maxLength={160}
+            aria-describedby={reviewTextError ? reviewTextErrorId : undefined}
             disabled={busy||working} onChange={event=>setReviewer(event.target.value)}/></label>
         <label><span className="field-label">Reason for accepting exactly these changes</span>
           <textarea aria-label="OTIO review rationale" rows={2} value={rationale} maxLength={1600}
+            aria-describedby={reviewTextError ? reviewTextErrorId : undefined}
             disabled={busy||working} onChange={event=>setRationale(event.target.value)}/></label>
+        {reviewTextError && <p id={reviewTextErrorId} role="status">{reviewTextError}</p>}
         <label className="otio-cut-check">
           <input type="checkbox" checked={losses} disabled={busy||working}
             onChange={event=>setLosses(event.target.checked)}/>

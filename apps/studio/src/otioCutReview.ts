@@ -64,9 +64,20 @@ const FIDELITY: ReadonlyArray<readonly [string, string, string]> = [
   ["publication_rights","not_granted","requires_separate_owner_approval"],
 ];
 const SHA = /^[0-9a-f]{64}$/;
+const PREVIEW_MAX_BYTES = 128_000;
 const safeText = (value: unknown, max: number): value is string =>
   typeof value === "string" && !!value.trim() &&
-  new TextEncoder().encode(value).length <= max && !/[\u0000-\u001f\u007f]/u.test(value);
+  !/[\p{Cc}\p{Cs}]/u.test(value) && new TextEncoder().encode(value).length <= max;
+
+export function otioOwnerReviewTextError(reviewer: string, rationale: string): string | null {
+  if (reviewer && !safeText(reviewer, 160)) {
+    return "The OTIO reviewer declaration must fit in 160 UTF-8 bytes and contain no control characters.";
+  }
+  if (rationale && !safeText(rationale, 1600)) {
+    return "The OTIO review rationale must fit in 1,600 UTF-8 bytes and contain no control characters.";
+  }
+  return null;
+}
 const invalid = (message:string):never=>{throw new Error(message);};
 const object = (value:unknown, keys:string[], where:string):Record<string,unknown> => {
   if(value===null || typeof value!=="object" || Array.isArray(value))return invalid(where+" must be an object.");
@@ -100,11 +111,11 @@ export async function readOtioCutProposalFile(
         char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
     throw new Error("Choose the bounded JSON proposal produced by the OTIO bridge.");
   }
-  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 128_000) {
+  if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > PREVIEW_MAX_BYTES) {
     throw new Error("The selected OTIO proposal must contain at most 128,000 UTF-8 bytes.");
   }
   const bytes = await file.arrayBuffer();
-  if (bytes.byteLength !== file.size || bytes.byteLength > 128_000) {
+  if (bytes.byteLength !== file.size || bytes.byteLength > PREVIEW_MAX_BYTES) {
     throw new Error("The selected OTIO proposal changed while reading or exceeds the source budget.");
   }
   let content: string;
@@ -117,7 +128,9 @@ export async function readOtioCutProposalFile(
 }
 
 export function inspectOtioCutPreview(project:Project, text:string):OtioEditPreview{
-  if(text.length>128_000)return invalid("The bounded OTIO preview exceeds 128 KiB.");
+  if (text.length > PREVIEW_MAX_BYTES || new TextEncoder().encode(text).length > PREVIEW_MAX_BYTES) {
+    return invalid("The bounded OTIO preview exceeds 128,000 UTF-8 bytes.");
+  }
   let decoded:unknown;
   try{decoded=JSON.parse(text);}catch{return invalid("Paste a complete JSON proposal from the bounded OTIO bridge.");}
   const keys=[
