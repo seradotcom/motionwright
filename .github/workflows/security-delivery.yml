@@ -310,7 +310,18 @@ jobs:
           ffmpeg -nostdin -hide_banner -loglevel error -n \
             -f lavfi -i testsrc2=size=160x90:rate=30:duration=1 \
             -f lavfi -i sine=frequency=440:sample_rate=48000:duration=1 \
-            -t 1 -c:v libx264 -threads 1 -pix_fmt yuv420p -c:a aac -movflags +faststart "$fixture"
+            -t 1 -c:v libx264 -threads 1 -pix_fmt yuv420p -c:a aac -moov_size $((17 * 1024 * 1024)) "$fixture"
+          packets="$RUNNER_TEMP/synthetic-playback-packets-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          ffprobe -v error -show_entries packet=pos,stream_index -of json "$fixture" >"$packets"
+          python -B - "$packets" <<'PY_PACKETS'
+          import json
+          import sys
+          from pathlib import Path
+
+          packets = json.loads(Path(sys.argv[1]).read_text())["packets"]
+          assert {packet["stream_index"] for packet in packets} == {0, 1}
+          assert all(int(packet["pos"]) >= 16 * 1024 * 1024 for packet in packets)
+          PY_PACKETS
           timeout 30s gst-launch-1.0 -q filesrc location="$fixture" ! qtdemux name=demux \
             demux.video_0 ! queue ! h264parse ! avdec_h264 ! fakesink sync=false \
             demux.audio_0 ! queue ! aacparse ! avdec_aac ! fakesink sync=false
@@ -336,17 +347,6 @@ jobs:
           ffmpeg -nostdin -hide_banner -loglevel error -n \
             -f lavfi -i sine=frequency=440:sample_rate=48000:duration=96 \
             -ac 2 -c:a pcm_s16le "$MOTIONWRIGHT_GTK_TEST_WAV"
-          python -B - <<'PY_MP4'
-          import os
-          import struct
-          from pathlib import Path
-          path = Path(os.environ["MOTIONWRIGHT_GTK_TEST_MP4"])
-          with path.open("r+b") as mp4:
-              mp4.seek(0, 2)
-              padding = 17 * 1024 * 1024
-              mp4.write(struct.pack(">I4s", padding + 8, b"free"))
-              mp4.truncate(mp4.tell() + padding)
-          PY_MP4
           cargo test --locked --jobs 2 -p motionwright-desktop --no-run
           log="$RUNNER_TEMP/gtk-large-original-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
           # The disposable runner has no physical audio device. The test
