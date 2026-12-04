@@ -23,6 +23,7 @@ mod hero;
 mod history;
 mod identity_origin;
 mod integrations;
+mod local_story_order;
 mod measured_data;
 mod music_clock;
 mod music_conform;
@@ -1434,6 +1435,17 @@ impl Project {
         }
         match change {
             Change::CombineCreativeBranches { input } => self.combine_creative_branches(input)?,
+            Change::MaterializeStoryOrder {
+                proposal_set_id,
+                proposal_id,
+                candidate_branch_id,
+                candidate_name,
+            } => self.materialize_story_order(
+                *proposal_set_id,
+                *proposal_id,
+                *candidate_branch_id,
+                candidate_name,
+            )?,
             Change::UpsertSceneBoundary { boundary } => self.upsert_scene_boundary(boundary)?,
             Change::RemoveSceneBoundary { boundary_id } => {
                 self.remove_scene_boundary(*boundary_id)?;
@@ -2988,6 +3000,7 @@ impl Project {
                 self.validate_proposal_set_targets(proposal_set, true)?;
                 // Apply candidate admission only when offering a new set; saved sets stay readable.
                 proposal_set.validate_new_candidates()?;
+                self.admit_local_story_orders(proposal_set)?;
                 self.proposal_sets.push(proposal_set.clone());
             }
             Change::SelectProposal {
@@ -3637,6 +3650,12 @@ pub enum Change {
     SelectProposal {
         proposal_set_id: Uuid,
         proposal_id: Uuid,
+    },
+    MaterializeStoryOrder {
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
+        candidate_branch_id: Uuid,
+        candidate_name: String,
     },
     UpsertExtension {
         extension: ExtensionProfile,

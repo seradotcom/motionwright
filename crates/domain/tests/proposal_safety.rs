@@ -39,6 +39,7 @@ fn proposal_scope_cannot_reference_an_unknown_scene() {
             objective: "escape".into(),
         }),
         selected: None,
+        story_order_source: None,
     };
     assert!(
         project
@@ -72,6 +73,7 @@ fn renderer_proposal_is_closed_to_supported_renderer_identifiers() {
             renderer: "arbitrary-python".into(),
         }),
         selected: None,
+        story_order_source: None,
     };
     assert!(
         project
@@ -165,6 +167,7 @@ fn authored_set() -> (Project, ProposalSet) {
         },
         proposals,
         selected: None,
+        story_order_source: None,
     };
     (project, set)
 }

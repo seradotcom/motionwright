@@ -1127,11 +1127,19 @@ impl Project {
             .ok_or_else(|| DomainError::Invalid("active branch is missing".into()))?;
         branch.head_revision = next_revision;
 
-        if let Change::CombineCreativeBranches { input } = change {
+        let candidate_id = match change {
+            Change::CombineCreativeBranches { input } => Some(input.candidate_branch_id),
+            Change::MaterializeStoryOrder {
+                candidate_branch_id,
+                ..
+            } => Some(*candidate_branch_id),
+            _ => None,
+        };
+        if let Some(candidate_id) = candidate_id {
             let candidate = self
                 .branches
                 .iter_mut()
-                .find(|branch| branch.id == input.candidate_branch_id)
+                .find(|branch| branch.id == candidate_id)
                 .ok_or_else(|| DomainError::Invalid("derived branch is missing".into()))?;
             candidate.head_revision = next_revision;
         }
@@ -1147,6 +1155,7 @@ impl Project {
         let preserves_review_state = matches!(
             change,
             Change::CombineCreativeBranches { .. }
+                | Change::MaterializeStoryOrder { .. }
                 | Change::CreateBranch { .. }
                 | Change::CheckoutBranch { .. }
                 | Change::AddReview { .. }

@@ -69,6 +69,9 @@ test("saves one bounded local story round and reopens an exact selected strategy
     const set = saved.proposal_sets.at(-1)!;
     expect(set.selected).toBeNull();
     expect(set.base_revision).toBe(before.revision);
+    expect(set.story_order_source).toEqual({
+      scene_id: focus.id, beat_id: beat.id, context_scene_id: context.id, evidence_scene_id: evidence.id,
+    });
     expect(set.search_budget).toEqual({ candidates: 2, model_calls: 0, max_tokens: 0 });
     const sourceOrder = before.scenes.map(scene => scene.id);
     const otherScenes = sourceOrder.filter(id => id !== focus.id);
@@ -103,12 +106,61 @@ test("saves one bounded local story round and reopens an exact selected strategy
     await expect(generate).toHaveCount(0);
     expect(await service.project(before.id)).toEqual(saved);
     const selected = saved;
-    saved = await service.apply(selected, {
+    const branchPanel = page.getByRole("region", { name: "Selected story branch" });
+    await branchPanel.getByLabel("Story branch name", { exact: true }).fill("Finding between context and evidence");
+    const originalInvoke = service.invoke.bind(service);
+    let originalBranchRequest = 0;
+    service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}) => {
+      const reply = await originalInvoke<T>(command, args);
+      if (command === "apply_change" &&
+        (args.request as { change?: { type?: string } } | undefined)?.change?.type === "materialize_story_order") {
+        originalBranchRequest++;
+        throw new Error("Synthetic lost branch acknowledgement");
+      }
+      return reply;
+    };
+    try {
+      await branchPanel.getByRole("button", { name: "Create inactive story branch", exact: true }).click();
+      await expect(branchPanel.getByRole("alert")).toContainText("Synthetic lost branch acknowledgement");
+      await expect(branchPanel).toContainText("branch outcome is unconfirmed");
+      await expect(branchPanel.getByRole("button", { name: "Create inactive story branch", exact: true })).toHaveCount(0);
+      expect(originalBranchRequest).toBe(1);
+    } finally {
+      service.invoke = originalInvoke;
+    }
+    saved = await service.project(before.id);
+    const delivered = saved;
+    expect(delivered.revision).toBe(selected.revision + 1);
+    expect(delivered.active_branch).toBe(selected.active_branch);
+    expect(delivered.scenes).toEqual(selected.scenes);
+    expect(delivered.audio).toEqual(selected.audio);
+    expect(delivered.reviews).toEqual(selected.reviews);
+    const branch = delivered.branches.find(item => item.name === "Finding between context and evidence")!;
+    expect(branch).toMatchObject({ parent_branch: selected.active_branch, base_revision: selected.revision, head_revision: delivered.revision });
+    const workspace = delivered.branch_workspaces.find(item => item.branch_id === branch.id)!;
+    expect(workspace.current_state.scenes.map(scene => scene.id)).toEqual(second);
+    expect(workspace.current_state.audio).toEqual(selected.audio);
+    expect((await service.history(before.id, selected.revision)).map(event => event.change.type)).toEqual(["materialize_story_order"]);
+    const afterLostResponse = writes();
+    await service.close();
+    await service.start();
+    await page.reload();
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    await expect(branchPanel).toContainText("Saved inactive branch Finding between context and evidence");
+    expect(writes()).toBe(afterLostResponse);
+    expect(await service.project(before.id)).toEqual(delivered);
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+    const compare = page.getByRole("region", { name: "Creative alternatives evidence" });
+    await compare.getByLabel("Creative alternative branch", { exact: true }).selectOption(branch.id);
+    await expect(compare.getByLabel("Source alternative differences")).toContainText("scene timing");
+    expect(writes()).toBe(afterLostResponse);
+
+    saved = await service.apply(delivered, {
       type: "add_scene", name: "A later scene", objective: "Continue the active story", duration_seconds: 4,
     });
     expect(saved.scenes.at(-1)?.name).toBe("A later scene");
-    expect(saved.proposal_sets).toEqual(selected.proposal_sets);
-    expect(saved.active_branch).toBe(selected.active_branch);
+    expect(saved.proposal_sets).toEqual(delivered.proposal_sets);
+    expect(saved.active_branch).toBe(delivered.active_branch);
   } finally {
     await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [() => page.close()]);
   }

@@ -1,0 +1,147 @@
+use crate::{
+    Branch, BranchWorkspace, Change, CreativeEdit, DomainError, LocalStoryOrderSource, Project,
+    ProposalSet, Result, UtcTimestamp,
+};
+use uuid::Uuid;
+
+impl Project {
+    fn proposed_story_move(
+        &self,
+        source: &LocalStoryOrderSource,
+        order: &[Uuid],
+    ) -> Result<Change> {
+        let invalid = || {
+            DomainError::Invalid("story order does not match its authored scene and beat".into())
+        };
+        let from = self
+            .scenes
+            .iter()
+            .position(|scene| {
+                scene.id == source.scene_id
+                    && scene.beats.iter().any(|beat| beat.id == source.beat_id)
+            })
+            .ok_or_else(invalid)?;
+        let remaining: Vec<_> = self
+            .scenes
+            .iter()
+            .map(|scene| scene.id)
+            .filter(|id| *id != source.scene_id)
+            .collect();
+        let context = remaining
+            .iter()
+            .position(|id| *id == source.context_scene_id)
+            .ok_or_else(invalid)?;
+        let evidence = remaining
+            .iter()
+            .position(|id| *id == source.evidence_scene_id)
+            .ok_or_else(invalid)?;
+        let to = order
+            .iter()
+            .position(|id| *id == source.scene_id)
+            .ok_or_else(invalid)?;
+        if context >= evidence
+            || to == from
+            || ![context, evidence, evidence + 1].contains(&to)
+            || order.len() != self.scenes.len()
+            || order
+                .iter()
+                .copied()
+                .filter(|id| *id != source.scene_id)
+                .ne(remaining)
+        {
+            return Err(invalid());
+        }
+        Ok(Change::MoveScene {
+            scene_id: source.scene_id,
+            to_index: to,
+        })
+    }
+
+    pub(crate) fn admit_local_story_orders(&self, offer: &ProposalSet) -> Result<()> {
+        let Some(source) = offer.story_order_source.as_ref() else {
+            return Ok(());
+        };
+        for proposal in &offer.proposals {
+            let [CreativeEdit::SceneOrder { scene_ids }] = proposal.edits.as_slice() else {
+                return Err(DomainError::Invalid(
+                    "a local story candidate must contain one scene order".into(),
+                ));
+            };
+            let movement = self.proposed_story_move(source, scene_ids)?;
+            let mut projected = self.clone();
+            projected.apply_change(&movement)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn materialize_story_order(
+        &mut self,
+        set_id: Uuid,
+        proposal_id: Uuid,
+        branch_id: Uuid,
+        name: &str,
+    ) -> Result<()> {
+        let offer = self
+            .proposal_sets
+            .iter()
+            .find(|offer| offer.id == set_id)
+            .ok_or_else(|| DomainError::NotFound(format!("proposal-set:{set_id}")))?;
+        if offer.base_revision.checked_add(2) != Some(self.revision)
+            || offer.selected != Some(proposal_id)
+        {
+            return Err(DomainError::Invalid(
+                "choose the current local story order before creating a branch".into(),
+            ));
+        }
+        let source = offer.story_order_source.as_ref().ok_or_else(|| {
+            DomainError::Invalid("the selected proposal has no local story order source".into())
+        })?;
+        let proposal = offer
+            .proposals
+            .iter()
+            .find(|proposal| proposal.id == proposal_id)
+            .ok_or_else(|| DomainError::NotFound(format!("proposal:{proposal_id}")))?;
+        let [CreativeEdit::SceneOrder { scene_ids }] = proposal.edits.as_slice() else {
+            return Err(DomainError::Invalid(
+                "a local story candidate must contain one scene order".into(),
+            ));
+        };
+        if branch_id.is_nil()
+            || name.trim().is_empty()
+            || name.len() > 120
+            || name.chars().any(char::is_control)
+            || self.branches.len() >= 256
+            || self.branch_workspaces.len() >= 256
+            || self
+                .branches
+                .iter()
+                .any(|branch| branch.id == branch_id || branch.name.eq_ignore_ascii_case(name))
+        {
+            return Err(DomainError::Invalid(
+                "candidate branch identity or name is invalid or already used".into(),
+            ));
+        }
+        let change = self.proposed_story_move(source, scene_ids)?;
+        let mut derived = self.clone();
+        derived.apply_change(&change)?;
+        let mut result = self.clone();
+        result.branches.push(Branch {
+            id: branch_id,
+            name: name.into(),
+            parent_branch: Some(self.active_branch),
+            base_revision: self.revision,
+            head_revision: self.revision,
+            protected: false,
+            created_at: UtcTimestamp::now(),
+        });
+        result.branch_workspaces.push(BranchWorkspace {
+            branch_id,
+            base_revision: self.revision,
+            base_state: self.capture_branch_state(),
+            current_state: derived.capture_branch_state(),
+        });
+        result.validate()?;
+        *self = result;
+        Ok(())
+    }
+}

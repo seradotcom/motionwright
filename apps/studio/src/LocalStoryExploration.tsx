@@ -58,6 +58,7 @@ function localStoryRound(project: Project, focus: Scene, round: Round) {
     id: crypto.randomUUID(), base_revision: project.revision, scope: { kind: "project" },
     search_budget: { candidates: round.limit, model_calls: 0, max_tokens: 0 },
     proposals, selected: null,
+    story_order_source: { scene_id: focus.id, beat_id: beat.id, context_scene_id: context.id, evidence_scene_id: evidence.id },
   };
   return { set, exclusions };
 }
