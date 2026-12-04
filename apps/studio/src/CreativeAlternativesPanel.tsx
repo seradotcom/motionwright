@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import BranchCombinationEditor from "./BranchCombinationEditor";
+import StoryOrderComparison from "./StoryOrderComparison";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import { ArrowLeftRight, GitCompareArrows, ShieldAlert } from "lucide-react";
 import type { Change, Project, RationalTime, SourceReference } from "./types";
@@ -34,7 +35,7 @@ function BranchValueTable({ comparison }: { comparison: CreativeDifference["valu
 export default function CreativeAlternativesPanel({
   project,commit,combinationCapability,playhead,exactPlayhead,onSeek,audioReview,
 }:{
-  project:Project;commit:Commit;combinationCapability?:BranchCombinationCapability;playhead?:number;exactPlayhead?:RationalTime|null;onSeek?:(absoluteSeconds:number)=>void;audioReview?:AudioReviewActions;
+  project:Project;commit:Commit;combinationCapability?:BranchCombinationCapability;playhead?:number;exactPlayhead?:RationalTime|null;onSeek?:(absoluteSeconds:number, at?:RationalTime)=>void;audioReview?:AudioReviewActions;
 }) {
   const candidates=project.branches.filter(branch=>branch.id!==project.active_branch &&
     project.branch_workspaces.some(snapshot=>snapshot.branch_id===branch.id));
@@ -173,6 +174,8 @@ export default function CreativeAlternativesPanel({
             properties inspected here. This does not mean their native pixels were compared.
           </p>}
       </>}
+      {report && alternative && onSeek && <StoryOrderComparison key={comparisonKey} project={project} branch={alternative}
+        playhead={playhead??0} exactPlayhead={exactPlayhead??null} onSeek={onSeek} audioReview={audioReview} />}
       {report&&report.differences.length>0&&<div className="creative-alternatives-decision">
         <div className="creative-alternatives-heading">
           <div><ShieldAlert size={17} aria-hidden="true"/><div>
