@@ -138,7 +138,9 @@ fn a_long_original_is_read_in_exact_source_windows_after_reopen() {
     assert!(original.len() > 16 * 1024 * 1024);
     let start_frame = u64::from(source_frames - 777);
     let at = 44 + start_frame as usize * 2;
-    for (index, sample) in original[at..].chunks_exact_mut(2).enumerate() {
+    let (samples, remainder) = original[at..].as_chunks_mut::<2>();
+    assert!(remainder.is_empty());
+    for (index, sample) in samples.iter_mut().enumerate() {
         sample.copy_from_slice(&(1000 - index as i16 * 3).to_le_bytes());
     }
     let service = StudioService::open(&db).unwrap();
