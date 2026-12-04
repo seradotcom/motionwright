@@ -273,6 +273,8 @@ test("Production Hero updates retain editable node identities and a human overri
     await expect(search).toHaveValue(documentName);
     await expect(assetType).toHaveValue("Document");
     await expect(media.getByRole("region", { name: "Selected asset", exact: true })).toContainText(documentName);
+    const showMediaTimeline = button(page, "Show timeline");
+    if (await showMediaTimeline.isVisible()) await showMediaTimeline.press("Enter");
     await expect(clock).toHaveText(sourceTime);
     await expect(timebase).toHaveValue(profileId);
     await expect(page.getByRole("button", { name: `${heroCreationScene(initial).name} Motion Canvas`, exact: true, pressed: true })).toBeVisible();
