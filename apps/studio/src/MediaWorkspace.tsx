@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "./studioIcons";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { assetPreviewSupported } from "./assetPreview";
+import { assetPosterSupported, assetPreviewSupported } from "./assetPreview";
+import MediaPoster, { MediaPosterQueue } from "./MediaPoster";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
@@ -19,6 +20,9 @@ export interface AssetDescription {
 }
 
 const mediaResultsCopyEn = { empty: "No matching assets.", reset: "Clear filters" };
+
+const mediaKindOrder = ["Image", "Video", "Audio", "Model", "Document", "File"] as const;
+const mediaGroupLabel = {Image: "Images", Video: "Video", Audio: "Audio", Model: "3D models", Document: "Documents", File: "Other files"};
 
 const assetKinds = {
   Image: Image, Video: Film, Audio: AudioLines, Model: Box, Document: FileText, File,
@@ -72,6 +76,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const restoredSelection = restoredDependency ?? restoredSource ?? restoredBrowse;
   const entryAssetId = explorerSelection?.assetId ?? originalAssetId;
   const lastExplorerSelection = useRef(explorerSelection);
+  const [posterQueue] = useState(() => new MediaPosterQueue());
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(restoredSelection ? restoredSelection.assetId : entryAssetId ?? null);
@@ -122,7 +127,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
     revealDetail.current = false;
     focusDetail();
   });
-  const groups = useMemo(() => [...new Set(assets.map(item => assetKind(item.asset.media_type)))].sort(), [assets]);
+  const groups = useMemo(() => mediaKindOrder.filter(kind => assets.some(({ asset }) => assetKind(asset.media_type) === kind)), [assets]);
   const currentType = groups.find(kind => kind === type) ?? "";
   const visible = useMemo(() => {
     const terms = normalizeEditorSearch(query).trim().split(/\s+/).filter(Boolean);
@@ -252,29 +257,41 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       </div> :
         <div className="media-layout" ref={layout}>
           <ul className="media-assets" role="list" aria-label="Saved assets">
-            {visible.map(({ asset, context, qualifier }) => {
-              const kind = assetKind(asset.media_type);
+            {groups.map(kind => {
+              const items = visible.filter(({ asset }) => assetKind(asset.media_type) === kind);
+              if (!items.length) return null;
+              const visual = kind === "Image" || kind === "Video";
               const Glyph = assetKinds[kind];
-              const { head, tail } = mediaFileNameParts(asset.name);
-              const identity = qualifier || context || kind;
-              return <li key={asset.id}>
-                <button type="button" className="media-asset-row" aria-pressed={selected?.asset.id === asset.id}
-                  aria-label={asset.name + " " + identity}
-                  ref={selected?.asset.id === asset.id ? selectedRow : undefined}
-                  onClick={() => {
-                    const stacked = layout.current && getComputedStyle(layout.current).getPropertyValue("--media-stacked").trim() === "1";
-                    if (stacked && selected?.asset.id === asset.id) focusDetail();
-                    else revealDetail.current = Boolean(stacked);
-                    setSelectedId(asset.id);
-                  }}>
-                  <span className="media-asset-icon"><Glyph size={17} aria-hidden="true" /></span>
-                  <span className="media-asset-label">
-                    <strong className="media-asset-filename" dir="auto" data-studio-tooltip={asset.name}>
-                      <span className="media-file-head">{head}</span>{tail && <span className="media-file-tail">{tail}</span>}
-                    </strong>
-                    <span>{identity}</span>
-                  </span>
-                </button>
+              return <li key={kind} className="media-asset-group" data-media-kind={kind}>
+                <h3>{mediaGroupLabel[kind]}</h3>
+                <ul className={visual ? "media-contact-sheet" : "media-typed-rows"} aria-label={mediaGroupLabel[kind]}>
+                {items.map(({ asset, context, qualifier }) => {
+                  const { head, tail } = mediaFileNameParts(asset.name);
+                  const identity = qualifier || context || kind;
+                  return <li key={asset.id}>
+                    <button type="button" className={"media-asset-row" + (visual ? " media-asset-tile" : "")} aria-pressed={selected?.asset.id === asset.id}
+                      aria-label={asset.name + " " + identity}
+                      ref={selected?.asset.id === asset.id ? selectedRow : undefined}
+                      onClick={() => {
+                        const stacked = layout.current && getComputedStyle(layout.current).getPropertyValue("--media-stacked").trim() === "1";
+                        if (stacked && selected?.asset.id === asset.id) focusDetail();
+                        else revealDetail.current = Boolean(stacked);
+                        setSelectedId(asset.id);
+                      }}>
+                      {visual ? <MediaPoster className="media-asset-thumbnail"
+                        asset={asset} project={project} queue={posterQueue} enabled={desktopMode}>
+                        <Glyph size={20} />
+                      </MediaPoster> : <span className="media-asset-icon" aria-hidden="true"><Glyph size={17} /></span>}
+                      <span className="media-asset-label">
+                        <strong className="media-asset-filename" dir="auto" data-studio-tooltip={asset.name}>
+                          <span className="media-file-head">{head}</span>{tail && <span className="media-file-tail">{tail}</span>}
+                        </strong>
+                        <span>{identity}</span>
+                      </span>
+                    </button>
+                  </li>;
+                })}
+                </ul>
               </li>;
             })}
           </ul>
@@ -286,6 +303,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                 {(selected.qualifier || selected.context) && <p className="media-note">{selected.qualifier || selected.context}</p>}
               </div>
             </div>
+            {desktopMode && assetPosterSupported(selected.asset) && <MediaPoster className="media-asset-thumbnail media-detail-poster"
+              asset={selected.asset} project={project} queue={posterQueue} enabled>
+              {SelectedGlyph && <SelectedGlyph size={26} />}
+            </MediaPoster>}
             <dl>
               <div><dt>File type</dt><dd className="media-file-type">{selected.asset.media_type}</dd></div>
               {selected.asset.source_revision === "local-import" ? <div><dt>Source</dt><dd>Local file</dd></div>

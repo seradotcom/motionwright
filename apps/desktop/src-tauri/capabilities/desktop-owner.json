@@ -51,6 +51,7 @@
     "allow-registered-capture-png",
     "allow-asset-preview-open",
     "allow-asset-preview-close",
+    "allow-asset-poster-source",
     "allow-production-jobs",
     "allow-native-production-admission",
     "allow-mlt-cleanup-inventory",

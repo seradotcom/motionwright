@@ -2791,14 +2791,16 @@ export default function App() {
   const [jobsTimelineOpen, setJobsTimelineOpen] = useState(false);
   const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
   const [canvasTimelineOpen, setCanvasTimelineOpen] = useState(false);
+  const [mediaTimelineOpen, setMediaTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
   const inReview = workspace === "Review";
   const inCompactCanvas = workspace === "Canvas" && compactCanvas;
-  const optionalTimeline = inDelivery || inReview || inCompactCanvas || workspace === "Jobs";
+  const inMedia = workspace === "Media";
+  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || workspace === "Jobs";
   const optionalTimelineOpen = inCompactCanvas ? canvasTimelineOpen
-    : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+    : inMedia ? mediaTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
   const setOptionalTimelineOpen = inCompactCanvas ? setCanvasTimelineOpen
-    : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
+    : inMedia ? setMediaTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);

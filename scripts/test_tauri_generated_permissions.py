@@ -75,6 +75,7 @@ REAL_COMMANDS = (
     "registered_capture_png",
     "asset_preview_open",
     "asset_preview_close",
+    "asset_poster_source",
     "production_jobs",
     "native_production_admission",
     "mlt_cleanup_inventory",

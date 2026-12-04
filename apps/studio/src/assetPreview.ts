@@ -29,13 +29,33 @@ export function parseAssetPreview(raw:unknown,project:Project,asset:Asset):Asset
     throw new Error("Original media does not match the selected saved asset.");
   return value;
 }
+function savedAssetRequest(project: Project, asset: Asset) {
+  return { project_id: project.id, generation: project.generation, revision: project.revision,
+    asset_id: asset.id, sha256: asset.content_sha256 };
+}
+
 export async function openAssetPreview(project:Project,asset:Asset):Promise<AssetPreviewDescriptor> {
   if(typeof window==="undefined"||!("__TAURI_INTERNALS__" in window))
     throw new Error("Original media preview requires the connected Desktop service.");
   if(!assetPreviewSupported(asset))throw new Error("Choose an imported MP4, WAV, static PNG or JPEG source.");
-  const request={project_id:project.id,generation:project.generation,revision:project.revision,
-    asset_id:asset.id,sha256:asset.content_sha256};
-  return parseAssetPreview(await invoke<unknown>("asset_preview_open",{request}),project,asset);
+  return parseAssetPreview(await invoke<unknown>("asset_preview_open",{request:savedAssetRequest(project,asset)}),project,asset);
+}
+
+const POSTER_SOURCE_LIMIT = 4 * 1024 * 1024;
+
+export function assetPosterSupported(asset: Asset): boolean {
+  return assetPreviewSupported(asset) && ["image/png", "image/jpeg", "video/mp4"].includes(asset.media_type);
+}
+
+export async function readAssetPosterSource(project: Project, asset: Asset): Promise<Blob> {
+  if (!assetPosterSupported(asset)) throw new Error("The saved asset has no visual preview.");
+  const raw = await invoke<unknown>("asset_poster_source", { request: savedAssetRequest(project, asset) });
+  const length = raw instanceof ArrayBuffer || raw instanceof Uint8Array ? raw.byteLength : Array.isArray(raw) ? raw.length : 0;
+  if (length < 12 || length > POSTER_SOURCE_LIMIT) throw new Error("The visual preview exceeds its byte limit.");
+  const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw instanceof Uint8Array ? new Uint8Array(raw)
+    : Array.isArray(raw) && raw.every(byte => Number.isInteger(byte) && byte >= 0 && byte <= 255) ? Uint8Array.from(raw) : null;
+  if (!bytes) throw new Error("The visual preview is unreadable.");
+  return new Blob([bytes], { type: asset.media_type });
 }
 export async function closeAssetPreview(streamToken:string):Promise<void> {
   if(!UUID.test(streamToken))return;
