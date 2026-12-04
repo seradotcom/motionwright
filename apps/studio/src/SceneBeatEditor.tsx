@@ -280,7 +280,7 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
     <div className="scene-beat-list">{rows.map(session => <SceneBeatRow key={session.draft.scope} session={session}
       project={project} scene={canonicalScene} locked={locked} commit={commit} rate={rate} mode={mode} />)}</div>
     <button type="button" className="button full" disabled={locked || busy || !firstGap || savedBeats.length >= 32}
-      title={firstGap ? "Fill the first uncovered interval" : "No uncovered timing gap remains"} onClick={fillGap}>
+      data-studio-tooltip={firstGap ? "Fill the first uncovered interval" : "No uncovered timing gap remains"} onClick={fillGap}>
       <Plus size={12} /> Fill timing gap</button>
     <div className="renderer-note"><Clock3 size={13} />Authored beats may be incomplete while editing. Full coverage requires exact, non-overlapping beats. Animation and camera motion continue across beat boundaries on the scene clock; native render limits are checked at dispatch.</div>
     <details role="region" aria-label="Beat recovery files"><summary>Recover a beat from a file</summary>

@@ -77,8 +77,8 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await page.goto("/");
     await page.locator(".tree-row").filter({ has: page.getByText(name, { exact: true }) }).click();
     const start = Number(scene.start.num) / Number(scene.start.den);
-    await page.getByTitle("Go to timecode", { exact: true }).click();
-    await page.getByLabel("Go to timecode", { exact: true }).fill(String(start + 2) + "s");
+    await page.getByRole("button", { name: "Go to timecode", exact: true }).click();
+    await page.getByRole("textbox", { name: "Go to timecode", exact: true }).fill(String(start + 2) + "s");
     await page.getByRole("button", { name: "Go", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Split scene", exact: true }).click();
@@ -148,13 +148,18 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     await page.getByRole("button", { name: name + " Motion Canvas", exact: true }).click({ timeout: 5_000 });
     await page.locator(".canvas-tree-row").filter({ hasText: "Fading label" }).click({ timeout: 5_000 });
     const motion = page.getByRole("region", { name: "Typed motion keyframes" });
-    await motion.getByTitle("Select scene-end keyframe", { exact: true }).click({ timeout: 5_000 });
+    await motion.locator('[data-studio-tooltip="Select scene-end keyframe"]').click({ timeout: 5_000 });
     const visibility = motion.getByRole("combobox", { name: "Scene-end visibility", exact: true });
     await expect(visibility).toBeFocused();
     await expect(visibility).toHaveValue("0");
     await visibility.press("Tab");
-    await expect(motion.getByRole("button", { name: "Save scene-end keyframe", exact: true })).toBeFocused();
-    await motion.getByRole("button", { name: "Back to playhead", exact: true }).click();
+    const saveKey = motion.getByRole("button", { name: "Save scene-end keyframe", exact: true });
+    const backToPlayhead = motion.getByRole("button", { name: "Back to playhead", exact: true });
+    await expect(saveKey).toBeFocused();
+    await expect(saveKey).toBeInViewport({ ratio: 1 });
+    await expect(backToPlayhead).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await saveKey.boundingBox())!.y - (await backToPlayhead.boundingBox())!.y)).toBeLessThan(1);
+    await backToPlayhead.click();
     await expect(visibility).toHaveCount(0);
     const closure = await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [async () => { await page.close(); }]);
     finalized = true;
@@ -200,8 +205,8 @@ test("timeline trim previews the ripple and preserves absolute markers through S
         const closeRail = page.getByRole("button", { name: "Collapse project rail", exact: true });
         if (await closeRail.isVisible()) await closeRail.press("Enter");
       }
-      await page.getByTitle("Go to timecode", { exact: true }).click();
-      await page.getByLabel("Go to timecode", { exact: true }).fill(String(start + 4) + "s");
+      await page.getByRole("button", { name: "Go to timecode", exact: true }).click();
+      await page.getByRole("textbox", { name: "Go to timecode", exact: true }).fill(String(start + 4) + "s");
       await page.getByRole("button", { name: "Go", exact: true }).click();
       if (await timelineActions.isVisible()) {
         await expect(trimScene).toBeHidden();

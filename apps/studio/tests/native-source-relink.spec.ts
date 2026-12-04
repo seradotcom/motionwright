@@ -40,7 +40,7 @@ test("Source relink never substitutes an incompatible browser-demo asset",async(
   await expect.poll(()=>capsuleCard.evaluate(card=>card.scrollWidth-card.clientWidth)).toBeLessThanOrEqual(1);
   await page.setViewportSize({width:1440,height:940});
   const exactButton=(name:string)=>page.getByRole("button",{name,exact:true});
-  const clock=page.getByTitle("Go to timecode");
+  const clock=page.getByRole("button", { name: "Go to timecode", exact: true });
   const time=await clock.innerText();
   const sourceScene=saved.scenes.find(scene=>scene.id===capsule.scene_id)!;
   const cutEnd=Math.max(...saved.scenes.map(scene=>seconds(scene.start)+seconds(scene.duration)));

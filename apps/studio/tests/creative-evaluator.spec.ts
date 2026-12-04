@@ -20,7 +20,7 @@ test("versioned data-only evaluator records source-bound technical evidence but 
   await expect(page.getByRole("button",{name:"Evaluate authored scene"})).toBeEnabled();
   await page.getByRole("button",{name:"Evaluate authored scene"}).click();
   await expect(page.getByRole("heading",{name:"Source-bound observations",exact:true})).toBeFocused();
-  const clock = page.getByTitle("Go to timecode");
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const sourceTime = await clock.innerText();
   const reportLink = page.getByRole("button",{name:"Inspect original Canvas objects",exact:true});
   await reportLink.click();

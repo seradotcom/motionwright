@@ -657,7 +657,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
         {entry.value.draft && <button className="button compact" type="button" disabled={pending} onClick={() => restore(entry)} aria-label={"Restore Canvas draft " + entry.value.writerId}>Restore copy</button>}
         <button className="button compact" type="button" onClick={() => download(entry.raw, "canvas-recovery-" + entry.value.writerId + ".json")} aria-label={"Download Canvas draft " + entry.value.writerId}>Download copy</button>
         <button className="button compact" type="button" disabled={pending || entry.value.draft?.awaiting?.group === "hierarchy"}
-          title={entry.value.draft?.awaiting?.group === "hierarchy" ? "This original hierarchy outcome is still unconfirmed." : undefined}
+          data-studio-tooltip={entry.value.draft?.awaiting?.group === "hierarchy" ? "This original hierarchy outcome is still unconfirmed." : undefined}
           onClick={() => discardCopy(entry.key, entry.raw)} aria-label={"Discard Canvas draft " + entry.value.writerId}>Discard copy</button>
       </div>)}
     </details>}
@@ -715,7 +715,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       {opacityIssue && <p id={fieldId("opacity") + "-error"} className="production-error">{opacityIssue}</p>}
       {drawable && opacityAnimated && <p id={fieldId("opacity") + "-motion"} className="inspector-note">Keyframes control playback opacity.</p>}
     </div>
-    <button className="button full" type="button" onClick={() => void save("transform")} disabled={pending || transformIssue !== null} title={transformIssue ?? undefined}>Commit transform</button>
+    <button className="button full" type="button" onClick={() => void save("transform")} disabled={pending || transformIssue !== null} data-studio-tooltip={transformIssue ?? undefined}>Commit transform</button>
     <label className="canvas-text-editor"><span className="field-label">Text</span>
       <textarea id={fieldId("text")} aria-label="Canvas text" rows={4} value={draft.fields.text.raw}
         disabled={sceneContentLocked || node.property_locks.includes("text")}
@@ -724,7 +724,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
         onChange={event => edit("text", event.target.value)}/>
       {canvasFieldIssue("text", draft.fields.text.raw) && <span id={fieldId("text") + "-error"} className="production-error">{canvasFieldIssue("text", draft.fields.text.raw)}</span>}
     </label>
-    <button className="button full" type="button" onClick={() => void save("text")} disabled={pending || textIssue !== null} title={textIssue ?? undefined}>Commit text</button>
+    <button className="button full" type="button" onClick={() => void save("text")} disabled={pending || textIssue !== null} data-studio-tooltip={textIssue ?? undefined}>Commit text</button>
     <CanvasStructureEditor project={project} scene={scene} node={node} remove={() => void removeObject()} onOpenConceptLink={onOpenConceptLink}
       removalErrorId={error ? "canvas-draft-error-" + node.id : undefined} draft={draft}
       edit={edit} editReparentPolicy={editReparentPolicy} saveStyle={() => void save("style")} styleIssue={canvasGroupIssue(draft,project,"style")}
@@ -732,7 +732,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       relation={(operation, id) => void changeRelation(operation, id)}
       relationIssue={canvasRelationIssue(draft,project,"add")} pending={pending}/>
     {canvasDraftHasWork(draft) && <button className="button full" type="button" disabled={pending || draft.awaiting?.group === "hierarchy"}
-      title={draft.awaiting?.group === "hierarchy" ? "Keep the original unconfirmed hierarchy copy until its outcome is established." : undefined} onClick={() => {
+      data-studio-tooltip={draft.awaiting?.group === "hierarchy" ? "Keep the original unconfirmed hierarchy copy until its outcome is established." : undefined} onClick={() => {
       replace(createCanvasDraft(projectRef.current, scene.id, node.id));
       setError(null); setNotice("Discarded this object's local input. The saved project and other object drafts are unchanged.");
     }}>Discard Canvas object draft</button>}
@@ -1541,7 +1541,7 @@ export default function CanvasWorkspace({
               ref={scenePlayheadInput}
               aria-label={canvasPlayheadCopy.controlLabel}
               aria-valuetext={canvasPlayheadCopy.seconds(sharedSceneTime)}
-              title={canvasPlayheadCopy.controlHelp}
+              aria-description={canvasPlayheadCopy.controlHelp} data-studio-tooltip={canvasPlayheadCopy.controlHelp}
               type="range"
               min="0"
               max={Math.max(maxPlayhead, 0)}
@@ -1550,7 +1550,7 @@ export default function CanvasWorkspace({
               onChange={(event) => seekSceneTime(numberValue(event.target.value, 0))}
             />
           </label>
-          {!selecting && <label className="canvas-auto-key" title="When enabled, dragging an object creates one atomic X/Y motion keyframe at the current scene-relative playhead instead of changing its base layout.">
+          {!selecting && <label className="canvas-auto-key" data-studio-tooltip="When enabled, dragging an object creates one atomic X/Y motion keyframe at the current scene-relative playhead instead of changing its base layout.">
             <input
               type="checkbox"
               aria-label="Auto-key position"
@@ -1582,7 +1582,7 @@ export default function CanvasWorkspace({
                 type="button"
                 className="canvas-create-button"
                 key={kind}
-                title={kind === "rectangle" ? "Create a filled rectangle without a stroke"
+                data-studio-tooltip={kind === "rectangle" ? "Create a filled rectangle without a stroke"
                   : kind === "circle" ? "Create a filled circle without a stroke" : undefined}
                 disabled={sceneContentLocked || scenePositionLocked || addBusy}
                 onClick={() => void addNode(kind)}
@@ -1592,7 +1592,7 @@ export default function CanvasWorkspace({
               </button>;
             })}
             <button type="button" className="canvas-create-button canvas-label-tool" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
-              title="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
+              data-studio-tooltip="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
               <Tags size={14} aria-hidden="true" /> <span>context label</span>
             </button>
           </div>}
@@ -1612,7 +1612,7 @@ export default function CanvasWorkspace({
                     className={"canvas-tree-row" + (isObjectSelected(node) ? " selected" : "")}
                     style={{ paddingInlineStart: 8 + Math.min(depth, 8) * 10 }}
                     aria-pressed={isObjectSelected(node)}
-                    title={node.name + " (" + node.kind.replace("_", " ") + ")"}
+                    data-studio-tooltip={node.name + " (" + node.kind.replace("_", " ") + ")"}
                     data-node-id={node.id}
                     data-parent-id={node.parent_id ?? undefined}
                     data-tree-depth={depth}
@@ -1709,7 +1709,7 @@ export default function CanvasWorkspace({
                   type="button"
                   key={node.id}
                   aria-label={"Canvas object " + node.name}
-                  title={node.name}
+                  data-studio-tooltip={node.name}
                   className={[
                     "canvas-object",
                     ["text","shape","rectangle","circle","group","clip_group"].includes(node.kind) ? "canvas-source-painted-object" : "",
@@ -1796,7 +1796,7 @@ export default function CanvasWorkspace({
                     <span className="field-label">Motion</span>
                     <strong>{selectedNode.keyframes.length} keyframe{selectedNode.keyframes.length === 1 ? "" : "s"}</strong>
                   </div>
-                  <span className="mono" title={profile ? "Scene time for " + profile.name : undefined}>
+                  <span className="mono" data-studio-tooltip={profile ? "Scene time for " + profile.name : undefined}>
                     {editingSceneEndKey && !editingFilmOpacityKey ? "Scene end" : profileRate && (framePlacement || editingFilmOpacityKey)
                       ? formatEditorTimecode(scenePlayhead, profileRate, timecodeMode) : scenePlayhead.toFixed(3) + " s"}
                   </span>
@@ -1916,7 +1916,7 @@ export default function CanvasWorkspace({
                           className="motion-keyframe-jump"
                           onClick={() => selectKeyframe(keyframe)}
                           aria-pressed={savedMotionKey === keyframe}
-                          title={keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den
+                          data-studio-tooltip={keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den
                             ? "Select scene-end keyframe" : "Select keyframe and move the playhead"}
                         >
                           <span className="mono">{seconds(keyframe.at).toFixed(3)}s</span>

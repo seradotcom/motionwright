@@ -60,7 +60,7 @@ type TimelineDrag = { pointerId: number; start: number; span: number; width: num
 const touchSeekThreshold = 8;
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick}>{children}</button>;
+  return <button type="button" className="icon-button" aria-label={label} data-studio-tooltip={label} onClick={onClick}>{children}</button>;
 }
 type EditorPlaybackProps = {
   playing: boolean;
@@ -75,7 +75,7 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
     role="group" aria-label="Editorial playback">
     <IconButton label="Step back one frame" onClick={() => stepFrame(-1)}><SkipBack size={15} aria-hidden="true" /></IconButton>
     {inProgram ? <button type="button" className="button button-primary program-play-button"
-      aria-label={playLabel} title={playLabel} onClick={togglePlayback}>
+      aria-label={playLabel} data-studio-tooltip={playLabel} onClick={togglePlayback}>
       {playbackIcon}
     </button> : <IconButton label={playLabel} onClick={togglePlayback}>{playbackIcon}</IconButton>}
     <IconButton label="Step forward one frame" onClick={() => stepFrame(1)}><SkipForward size={15} aria-hidden="true" /></IconButton>
@@ -140,13 +140,14 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
     if (!event.currentTarget.contains(event.relatedTarget)) close(false);
   }}>
     <button type="button" ref={trigger} className="timecode timeline-seek-trigger"
-      title="Go to timecode" aria-expanded={open} aria-controls={open ? id : undefined}
+      aria-label="Go to timecode" data-studio-tooltip="Go to timecode" aria-expanded={open}
+      aria-controls={open ? id : undefined} aria-describedby={id + "-position"}
       onClick={() => {
         if (open) close(true);
         else setDraft(currentTimecode);
-      }}>{currentTimecode}</button>
+      }}><span id={id + "-position"}>{currentTimecode}</span></button>
     <button type="button" className="timeline-locate-playhead" hidden={!outside}
-      aria-label={locateLabel} title={locateLabel}
+      aria-label={locateLabel} data-studio-tooltip={locateLabel}
       onFocus={() => { locateFocused.current = true; }}
       onBlur={() => { locateFocused.current = false; }}
       onClick={() => {
@@ -199,7 +200,7 @@ function TimelineResizeHandle({ controls, height, min, max, onResize }: {
     aria-orientation="horizontal" aria-valuemin={min} aria-valuemax={max}
     aria-valuenow={current} aria-valuetext={current + " pixels"}
     className="timeline-resize-handle"
-    title="Drag or use Up and Down to resize. Double-click to reset."
+    data-studio-tooltip="Drag or use Up and Down to resize. Double-click to reset."
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || min === max) return;
       event.preventDefault();
@@ -254,7 +255,7 @@ function RangeLane({ kind, entries, selection, position, span, select }: {
         data-source-id={entry.selection.id} data-timeline-kind={entry.selection.kind} data-timeline-scene-id={entry.selection.sceneId}
         data-start={entry.start.num + "/" + entry.start.den} data-end={entry.end.num + "/" + entry.end.den}
         onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
-        title={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
+        data-studio-tooltip={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
         <span>{entry.label}</span>{entry.historical && <small>historical</small>}
       </button>;
     }) : <span className={kind === "object" ? "timeline-empty-lane" : "sr-only"}>No saved {kind === "object" ? "animation in the selected scene" : kind + " ranges"}</span>}
@@ -964,7 +965,7 @@ export default function Timeline({
         </h2>
         <div className="timeline-selection-context" aria-live="polite">
           {selection && <span>{selection.kind}</span>}
-          <strong title={contextLabel}>{contextLabel}</strong>
+          <strong data-studio-tooltip={contextLabel}>{contextLabel}</strong>
         </div>
         <div className="timeline-timebase" hidden={folded} aria-label="Editor timebase controls">
           <label htmlFor="editor-timebase">Preview profile</label>
@@ -974,7 +975,7 @@ export default function Timeline({
             value={selectedProfileId ?? ""}
             disabled={project.deliverables.length === 0}
             onChange={(event) => onSelectProfile(event.target.value)}
-            title="A display-only frame clock. Does not modify the export profile or project."
+            aria-description="A display-only frame clock. Does not modify the export profile or project." data-studio-tooltip="A display-only frame clock. Does not modify the export profile or project."
           >
             {project.deliverables.length === 0 ? <option value="">24 fps fallback</option> : null}
             {project.deliverables.map((profile) => (
@@ -987,7 +988,7 @@ export default function Timeline({
           </select>
           {supportsDropFrame(rate) && (
             <select aria-label="Timecode numbering" value={mode}
-              title="Display numbering only; does not change exported media."
+              aria-description="Display numbering only; does not change exported media." data-studio-tooltip="Display numbering only; does not change exported media."
               onChange={(event) => onSelectMode(event.target.value as TimecodeMode)}>
               <option value="ndf">NDF</option>
               <option value="df">DF</option>
@@ -1013,7 +1014,7 @@ export default function Timeline({
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
           {foldable && <button type="button" className="button compact timeline-fold-toggle"
             aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
-            aria-label={foldLabel} title={foldLabel}>
+            aria-label={foldLabel} data-studio-tooltip={foldLabel}>
             <PanelBottom size={15} aria-hidden="true" />
             {folded && <span>{foldLabel}</span>}
           </button>}
@@ -1089,7 +1090,7 @@ export default function Timeline({
           if (!event.currentTarget.contains(event.relatedTarget)) setPointsOpen(false);
         }}>
           <button type="button" ref={pointToggle} className="button compact timeline-point-toggle"
-            aria-label="Cues and markers" title="Cues and markers"
+            aria-label="Cues and markers" data-studio-tooltip="Cues and markers"
             aria-controls={pointsId} aria-expanded={pointsOpen}
             onClick={() => { setEditToolsOpen(false); setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
             <List size={14} aria-hidden="true" /><span>{compact ? "Cues" : "Cues and markers"}</span>
@@ -1132,7 +1133,7 @@ export default function Timeline({
               editToolsToggle.current?.focus();
             }}>
             {narrowEditToolbar && <button type="button" ref={editToolsToggle} className="button compact timeline-edit-toggle"
-              aria-label="Timeline editing actions" title="Timeline editing actions" aria-controls={editToolsId}
+              aria-label="Timeline editing actions" data-studio-tooltip="Timeline editing actions" aria-controls={editToolsId}
               aria-expanded={editToolsOpen} onClick={() => {
                 setViewOptionsOpen(false); setPointsOpen(false); setEditToolsOpen(current => !current);
               }}><Scissors size={16} aria-hidden="true" /></button>}
@@ -1168,7 +1169,7 @@ export default function Timeline({
           aria-label="Timeline navigation surface"
           data-view-start={windowRange.start}
           data-view-end={windowRange.end}
-          title={timelineCopyEn.navigationHelp}
+          data-studio-tooltip={timelineCopyEn.navigationHelp}
           onBlur={event => {
             if (event.target === event.currentTarget) cancelDrag();
           }}
@@ -1277,7 +1278,7 @@ export default function Timeline({
                   data-scene-id={scene.id}
                   draggable={assistantReferences}
                   onDragStart={assistantReferences ? event => writeAssistantReferenceDrag(event.dataTransfer, project, { sceneId: scene.id, nodeId: null }) : undefined}
-                  title={scene.name + " (" + rendererLabels[scene.renderer] + ")"}
+                  data-studio-tooltip={scene.name + " (" + rendererLabels[scene.renderer] + ")"}
                   style={{
                     left: position(start),
                     width: ((end - start) / windowRange.span) * 100 + "%",

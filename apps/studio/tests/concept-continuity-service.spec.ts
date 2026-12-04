@@ -130,7 +130,7 @@ test("reuses a concept across two scenes and reopens its replaced representation
     await objectText.fill(localDraft);
     await remove.focus();
     await page.keyboard.press("Enter");
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     await page.getByLabel("Motion playhead", { exact: true }).fill("1.5");
     const sourceClock = await clock.innerText();
     const linkedConcept = page.getByRole("button", { name: "Review linked concept", exact: true });

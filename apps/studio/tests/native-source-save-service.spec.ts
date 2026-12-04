@@ -570,7 +570,7 @@ for (const concurrent of [false, true]) {
     const saved = await service.project(project.id);
     const originalCapsule = capsule(saved, id);
     await page.setViewportSize({ width: 390, height: 844 });
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     await clock.press("Enter");
     const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill(editorialTail + "s");

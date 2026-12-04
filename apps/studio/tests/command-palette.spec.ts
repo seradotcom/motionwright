@@ -242,7 +242,7 @@ async function verifyEditorCommands(page: Page, info: TestInfo) {
   expect(await timecode.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe((await timecode.inputValue()).length);
   await timecode.fill("2.5s");
   await timecode.press("Enter");
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const current = await clock.innerText();
   const timebase = page.getByLabel("Editor preview timebase", { exact: true });
   const previewProfile = await timebase.inputValue();

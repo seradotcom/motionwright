@@ -108,7 +108,7 @@ export function TimelinePointLane({ points, selection, start, end, span, width, 
         {Math.abs(x - anchor) >= 2 && <span className={"timeline-point-connector " + point.kind + (selected(point) ? " selected" : "")}
           style={{ left: Math.min(x, anchor), width: Math.abs(x - anchor) }} aria-hidden="true" />}
         <button type="button" className={"timeline-" + point.kind + (selected(point) ? " selected" : "")}
-          style={{ left: x }} aria-label={label} title={point.evidence ? point.label + " (" + point.evidence + ")" : point.label}
+          style={{ left: x }} aria-label={label} data-studio-tooltip={point.evidence ? point.label + " (" + point.evidence + ")" : point.label}
           data-timeline-kind={point.kind} data-source-id={point.id}
           data-marker-id={point.kind === "marker" ? point.id : undefined} aria-pressed={selected(point)}
           onPointerDown={event => event.stopPropagation()} onClick={() => onSelect(point)}>

@@ -2,7 +2,7 @@ import { expect,test } from "@playwright/test";
 
 test("Capture source panel requires imported original evidence and never invents a screenshot",async({page},testInfo)=>{
   await page.goto("/");
-  const clock=page.getByTitle("Go to timecode");
+  const clock=page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const timecode=page.getByRole("textbox",{name:"Go to timecode",exact:true});
   await timecode.fill("2.5s");

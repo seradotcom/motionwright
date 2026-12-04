@@ -540,7 +540,7 @@ export function ProjectLibraryDialog({
               else updateSearch(value);
             }} />
           {search && <button type="button" className="project-library-clear-search"
-            aria-label={projectLibraryCopy.clearSearch} title={projectLibraryCopy.clearSearch} disabled={busy}
+            aria-label={projectLibraryCopy.clearSearch} data-studio-tooltip={projectLibraryCopy.clearSearch} disabled={busy}
             onClick={clearSearch}><X size={16} aria-hidden="true" /></button>}
         </div>}
         <p className="project-library-list-status" role="status" aria-live="polite"

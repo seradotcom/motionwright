@@ -763,7 +763,7 @@ test("Media reveals the exact imported asset after a concurrent same-name import
   await expect(selected.locator("code")).toHaveText(importedDigest);
 
   await button(page, "Timeline").press("Enter");
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await address.fill("2.5s");

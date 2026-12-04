@@ -168,7 +168,7 @@ test("raw source revision and inactive source buffers survive App navigation and
 test("same-text source edit invalidates its review and supports a new situated review through SQLite reopen", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await withClaim(page, info, async ({ service, baseline, claim, other, reviewId, editor, observe, restart }) => {
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     await clock.click();
     const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill("0.5s");
@@ -263,7 +263,7 @@ test("opening a saved claim asset keeps the draft and the original review destin
     const original = page.getByRole("region", { name: "Review history" }).locator('[data-review-id="' + reviewId + '"]');
     const claim = button(original, "Open claim in Brief");
     await claim.press("Enter");
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     const seek = async (time: string) => {
       await clock.press("Enter");
       const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });

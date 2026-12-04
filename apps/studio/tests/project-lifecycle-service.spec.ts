@@ -1391,7 +1391,7 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   const order = rail.getByRole("group", { name: "Scene order draft" });
   const save = button(order, "Save order");
   const names = rail.locator("[data-project-scene-id] .tree-name");
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await openingRow.press("Enter");
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });

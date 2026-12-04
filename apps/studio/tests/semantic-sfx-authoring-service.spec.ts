@@ -393,7 +393,7 @@ test("SFX edits preserve the stable ID, other cues, imported asset order and a n
         await previewTimebase.selectOption(baseline.deliverables.find(item => item.name === "24 fps sound preview")!.id);
         const clock = page.locator(".timeline-seek-trigger");
         await clock.press("Enter");
-        const address = field(page, "Go to timecode");
+        const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
         await address.fill("0s");
         await address.press("Enter");
         await expect(clock).toHaveText("00:00:00");
@@ -592,8 +592,8 @@ test("an explicit cross-cut SFX tail survives UI save, reload and editing with t
     const timebase = page.getByLabel("Editor preview timebase", { exact: true });
     await timebase.selectOption(baseline.deliverables.find(item => item.name === "24 fps sound preview")!.id);
     const cutSeconds = sourceStart / 30 + 0.5;
-    await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
-    const address = field(page, "Go to timecode");
+    await page.getByRole("button", { name: "Go to timecode", exact: true }).press("Enter");
+    const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill(cutSeconds + "s");
     await address.press("Enter");
     await button(page, "Split scene").press("Enter");

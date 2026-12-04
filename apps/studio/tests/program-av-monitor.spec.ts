@@ -68,7 +68,7 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
   const scope = page.getByRole("group", { name: "Timeline navigation surface" });
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   async function seek(value: string) {
-    await page.getByTitle("Go to timecode", { exact: true }).click();
+    await page.getByRole("button", { name: "Go to timecode", exact: true }).click();
     await address.fill(value);
     await address.press("Enter");
   }

@@ -112,8 +112,8 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   await page.goto("/");
   const clock = page.locator(".timeline-seek-trigger");
   await clock.click();
-  await page.getByLabel("Go to timecode").fill("2.5s");
-  await page.getByLabel("Go to timecode").press("Enter");
+  await page.getByRole("textbox", { name: "Go to timecode", exact: true }).fill("2.5s");
+  await page.getByRole("textbox", { name: "Go to timecode", exact: true }).press("Enter");
   const savedClock = await clock.innerText();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   const profile = page.getByRole("button", { name: /^Vertical 9:16/ });

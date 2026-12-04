@@ -232,7 +232,7 @@ test("Production Hero updates retain editable node identities and a human overri
     const timebase = page.getByLabel("Editor preview timebase", { exact: true });
     const profileId = initial.deliverables.at(-1)!.id;
     await timebase.selectOption(profileId);
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     await clock.press("Enter");
     const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill("6.5s"); await address.press("Enter");

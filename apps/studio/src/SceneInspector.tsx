@@ -76,7 +76,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       </div>
 
       <section className="inspector-section inspector-scene-identity">
-        <h2 title={scene.name}>{scene.name}</h2>
+        <h2 data-studio-tooltip={scene.name}>{scene.name}</h2>
         <label className="field-label" htmlFor="renderer">Renderer</label>
         <select
           id="renderer"

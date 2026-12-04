@@ -168,7 +168,7 @@ test("copy-only scene beat edits retain exact fractional frame times in SQLite a
       await selectedBeat.press("Enter");
       const zoom = timeline.getByLabel("Timeline zoom", { exact: true });
       await zoom.selectOption("2");
-      const frameClock = page.getByTitle("Go to timecode", { exact: true });
+      const frameClock = page.getByRole("button", { name: "Go to timecode", exact: true });
       await frameClock.press("Enter");
       await button(page, "Edit output frame rate").press("Enter");
       const frameRate = page.getByRole("combobox", { name: "Frame rate", exact: true });

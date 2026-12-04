@@ -269,10 +269,10 @@ function JobRow({
           onClick={() => { opening.current = !open; onSelect(!open); }}>
           <ChevronRight size={15} aria-hidden="true" />
           <span>
-            <strong title={title}>{title}</strong>
+            <strong data-studio-tooltip={title}>{title}</strong>
             <small className="job-row-reference">
               <span className="job-compact-revision">r{job.revision}</span>
-              <bdi title={job.job_ref}>{job.job_ref}</bdi>
+              <bdi data-studio-tooltip={job.job_ref}>{job.job_ref}</bdi>
             </small>
           </span>
         </button>
@@ -283,7 +283,7 @@ function JobRow({
         {job.applicability === "stale" && <small>STALE</small>}
         {progress != null && <small>Progress {progress}</small>}
       </div>
-      <div role="cell" className="job-row-source" title={profile}>
+      <div role="cell" className="job-row-source" data-studio-tooltip={profile}>
         <span className="job-revision">r{job.revision}</span><span>{profile}</span>
       </div>
       {open && <div role="cell" className="job-detail-cell">
@@ -940,7 +940,7 @@ export default function ProductionJobsWorkspace({
             className="button compact"
             aria-label={historyOpen ? "Back to recent jobs" : "Browse full production history"}
             disabled={!desktopMode}
-            title={historyOpen
+            data-studio-tooltip={historyOpen
               ? "Show recent jobs."
               : "Open a saved snapshot of production job receipts."}
             onClick={openHistory}
@@ -959,7 +959,7 @@ export default function ProductionJobsWorkspace({
             aria-label="Refresh production receipts"
             disabled={!desktopMode}
             aria-disabled={loading || refreshing || undefined}
-            title={desktopMode
+            data-studio-tooltip={desktopMode
               ? "Read locally saved production receipts."
               : "Native receipt storage requires the desktop runtime."}
             onClick={() => { if (!loading && !refreshing) refreshRef.current(); }}

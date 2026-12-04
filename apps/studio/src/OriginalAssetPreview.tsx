@@ -13,7 +13,7 @@ export default function OriginalAssetPreviewButton({project,asset,displayName=as
   return <>
     <button type="button" ref={launcherRef} className={showLabel ? "button button-primary media-preview-launcher" : "plain-icon"}
       aria-haspopup="dialog" aria-label={"Preview original "+displayName}
-      title={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>
+      data-studio-tooltip={"Preview original "+displayName} disabled={disabled} onClick={()=>setOpen(true)}>
       {asset.media_type.startsWith("image/")?<ImageIcon size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
       {showLabel && "Preview original"}
     </button>
@@ -78,9 +78,9 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
     <header>
       <div>
         <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
-        <p title={displayName}>{displayName}</p>
+        <p data-studio-tooltip={displayName}>{displayName}</p>
       </div>
-      <button type="button" className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}>
+      <button type="button" className="icon-button" aria-label="Close preview" data-studio-tooltip="Close preview" onClick={onClose}>
         <X size={18} aria-hidden="true"/>
       </button>
     </header>

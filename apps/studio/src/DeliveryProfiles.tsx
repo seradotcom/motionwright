@@ -2405,7 +2405,7 @@ export default function DeliveryProfiles({
                     aria-describedby={[useProjectionReason ? projectionDetailId : null,
                       checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
                       .filter(Boolean).join(" ") || undefined}
-                    title={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
+                    data-studio-tooltip={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
                   </button>

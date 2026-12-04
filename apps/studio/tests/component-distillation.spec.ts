@@ -79,7 +79,7 @@ test("a reviewed variant becomes normal editable Canvas objects with source prov
   await expect(editor.getByRole("list", {name: "Saved editable instances"})).toContainText("2 of 2 Canvas objects");
   const workingScene = page.getByLabel("Production working scene", { exact: true });
   await workingScene.selectOption(right.id);
-  const clock = page.getByTitle("Go to timecode");
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const originalTime = await clock.innerText();
   const launcher = editor.getByRole("button", {name: "Open " + left.name + " in Canvas", exact: true});
   await launcher.click();

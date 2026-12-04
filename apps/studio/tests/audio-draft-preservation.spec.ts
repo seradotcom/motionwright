@@ -228,9 +228,9 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await button(page, "Save mix intent").click(); await revision(page, initial.revision + 1);
   await expect(field(page, "Transcript " + segmentId)).toHaveValue("The revised authored sentence.");
   await expect(field(page, "Cue label " + cueId)).toHaveValue("The director's new cue");
-  await transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click(); await revision(page, initial.revision + 2);
+  await transcriptRow(page, segmentId).getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click(); await revision(page, initial.revision + 2);
   await expect(field(page, "Cue label " + cueId)).toHaveValue("The director's new cue");
-  await cueRow(page, cueId).getByTitle("Save cue", { exact: true }).focus(); const playhead = await page.locator(".timeline-header .timecode").innerText();
+  await cueRow(page, cueId).getByRole("button", { name: "Save cue", exact: true }).focus(); const playhead = await page.locator(".timeline-header .timecode").innerText();
   await page.keyboard.press("Space"); await revision(page, initial.revision + 3);
   await expect(page.locator(".timeline-header .timecode")).toHaveText(playhead); await expect(button(page, "Play design preview")).toBeVisible();
   const saved = await service.project(initial.id), segment = saved.audio.transcript.find(item => item.id === segmentId)!, cue = saved.audio.cues.find(item => item.id === cueId)!;
@@ -252,7 +252,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await revision(page, captionOrigin.revision);
   await field(page, "Editor preview timebase").selectOption(previewProfile.id);
   await field(page, "Timecode numbering").selectOption("df");
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const timeAddress = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await timeAddress.fill(tailTime + "s");
@@ -274,7 +274,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
   await revision(page, captionOrigin.revision);
 
   await field(page, "Transcript " + segmentId).fill("A short line.");
-  await transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click();
+  await transcriptRow(page, segmentId).getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click();
   await revision(page, captionOrigin.revision + 1);
   await button(page, "Back to caption check").press("Enter");
   await expect(opening).toBeFocused();
@@ -357,7 +357,7 @@ test("three audio groups retain one another's drafts, rational timing and canoni
 for (const kind of ["mix", "transcript", "cue"] as const) test(`${kind}: a late real reply retains Old → Sent → Old, then the next revision saves that intent`, async ({ page, audio }) => {
   const { service, initial, segmentId, cueId } = audio;
   const input = field(page, kind === "mix" ? "Voice gain dB" : kind === "transcript" ? "Transcript " + segmentId : "Cue label " + cueId);
-  const save = kind === "mix" ? button(page, "Save mix intent") : kind === "transcript" ? transcriptRow(page, segmentId).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }) : cueRow(page, cueId).getByTitle("Save cue", { exact: true });
+  const save = kind === "mix" ? button(page, "Save mix intent") : kind === "transcript" ? transcriptRow(page, segmentId).getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }) : cueRow(page, cueId).getByRole("button", { name: "Save cue", exact: true });
   const old = await input.inputValue(), sent = kind === "mix" ? "-7" : "The immutable submitted value";
   await input.fill(sent); const gate = holdApply(service, kind === "mix" ? "set_mix_intent" : kind === "transcript" ? "upsert_transcript_segment" : "upsert_audio_cue", "after");
   try {

@@ -269,7 +269,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                   }}>
                   <span className="media-asset-icon"><Glyph size={17} aria-hidden="true" /></span>
                   <span className="media-asset-label">
-                    <strong className="media-asset-filename" dir="auto" title={asset.name}>
+                    <strong className="media-asset-filename" dir="auto" data-studio-tooltip={asset.name}>
                       <span className="media-file-head">{head}</span>{tail && <span className="media-file-tail">{tail}</span>}
                     </strong>
                     <span>{identity}</span>

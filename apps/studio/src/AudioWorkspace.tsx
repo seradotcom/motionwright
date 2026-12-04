@@ -385,9 +385,9 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToC
     <textarea aria-label={"Transcript " + segment.id} maxLength={8000} {...control("text")}/>
     <span className={"evidence-chip evidence-" + segment.alignment.kind}>{segment.alignment.kind.toUpperCase()}</span>
     <div className="audio-row-actions">
-      <button type="button" className="icon-action" title="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start))}><LocateFixed size={14}/></button>
-      <button type="button" className="icon-action" title="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
-      <button type="button" className="icon-action" title="Remove transcript segment" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
+      <button type="button" className="icon-action" data-studio-tooltip="Seek project timeline to transcript start" aria-label={"Seek to transcript at " + secondsLabel(segment.start)} onClick={() => onSeek(valueOf(segment.start))}><LocateFixed size={14}/></button>
+      <button type="button" className="icon-action" aria-label="Save transcript segment as explicit manual alignment" data-studio-tooltip="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
+      <button type="button" className="icon-action" aria-label="Remove transcript segment" data-studio-tooltip="Remove transcript segment" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
     </div>
     {onReturnToComparison && <button type="button" className="button narration-transcript-return" onClick={onReturnToComparison}>
       <ChevronLeft size={14} aria-hidden="true"/>{narrationComparisonCopy.backToChanges}
@@ -411,9 +411,9 @@ function CueRow({ cue, project, commit, playhead, onSeek }: {
     <input id={fieldId("at")} aria-label={"Cue time " + cue.id} disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label={"Cue label " + cue.id} disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} onChange={event => editor.edit("label", event.target.value)}/>
     <span className={"evidence-chip evidence-" + cue.evidence}>{cue.evidence.toUpperCase()}</span>
-    <button type="button" className="icon-action" title="Seek project timeline to cue" aria-label={"Seek to cue " + cue.label} onClick={() => onSeek(valueOf(cue.at))}><LocateFixed size={14}/></button>
-    <button type="button" className="icon-action" title="Save cue" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
-    <button type="button" className="icon-action" title="Remove cue" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_audio_cue", cue_id: cue.id })}><Trash2 size={14}/></button>
+    <button type="button" className="icon-action" data-studio-tooltip="Seek project timeline to cue" aria-label={"Seek to cue " + cue.label} onClick={() => onSeek(valueOf(cue.at))}><LocateFixed size={14}/></button>
+    <button type="button" className="icon-action" aria-label="Save cue" data-studio-tooltip="Save cue" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
+    <button type="button" className="icon-action" aria-label="Remove cue" data-studio-tooltip="Remove cue" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_audio_cue", cue_id: cue.id })}><Trash2 size={14}/></button>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -878,7 +878,7 @@ function AudioWorkspaceEditor({
                       <span
                         key={waveform.start_peak + index}
                         style={{ height: Math.max(2, Math.min(100, peak * 100)) + "%" }}
-                        title={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s, " + (peak * 100).toFixed(1) + "% sample peak"}
+                        data-studio-tooltip={(((waveform.start_peak + index) * waveform.frames_per_peak / waveform.sample_rate_hz).toFixed(3)) + " s, " + (peak * 100).toFixed(1) + "% sample peak"}
                       />
                     ))}
                   </div>

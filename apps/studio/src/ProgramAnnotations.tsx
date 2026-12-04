@@ -209,12 +209,12 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       }}>
       <button ref={compactToggle} type="button" className="icon-button program-annotation-menu"
         aria-label="Frame annotation tools" aria-expanded={menuOpen} aria-controls={toolsetId} data-active={mode !== null || undefined}
-        title="Frame annotation tools"
+        data-studio-tooltip="Frame annotation tools"
         onClick={() => setMenuOpen(value => !value)}><ScanLine size={16} aria-hidden="true" /></button>
       <div id={toolsetId} className="program-annotation-toolset" role="group" aria-label="Frame annotations">
         {tools.map(({ kind, name, Icon }) => <button key={kind} type="button"
           ref={button => { buttons.current[kind] = button; }} className="icon-button"
-          aria-label={name} aria-pressed={mode === kind} title={name} onClick={() => choose(kind)}>
+          aria-label={name} aria-pressed={mode === kind} data-studio-tooltip={name} onClick={() => choose(kind)}>
           <Icon size={16} aria-hidden="true" />
         </button>)}
       </div>
@@ -233,7 +233,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       {mode && !active && <span className="program-annotation-crosshair" aria-hidden="true"
         style={{ left: cursor[0] * 100 + "%", top: cursor[1] * 100 + "%" }} />}
       {visibleMarks.map(mark => <button key={mark.id} type="button" className="program-annotation-pin"
-        title={frameAnnotationLabel(mark)} aria-label={"Open " + frameAnnotationLabel(mark)}
+        data-studio-tooltip={frameAnnotationLabel(mark)} aria-label={"Open " + frameAnnotationLabel(mark)}
         style={{ left: mark.points[0][0] * 100 + "%", top: mark.points[0][1] * 100 + "%" }}
         onClick={() => { onPause(); setMode(mark.kind); setDraft(mark); setError(""); }} />)}
       {active?.kind === "comment" && <span aria-hidden="true" className="program-annotation-pin program-annotation-pin-active"
@@ -254,7 +254,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       <div className="program-annotation-form-title">
         <div className="program-annotation-kind"><ScanLine size={15} aria-hidden="true" /><strong>{frameAnnotationLabel(active)}</strong></div>
         <button type="button" className="icon-button program-annotation-close" aria-label="Close annotation"
-          title="Close annotation" disabled={busy} onClick={cancel}><X size={15} aria-hidden="true" /></button>
+          data-studio-tooltip="Close annotation" disabled={busy} onClick={cancel}><X size={15} aria-hidden="true" /></button>
       </div>
       <textarea ref={noteInput} rows={2} aria-label="Annotation note" placeholder={active.kind === "comment" ? "Write a comment" : "Add a note (optional)"}
         aria-required={active.kind === "comment" || undefined} aria-invalid={error === missingComment || undefined}
@@ -264,7 +264,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       <div className="program-annotation-form-actions">
         {existing && <>
           <button type="button" className="icon-button program-annotation-remove" aria-label="Remove mark"
-            title="Remove mark" disabled={busy} onClick={() => {
+            data-studio-tooltip="Remove mark" disabled={busy} onClick={() => {
               const problem = onRemove(active);
               if (problem) { setError(problem); return; }
               onSaveMarks(marks => marks.filter(mark => mark.id !== active.id)); cancel();

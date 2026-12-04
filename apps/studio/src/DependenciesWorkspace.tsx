@@ -328,7 +328,7 @@ export default function DependenciesWorkspace({
           const info = summaries.get(asset.id);
           return (
             <div className="data-row dependency-row" role="row" key={asset.id} aria-label={"Asset " + asset.name}>
-              <span role="cell" className="dependency-source" title={asset.media_type}>{asset.name}</span>
+              <span role="cell" className="dependency-source" data-studio-tooltip={asset.media_type}>{asset.name}</span>
               <div role="cell" className="dependency-uses">{savedReferences(asset.id)}</div>
               <span role="cell" className="dependency-revision">{asset.source_revision === "local-import" ? "Local file" : asset.source_revision ?? "Unspecified"}</span>
               <span role="cell" className={"asset-audit-result " +

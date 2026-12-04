@@ -152,7 +152,7 @@ function WorkflowList({
                   {icon}
                 </span>
                 <div className="workflow-row-copy">
-                  <strong title={titleFor(item)}>{short(titleFor(item), 52)}</strong>
+                  <strong data-studio-tooltip={titleFor(item)}>{short(titleFor(item), 52)}</strong>
                   <span>{detailFor(item)}</span>
                   {actions ? <div className="workflow-row-actions">{actions(item)}</div> : null}
                 </div>
@@ -434,7 +434,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                 : overview?.reason ?? "Check the Semwright connection in Runtime settings."}
           </span>
           {overview?.connection_identity ? (
-            <code title={overview.connection_identity}>
+            <code data-studio-tooltip={overview.connection_identity}>
               connection {short(overview.connection_identity, 54)}
             </code>
           ) : null}

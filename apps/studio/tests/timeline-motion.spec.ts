@@ -51,7 +51,7 @@ test("Timeline zoom, keyboard pan, recovery and exact frame markers share one so
   const clock = page.locator(".timeline-seek-trigger");
   const seek = async (address: string) => {
     await clock.click();
-    await page.getByLabel("Go to timecode",{exact:true}).fill(address);
+    await page.getByRole("textbox", { name: "Go to timecode", exact: true }).fill(address);
     await button(page,"Go").press("Enter");
   };
   await page.setViewportSize({width:390,height:844});
