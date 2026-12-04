@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { fixtureProject } from "./fixture";
 import { emptyProductionDesign } from "./creativeProduction";
-import { EVALUATOR_SCHEMA, REPORT_SCHEMA, evaluatorDigest, observeCriterion } from "./creativeEvaluator";
+import { EVALUATOR_SCHEMA, REPORT_SCHEMA, applyEvaluatorChange, evaluatorDigest, observeCriterion } from "./creativeEvaluator";
 import type { CreativeEvaluatorBundle, EvaluatorChange } from "./creativeEvaluator";
-import { EVALUATOR_DEFAULTS, acknowledgeEvaluatorSubmission, adoptEvaluatorFile, decodeEvaluatorCopy, editEvaluatorField,
+import { EVALUATOR_DEFAULTS, acknowledgeEvaluatorSubmission, adoptEvaluatorFile, assertEvaluatorChangeReceipt, decodeEvaluatorCopy, editEvaluatorField,
   evaluatorCopies, evaluatorCopyKey, evaluatorPointerKey, evaluatorRaw, evaluatorReviewCurrent, evaluatorScope,
   exportEvaluatorDraft, forkEvaluatorWriter, guardEvaluatorSubmission, importEvaluatorDraft, inspectEvaluatorOutcome,
   openEvaluatorSession, originalEvaluatorRecoveryCopy, persistEvaluatorSession, prepareEvaluatorSubmission,
@@ -233,6 +233,31 @@ describe("Evaluator exact source-bound technical report receipts", () => {
     expect(receipt.production_design!.evaluation_reports![0]).toMatchObject({ source_revision: value.project.revision,
       source_generation: value.project.generation, conclusion: "needs_human_review", creative_approval: "not_assessed" });
     expect(receipt.production_design!.evaluation_reports![0].observations.map(item => item.outcome)).toEqual(["pass", "pass", "not_assessed"]);
+  });
+  it("rejects omitted or altered observations behind a technical pass claim", async () => {
+    const {project: before}=setup(), scene=before.scenes[0];
+    const evaluator=bundle();
+    evaluator.criteria=evaluator.criteria.filter(criterion=>criterion.kind!=="human_question");
+    before.production_design!.evaluator_bundles=[evaluator];
+    const original=scene.nodes[0];
+    scene.nodes=[original, ...[432,433].map(ordinal=>({...structuredClone(original),id:id(ordinal)}))];
+    const change:EvaluatorChange={type:"evaluate_creative_scene",scene_id:scene.id,
+      evaluator_id:evaluator.id,evaluator_version:evaluator.version};
+    const exact=structuredClone(before);
+    await applyEvaluatorChange(exact,change);
+    exact.revision++;
+    const report=exact.production_design!.evaluation_reports![0];
+    expect(report.observations.every(item=>item.outcome==="pass")).toBe(true);
+    expect(report).toMatchObject({conclusion:"needs_human_review",creative_approval:"not_assessed",
+      style_advisories:[{kind:"repetition",source_node_ids:scene.nodes.map(node=>node.id)}]});
+    await expect(assertEvaluatorChangeReceipt(change,before,exact)).resolves.toBeUndefined();
+
+    const omitted=structuredClone(exact), altered=structuredClone(exact);
+    delete omitted.production_design!.evaluation_reports![0].style_advisories;
+    omitted.production_design!.evaluation_reports![0].conclusion="pass_technical_only";
+    altered.production_design!.evaluation_reports![0].style_advisories![0].source_node_ids.reverse();
+    for (const value of [omitted,altered])
+      await expect(assertEvaluatorChangeReceipt(change,before,value)).rejects.toThrow(/exact source-bound/);
   });
   it.each(["scene", "generation", "revision", "digest", "criterion", "conclusion", "approval", "unknown_field"])("rejects report %s forgery and retains UNKNOWN", async field => {
     const value = arm({ kind: "evaluate", sceneId: id(1) }), receipt = await evaluationReceipt(value), report = receipt.production_design!.evaluation_reports![0];

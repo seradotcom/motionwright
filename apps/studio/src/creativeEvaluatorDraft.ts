@@ -1,4 +1,4 @@
-import { EVALUATOR_SCHEMA, REPORT_SCHEMA, evaluatorDigest, observeCriterion, validateEvaluator, validateEvaluatorArtifactTransition } from "./creativeEvaluator";
+import { EVALUATOR_SCHEMA, observeCreativeEvaluation, validateEvaluator, validateEvaluatorArtifactTransition } from "./creativeEvaluator";
 import type { CreativeCriterion, CreativeEvaluatorBundle, EvaluatorChange } from "./creativeEvaluator";
 import { emptyProductionDesign } from "./creativeProduction";
 import type { Project, ProjectEvent } from "./types";
@@ -477,13 +477,9 @@ export async function assertEvaluatorChangeReceipt(change: EvaluatorChange, sour
     || !sameEvaluatorValue(reports.slice(0, -1), oldReports)) throw new Error("The evaluation receipt does not preserve immutable source/report history.");
   const bundle = oldBundles.find(bundle => bundle.id === change.evaluator_id && bundle.version === change.evaluator_version)!;
   const scene = before.scenes.find(scene => scene.id === change.scene_id)!;
-  const added = reports[reports.length - 1], observations = bundle.criteria.map(criterion => observeCriterion(scene, criterion));
-  const conclusion = observations.some(observation => observation.outcome === "fail") ? "fail"
-    : observations.some(observation => observation.outcome === "not_assessed") ? "needs_human_review" : "pass_technical_only";
+  const added = reports[reports.length - 1];
   if (!uuid(added?.id) || oldReports.some(report => report.id === added.id)) throw new Error("The evaluation report has no new canonical identity.");
-  const expected = { schema: REPORT_SCHEMA, id: added.id, evaluator_id: bundle.id, evaluator_version: bundle.version,
-    evaluator_sha256: await evaluatorDigest(bundle), scene_id: scene.id, source_generation: before.generation,
-    source_revision: before.revision, observations, conclusion, creative_approval: "not_assessed" };
+  const expected = await observeCreativeEvaluation(before, scene, bundle, added.id);
   if (!sameEvaluatorValue(added, expected)) throw new Error("The evaluation receipt does not confirm the exact source-bound technical report; human approval remains not assessed.");
 }
 /** Shared read-only receipt validation; neither export grants dispatch authority. */

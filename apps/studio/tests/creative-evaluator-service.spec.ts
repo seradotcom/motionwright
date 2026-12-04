@@ -301,6 +301,47 @@ test("Evaluator actual author, immutable import and source-bound evaluation surv
   });
 });
 
+test("Evaluator confirms source-bound style advisories after a real SQLite commit", async ({ page }, info) => {
+  await withEvaluator(page, info, async ({ service, baseline, observations, observe, restart }) => {
+    let authored = baseline;
+    const scene = baseline.scenes[0], node = scene.nodes[0];
+    if (!node) throw new Error("Evaluator fixture lacks an editable source object.");
+    const groups: string[][] = [];
+    for (const prefix of ["\u{10000}", "\uE000"]) {
+      const ids: string[] = [];
+      for (const separator of [" ", "\u0085", "  "]) {
+        const id = randomUUID();
+        ids.push(id);
+        authored = await service.apply(authored, { type: "add_canvas_node", scene_id: scene.id, node: {
+          ...structuredClone(node), id, name: "Original repeated wording",
+          parent_id: null, kind: "text", text: prefix + separator + "record",
+          coordinate_space: "project_pixels", x: 250, y: 190 + ids.length * 50,
+          width: 210, height: 45, opacity: 1, relations: [], property_locks: [], keyframes: [],
+        } });
+      }
+      groups.push(ids);
+    }
+    await page.reload(); await revision(page, authored.revision); await open(page);
+    const before = mutationCounts(service);
+    await button(page, "Evaluate authored scene").click(); await revision(page, authored.revision + 1);
+    const saved = await observe("real evaluator commit carries exact original text advisory sources");
+    const report = saved.production_design!.evaluation_reports!.at(-1)!;
+    expect(report.source_revision).toBe(authored.revision);
+    expect(report.style_advisories?.filter(item => item.kind === "repetition").map(item => item.source_node_ids))
+      .toEqual([groups[1], groups[0]]);
+    expect(report).toMatchObject({ conclusion: "needs_human_review", creative_approval: "not_assessed" });
+    await expect(unknown(page)).toHaveCount(0);
+    await expect(savedNotice(page)).toBeVisible();
+    expect((await ownCopy(page, saved)).copy.draft.pending).toBeNull();
+    await restart(saved);
+    await expect(unknown(page)).toHaveCount(0);
+    expect((await ownCopy(page, saved)).copy.draft.pending).toBeNull();
+    expect(mutationCounts(service)).toEqual({ apply: before.apply + 1, projectEditGrants: before.projectEditGrants + 1 });
+    expect((await service.project(saved.id)).production_design!.evaluation_reports!.at(-1)).toEqual(report);
+    observations.acknowledgedReport = report;
+  });
+});
+
 test("Evaluator actual concurrent SQLite authority rejection retains import input and never announces registration", async ({ page }, info) => {
   await withEvaluator(page, info, async ({ service, services, baseline, initialCounts, observations, cleanup, observe, restart }) => {
     const peer = await ScopedChangeService.create({ databasePath: service.databasePath, seedFixture: false, desktopInvokeFixture: true });
