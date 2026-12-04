@@ -2920,7 +2920,7 @@ export default function App() {
     rememberAssistantPosition(position);
   };
   const placementControl = movableAssistant ? <AssistantPlacementControl current={assistantPosition}
-    shell={editorShellRef.current} panelRef={assistantPanel} onChange={saveAssistantPosition} /> : null;
+    projectTitle={boot?.project.title} shell={editorShellRef.current} panelRef={assistantPanel} onChange={saveAssistantPosition} /> : null;
   useLayoutEffect(() => {
     const destination = paletteDestination.current;
     if (paletteOpen || !destination) return;
