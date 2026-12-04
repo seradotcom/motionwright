@@ -94,7 +94,9 @@ for (const damage of ["middle", "tail", "all"] as const) {
       expect(Number(deleted)).toBe(damage === "all" ? final.revision : 1);
       await damaged.start();
       expect(await damaged.project(copiedProject.id)).toEqual(copiedProject);
-      await expect(damaged.observeStoredProject(copiedProject)).rejects.toThrow(damage === "middle" ? /journal has a gap/ : /journal is truncated/);
+      await expect(damaged.observeStoredProject(copiedProject)).rejects.toThrow(
+        "project_history: invalid project backup: incomplete original event sequence in SQLite history",
+      );
       const destination = testInfo.outputPath("rejected-damaged-finalization");
       await expect(damaged.finalizeClosedStore(destination, copiedProject)).rejects.toThrow("Store finalization is incomplete");
       const outcome = JSON.parse(await readFile(destination + "-outcomes.json", "utf8")) as StoreFinalization;
@@ -911,7 +913,7 @@ function evidenceOwnerFixture(port: ServiceRawStreamCapture & ServiceEvidenceCap
   const owner: ServiceRawStreamCapture & ServiceEvidenceCapture & ServiceProcessOwner = Object.assign(port, {
     async environmentForNewClient() {
       if (sealed) throw new Error("Synthetic owner admissions sealed");
-      return {};
+      return { MOTIONWRIGHT_GRAPH_STORE_FILE_BYTES: "4194304" };
     },
     sealClientAdmissions() { sealed = true; },
     async closeAfterClients(barrier: ServiceClosureBarrier) {
