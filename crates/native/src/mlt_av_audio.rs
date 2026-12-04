@@ -2,7 +2,7 @@
 //! multi-segment MLT video. Does not claim a video timeline or mux exists.
 use crate::{
     mlt_edit_plan::MltNativeVideoRecipe,
-    original_mix::PreparedOriginalMix,
+    original_mix::{OriginalMixAuditionWindow, PreparedOriginalMix},
     production::{MltPreparedMezzanines, verified_native_media_path},
 };
 use motionwright_domain::{
@@ -703,6 +703,97 @@ pub fn prepare_saved_voice_cut(
     Ok(result)
 }
 
+/// Read one output window of the saved voice-only cut through the original
+/// verified WAV handle. The cut's own sample map determines every source range.
+pub fn read_saved_voice_cut_window(
+    service: &StudioService,
+    project_id: Uuid,
+    expected: &RevisionStamp,
+    profile_id: Uuid,
+    track_id: Uuid,
+    source_sha256: &str,
+    window: OriginalMixAuditionWindow,
+) -> NativeResult<Vec<u8>> {
+    let project = service
+        .project(project_id)
+        .map_err(|_| stale("Voice-only source project is unavailable"))?;
+    if project.stamp() != *expected {
+        return Err(stale("Voice-only source revision changed"));
+    }
+    let (profile, cut) = voice_only_cut_inputs(&project, profile_id)?;
+    let track = project
+        .audio
+        .voice_tracks
+        .iter()
+        .find(|track| {
+            Some(track.id) == profile.voice_track_id
+                && track.id == track_id
+                && track.source_sha256 == source_sha256
+        })
+        .ok_or_else(|| stale("Voice-only audition source differs from the selected take"))?;
+    let range = window
+        .range(cut.output_frames)
+        .map_err(|error| error.into_native())?;
+    let original = service
+        .verified_asset_media(project_id, expected, track.asset_id, source_sha256)
+        .map_err(|_| stale("Voice-only original WAV is missing or changed"))?;
+    let size = original.size_bytes();
+    if size > 64 * 1024 * 1024 || original.media_kind().media_type() != "audio/wav" {
+        return Err(unsupported(
+            "Voice-only cut requires a bounded original WAV",
+        ));
+    }
+    let mut reader = VoiceWindowReader {
+        source: original,
+        position: 0,
+    };
+    let (frames, offset, align) = wave_pcm_index_for_format(&mut reader, size, true, 48_000, 2)?;
+    if frames != cut.source_frames || align != 4 {
+        return Err(stale(
+            "Voice-only original differs from the reviewed source clock",
+        ));
+    }
+
+    let byte_count = (window.frame_count * align) as usize;
+    let mut wav = crate::original_mix::pcm16_wave_header(48_000, 2, byte_count as u32);
+    wav.resize(44 + byte_count, 0);
+    let mut covered = range.start;
+    for span in &cut.spans {
+        let end = range
+            .end
+            .min(span.output_start + span.source_end - span.source_start);
+        let start = range.start.max(span.output_start);
+        if start >= end {
+            continue;
+        }
+        if start != covered {
+            return Err(stale(
+                "Saved voice cut does not cover the exact output window",
+            ));
+        }
+        let source_start = span.source_start + start - span.output_start;
+        let lo = 44 + ((start - range.start) * align) as usize;
+        let hi = 44 + ((end - range.start) * align) as usize;
+        reader
+            .seek(SeekFrom::Start(offset + source_start * align))
+            .and_then(|_| reader.read_exact(&mut wav[lo..hi]))
+            .map_err(|_| stale("Verified voice-only original changed during the window read"))?;
+        covered = end;
+    }
+    if covered != range.end {
+        return Err(stale(
+            "Saved voice cut does not cover the exact output window",
+        ));
+    }
+    let latest = service
+        .project(project_id)
+        .map_err(|_| stale("Voice-only source project became unavailable"))?;
+    if latest.stamp() != *expected {
+        return Err(stale("Voice-only source revision changed during the read"));
+    }
+    Ok(wav)
+}
+
 fn verify_measured_voice_file(voice: &VerifiedMasterVoice) -> NativeResult<u64> {
     if !digest_valid(&voice.sha256) || !(44..=MAX_WAV_BYTES).contains(&voice.size_bytes) {
         return Err(invalid(
@@ -1326,20 +1417,20 @@ mod tests {
                 .apply_change(&Change::AddScene {
                     name: name.into(),
                     objective: "Retain exact voice samples".into(),
-                    duration_seconds: 2,
+                    duration_seconds: 9,
                 })
                 .unwrap();
         }
-        project.scenes[1].start = RationalTime::new(3, 1).unwrap();
+        project.scenes[1].start = RationalTime::new(10, 1).unwrap();
         service.store().lock().create_project(&project).unwrap();
 
-        let mut source = synthetic_wav(240_000);
+        let mut source = synthetic_wav(912_000);
         let (frames, remainder) = source[44..].as_chunks_mut::<4>();
         assert!(remainder.is_empty());
         for (index, frame) in frames.iter_mut().enumerate() {
             let level: i16 = match index {
-                0..96_000 => 1_000,
-                96_000..144_000 => 9_000,
+                0..432_000 => 1_000,
+                432_000..480_000 => 9_000,
                 _ => 2_000,
             };
             frame[..2].copy_from_slice(&level.to_le_bytes());
@@ -1377,15 +1468,15 @@ mod tests {
         let profile = &project.deliverables[0];
         assert!(resolve_original_voice_cut(&project, profile, None).is_err());
         let cut = derive_original_voice_cut(&project, profile).unwrap();
-        assert_eq!((cut.source_frames, cut.output_frames), (240_000, 192_000));
+        assert_eq!((cut.source_frames, cut.output_frames), (912_000, 864_000));
         assert_eq!(
             cut.spans
                 .iter()
                 .map(|span| (span.source_start, span.source_end, span.output_start))
                 .collect::<Vec<_>>(),
-            [(0, 96_000, 0), (144_000, 240_000, 96_000)]
+            [(0, 432_000, 0), (480_000, 912_000, 432_000)]
         );
-        let budget = OriginalMixDecodeBudget::Audition15Seconds;
+        let budget = OriginalMixDecodeBudget::FullCut180Seconds;
         assert!(
             prepare_saved_voice_cut(&service, project.id, &project.stamp(), profile_id, budget)
                 .is_err()
@@ -1405,15 +1496,25 @@ mod tests {
             )
             .unwrap()
             .project;
+        assert!(
+            prepare_saved_voice_cut(
+                &service,
+                project.id,
+                &project.stamp(),
+                profile_id,
+                OriginalMixDecodeBudget::Audition15Seconds,
+            )
+            .is_err()
+        );
         let playback =
             prepare_saved_voice_cut(&service, project.id, &project.stamp(), profile_id, budget)
                 .unwrap();
         assert_eq!(playback.cut_sha256(), cut.sha256);
-        let first_end = 44 + 96_000 * 4;
+        let first_end = 44 + 432_000 * 4;
         assert_eq!(&playback.wav_bytes()[44..first_end], &source[44..first_end]);
         assert_eq!(
             &playback.wav_bytes()[first_end..],
-            &source[44 + 144_000 * 4..]
+            &source[44 + 480_000 * 4..]
         );
 
         drop(service);
@@ -1429,11 +1530,53 @@ mod tests {
         )
         .unwrap();
         assert_eq!(replay.wav_bytes(), playback.wav_bytes());
+
+        let read_window =
+            |stamp: &RevisionStamp, track_id, digest: &str, start_frame, frame_count| {
+                read_saved_voice_cut_window(
+                    &reopened,
+                    restored.id,
+                    stamp,
+                    profile_id,
+                    track_id,
+                    digest,
+                    OriginalMixAuditionWindow {
+                        start_frame,
+                        frame_count,
+                    },
+                )
+            };
+        let stamp = restored.stamp();
+        let digest = track.source_sha256.as_str();
+        let crossing = read_window(&stamp, track.id, digest, 431_999, 2).unwrap();
+        assert_eq!(
+            &crossing[44..48],
+            &source[44 + 431_999 * 4..44 + 432_000 * 4]
+        );
+        assert_eq!(
+            &crossing[48..52],
+            &source[44 + 480_000 * 4..44 + 480_001 * 4]
+        );
+        assert_eq!(
+            &crossing[44..],
+            &replay.wav_bytes()[44 + 431_999 * 4..44 + 432_001 * 4]
+        );
+        let tail = read_window(&stamp, track.id, digest, 720_000, 144_000).unwrap();
+        assert_eq!(&tail[44..], &replay.wav_bytes()[44 + 720_000 * 4..]);
+        for (start, count) in [(0, 0), (0, 720_001), (863_999, 2), (u64::MAX, 1)] {
+            assert!(read_window(&stamp, track.id, digest, start, count).is_err());
+        }
+        let mut previous = stamp.clone();
+        previous.revision -= 1;
+        assert!(read_window(&previous, track.id, digest, 0, 1).is_err());
+        assert!(read_window(&stamp, Uuid::new_v4(), digest, 0, 1).is_err());
+        assert!(read_window(&stamp, track.id, &"0".repeat(64), 0, 1).is_err());
+        assert_eq!(reopened.project(project.id).unwrap(), restored);
         assert_eq!(
             reopened
                 .store()
                 .lock()
-                .read_blob(&track.source_sha256, 2 * 1024 * 1024)
+                .read_blob(&track.source_sha256, 4 * 1024 * 1024)
                 .unwrap(),
             source
         );

@@ -44,6 +44,15 @@ pub struct VoiceAuditionScope {
     deliverable_profile_id: Option<Uuid>,
     #[serde(default, deserialize_with = "present_original_voice_window")]
     source_window: Option<motionwright_native::mlt_av_audio::OriginalVoiceWindow>,
+    #[serde(default, deserialize_with = "present_voice_cut_output_window")]
+    output_window: Option<motionwright_native::original_mix::OriginalMixAuditionWindow>,
+}
+
+fn present_voice_cut_output_window<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<motionwright_native::original_mix::OriginalMixAuditionWindow>, D::Error> {
+    motionwright_native::original_mix::OriginalMixAuditionWindow::deserialize(deserializer)
+        .map(Some)
 }
 
 fn present_original_voice_window<'de, D: serde::Deserializer<'de>>(
@@ -80,8 +89,12 @@ pub async fn read_original_voice_audition(
     let source_sha256 = request.source_sha256;
     let profile_id = request.deliverable_profile_id;
     let window = request.source_window;
+    let output_window = request.output_window;
     if profile_id.is_some() && window.is_some() {
         return Err("Choose a saved delivery cut or an original voice window.".into());
+    }
+    if profile_id.is_none() && output_window.is_some() {
+        return Err("A voice cut output window requires its saved delivery profile.".into());
     }
     let bytes = crate::desktop_owner::spawn_blocking(owner.worker_owner(), move || {
         if let Some(window) = window {
@@ -96,6 +109,18 @@ pub async fn read_original_voice_audition(
             .map_err(|error| error.to_string());
         }
         if let Some(profile_id) = profile_id {
+            if let Some(output_window) = output_window {
+                return motionwright_native::mlt_av_audio::read_saved_voice_cut_window(
+                    &service,
+                    project_id,
+                    &expected,
+                    profile_id,
+                    track_id,
+                    &source_sha256,
+                    output_window,
+                )
+                .map_err(|error| error.to_string());
+            }
             let cut = motionwright_native::mlt_av_audio::prepare_saved_voice_cut(
                 &service,
                 project_id,

@@ -12,7 +12,7 @@ import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } 
 import { validateTranscriptEmphasis } from "./transcriptEmphasis";
 import type { OtioEditPreview } from "./otioCutReview";
 import { savedOriginalMixAuditionRequest } from "./audioRecipeContract";
-import { validateOriginalMixAuditionWindow } from "./nativeMixTypes";
+import { ORIGINAL_MIX_WINDOW_FRAMES, validateOriginalMixAuditionWindow, type OriginalMixAuditionWindow } from "./nativeMixTypes";
 import { requireCurrentVoiceCut } from "./voiceCut";
 import { measuredVoiceAuditionSource, originalVoiceAuditionRequest, originalVoiceWindowRequest, verifyOriginalVoiceAuditionBytes,
   verifyOriginalVoiceWindowBytes, verifyVoiceCutAuditionBytes, type OriginalVoiceWindow } from "./voiceAudition";
@@ -3490,17 +3490,29 @@ export async function readOriginalVoiceWindow(project:Project,trackId:string,con
   return verifyOriginalVoiceWindowBytes(result,track.sample_rate_hz,track.channels,window.frame_count);
 }
 
-/** Read the exact saved, conformed PCM16 source from the existing owner command.
- * The original-take API retains its independent full-file digest contract. */
-export async function readOriginalVoiceCutAudition(project: Project, profileId: string, confirmed: boolean): Promise<Uint8Array> {
+/** Read the exact saved, conformed PCM16 cut or one window on its output clock. */
+export async function readOriginalVoiceCutAudition(
+  project: Project, profileId: string, confirmed: boolean, window?: OriginalMixAuditionWindow,
+): Promise<Uint8Array> {
   if (!isTauri()) throw new Error("Voice-only cut listening requires the Motionwright desktop runtime.");
   const profile = project.deliverables.find(profile => profile.id === profileId);
   const recipe = savedDeliveryRecipe(project, profileId);
   if (!profile?.voice_track_id || !recipe || recipe.original_mix || !recipe.voice_only_cut_sha256)
     throw new Error("Save an explicitly reviewed voice-only cut before auditioning.");
   const cut = await requireCurrentVoiceCut(project, profile, recipe.voice_only_cut_sha256);
-  if (!cut || cut.sourceFrames > 720000 || cut.outputFrames > 720000)
-    throw new Error("Local voice-only cut audition supports original sources up to 15 seconds.");
+  if (!cut) throw new Error("Save an explicitly reviewed voice-only cut before auditioning.");
+  if (window) {
+    if (!confirmed) throw new Error("Confirm permission to listen to this exact original take locally.");
+    validateOriginalMixAuditionWindow(window, cut.outputFrames);
+    const {track} = measuredVoiceAuditionSource(project, profile.voice_track_id);
+    const request = {project_id:project.id,generation:project.generation,revision:project.revision,
+      track_id:track.id,source_sha256:track.source_sha256,owner_attests_preview_rights:true,
+      deliverable_profile_id:profileId,output_window:{start_frame:window.start_frame,frame_count:window.frame_count}};
+    const result = await invoke<unknown>("read_original_voice_audition", {request});
+    return verifyOriginalVoiceWindowBytes(result, 48000, 2, window.frame_count);
+  }
+  if (cut.sourceFrames > ORIGINAL_MIX_WINDOW_FRAMES || cut.outputFrames > ORIGINAL_MIX_WINDOW_FRAMES)
+    throw new Error("Choose an output window to listen to this saved voice cut.");
   const request = { ...originalVoiceAuditionRequest(project, profile.voice_track_id, confirmed), deliverable_profile_id: profileId };
   const result = await invoke<unknown>("read_original_voice_audition", {request});
   return verifyVoiceCutAuditionBytes(result, cut.outputFrames);
