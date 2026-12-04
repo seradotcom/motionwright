@@ -44,6 +44,20 @@ const assistantPrepareCopy = {
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
 
+function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HTMLDivElement | null) {
+  const viewport = input?.closest<HTMLElement>(".editor-grid.assistant-after-program");
+  if (!viewport || !input || !actions) return;
+  const visible = viewport.getBoundingClientRect();
+  const field = input.getBoundingClientRect();
+  const controls = actions.getBoundingClientRect();
+  const margin = 4;
+  if (controls.bottom > visible.bottom - margin) {
+    viewport.scrollTop += Math.ceil(controls.bottom - visible.bottom + margin);
+  } else if (field.top < visible.top + margin) {
+    viewport.scrollTop -= Math.ceil(visible.top - field.top + margin);
+  }
+}
+
 export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
@@ -94,7 +108,12 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const fileErrorId = useId();
   const errorId = useId();
   const instructionInput = useRef<HTMLTextAreaElement>(null);
+  const instructionActions = useRef<HTMLDivElement>(null);
   const annotationFocus = useRef(false);
+  useLayoutEffect(() => {
+    const field = instructionInput.current;
+    if (field && document.activeElement === field) revealCompactInstruction(field, instructionActions.current);
+  }, [intention, error]);
   const proposalInput = useRef<HTMLTextAreaElement>(null);
   const filesTitleId = useId();
   const instructionId = useId();
@@ -394,7 +413,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </ul>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
-            <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention} onChange={event => {
+            <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
+              onFocus={event => revealCompactInstruction(event.currentTarget, instructionActions.current)} onChange={event => {
               const next = event.target.value;
               updateComposer({ intention: next, requests, references });
               if (error?.field === "instruction") setError(null);
@@ -408,7 +428,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </div>
           <p id={instructionHelpId} className="assistant-prepare-help">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
-          <div className="assistant-composer-actions">
+          <div className="assistant-composer-actions" ref={instructionActions}>
             <button type="button" className="button compact" ref={addReferenceButton}
               aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
               aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>

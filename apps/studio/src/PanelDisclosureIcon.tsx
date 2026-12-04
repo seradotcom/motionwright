@@ -30,7 +30,7 @@ export function PanelDisclosureIcon({ edge, open, motionKey }: { edge: PanelEdge
   }, [edge, motionKey, open]);
   const [x, y, width, height] = disclosureFills[edge];
   const Icon = disclosureIcons[edge];
-  return <Icon ref={glyph} className="panel-disclosure-icon" size={16} data-edge={edge} data-open={open}>
+  return <span className="panel-disclosure-hit" aria-hidden="true"><Icon ref={glyph} className="panel-disclosure-icon" size={16} data-edge={edge} data-open={open}>
     <rect className="panel-disclosure-fill" x={x} y={y} width={width} height={height} fill="currentColor" stroke="none" rx={.75} />
-  </Icon>;
+  </Icon></span>;
 }

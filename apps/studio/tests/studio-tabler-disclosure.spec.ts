@@ -28,7 +28,7 @@ test("Tabler controls keep their visual family and show which panels are open", 
   expect(hit.width).toBe(44);
   expect(hit.height).toBeGreaterThanOrEqual(44);
   await nav.hover();
-  expect(await nav.evaluate(node => getComputedStyle(node, "::before").width)).toBe("28px");
+  expect(await nav.locator(".panel-disclosure-hit").evaluate(glyph => getComputedStyle(glyph, "::before").width)).toBe("28px");
   expect(await nav.evaluate(node => getComputedStyle(node).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
   await nav.press("Enter");
   await expect(nav).toBeFocused();

@@ -803,14 +803,27 @@ textarea:focus-visible {
   padding: 0;
 }
 
-.workspace-navigation-toggle {
-  position: relative;
-  isolation: isolate;
-  flex: 0 0 44px;
-  inline-size: 44px;
+
+.workspace-navigation-toggle { flex: 0 0 44px; }
+
+.app-shell button:has(> .panel-disclosure-hit) {
+  min-inline-size: 44px;
   min-block-size: 44px;
 }
-.workspace-navigation-toggle::before {
+.app-shell button:has(> .panel-disclosure-hit):is(:hover, :active, :focus-visible, [aria-expanded]),
+.app-shell .command-bar .command-utilities button:has(> .panel-disclosure-hit)[aria-expanded] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.panel-disclosure-hit {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.panel-disclosure-hit::before {
   content: "";
   position: absolute;
   inset: 50% auto auto 50%;
@@ -820,12 +833,8 @@ textarea:focus-visible {
   border-radius: 50%;
   z-index: -1;
 }
-.command-bar .icon-button.workspace-navigation-toggle:is(:hover, :active, :focus-visible, [aria-expanded="true"]) {
-  background: transparent;
-  box-shadow: none;
-}
-.workspace-navigation-toggle:is(:hover, :focus-visible)::before { background: var(--tool-hover); }
-.workspace-navigation-toggle:active::before { background: var(--surface-4); }
+button:is(:hover, :focus-visible) > .panel-disclosure-hit::before { background: var(--tool-hover); }
+button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 
 .panel-disclosure-icon { flex: none; --divider-shift: 0px; }
 .panel-disclosure-icon[data-open="false"] { --divider-shift: -2px; }
@@ -852,7 +861,7 @@ textarea:focus-visible {
   .panel-disclosure-icon > .panel-disclosure-fill { transition: opacity var(--disclosure-time) var(--disclosure-ease); }
 }
 @media (forced-colors: active) {
-  .workspace-navigation-toggle:is(:hover, :focus-visible)::before { border: 1px solid Highlight; }
+  button:is(:hover, :focus-visible) > .panel-disclosure-hit::before { border: 1px solid Highlight; }
 }
 
 .studio-control-tooltip {
@@ -9490,6 +9499,10 @@ select:focus {
   }
   .assistant-after-program .assistant-dock { overflow: visible; }
   .assistant-after-program .assistant-source { scroll-margin-block: 8px; }
+}
+
+@media (max-width: 860px) and (max-height: 650px) {
+  .assistant-after-program .assistant-composer-frame .assistant-instruction { max-block-size: 96px; }
 }
 
 @media (max-width: 620px) {
