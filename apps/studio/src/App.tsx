@@ -87,6 +87,7 @@ import {
   X,
 } from "./studioIcons";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
 import { canvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
 import { reviewOwner } from "./reviewDraft";
@@ -2815,6 +2816,21 @@ export default function App() {
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
+  const editorAgentHost = useRef<HTMLDivElement>(null);
+  const [settingsAgentOpen, setSettingsAgentOpen] = useState(false);
+  const [settingsAgentHost, setSettingsAgentHost] = useState<HTMLDivElement | null>(null);
+  const [agentDockRoot] = useState(() => {
+    const root = document.createElement("div");
+    root.className = "agent-dock-mount";
+    return root;
+  });
+  useLayoutEffect(() => {
+    const host = settingsAgentHost ?? editorAgentHost.current;
+    if (!host || agentDockRoot.parentElement === host) return;
+    // Moving one portal container keeps the live composer and file review mounted.
+    host.append(agentDockRoot);
+    if (settingsAgentHost) assistantPanel.current?.focus({ preventScroll: true });
+  }, [agentDockRoot, settingsAgentHost, view?.kind]);
   const agentOrderReceiver = useRef<((sceneIds: string[]) => void) | null>(null);
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
@@ -3450,6 +3466,10 @@ export default function App() {
     [savedAssets, productionDesign]);
   const workspaceOwnsInspector = workspace === "Production" || workspace === "Media" || workspace === "Jobs";
   const closeAssistantPanel = () => {
+    if (settingsAgentHost) {
+      setSettingsAgentOpen(false);
+      return;
+    }
     requestedPanelFocus.current = "assistant-entry";
     setAssistantOpen(false);
   };
@@ -3977,6 +3997,7 @@ export default function App() {
       setError("The saved review source changed. Select the current scene or object again.");
       return;
     }
+    settingsAgentHost?.closest("dialog")?.close();
     setReviewNavigation(null);
     setReviewSelection({ owner: reviewOwner(project), resource });
     setAssistantOpen(false);
@@ -5705,6 +5726,7 @@ export default function App() {
               assistantPosition={assistantPosition.placement}
               onAssistantPositionChange={placement => saveAssistantPosition({ ...assistantPosition, placement })}
               settingsRequest={settingsRequest} onSettingsOpened={() => setSettingsRequest(null)}
+              agent={desktopBridge ? { open: settingsAgentOpen, setOpen: setSettingsAgentOpen, hostRef: setSettingsAgentHost } : undefined}
               onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
@@ -6011,8 +6033,8 @@ export default function App() {
         <div className={"workspace-inspector" + (!assistantOpen && !workspaceOwnsInspector ? " scene-inspector-panel" : "")}
           hidden={!assistantOpen && (workspaceOwnsInspector || !showWorkspaceInspector)}
           onKeyDown={event => {
-            if (event.key !== "Escape" || event.defaultPrevented) return;
-            if (assistantOpen) {
+            if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+            if (settingsAgentHost || assistantOpen) {
               event.preventDefault();
               closeAssistantPanel();
             } else if (compactWorkspace) {
@@ -6030,14 +6052,18 @@ export default function App() {
               label="Resize Agent" controls="studio-assistant-panel" className="assistant-width-resize"
               side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
-            <AssistantDock proposalScope={proposalScope} persistent={desktopBridge}
-              panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
-              placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
+            <div ref={editorAgentHost} className="agent-dock-mount" />
+            {createPortal(<AssistantDock proposalScope={proposalScope} persistent={desktopBridge}
+              panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen || settingsAgentOpen}
+              placementControl={settingsAgentOpen ? undefined : placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}
               onMediaPicked={reference => setAssistantMediaPickup(current => current?.reference === reference ? null : current)}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
-              onOpenRecentProject={desktopBridge ? openAgentRecentProject : undefined}
+              onOpenRecentProject={desktopBridge ? async id => {
+                await openAgentRecentProject(id);
+                settingsAgentHost?.closest("dialog")?.close();
+              } : undefined}
               onOpenConversation={desktopBridge ? openAgentConversation : undefined}
               resumeConversation={agentConversationLink?.project.id === project.id &&
                 timelineSelectionScope(agentConversationLink.project) === timelineSelectionScope(project) ? agentConversationLink : undefined}
@@ -6047,6 +6073,7 @@ export default function App() {
                 if (!current || !selectedScene || selectedScene.id !== proposal.source.scene_id)
                   throw new Error("Select the scene from the proposal before using it.");
                 stageAssistantObjective(current, proposal);
+                settingsAgentHost?.closest("dialog")?.close();
                 requestedPanelFocus.current = "narrative-objective";
                 setChangeFilesRequest(null);
                 setAssistantOpen(false);
@@ -6065,6 +6092,7 @@ export default function App() {
                 } else if (!openSceneForm(workspace, undefined, proposal)) {
                   throw new Error("Review the current project before adding a scene.");
                 }
+                settingsAgentHost?.closest("dialog")?.close();
                 setChangeFilesRequest(null);
                 setAssistantOpen(false);
               } : undefined}
@@ -6072,6 +6100,7 @@ export default function App() {
               filesOpen={changeFilesOpen} onOpenFiles={openChangeFiles} onCloseFiles={returnToChangeFilesLauncher}
               onReview={({ draft, nodeId, launcher, fromFiles = false }) => {
                 if (!proposalScope || !selectedScene || busy) return;
+                settingsAgentHost?.closest("dialog")?.close();
                 assistantReviewLauncher.current = launcher;
                 setPlaying(false);
                 const start = seconds(selectedScene.start);
@@ -6079,9 +6108,9 @@ export default function App() {
                 setPlayhead(start + sceneTime);
                 setProposalReview({ scope: proposalScope, workspace, draft, nodeId,
                   playhead: start + sceneTime, sceneTime, revision: project.revision,
-                  fromFiles, assistantWasOpen: assistantOpen });
+                  fromFiles, assistantWasOpen: assistantOpen || settingsAgentOpen });
                 setAssistantOpen(false);
-              }} />
+              }} />, agentDockRoot)}
           </div>
         </div>
       </div>

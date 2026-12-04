@@ -60,7 +60,7 @@ const appearanceChoices = [
 
 export default function StudioOptions({
   project, projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool,
-  assistantPosition, onAssistantPositionChange, settingsRequest, onSettingsOpened,
+  assistantPosition, onAssistantPositionChange, settingsRequest, onSettingsOpened, agent,
 }: {
   project: Project;
   projectTitle: string;
@@ -77,6 +77,7 @@ export default function StudioOptions({
   onOpenProjectTool: (tool: ProjectProductionTool) => void;
   settingsRequest?: { origin: HTMLElement | null; entry: "search" | "appearance" } | null;
   onSettingsOpened?: () => void;
+  agent?: { open: boolean; setOpen: (open: boolean) => void; hostRef: Ref<HTMLDivElement> };
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -87,6 +88,12 @@ export default function StudioOptions({
   const appearance = useRef<HTMLInputElement>(null);
   const settingsSearch = useRef<HTMLInputElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
+  const settingsAgentLauncher = useRef<HTMLButtonElement>(null);
+  const wasAgentOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasAgentOpen.current && !agent?.open && dialog.current?.open) settingsAgentLauncher.current?.focus();
+    wasAgentOpen.current = Boolean(agent?.open);
+  }, [agent?.open]);
   const settingsOrigin = useRef<HTMLElement | null>(null);
   const settingsDestination = useRef<SettingsDestination | null>(null);
   const [settingsEntry, setSettingsEntry] = useState<"search" | "appearance" | null>(null);
@@ -212,6 +219,7 @@ export default function StudioOptions({
         settingsOrigin.current = null;
         settingsDestination.current = null;
         setSettingsEntry(null);
+        agent?.setOpen(false);
         if (!destination || destination === "Library") {
           (origin?.isConnected && origin.getClientRects().length ? origin : trigger.current)?.focus({ preventScroll: true });
         }
@@ -222,7 +230,7 @@ export default function StudioOptions({
         <button type="button" className="icon-button studio-settings-close" aria-label="Close settings" data-studio-tooltip="Close settings"
           onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
       </header>
-      <div className="studio-settings-layout">
+      <div className="studio-settings-layout" data-agent-open={agent?.open || undefined}>
         <div className="studio-settings-navigation">
           <label className="studio-settings-search">
             <Search size={16} aria-hidden="true" />
@@ -275,7 +283,11 @@ export default function StudioOptions({
                 </label>)}
               </div>
             </fieldset>
-            <p className="studio-settings-assistant-help">Prepared requests stay local and can be downloaded from the Agent.</p>
+            {agent && <button type="button" ref={settingsAgentLauncher} className="button"
+              aria-expanded={agent.open} aria-controls={settingsId + "-agent"}
+              onClick={() => agent.setOpen(!agent.open)}>
+              <AssistantAI size={16} aria-hidden="true" />{agent.open ? "Hide Agent" : "Open Agent"}
+            </button>}
           </>}
           {activeSection.id === "permissions" && <>
             {settingsEntry && <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="workflow" />}
@@ -305,6 +317,8 @@ export default function StudioOptions({
           {activeSection.id === "connections" && settingsEntry &&
             <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="runtime" />}
         </section> : <p className="studio-settings-empty" role="status">No matching settings</p>}
+        {agent && <div id={settingsId + "-agent"} className="studio-settings-agent"
+          ref={agent.open ? agent.hostRef : undefined} hidden={!agent.open} />}
       </div>
     </dialog>
   </div>;
