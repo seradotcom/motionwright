@@ -4442,9 +4442,37 @@ async fn export_native_av_master(
 /// authorize a copy. No Native render, measurement or receipt write occurs.
 #[tauri::command]
 async fn export_saved_native_av_master(
-    mut owner: desktop_owner::OwnerInvocation,
+    owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: av_delivery::SavedMasterExportRequest,
+) -> Result<MasterExportReceipt, Value> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let publication_entered = std::sync::Arc::new(AtomicBool::new(false));
+    export_saved_master_copy(owner, &state, &request, publication_entered.clone())
+        .await
+        .map_err(|message| {
+            let certainty = if publication_entered.load(Ordering::Acquire) {
+                "outcome_unknown"
+            } else {
+                "not_started"
+            };
+            serde_json::json!({
+                "schema":"motionwright.saved-master-export-failure/1", "certainty":certainty,
+                "project_id":request.project_id, "generation":request.generation, "revision":request.revision,
+                "deliverable_id":request.deliverable_id, "mux_receipt_id":request.mux_receipt_id,
+                "expected_master_sha256":request.expected_master_sha256,
+                "destination":request.destination.trim(),
+                "include_integrity_manifest":request.include_integrity_manifest, "message":message
+            })
+        })
+}
+
+async fn export_saved_master_copy(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: &AppState,
+    request: &av_delivery::SavedMasterExportRequest,
+    publication_entered: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<MasterExportReceipt, String> {
     let project = state
         .service
@@ -4453,7 +4481,7 @@ async fn export_saved_native_av_master(
     if project.generation != request.generation || project.revision != request.revision {
         return Err("Saved MP4 delivery belongs to a previous project revision.".into());
     }
-    let connection_path = selected_connection_path(&state, project.id)?
+    let connection_path = selected_connection_path(state, project.id)?
         .ok_or("Choose the original owner connection before delivering a saved MP4.")?;
     let destination = av_delivery::PreparedMasterDestination::open(&request.destination)?;
     let expected_path = connection_path.clone();
@@ -4484,7 +4512,7 @@ async fn export_saved_native_av_master(
         .map_err(sanitized)?;
     if latest.generation != request.generation
         || latest.revision != request.revision
-        || selected_connection_path(&state, request.project_id)?.as_ref() != Some(&expected_path)
+        || selected_connection_path(state, request.project_id)?.as_ref() != Some(&expected_path)
         || ProductionConnection::load(&expected_path)
             .and_then(|c| c.identity())
             .ok()
@@ -4494,7 +4522,7 @@ async fn export_saved_native_av_master(
         return Err("Saved MP4 source or owner connection changed before delivery.".into());
     }
     let scope = checked_effect_scope(
-        &state,
+        state,
         request.project_id,
         request.generation,
         request.revision,
@@ -4508,14 +4536,15 @@ async fn export_saved_native_av_master(
     )?;
     let worker = owner.worker_owner();
     let publisher = worker.clone();
+    let write_integrity = request.include_integrity_manifest;
     let receipt = desktop_owner::spawn_blocking(worker, move || {
         let _preparation = preparation;
-        source.publish_prepared(
-            &destination,
-            request.include_integrity_manifest,
-            SEMWRIGHT_REVISION,
-            || publisher.phase(),
-        )
+        source.publish_prepared(&destination, write_integrity, SEMWRIGHT_REVISION, || {
+            let permit = publisher.phase()?;
+            // The staging work above cannot publish either final file.
+            publication_entered.store(true, std::sync::atomic::Ordering::Release);
+            Ok(permit)
+        })
     })
     .await
     .map_err(|_| {
