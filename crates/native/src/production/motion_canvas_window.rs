@@ -6,7 +6,7 @@ use crate::film::{
     MotionCanvasAudioCueAlignment, MotionCanvasSegment, MotionCanvasWindowPlan,
     build_motion_canvas_window, native_audio_cue_id,
 };
-use motionwright_domain::{Project, SourceFrameWindow};
+use motionwright_domain::{OutputColorSpace, Project, SourceFrameWindow};
 use motionwright_service::{DerivedCacheRecord, RenderWindowCacheKey};
 use semwright_motion_authoring::{Film, MotionMeasurement, SubjectContent};
 use semwright_semantic_composition::{
@@ -182,6 +182,7 @@ pub struct MotionCanvasWindowCarrySource {
     branch: Uuid,
     original_revision: u64,
     connection_identity: String,
+    profile_color_space: OutputColorSpace,
 }
 
 /// Backend-produced state. It is never deserialized from an IPC request and
@@ -287,6 +288,14 @@ fn require_scope(project: &Project, expected: &RevisionStamp) -> NativeResult<()
     }
     Ok(())
 }
+fn window_color_space(project: &Project, deliverable_id: Uuid) -> Option<OutputColorSpace> {
+    project
+        .deliverables
+        .iter()
+        .find(|profile| profile.id == deliverable_id)
+        .map(|profile| profile.color_space)
+}
+
 fn request_plan(
     project: &Project,
     request: &MotionCanvasWindowRequest,
@@ -890,6 +899,8 @@ impl ProductionCoordinator {
             SceneRequestFamily::Motion,
         )?;
         let plan = request_plan(&project, request)?;
+        let profile_color_space = window_color_space(&project, request.deliverable_id)
+            .ok_or_else(|| invalid("Deliverable profile not found"))?;
         let raster = request.render_scale.raster(
             plan.segment.film.output.width,
             plan.segment.film.output.height,
@@ -978,6 +989,7 @@ impl ProductionCoordinator {
                 branch: project.active_branch,
                 original_revision: project.revision,
                 connection_identity: self.client.connection().identity()?,
+                profile_color_space,
             }),
             validation,
             cached_frames: Vec::with_capacity(selected.len()),
@@ -1211,6 +1223,13 @@ pub fn carry_unchanged_motion_canvas_window(
         return Err(Error::new(
             ErrorCode::StaleReference,
             "Original native window and current saved source differ",
+        ));
+    }
+    // The preview Film does not carry the saved delivery color space.
+    if window_color_space(&project, request.deliverable_id) != Some(source.profile_color_space) {
+        return Err(Error::new(
+            ErrorCode::StaleReference,
+            "Original native window belongs to a different delivery color space",
         ));
     }
     let plan = request_plan(&project, request)?;
@@ -2123,6 +2142,8 @@ mod tests {
             branch: project.active_branch,
             original_revision: project.revision,
             connection_identity: connection.identity().unwrap(),
+            profile_color_space: window_color_space(&project, evidence.request.deliverable_id)
+                .unwrap(),
         });
         for frame in &evidence.cached_frames {
             let bytes = read_cached_motion_canvas_window_frame(
@@ -2256,6 +2277,59 @@ mod tests {
                 &draft.stamp(),
                 "window-remove-continuity-draft",
                 &Change::RemoveSceneBoundary { boundary_id },
+            )
+            .unwrap()
+            .project;
+
+        let original_profile = edited
+            .deliverables
+            .iter()
+            .find(|profile| profile.id == evidence.request.deliverable_id)
+            .unwrap()
+            .clone();
+        let mut changed_profile = original_profile.clone();
+        changed_profile.color_space = motionwright_domain::OutputColorSpace::DisplayP3;
+        assert_ne!(changed_profile.color_space, original_profile.color_space);
+        let color_edit = service
+            .apply(
+                project.id,
+                &edited.stamp(),
+                "window-change-delivery-color-space",
+                &Change::UpsertDeliverable {
+                    profile: changed_profile,
+                },
+            )
+            .unwrap()
+            .project;
+        let planned = request_plan(&color_edit, &evidence.request).unwrap();
+        assert_eq!(
+            canonical_digest(&planned.segment.film).unwrap().as_str(),
+            evidence.film_digest.as_str(),
+        );
+        let error = carry_unchanged_motion_canvas_window(
+            &service,
+            project.id,
+            &color_edit.stamp(),
+            &evidence.request,
+            &evidence,
+            &connection,
+        )
+        .expect_err("a new color space cannot carry an older preview");
+        assert_eq!(error.code, ErrorCode::StaleReference);
+        let mut unadmitted = evidence.clone();
+        unadmitted.revision = color_edit.revision;
+        for (index, frame) in unadmitted.cached_frames.iter().enumerate() {
+            let key = frame_key(&unadmitted, index as u64, &frame.sha256).unwrap();
+            assert!(service.lookup_render_window_proxy(&key).unwrap().is_none());
+        }
+        let edited = service
+            .apply(
+                project.id,
+                &color_edit.stamp(),
+                "window-restore-delivery-color-space",
+                &Change::UpsertDeliverable {
+                    profile: original_profile,
+                },
             )
             .unwrap()
             .project;

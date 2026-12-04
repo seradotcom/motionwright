@@ -2,7 +2,7 @@ import { nativeFrameIndexAtExactTime, type NativeFrameSelection } from "./native
 import { seconds } from "./types";
 import type {
   DeliverableProfile, MotionCanvasFilmOptions, NativeWindowRenderResponse,
-  Project, RationalTime, Scene, SourceFrameWindow, NativeWindowScale, NativeWindowRaster,
+  Project, RationalTime, Scene, SourceFrameWindow, NativeWindowScale, NativeWindowRaster, OutputColorSpace,
 } from "./types";
 
 export const NATIVE_WINDOW_MAX_SOURCE_FRAME = 1_080_000;
@@ -133,6 +133,7 @@ export interface NativeWindowIntent {
   project_id: string; generation: string; revision: number; branch_id: string;
   request_id: string; reuse_token: string | null;
   carry_original_revision?: number;
+  profile_color_space: OutputColorSpace;
   /** Local expectation; not a provider dimension override. */
   expected_raster?: NativeWindowRaster;
   window: { deliverable_id: string; source_scene_id: string; source_window: SourceFrameWindow; options: MotionCanvasFilmOptions;
@@ -159,13 +160,15 @@ export function createNativeWindowIntent(project: Project, scene: Scene, profile
   const raster = nativeWindowRaster(profile, renderScale);
   return structuredClone({ project_id: project.id, generation: project.generation, revision: project.revision,
     branch_id: project.active_branch, request_id: requestId, reuse_token: reuseToken,
+    profile_color_space: profile.color_space,
     ...(carryOriginalRevision !== undefined ? { carry_original_revision: carryOriginalRevision } : {}),
     ...(raster ? { expected_raster: raster } : {}),
     window: { deliverable_id: profile.id, source_scene_id: scene.id, source_window: selected, options,
       ...(raster ? { render_scale: raster.scale } : {}) } });
 }
 function intentIdentity(intent: NativeWindowIntent): unknown {
-  return [intent.project_id, intent.generation, intent.revision, intent.branch_id, intent.window, intent.expected_raster];
+  return [intent.project_id, intent.generation, intent.revision, intent.branch_id, intent.window,
+    intent.expected_raster, intent.profile_color_space];
 }
 export function nativeWindowIntentMatches(intent: NativeWindowIntent, project: Project, scene: Scene,
   profile: DeliverableProfile, selected: SourceFrameWindow, options: MotionCanvasFilmOptions,
@@ -342,7 +345,8 @@ function decodeWindowUncertainty(key: string, raw: string, project: Project): Na
   const profile = project.deliverables.find(item => item.id === intent.window.deliverable_id);
   require(scene && profile, "The original native window source is missing; its marker was preserved.");
   const verified = createNativeWindowIntent(project, scene, profile, intent.window.source_window, intent.window.options, intent.request_id, null, intent.window.render_scale ?? "full");
-  require(key === uncertaintyKey(verified) && same(verified, intent), "The native window uncertainty copy is incomplete or altered.");
+  const { profile_color_space: _color, ...originalMarkerIntent } = verified;
+  require(key === uncertaintyKey(verified) && same(originalMarkerIntent, intent), "The native window uncertainty copy is incomplete or altered.");
   return verified;
 }
 export function readNativeWindowUncertainties(storage: WindowStorage, project: Project): NativeWindowIntent[] {
@@ -353,7 +357,9 @@ export function markNativeWindowUncertain(storage: WindowStorage, intent: Native
   require(intent.reuse_token === null && text(intent.request_id), "A warm read must not be recorded as a fresh native capture.");
   const scope = uncertaintyScope(intent.project_id, intent.generation, intent.branch_id, intent.revision);
   const key = uncertaintyKey(intent);
-  const raw = JSON.stringify({ schema: "motionwright.native-window-uncertainty/1", intent });
+  // An uncertainty copy blocks capture. The color comparison only concerns live preview receipts.
+  const { profile_color_space: _color, ...originalMarkerIntent } = intent;
+  const raw = JSON.stringify({ schema: "motionwright.native-window-uncertainty/1", intent: originalMarkerIntent });
   require(raw.length <= 32_768, "The original window intent exceeds its local recovery bound.");
   require(storage.getItem(key) === null, "An original window outcome is unresolved at this saved revision; inspect it before another capture.");
   try {
