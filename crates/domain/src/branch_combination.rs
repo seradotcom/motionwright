@@ -334,6 +334,17 @@ impl Project {
         // Start the candidate with the existing bounded, reversible creative
         // patch record. This also marks the changed scene Draft.
         derived.commit_creative_preview(preview, input.rationale.clone(), None)?;
+        // A legacy branch can omit its head revision while retaining an editable workspace.
+        // Keep that donor usable without claiming its original revision was recorded.
+        let donor_origin = (input.donor_head_revision != 0
+            || self
+                .branches
+                .iter()
+                .any(|branch| branch.id == input.donor_branch_id && branch.base_revision == 0))
+        .then_some(CreativeBranchOrigin::Combined {
+            donor_branch_id: input.donor_branch_id,
+            donor_head_revision: input.donor_head_revision,
+        });
         let mut result = self.clone();
         result.branches.push(Branch {
             id: input.candidate_branch_id,
@@ -343,6 +354,7 @@ impl Project {
             head_revision: self.revision,
             protected: false,
             created_at: UtcTimestamp::now(),
+            creative_origin: donor_origin,
         });
         result.branch_workspaces.push(BranchWorkspace {
             branch_id: input.candidate_branch_id,

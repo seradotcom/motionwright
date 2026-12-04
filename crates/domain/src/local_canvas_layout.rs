@@ -216,6 +216,6 @@ impl Project {
         let patch = layout.patch(self, &proposal.rationale)?;
         let mut derived = self.clone();
         derived.apply_creative_patch(&patch)?;
-        self.save_inactive_proposal_branch(&derived, branch_id, name)
+        self.save_inactive_proposal_branch(&derived, branch_id, name, set_id, proposal_id)
     }
 }

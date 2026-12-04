@@ -1,6 +1,7 @@
 use motionwright_domain::{
-    Beat, CanvasLayout, CanvasLayoutTemplate, CanvasNode, Change, CreativeEdit, NodeProperty,
-    Project, Proposal, ProposalScope, ProposalSet, RationalTime, SearchBudget,
+    Beat, CanvasLayout, CanvasLayoutTemplate, CanvasNode, Change, CreativeBranchOrigin,
+    CreativeEdit, NodeProperty, Project, Proposal, ProposalScope, ProposalSet, RationalTime,
+    SearchBudget,
 };
 use uuid::Uuid;
 
@@ -117,6 +118,29 @@ fn visual_alternatives_materialize_three_distinct_editable_compositions() {
         assert_eq!(projected.active_branch, project.active_branch);
         assert_eq!(projected.scenes, project.scenes);
         assert_eq!(projected.audio, project.audio);
+        let saved_branch = projected
+            .branches
+            .iter()
+            .find(|item| item.id == branch_id)
+            .unwrap();
+        assert_eq!(
+            saved_branch.creative_origin,
+            Some(CreativeBranchOrigin::SelectedProposal {
+                proposal_set_id: proposal_set.id,
+                proposal_id: proposal.id,
+            })
+        );
+        let mut wrong = projected.clone();
+        wrong
+            .branches
+            .iter_mut()
+            .find(|item| item.id == branch_id)
+            .unwrap()
+            .creative_origin = Some(CreativeBranchOrigin::SelectedProposal {
+            proposal_set_id: proposal_set.id,
+            proposal_id: Uuid::now_v7(),
+        });
+        assert!(wrong.validate().is_err());
         let candidate = projected
             .branch_workspaces
             .iter()

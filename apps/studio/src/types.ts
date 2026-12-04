@@ -172,9 +172,13 @@ export interface CaptionExportResult {
   sidecar_sha256?: string; source_current?: boolean;
 }
 export interface OtioExportResult { path: string; scene_count: number; loss_report: string[]; }
+export type CreativeBranchOrigin =
+  | { kind: "selected_proposal"; proposal_set_id: string; proposal_id: string }
+  | { kind: "combined"; donor_branch_id: string; donor_head_revision: number };
 export interface Branch {
   id: string; name: string; parent_branch: string | null;
   base_revision: number; head_revision: number; protected: boolean; created_at: string;
+  creative_origin?: CreativeBranchOrigin;
 }
 export interface BranchState {
   production_design?: ProductionDesign;

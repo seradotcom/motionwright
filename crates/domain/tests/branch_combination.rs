@@ -166,6 +166,30 @@ fn combination_is_inactive_editable_distinct_and_preserves_both_sources() {
     );
     let persisted: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
     assert_eq!(persisted, p);
+    let derived = persisted
+        .branches
+        .iter()
+        .find(|item| item.id == input.candidate_branch_id)
+        .unwrap();
+    assert_eq!(derived.parent_branch, Some(input.base_branch_id));
+    assert_eq!(
+        derived.creative_origin,
+        Some(CreativeBranchOrigin::Combined {
+            donor_branch_id: input.donor_branch_id,
+            donor_head_revision: input.donor_head_revision,
+        })
+    );
+    let mut wrong = persisted.clone();
+    wrong
+        .branches
+        .iter_mut()
+        .find(|item| item.id == derived.id)
+        .unwrap()
+        .creative_origin = Some(CreativeBranchOrigin::Combined {
+        donor_branch_id: input.base_branch_id,
+        donor_head_revision: input.donor_head_revision,
+    });
+    assert!(wrong.validate().is_err());
     commit(
         &mut p,
         Change::CheckoutBranch {
@@ -176,6 +200,36 @@ fn combination_is_inactive_editable_distinct_and_preserves_both_sources() {
     commit(&mut p, Change::UndoCreativePatch { patch_id });
     assert_eq!(p.scenes[0].nodes, before.scenes[0].nodes);
     assert_eq!(p.scenes[0].nodes[0].id, input.picks[0].node_id);
+}
+
+#[test]
+fn legacy_donor_without_a_recorded_head_remains_usable_without_claiming_its_revision() {
+    let (mut project, mut input) = setup();
+    let donor = project
+        .branches
+        .iter_mut()
+        .find(|branch| branch.id == input.donor_branch_id)
+        .unwrap();
+    assert!(donor.base_revision > 0);
+    donor.head_revision = 0;
+    input.donor_head_revision = 0;
+    let input_id = input.candidate_branch_id;
+    project.validate().unwrap();
+    commit(
+        &mut project,
+        Change::CombineCreativeBranches {
+            input: Box::new(input),
+        },
+    );
+    assert!(
+        project
+            .branches
+            .iter()
+            .find(|branch| branch.id == input_id)
+            .unwrap()
+            .creative_origin
+            .is_none()
+    );
 }
 
 #[test]

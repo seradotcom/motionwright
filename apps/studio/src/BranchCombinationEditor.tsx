@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { inspectBranchComparisonSource } from "./branchCombinationReview";
 import SceneCompositionStudy from "./SceneCompositionStudy";
+import CreativeBranchSource from "./CreativeBranchSource";
 import VoiceTakeAudition from "./VoiceTakeAudition";
 import type { AudioReviewActions } from "./audioReviewClock";
 import { inheritedTextInk } from "./canvasInheritedInk";
@@ -91,6 +92,10 @@ export default function BranchCombinationEditor({project,commit,capability=unava
             {project.scenes.map(item=><option key={item.id} value={item.id}>{item.name}{saved&&!saved.scenes.some(s=>s.id===item.id)?" · absent from donor":""}</option>)}
           </select></label>
       </div>
+      {(base?.creative_origin || donor?.creative_origin) && <div className="production-compare-grid">
+        <CreativeBranchSource project={project} branch={base} label="Base strategy origin" />
+        <CreativeBranchSource project={project} branch={donor} label="Donor strategy origin" />
+      </div>}
       <label className="creative-alternatives-reason"><span className="field-label">Candidate name</span>
         <input aria-label="Combination candidate name" value={draft.name} onChange={event=>editor.edit(event.target.value)}/></label>
       <label className="creative-alternatives-reason"><span className="field-label">Reason for this combination</span>
@@ -156,6 +161,7 @@ export default function BranchCombinationEditor({project,commit,capability=unava
       <button type="button" className="button button-primary" disabled={!editor.canSaveCombination}
         onClick={()=>void editor.saveCombination()}>Create inactive combined candidate</button>
       {candidate&&<section aria-label="Saved combined candidate"><p>Saved branch: <strong>{candidate.name}</strong>. The current source branch remains active.</p>
+        <CreativeBranchSource project={project} branch={candidate} label="Combined strategy origin" />
         {takeLocked&&<p role="status">The recorded narration currently blocks branch checkout. The candidate remains saved; its source has not been activated.</p>}
         <button type="button" className="button compact" disabled={editor.busy||takeLocked||branchUnknown(draft)} onClick={()=>void openCandidate()}>Open saved combined candidate</button>
         <button type="button" className="button compact" disabled={editor.busy||branchUnknown(draft)} onClick={editor.startCombination}>Keep this copy and start another candidate</button>
