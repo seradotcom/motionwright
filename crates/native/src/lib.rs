@@ -269,6 +269,23 @@ fn production_cursor(
 mod signed_observer;
 
 const NATIVE_CAPSULE_SOURCE_SCOPE_PREFIX: &str = "native-capsule-source-inspection:";
+const GRAPH_MASTER_ORIGIN_PREFIX: &str = "graph-master-origin:";
+
+fn graph_master_origin_selection(query: &Query) -> NativeResult<Option<Uuid>> {
+    let Some(raw) = query.scope.strip_prefix(GRAPH_MASTER_ORIGIN_PREFIX) else {
+        return Ok(None);
+    };
+    if query.limit != 1 || query.cursor.is_some() {
+        return Err(Error::invalid(
+            "Graph master origin requires one item and no cursor",
+        ));
+    }
+    Uuid::parse_str(raw)
+        .ok()
+        .filter(|id| !id.is_nil() && id.to_string() == raw)
+        .map(Some)
+        .ok_or_else(|| Error::invalid("Graph master origin requires a canonical receipt UUID"))
+}
 
 fn native_capsule_source_selection(query: &Query) -> NativeResult<Option<Uuid>> {
     let Some(raw) = query.scope.strip_prefix(NATIVE_CAPSULE_SOURCE_SCOPE_PREFIX) else {
@@ -440,6 +457,41 @@ impl ObservationProvider for MotionwrightObserver {
         graph_store_provider::trace_native_observer(query, context)?;
         context.check_cancelled()?;
         let project_id = project_id_from_resource(&query.resource)?;
+        if let Some(receipt_id) = graph_master_origin_selection(query)? {
+            context.driver_context()?;
+            let mounted = self.mounted_graph_store.as_ref().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::PolicyDenied,
+                    "Graph master origin requires the mounted owner Store",
+                )
+            })?;
+            let project = mounted.current_project(&self.service, project_id)?;
+            let version = resource_version(&project)?;
+            if context
+                .expected()
+                .is_some_and(|expected| expected != &version)
+            {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "Graph master origin differs from the selected project",
+                ));
+            }
+            let service = self.service.clone();
+            let selected = project.clone();
+            let origin = tokio::task::spawn_blocking(move || {
+                production::observe_saved_master_origin(&service, &selected, receipt_id)
+            })
+            .await
+            .map_err(|_| Error::new(ErrorCode::Internal, "Saved master origin read failed"))??;
+            context.check_cancelled()?;
+            if mounted.current_project(&self.service, project_id)? != project {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "Mounted project changed during Graph master read",
+                ));
+            }
+            return paginate_project_observation(query, &version, 1, |_| origin.clone());
+        }
         let project = match (&self.mounted_graph_store, query.scope.as_str()) {
             (Some(identity), "summary" | "graph-authoring" | "graph-source") => {
                 identity.current_project(&self.service, project_id)?
@@ -463,16 +515,7 @@ impl ObservationProvider for MotionwrightObserver {
                     "Graph source differs from the selected project revision",
                 ));
             }
-            // Use the Store's authored Project encoding. Only its digest
-            // crosses the observation boundary, even for large private projects.
-            let snapshot = serde_json::value::to_raw_value(&project).map_err(|_| {
-                Error::new(
-                    ErrorCode::Internal,
-                    "Could not encode the saved project for Graph",
-                )
-            })?;
-            let digest =
-                semwright_project_graph::composition::Digest::of_bytes(snapshot.get().as_bytes());
+            let digest = canonical::project_graph_projection_digest(&project)?;
             context.check_cancelled()?;
             return paginate_project_observation(query, &version, 1, |_| {
                 json!({

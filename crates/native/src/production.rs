@@ -81,6 +81,7 @@ pub use motion_canvas_window::{
     MotionCanvasWindowValidation, carry_unchanged_motion_canvas_window,
     read_cached_motion_canvas_window_frame, reuse_motion_canvas_window,
 };
+pub(crate) use saved_media::observe_saved_master_origin;
 pub use saved_media::{
     HistoricalSavedMasterHint, HistoricalSavedMasterInventory, SavedHybridTiming,
     SavedMasterReceiptHint, SavedMasterReceiptInventory, SavedMasterTechnicalReadback,

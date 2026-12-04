@@ -37,6 +37,17 @@ pub fn project_projection(project: &Project) -> NativeResult<Value> {
     })
 }
 
+pub(crate) fn project_graph_projection_digest(
+    project: &Project,
+) -> NativeResult<graph::composition::Digest> {
+    // Use the Store's exact authored encoding for both source and result observations.
+    let snapshot = serde_json::value::to_raw_value(project)
+        .map_err(|error| value_error("Could not encode the saved project for Graph", error))?;
+    Ok(graph::composition::Digest::of_bytes(
+        snapshot.get().as_bytes(),
+    ))
+}
+
 /// Construct the Native SDK resource version for the current application-owned revision.
 pub fn project_version(project: &Project) -> NativeResult<ResourceVersion> {
     let version = ResourceVersion {

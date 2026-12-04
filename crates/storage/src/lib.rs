@@ -86,8 +86,8 @@ pub fn capture_portable_source(path: &Path, limit: u64) -> Result<Vec<u8>> {
 }
 pub use private_delivery::{PrivateDeliveryManifest, PrivateDeliveryPlan};
 pub use production::{
-    OtioBridgeOperation, ProductionReceipt, ProductionReceiptInput, ProductionReceiptWatermark,
-    voice_alignment_receipt_sha256_v1,
+    OriginalProductionReceiptLookup, OtioBridgeOperation, ProductionReceipt,
+    ProductionReceiptInput, ProductionReceiptWatermark, voice_alignment_receipt_sha256_v1,
 };
 pub use project_creation::{ProjectCreationIntent, ProjectCreationOutcome};
 pub use project_projection::{

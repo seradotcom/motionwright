@@ -1152,6 +1152,7 @@ fn saved_ordinary_master_reopens_with_its_authenticated_decode() {
     let sha256 = hex::encode(Sha256::digest(&bytes));
     fs::write(&report_path, &bytes).unwrap();
     let receipt = fixture.seed(|_, result| {
+        result["broker_request_id"] = json!("a".repeat(32));
         let data = &mut result["result"]["data"];
         data["native_input_sources"] = report["native_input_sources"].clone();
         data["color_observation"] = json!({
@@ -1189,6 +1190,26 @@ fn saved_ordinary_master_reopens_with_its_authenticated_decode() {
     assert_eq!(qualified.receipt_id, receipt.id);
     assert_eq!(qualified.source_revision, project.revision);
     assert_eq!(qualified.sha256.as_str(), master_sha);
+    let captured = observe_saved_master_origin(&service, &project, receipt.id).unwrap();
+    let candidate = SavedMasterReceiptContext::from_receipt(&receipt)
+        .unwrap()
+        .unwrap();
+    assert_eq!(captured["stable_id"], json!(receipt.id));
+    assert_eq!(captured["source_revision"], project.revision.to_string());
+    assert_eq!(captured["artifact_sha256"], master_sha);
+    assert_eq!(captured["mux_request_id"], "a".repeat(32));
+    let digest = semwright_project_graph::composition::canonical_digest;
+    assert_eq!(
+        captured["mux_args_sha256"],
+        json!(digest(&candidate.args).unwrap())
+    );
+    assert_eq!(
+        captured["mux_result_sha256"],
+        json!(digest(&receipt.payload["result"]["data"]).unwrap())
+    );
+    let encoded = captured.to_string();
+    assert!(!encoded.contains("original.mp4") && !encoded.contains("output_path"));
+    assert!(observe_saved_master_origin(&service, &project, Uuid::new_v4()).is_err());
     assert!(graph_target(project.revision, receipt.id, &"f".repeat(64)).is_err());
     assert!(graph_target(project.revision, Uuid::new_v4(), &master_sha).is_err());
     assert!(graph_target(project.revision + 1, receipt.id, &master_sha).is_err());

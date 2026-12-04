@@ -42,6 +42,13 @@ pub struct ProductionReceipt {
     pub created_at: String,
 }
 
+/// An exact original-operation lookup may preserve an earlier unknown outcome.
+pub enum OriginalProductionReceiptLookup {
+    Missing,
+    Unknown,
+    Receipts(Vec<ProductionReceipt>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OtioBridgeOperation {
@@ -488,6 +495,28 @@ pub(super) fn append_record(
     Ok(receipt)
 }
 
+fn read_original_production_pair(
+    conn: &rusqlite::Connection,
+    project_id: Uuid,
+    request_id: &str,
+) -> Result<Vec<ProductionReceipt>> {
+    let rows = query_receipts(
+        conn,
+        "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
+                r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
+         FROM production_receipts AS r
+         JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
+         WHERE r.project_id=?1 AND r.request_id=?2 ORDER BY o.sequence LIMIT 3",
+        params![project_id.to_string(), request_id],
+    )?;
+    if rows.len() > 2 {
+        return Err(StorageError::Domain(DomainError::Invalid(
+            "Original production receipt pair has additional history".into(),
+        )));
+    }
+    Ok(rows)
+}
+
 fn receipt_anchor(conn: &rusqlite::Connection, project_id: Uuid, receipt_id: Uuid) -> Result<i64> {
     conn.query_row(
         "SELECT sequence FROM production_receipt_order WHERE project_id=?1 AND receipt_id=?2",
@@ -730,22 +759,41 @@ impl Store {
         bounded_token(request_id, 256, "production request id")?;
         let tx = self.conn.unchecked_transaction()?;
         super::validate_production_receipt_order_integrity(&tx, Some(project_id))?;
-        let rows = query_receipts(
-            &tx,
-            "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
-                    r.request_sha256,r.command,r.stage,r.payload_json,r.created_at
-             FROM production_receipts AS r
-             JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
-             WHERE r.project_id=?1 AND r.request_id=?2 ORDER BY o.sequence LIMIT 3",
-            params![project_id.to_string(), request_id],
-        )?;
-        if rows.len() > 2 {
-            return Err(StorageError::Domain(DomainError::Invalid(
-                "Original production receipt pair has additional history".into(),
-            )));
-        }
+        let rows = read_original_production_pair(&tx, project_id, request_id)?;
         tx.commit()?;
         Ok(rows)
+    }
+
+    /// Resolve a receipt ID and read its original operation in the same SQLite snapshot.
+    pub fn original_production_receipt_pair_by_id(
+        &self,
+        project_id: Uuid,
+        receipt_id: Uuid,
+    ) -> Result<OriginalProductionReceiptLookup> {
+        let tx = self.conn.unchecked_transaction()?;
+        super::validate_production_receipt_order_integrity(&tx, Some(project_id))?;
+        let selected: Option<(String, bool)> = tx
+            .query_row(
+                "SELECT selected.request_id, EXISTS(
+                SELECT 1 FROM production_receipts AS previous
+                WHERE previous.project_id=selected.project_id
+                  AND previous.request_id=selected.request_id AND previous.stage='outcome_unknown'
+             )
+             FROM production_receipts AS selected
+             WHERE selected.project_id=?1 AND selected.receipt_id=?2",
+                params![project_id.to_string(), receipt_id.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let original = match selected {
+            None => OriginalProductionReceiptLookup::Missing,
+            Some((_, true)) => OriginalProductionReceiptLookup::Unknown,
+            Some((request_id, false)) => OriginalProductionReceiptLookup::Receipts(
+                read_original_production_pair(&tx, project_id, &request_id)?,
+            ),
+        };
+        tx.commit()?;
+        Ok(original)
     }
 
     /// Compare two original receipts in the same verified SQLite snapshot.
