@@ -136,24 +136,24 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
 
         <div className="data-table" role="table" aria-label="Creative branches">
           <div className="data-row data-head" role="row">
-            <span>Branch</span><span>Base / head</span><span>Lineage</span><span>Actions</span>
+            <span role="columnheader">Branch</span><span role="columnheader">Base / head</span><span role="columnheader">Lineage</span><span role="columnheader">Actions</span>
           </div>
           {project.branches.map((branch) => {
             const active = branch.id === project.active_branch;
             const parent = project.branches.find((candidate) => candidate.id === branch.parent_branch);
             const mergeable = !active && branch.parent_branch === project.active_branch;
             return (
-              <div className="data-row" role="row" key={branch.id}>
-                <span>
+              <div className="data-row" role="row" aria-label={branch.name} key={branch.id}>
+                <span role="cell">
                   <GitBranch size={14} />
                   <span>
                     <strong>{branch.name}</strong>
                     {branch.protected ? <small>protected</small> : null}
                   </span>
                 </span>
-                <span className="mono">r{branch.base_revision} → r{Math.max(branch.head_revision, branch.base_revision)}</span>
-                <span>{parent ? "from " + parent.name : "root"}</span>
-                <span>
+                <span className="mono" role="cell">r{branch.base_revision} → r{Math.max(branch.head_revision, branch.base_revision)}</span>
+                <span role="cell">{parent ? "from " + parent.name : "root"}</span>
+                <span role="cell">
                   {active ? (
                     <span className="status-pill status-current">ACTIVE</span>
                   ) : (
