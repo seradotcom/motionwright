@@ -285,6 +285,13 @@ async fn open_window(
     source: Arc<PlaybackSource>,
     window: ReadPermit,
 ) -> Result<(), String> {
+    // The first GStreamer initialization can scan the bundled plugin registry.
+    // Keep that work off the GUI thread and authorize the window again in show.
+    crate::desktop_owner::spawn_blocking(source.owner.clone(), || {
+        gst::init().map_err(|_| PLAYBACK_ERROR)
+    })
+    .await
+    .map_err(|_| PLAYBACK_ERROR)??;
     let app_on_main = app.clone();
     let (completion, mut result) = async_runtime::channel(1);
     app.run_on_main_thread(move || {
@@ -499,7 +506,6 @@ fn show(
 fn create_pipeline(
     source: Arc<PlaybackSource>,
 ) -> Result<(gst::Pipeline, Option<gtk::Widget>, Arc<AtomicBool>), String> {
-    gst::init().map_err(|_| PLAYBACK_ERROR)?;
     if let PlaybackMedia::Asset { video, .. } = &source.media {
         return create_asset_pipeline(source.clone(), *video);
     }
@@ -800,6 +806,7 @@ mod tests {
     }
 
     fn assert_preroll_seek_and_play(source: Arc<PlaybackSource>, video: bool) {
+        gst::init().unwrap();
         let (pipeline, picture, failed) = create_pipeline(source.clone()).unwrap();
         let view = gtk::Window::builder()
             .default_width(360)
