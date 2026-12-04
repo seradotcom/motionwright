@@ -105,6 +105,7 @@ pub struct CanonicalProvenanceInput {
 pub struct CanonicalNativeProvenance {
     schema: String,
     subject_generation: Option<String>,
+    subject_revision: Option<String>,
     view: graph::ProvenanceView,
     inputs: Vec<CanonicalProvenanceInput>,
 }
@@ -119,17 +120,18 @@ struct GraphReadResponse {
 
 fn decode_native_provenance(
     value: Value,
-    resource: &str,
-    stable_id: &str,
-    generation: uuid::Uuid,
+    project: &Project,
+    subject: uuid::Uuid,
 ) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
+    let resource = project.resource_key();
+    let stable_id = subject.to_string();
     let response: GraphReadResponse = serde_json::from_value(value)
         .map_err(|error| value_error("Malformed canonical provenance", error))?;
     let report = &response.result;
     let exact_locator = matches!(
         &report.view.asset.asset.locator,
         Some(graph::DurableLocator::Native { resource: target, stable_id: selected, .. })
-            if target.provider == PROVIDER && target.resource == resource && selected == stable_id
+            if target.provider == PROVIDER && target.resource == resource && selected == &stable_id
     );
     let pins = report
         .view
@@ -137,15 +139,21 @@ fn decode_native_provenance(
         .as_ref()
         .map_or(&[][..], |producer| producer.inputs.as_slice());
     let exact_generation = match &report.subject_generation {
-        Some(observed) => observed == &generation.to_string(),
+        Some(observed) => observed == &project.generation.to_string(),
         None => {
             report.view.asset.latest_revision.is_none()
                 && report.view.producer.is_none()
                 && report.view.asset.knowledge.freshness == graph::Freshness::Unknown
         }
     };
+    // Graph can be current relative to a previously admitted project head.
+    // The active project claim needs the exact application revision as well.
+    let exact_head = subject != project.id
+        || report.view.asset.knowledge.freshness != graph::Freshness::Current
+        || report.subject_revision.as_deref() == Some(project.revision.to_string().as_str());
     if response.graph_schema != graph::SCHEMA_VERSION
         || !exact_generation
+        || !exact_head
         || report.schema != "semwright.native-graph-provenance/1"
         || !exact_locator
         || pins.len() != report.inputs.len()
@@ -156,7 +164,7 @@ fn decode_native_provenance(
     {
         return Err(Error::new(
             ErrorCode::ProtocolMismatch,
-            "Canonical provenance differs from the requested native locator, generation or visible inputs",
+            "Canonical provenance differs from the requested native locator, version or visible inputs",
         ));
     }
     Ok((response.project, response.result))
@@ -196,7 +204,7 @@ pub async fn read_native_provenance(
             "Canonical provenance data is absent",
         )
     })?;
-    decode_native_provenance(data, &resource, &stable_id, project.generation)
+    decode_native_provenance(data, project, subject)
 }
 
 /// Prepare Semwright's protected Effects specification from canonical JSON input.
@@ -310,46 +318,36 @@ mod tests {
                 "inputs":[]
             }
         });
-        let report =
-            decode_native_provenance(proven.clone(), &resource, &stable_id, project.generation)
-                .unwrap();
-        assert!(
-            decode_native_provenance(proven.clone(), &resource, &stable_id, uuid::Uuid::new_v4())
-                .is_err()
-        );
+        let report = decode_native_provenance(proven.clone(), &project, project.id).unwrap();
+        let mut replacement = project.clone();
+        replacement.generation = uuid::Uuid::new_v4();
+        assert!(decode_native_provenance(proven.clone(), &replacement, replacement.id).is_err());
+
+        let mut current = proven.clone();
+        current["result"]["view"]["asset"]["knowledge"]["freshness"] = json!("current");
+        current["result"]["view"]["asset"]["latest_revision"] = json!(graph::AssetRevision::new());
+        current["result"]["subject_revision"] = json!((project.revision + 1).to_string());
+        assert!(decode_native_provenance(current.clone(), &project, project.id).is_err());
+        current["result"]["subject_revision"] = json!(project.revision.to_string());
+        assert!(decode_native_provenance(current, &project, project.id).is_ok());
         let mut legacy = proven.clone();
         legacy["result"]
             .as_object_mut()
             .unwrap()
             .remove("subject_generation");
-        assert!(
-            decode_native_provenance(legacy.clone(), &resource, &stable_id, project.generation)
-                .is_ok()
-        );
+        assert!(decode_native_provenance(legacy.clone(), &project, project.id).is_ok());
         legacy["result"]["view"]["asset"]["latest_revision"] = json!(graph::AssetRevision::new());
-        assert!(
-            decode_native_provenance(legacy, &resource, &stable_id, project.generation).is_err()
-        );
+        assert!(decode_native_provenance(legacy, &project, project.id).is_err());
         assert_eq!(report.0, graph_project);
         assert_eq!(report.1.view.asset.asset.id, asset);
-        assert!(
-            decode_native_provenance(
-                proven.clone(),
-                &resource,
-                "foreign-result",
-                project.generation
-            )
-            .is_err()
-        );
+        assert!(decode_native_provenance(proven.clone(), &project, uuid::Uuid::new_v4()).is_err());
         let mut forged = proven;
         forged["result"]["inputs"] = json!([{
             "asset": asset, "label": "Unrecorded source",
             "used_revision": graph::AssetRevision::new(),
             "observed_revision": null, "requires_reconcile": false
         }]);
-        assert!(
-            decode_native_provenance(forged, &resource, &stable_id, project.generation).is_err()
-        );
+        assert!(decode_native_provenance(forged, &project, project.id).is_err());
     }
 
     #[test]
