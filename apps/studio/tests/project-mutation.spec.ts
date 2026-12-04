@@ -188,8 +188,9 @@ test("a pending portable restore cannot race source edits or publish into anothe
     let current = structuredClone(boot.project);
     let resolveRestore: ((identity: {project_id: string; generation: string; revision: string}) => void) | null = null;
     let destinationPicks = 0, inspections = 0, attempts = 0;
+    const callKey = "fixture.portable-restore.calls";
     const state = {
-      calls: [] as string[], revisions: [] as number[],
+      calls: JSON.parse(sessionStorage.getItem(callKey) ?? "[]") as string[], revisions: [] as number[],
       complete: () => {
         current = { ...current, id: "01900000-0000-7000-8000-000000000021",
           generation: "01900000-0000-7000-8000-000000000022", revision: 0,
@@ -207,6 +208,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
     host.__RESTORE_FIXTURE__ = state;
     host.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       state.calls.push(command);
+      sessionStorage.setItem(callKey, JSON.stringify(state.calls));
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, {...boot, project: structuredClone(current)});
       }
@@ -228,14 +230,16 @@ test("a pending portable restore cannot race source edits or publish into anothe
       }
       if (command === "verify_project_bundle_export") {
         const request = args?.request;
-        if (request?.path !== "/synthetic-fixture/portable.motionwright" ||
+        if (!request?.path ||
+            !["/synthetic-fixture/portable.motionwright", "E:/Original projects/Edición final.motionwright"].includes(request.path) ||
             request.project_id !== current.id || request.generation !== current.generation ||
             request.revision !== current.revision) {
           throw new Error("The bundle check did not preserve the current source");
         }
         return {
           destination: request.path, project_id: current.id, generation: current.generation,
-          revision: Reflect.get(window, "__VERIFY_HISTORICAL_BUNDLE__") ? current.revision - 1 : current.revision,
+          revision: ((request.path === "/synthetic-fixture/portable.motionwright" && Reflect.get(window, "__VERIFY_HISTORICAL_BUNDLE__"))
+            || Reflect.get(window, "__VERIFY_WRONG_ORIGINAL_REVISION__")) ? current.revision - 1 : current.revision,
           blob_count: 3, total_blob_bytes: "1024",
         };
       }
@@ -334,9 +338,38 @@ test("a pending portable restore cannot race source edits or publish into anothe
     .toEqual(["issue_effect_grant", "export_project_bundle"]);
 
   const exportButton = page.getByRole("button", { name: "Export bundle", exact: true });
+  const retained = page.getByRole("region", { name: "Original portable export awaiting verification" });
+  await expect(retained).toContainText("E:/Original projects/Edición final.motionwright");
+  await expect(retained).toContainText("Saved r" + initial.project.revision);
+  await expect(exportButton).toBeDisabled();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await expect(retained).toContainText("E:/Original projects/Edición final.motionwright");
+  await expect(exportButton).toBeDisabled();
+
+  const readOriginal = retained.getByRole("button", { name: "Verify original export", exact: true });
+  await page.evaluate(() => Reflect.set(window, "__VERIFY_WRONG_ORIGINAL_REVISION__", true));
+  await readOriginal.click();
+  await expect(page.locator(".portable-project .portable-message.error")).toContainText("different saved revision");
+  await expect(retained).toBeVisible();
+  await expect(exportButton).toBeDisabled();
+
+  await page.evaluate(() => Reflect.set(window, "__VERIFY_WRONG_ORIGINAL_REVISION__", false));
+  await readOriginal.click();
+  await expect(retained).toHaveCount(0);
+  await expect(page.locator(".portable-project .portable-message.success")).toContainText("Verified existing bundle");
+  expect(await page.evaluate(() => {
+    const calls = JSON.parse(sessionStorage.getItem("fixture.portable-restore.calls") ?? "[]") as string[];
+    return calls.filter(command => command === "issue_effect_grant" || command === "export_project_bundle");
+  })).toEqual(["issue_effect_grant", "export_project_bundle"]);
+
+  await page.getByLabel("Portable export path").fill("E:/Original projects/Edición final.motionwright");
   await exportButton.click();
   await expect(page.locator(".portable-project .portable-message.error")).toContainText("Inspect the original destination");
   await expect(page.locator(".portable-project .portable-message.success")).toHaveCount(0);
+  await expect(retained).toBeVisible();
+  await retained.getByRole("button", { name: "Verify original export", exact: true }).click();
+  await expect(retained).toHaveCount(0);
   await exportButton.click();
   await expect(page.locator(".portable-project .portable-message.success"))
     .toContainText("Saved r" + initial.project.revision);
