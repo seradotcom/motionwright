@@ -65,6 +65,9 @@ pub struct NativeSourceExportResponse {
 #[derive(Debug, Serialize)]
 pub struct BundleExportResponse {
     pub destination: String,
+    pub project_id: Uuid,
+    pub generation: Uuid,
+    pub revision: u64,
     pub blob_count: usize,
     pub total_blob_bytes: String,
 }
@@ -76,16 +79,6 @@ pub struct VerifyBundleExportRequest {
     pub generation: Uuid,
     pub revision: u64,
     pub path: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BundleExportVerification {
-    pub destination: String,
-    pub project_id: Uuid,
-    pub generation: Uuid,
-    pub revision: u64,
-    pub blob_count: usize,
-    pub total_blob_bytes: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -139,7 +132,7 @@ pub fn export_project_bundle<P>(
 pub fn verify_bundle_export(
     service: &StudioService,
     request: VerifyBundleExportRequest,
-) -> Result<BundleExportVerification, String> {
+) -> Result<BundleExportResponse, String> {
     let project =
         open_project(service, OpenProjectRequest::latest(request.project_id)).map_err(sanitized)?;
     if project.generation != request.generation || project.revision != request.revision {
@@ -149,7 +142,7 @@ pub fn verify_bundle_export(
     let plan = service
         .verify_project_bundle_export_at(project.id, &project.stamp(), &source)
         .map_err(portable_bundle_error)?;
-    Ok(BundleExportVerification {
+    Ok(BundleExportResponse {
         destination: source.display().to_string(),
         project_id: plan.project_id,
         generation: plan.generation,
@@ -185,6 +178,9 @@ fn execute_bundle_export<P>(
         .sum::<u64>();
     Ok(BundleExportResponse {
         destination: destination.display().to_string(),
+        project_id: manifest.backup.project.id,
+        generation: manifest.backup.project.generation,
+        revision: manifest.backup.project.revision,
         blob_count: manifest.blobs.len(),
         total_blob_bytes: total_blob_bytes.to_string(),
     })
@@ -1104,6 +1100,9 @@ mod tests {
         let response =
             export_project_bundle(&f.service, &grants, req, |_, _| false, || Ok(())).unwrap();
         assert_eq!(response.destination, destination.to_str().unwrap());
+        assert_eq!(response.project_id, f.project.id);
+        assert_eq!(response.generation, f.project.generation);
+        assert_eq!(response.revision, f.project.revision);
         assert_eq!(response.blob_count, 1);
         assert_eq!(response.total_blob_bytes, CONTENT.len().to_string());
         let manifest: serde_json::Value =

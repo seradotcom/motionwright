@@ -943,7 +943,8 @@ impl Session {
             }
             "export_project_bundle" => {
                 let request: ExportBundleRequest = request(args)?;
-                self.checked_project(request.project_id, request.generation, request.revision)?;
+                let project =
+                    self.checked_project(request.project_id, request.generation, request.revision)?;
                 self.grants.consume(
                     request.effect_grant,
                     EffectKind::DeliverLocal,
@@ -953,10 +954,13 @@ impl Session {
                 let destination = absolute_bundle_path(&request.path)?;
                 let manifest = self
                     .service
-                    .export_project_bundle(request.project_id, &destination)
+                    .export_project_bundle_at(project.id, &project.stamp(), &destination)
                     .map_err(|error| error.to_string())?;
                 Ok(json!({
                     "destination": destination.display().to_string(),
+                    "project_id": manifest.backup.project.id,
+                    "generation": manifest.backup.project.generation,
+                    "revision": manifest.backup.project.revision,
                     "blob_count": manifest.blobs.len(),
                     "total_blob_bytes": manifest.blobs.iter().map(|blob| blob.size_bytes).sum::<u64>().to_string(),
                 }))

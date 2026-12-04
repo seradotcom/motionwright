@@ -1162,6 +1162,9 @@ export interface PortableExternalMaterials {
 
 export interface PortableBundleExport {
   destination: string;
+  project_id: string;
+  generation: string;
+  revision: number;
   blob_count: number;
   total_blob_bytes: string;
 }

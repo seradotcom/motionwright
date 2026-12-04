@@ -241,7 +241,7 @@ export function inspectPortableMaterials(project: Project): PortableMaterialRepo
  */
 export function assertPortableExportReceipt(
   report: PortableMaterialReport,
-  receipt: PortableBundleExport,
+  receipt: Pick<PortableBundleExport, "destination" | "blob_count" | "total_blob_bytes">,
 ): void {
   if (report.blocking.length !== 0 ||
       !receipt ||
