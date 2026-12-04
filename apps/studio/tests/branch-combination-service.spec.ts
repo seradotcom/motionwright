@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect,test,type Page,type TestInfo } from "@playwright/test";
+import { planContentDigest, type ProductionPlan } from "../src/creativeProduction";
 import type { Change,Project } from "../src/types";
 import { ScopedChangeService,type StoreFinalization } from "./support/scopedChangeService";
 
@@ -28,7 +29,7 @@ interface Scenario {
   peer():Promise<ScopedChangeService>;
 }
 async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>Promise<void>,
-  donorVariant:"default"|"shorter-window"|"locked-position"="default"){
+  donorVariant:"default"|"shorter-window"|"locked-position"|"approved-plan"="default"){
   const service=await ScopedChangeService.create({databasePath:info.outputPath("service","studio.sqlite3"),desktopInvokeFixture:true});
   const peers:ScopedChangeService[]=[],cleanups:(()=>Promise<unknown>)[]=[],failures:unknown[]=[],observations:Record<string,unknown>={};
   let final:Project|undefined,primary:unknown,custody:StoreFinalization|undefined;
@@ -61,6 +62,15 @@ async function withCombination(page:Page,info:TestInfo,run:(context:Scenario)=>P
     }
     source=await service.apply(source,{type:"checkout_branch",branch_id:activeId});
     if(donorVariant==="locked-position")source=await service.apply(source,lockPosition);
+    if (donorVariant === "approved-plan") {
+      const plan: ProductionPlan = {
+        objective: "Show how the signal propagates", audience: "Students", concept: "An editable motion study",
+        reference_constraints: [], exclusions: [], clock: { kind: "timeline" }, approval: null,
+        shots: [{ scene_id: scene.id, purpose: "Show the signal", claim_ids: [], asset_ids: [], evidence_kind: "graphic_study" }],
+      };
+      const approval = { reviewer: "Fixture editor", note: "Original study only", content_sha256: await planContentDigest(plan) };
+      source = await service.apply(source, { type: "set_production_plan", plan: { ...plan, approval } });
+    }
     final=source;observations.source=source;
     const checkpoints:{label:string;project:Project;journal:Awaited<ReturnType<typeof service.history>>}[]=[];observations.checkpoints=checkpoints;
     const observe=async(label:string)=>{final=await service.project(source.id);checkpoints.push({label,project:final,journal:await service.history(source.id,source.revision)});return final;};
@@ -135,11 +145,17 @@ test("two real strategies produce a persisted inactive candidate, then editable 
     expect(combinationRequests(service)).toHaveLength(1);
     const candidate=saved.branch_workspaces.find(w=>w.branch_id===created.id)!;
     expect(candidate.current_state.scenes.find(s=>s.id===sceneId)!.nodes.find(n=>n.id===nodeId)!.keyframes).toHaveLength(1);
+    const originalPlan = source.production_design!.plan!;
+    expect(originalPlan.approval).not.toBeNull();
+    expect(saved.production_design!.plan).toEqual(originalPlan);
+    expect(candidate.base_state.production_design!.plan).toEqual(originalPlan);
+    expect(candidate.current_state.production_design!.plan).toEqual({ ...originalPlan, approval: null });
     await service.close();await service.start();await page.reload();await revision(page,saved.revision);await review(page);
     expect(await value.observe("new service process reopens identical candidate and complete history")).toEqual(saved);
     await button(page,"Open saved combined candidate").click();await revision(page,saved.revision+1);
     const opened=await value.observe("explicit candidate checkout"),peer=await value.peer(),currentNode=opened.scenes.find(s=>s.id===sceneId)!.nodes.find(n=>n.id===nodeId)!;
     expect(opened.active_branch).toBe(created.id);
+    expect(opened.production_design!.plan).toEqual({ ...originalPlan, approval: null });
     const peerStyled=await peer.apply(await peer.project(source.id),{type:"update_canvas_style",scene_id:sceneId,node_id:nodeId,style:{...currentNode.style,fill:"#336699"}});
     await page.reload();await revision(page,peerStyled.revision);await button(page,"Production").click();
     await page.getByLabel("Production working scene").selectOption(sceneId);await button(page,"Scoped changes").click();
@@ -151,7 +167,7 @@ test("two real strategies produce a persisted inactive candidate, then editable 
       "combine_creative_branches","checkout_branch","update_canvas_style","undo_creative_patch"]);
     const screenshot=info.outputPath("combined-candidate-reopened-undo.png");await page.screenshot({path:screenshot,fullPage:true});
     await info.attach("editable-candidate-reopened",{path:screenshot,contentType:"image/png"});
-  });
+  }, "approved-plan");
 });
 
 test("strategy comparison refuses a donor with a different saved scene window",async({page},info)=>{
