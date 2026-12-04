@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown } from "./studioIcons";
+import { ArrowLeft, ChevronDown } from "./studioIcons";
 import { readProjectAgentConversations, type AgentConversationLink, type SavedAgentConversation } from "./agentConversations";
 import { listProjectLibrary, type ProjectLibrarySummary } from "./projectLibrary";
 
@@ -39,7 +39,20 @@ function RecentConversations({ project, disabled, onResume }: {
   }, [selected]);
   if (selected) return <section className="assistant-saved-conversation" aria-labelledby={title}>
     <h4 id={title} ref={heading} tabIndex={-1}><bdi>{selected.title}</bdi></h4>
-    <p><bdi>{project.title}</bdi></p>
+    <div className="assistant-saved-conversation-actions">
+      <button type="button" className="icon-button" aria-label="Back to conversations" data-studio-tooltip="Back to conversations"
+        onClick={() => {
+          setSelected(undefined);
+          setResumeError(false);
+          requestAnimationFrame(() => selection.current?.focus());
+        }}><ArrowLeft size={16} aria-hidden="true" /></button>
+      <button type="button" className="button compact" disabled={disabled}
+        onClick={() => {
+          setResumeError(false);
+          void onResume(selected.link).catch(() => setResumeError(true));
+        }}>Open project and resume</button>
+    </div>
+    {resumeError && <p role="alert">Open the same project generation and branch to resume this conversation.</p>}
     {selected.requests.length > 0 && <ol className="assistant-saved-messages" aria-label="Saved requests">
       {selected.requests.map((request, index) => <li key={index}>
         <p dir="auto">{request.text}</p>
@@ -49,19 +62,6 @@ function RecentConversations({ project, disabled, onResume }: {
     {selected.proposals.length > 0 && <ul aria-label="Saved proposals">{selected.proposals.map((label, index) =>
       <li key={index}><p dir="auto">{label}</p></li>)}</ul>}
     {selected.draft && <div><small>Draft</small><p dir="auto">{selected.draft}</p></div>}
-    <div className="assistant-saved-conversation-actions">
-      <button type="button" className="button compact" onClick={() => {
-        setSelected(undefined);
-        setResumeError(false);
-        requestAnimationFrame(() => selection.current?.focus());
-      }}>Back to conversations</button>
-      <button type="button" className="button compact" disabled={disabled}
-        onClick={() => {
-          setResumeError(false);
-          void onResume(selected.link).catch(() => setResumeError(true));
-        }}>Open project and resume</button>
-    </div>
-    {resumeError && <p role="alert">Open the same project generation and branch to resume this conversation.</p>}
   </section>;
   if (failed) return <div className="assistant-saved-conversation">
     <p role="alert">Saved conversations could not be read.</p>
