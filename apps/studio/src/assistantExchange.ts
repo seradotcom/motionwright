@@ -7,6 +7,13 @@ export const MAX_ASSISTANT_PROPOSAL_BYTES = 128 * 1024;
 export const MAX_ASSISTANT_REFERENCES = 8;
 export type AssistantReference = { sceneId: string; nodeId: string | null; frameAnnotation?: FrameAnnotation };
 export type AssistantBrandReference = { id: string; version: number };
+export type AssistantAssetReference = { id: string; sha256: string; label: string };
+type AssistantRequestContext = { brand?: AssistantBrandReference; assets?: readonly AssistantAssetReference[] };
+
+export function resolveAssistantAsset(project: Project, reference: AssistantAssetReference) {
+  const asset = project.assets.find(item => item.id === reference.id && item.content_sha256 === reference.sha256);
+  return asset ? { id: asset.id, name: asset.name, media_type: asset.media_type, sha256: reference.sha256 } : null;
+}
 
 export function resolveAssistantBrand(project: Project, reference: AssistantBrandReference) {
   const profile = project.production_design?.brand_profile;
@@ -73,8 +80,13 @@ function byteLength(value: string) {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function exchangeReferences(project: Project, references: readonly AssistantReference[], brand?: AssistantBrandReference) {
-  if (references.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
+function exchangeReferences(project: Project, references: readonly AssistantReference[], { brand, assets = [] }: AssistantRequestContext) {
+  if (references.length + assets.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
+  const assetReferences = assets.map(reference => {
+    const asset = resolveAssistantAsset(project, reference);
+    if (!asset) throw new Error("Remove unavailable media references before preparing the request.");
+    return asset;
+  });
   const frameAnnotations: FrameAnnotation[] = [];
   const resolved = references.flatMap(reference => {
     const item = resolveAssistantReference(project, reference);
@@ -85,15 +97,15 @@ function exchangeReferences(project: Project, references: readonly AssistantRefe
   });
   const brandProfile = brand ? resolveAssistantBrand(project, brand) : null;
   if (brand && !brandProfile) throw new Error("Attach the current brand profile before preparing the request.");
-  return { resolved, frameAnnotations, brandProfile };
+  return { resolved, frameAnnotations, brandProfile, assetReferences };
 }
 
 export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string,
-  references: readonly AssistantReference[] = [], target: "objects" | "objective" = "objects", brand?: AssistantBrandReference) {
+  references: readonly AssistantReference[] = [], target: "objects" | "objective" = "objects", attachments: AssistantRequestContext = {}) {
   const objective = target === "objective";
   const scope = objective ? [] : scene.nodes.filter(node => nodeId === null || node.id === nodeId);
   if (!objective && !scope.length) throw new Error("Choose a scope with at least one scene object.");
-  const { resolved, frameAnnotations, brandProfile } = exchangeReferences(project, references, brand);
+  const { resolved, frameAnnotations, brandProfile, assetReferences } = exchangeReferences(project, references, attachments);
   const context = {
     schema: objective ? "motionwright.assistant-objective-request/1" : "motionwright.assistant-request/1",
     source: sourceFor(project, scene),
@@ -107,6 +119,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     ...(resolved.length ? { references: resolved } : {}),
     ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
     ...(brandProfile ? { brand_profile: brandProfile } : {}),
+    ...(assetReferences.length ? { asset_references: assetReferences } : {}),
     response_contract: objective ? {
       schema: "motionwright.assistant-objective-proposal/1",
       source: "Copy the source object exactly.",
@@ -127,8 +140,8 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
 export type AssistantPlanningTarget = "new-scene" | "scene-order";
 
 export function createAssistantPlanningRequest(project: Project, playhead: number, intention: string,
-  references: readonly AssistantReference[], target: AssistantPlanningTarget, brand?: AssistantBrandReference) {
-  const { resolved, frameAnnotations, brandProfile } = exchangeReferences(project, references, brand);
+  references: readonly AssistantReference[], target: AssistantPlanningTarget, attachments: AssistantRequestContext = {}) {
+  const { resolved, frameAnnotations, brandProfile, assetReferences } = exchangeReferences(project, references, attachments);
   return JSON.stringify({
     schema: "motionwright.assistant-" + target + "-request/1",
     source: projectSourceFor(project),
@@ -138,6 +151,7 @@ export function createAssistantPlanningRequest(project: Project, playhead: numbe
     ...(resolved.length ? { references: resolved } : {}),
     ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
     ...(brandProfile ? { brand_profile: brandProfile } : {}),
+    ...(assetReferences.length ? { asset_references: assetReferences } : {}),
     response_contract: target === "scene-order" ? {
       schema: "motionwright.assistant-scene-order-proposal/1",
       source: "Copy the source object exactly.",

@@ -29,7 +29,7 @@ import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGui
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
-import type { AssistantReference } from "./assistantExchange";
+import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
 import { ProgramAnnotations } from "./ProgramAnnotations";
 import { frameAnnotationAnchor, type FrameAnnotation } from "./programFrameAnnotation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
@@ -2808,6 +2808,8 @@ export default function App() {
   const agentOrderReceiver = useRef<((sceneIds: string[]) => void) | null>(null);
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
+  const assistantMediaLauncher = useRef<HTMLButtonElement | null>(null);
+  const [assistantMediaPickup, setAssistantMediaPickup] = useState<{ scope: string; reference: AssistantAssetReference } | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | "narrative-objective" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
@@ -2847,7 +2849,11 @@ export default function App() {
     }
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
     if (target === "assistant-entry" && !assistantOpen) {
-      assistantToggle.current?.focus({ preventScroll: true });
+      const launcher = assistantMediaLauncher.current;
+      assistantMediaLauncher.current = null;
+      const destination = workspace === "Media" && launcher?.isConnected && !launcher.disabled && launcher.getClientRects().length
+        ? launcher : assistantToggle.current;
+      destination?.focus();
     }
     if (target === "narrative-objective" && workspace === "Narrative") {
       const focus = requestAnimationFrame(() => {
@@ -4668,6 +4674,13 @@ export default function App() {
             : returnToMeasured ? { label: "Back to Measured data", action: returnToMeasured } : undefined}
           originalAssetId={returnToIdentity ? null : activeGeneration?.view.assetId}
           onOpenNativeSource={openNativeSource}
+          onAttachToAgent={desktopBridge ? (asset, launcher) => {
+            if (!asset.content_sha256 || !sameProjectRevision(bootRef.current?.project ?? null, project)) return;
+            assistantMediaLauncher.current = launcher;
+            setAssistantMediaPickup({ scope: timelineSelectionScope(project),
+              reference: { id: asset.id, sha256: asset.content_sha256, label: asset.name } });
+            openAssistantPanel();
+          } : undefined}
           onBrowseComponents={!claimAssetVisit && !activeExplorerMedia && !activeCapture && !returnToSourceReplacement && !returnToIdentity && !returnToGeneration && !returnToMeasured ? view => {
             if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
             setMediaComponents({ position: rememberProductionPosition("timeline"), view, returning: false });
@@ -5960,6 +5973,8 @@ export default function App() {
             <AssistantDock proposalScope={proposalScope} persistent={desktopBridge}
               panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
+              mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}
+              onMediaPicked={reference => setAssistantMediaPickup(current => current?.reference === reference ? null : current)}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onOpenRecentProject={desktopBridge ? openAgentRecentProject : undefined}

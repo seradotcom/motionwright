@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "./studioIcons";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "./studioIcons";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPosterSupported, assetPreviewSupported } from "./assetPreview";
 import MediaPoster, { MediaPosterQueue } from "./MediaPoster";
@@ -51,7 +51,7 @@ function mediaFileNameParts(name: string) {
   return { head: name.slice(0, name.length - tail.length), tail };
 }
 
-export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToOrigin, openImporter, originalAssetId, onOpenNativeSource, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
+export default function MediaWorkspace({ project, assets, busy, desktopMode, renderImport, explorerSelection, onReturnToExplorer, onReturnToCapture, returnToOrigin, openImporter, originalAssetId, onOpenNativeSource, onAttachToAgent, restoredSource, onRestoredSource, onInspectDependency, restoredDependency, onRestoredDependency, onBrowseComponents, restoredBrowse, onBrowseRestored }: {
   project: Project;
   assets: readonly AssetDescription[];
   busy: boolean;
@@ -64,6 +64,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   openImporter?: boolean;
   originalAssetId?: string | null;
   onOpenNativeSource?: (selection: MediaAssetSelection) => void;
+  onAttachToAgent?: (asset: Asset, launcher: HTMLButtonElement) => void;
   restoredSource?: MediaAssetSelection;
   onRestoredSource?: () => void;
   onInspectDependency: (selection: MediaDependencySelection) => void;
@@ -329,6 +330,10 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
             {selected.asset.content_sha256 && <button type="button" className="button media-dependency-launcher"
               ref={dependencyLauncher} disabled={busy} onClick={() => inspectSelectedDependencies("details")}>
               View dependencies <ArrowUpRight size={14} aria-hidden="true" />
+            </button>}
+            {onAttachToAgent && selected.asset.content_sha256 && <button type="button" className="button"
+              disabled={busy} onClick={event => onAttachToAgent(selected.asset, event.currentTarget)}>
+              <AssistantAI size={15} aria-hidden="true" /> Add to Agent
             </button>}
             {sourceCapsules.length > 0 && <div className="media-source-links" aria-label="Editable sources">
               {sourceCapsules.map(capsule => <button type="button" key={capsule.id} className="button"
