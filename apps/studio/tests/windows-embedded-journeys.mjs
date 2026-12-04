@@ -395,10 +395,11 @@ try {
   await button(timeline, "Compact timeline").press("Enter");
   const programDetails = button(compactProgram, "Program details");
   await programDetails.hover();
-  await check(page.getByRole("tooltip")).toHaveText("Program details");
+  const programHelp = page.locator(".studio-control-tooltip");
+  await check(programHelp).toHaveText("Program details");
   await programDetails.press("Enter");
   await check(programDetails).toHaveAttribute("aria-expanded", "true");
-  await check(page.getByRole("tooltip")).toHaveCount(0);
+  await check(programHelp).toHaveCount(0);
   await programDetails.press("Escape");
   await check(programDetails).toHaveAttribute("aria-expanded", "false");
   await check(programDetails).toBeFocused();
@@ -548,7 +549,11 @@ try {
   await check(prepared.last()).toContainText("4.500 s");
   const longInstruction = "  First line\n\n" + "  Keep the café sign centered in the final frame.\n".repeat(144) + "  Last line  ";
   expect(Buffer.byteLength(longInstruction, "utf8")).toBeGreaterThan(4000);
-  await instruction.fill(longInstruction);
+  await instruction.focus();
+  await instruction.evaluate((field, value) => {
+    field.setRangeText(value, 0, field.value.length, "end");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste", data: value }));
+  }, longInstruction);
   expect(await instruction.inputValue() === longInstruction).toBe(true);
   await instruction.press("Enter");
   await check(prepared).toHaveCount(3);

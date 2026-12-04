@@ -181,7 +181,7 @@ export function sceneAtTimelineTime(project: Project, time: number, end?: Timeli
 
 export interface TimelineRangeEntry {
   key: string; selection: TimelineSelection; label: string; start: RationalTime; end: RationalTime;
-  sceneId?: string; historical?: boolean; detail?: string; accessibleLabel?: string;
+  sceneId?: string; historical?: boolean; detail?: string; accessibleLabel?: string; inheritedMotion?: boolean;
 }
 export interface TimelineExtraTracks {
   music: TimelineRangeEntry[]; sfx: TimelineRangeEntry[]; object: TimelineRangeEntry[];
@@ -217,7 +217,7 @@ export function timelineExtraTracks(project: Project, profileId: string | null, 
       const derived = resolved.tracks.get(node.id), range = motionKeyRange(derived ?? node.keyframes);
       if (!range) continue;
       result.object.push({ key: node.id, selection: { kind: "object", id: node.id }, label: node.name,
-        start: addTimelineTime(scene.start, range.start), end: addTimelineTime(scene.start, range.end), sceneId: scene.id,
+        start: addTimelineTime(scene.start, range.start), end: addTimelineTime(scene.start, range.end), sceneId: scene.id, inheritedMotion: Boolean(derived),
         detail: derived ? "Follow timing from its saved target; edit the target for the inherited path." : "Complete authored object animation; channels and curves stay editable." });
     }
   }

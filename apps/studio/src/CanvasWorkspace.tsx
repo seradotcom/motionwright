@@ -1,6 +1,6 @@
 import CraftSourceBar, { type CraftSourceContext } from "./CraftSourceBar";
 import type { ScopedMutationChange } from "./types";
-import { previewTransform } from "./canvasMotion";
+import { motionPropertyLock as propertyLock, previewTransform } from "./canvasMotion";
 import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { rectangularAncestorClip } from "./canvasClip";
 import { alignmentScale } from "./canvasAlignment";
@@ -10,7 +10,7 @@ import { contextLabelNode } from "./contextLabel";
 import CompositionStudy from "./CompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
-import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { timelineSelectionScope, type TimelineEditorRequest, type TimelineObjectTimingTarget } from "./timelineSelection";
 import { addTimelineTime, subtractTimelineTime, type TimelineClockPosition } from "./timelineNavigation";
 import { compareBeatTimelineTime } from "./sceneBeatTimeline";
 import { findPartialOpacityKey, formatSceneKeyTime, type FilmOpacityRepair } from "./deliveryNavigation";
@@ -113,12 +113,6 @@ function numberValue(value: string, fallback: number) {
 
 const MOTION_PROPERTIES: MotionProperty[] = ["x", "y", "width", "height", "rotation_deg", "opacity"];
 
-function propertyLock(property: MotionProperty): NodeProperty {
-  if (property === "x" || property === "y") return "position";
-  if (property === "width" || property === "height") return "size";
-  if (property === "rotation_deg") return "rotation";
-  return "opacity";
-}
 
 function createNode(scene: Scene, kind: "text" | "shape" | "rectangle" | "circle" | "group" | "clip_group"): CanvasNode {
   const count = scene.nodes.filter((node) => node.kind === kind).length + 1;
@@ -828,7 +822,7 @@ export default function CanvasWorkspace({
   const arrangementButton = useRef<HTMLButtonElement>(null);
   const arrangementHeading = useRef<HTMLHeadingElement>(null);
   const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion">("arrange");
-  const [scopedSelectionRequest,setScopedSelectionRequest] = useState<{nonce:number;nodeId:string}|undefined>(undefined);
+  const [scopedSelectionRequest,setScopedSelectionRequest] = useState<{ nonce: number; nodeId: string; objectTiming?: TimelineObjectTimingTarget } | undefined>(undefined);
   const addPending = useRef(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [visualOrigin, setVisualOrigin] = useState<{ scope: string; playhead: number; sceneTime: number } | null>(null);
@@ -924,7 +918,7 @@ export default function CanvasWorkspace({
     setSelection(null);
     setVisualOrigin(null);
     setSelectedNodeId(timelineRequest.selection.id); setScopedToolMode("motion"); setScopedToolScope(creationScope);
-    setScopedSelectionRequest({nonce:timelineRequest.nonce,nodeId:timelineRequest.selection.id});
+    setScopedSelectionRequest({ nonce: timelineRequest.nonce, nodeId: timelineRequest.selection.id, objectTiming: timelineRequest.objectTiming });
     onTimelineRequestHandled?.(timelineRequest.nonce);
     // A navigation request is consumed once; ordinary source revisions do not reopen this panel.
     // eslint-disable-next-line react-hooks/exhaustive-deps

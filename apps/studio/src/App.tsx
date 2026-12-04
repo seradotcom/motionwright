@@ -4331,6 +4331,7 @@ export default function App() {
       beatTiming: selection.kind === "beat" && timing?.kind === "beat" ? timing.target : undefined,
       transcriptTiming: selection.kind === "transcript" && timing?.kind === "transcript" ? timing.target : undefined,
       soundMove: selection.kind === "sfx" && timing?.kind === "sfx" ? timing.target : undefined,
+      objectTiming: selection.kind === "object" && timing?.kind === "object" ? timing.target : undefined,
     });
     setWorkspace(destination);
   };

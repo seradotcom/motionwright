@@ -12,7 +12,8 @@ import FocusTransferControls from "./FocusTransferControls";
 import MaskWindowControls from "./MaskWindowControls";
 import MeasuredComparisonControls from "./MeasuredComparisonControls";
 import MeasuredSeriesRevealControls from "./MeasuredSeriesRevealControls";
-import { scopedMotionIssue, scopedStyleIssues } from "./scopedPaintMotion";
+import { formatBeatTime } from "./sceneBeatTiming";
+import { scopedMotionIssue, scopedMotionRows, scopedStyleIssues } from "./scopedPaintMotion";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { lastFramingTime } from "./deliveryNavigation";
 import { nativeRepairDraftIsCurrent } from "./nativeReviewRepair";
@@ -22,8 +23,9 @@ import {
   draftMotionInput, draftStyleInput, hydrateScopedDraft,
   draftPatch, draftTransformInput, draftTransformInvalidFields, encodeScopedDraft, keepCurrentDraftValue, queueDraftEdit, rebaseScopedDraft,
   removeDraftEdit, retainUnqueuedInputs, reviewedChangeWasCommitted, scopedDraftConflicts, scopedDraftHasWork, scopedDraftScope,
-  scopedReviewKey, selectDraftNode, unqueuedInputCount, updateDraftArrangement, updateDraftTransformInput,
+  scopedReviewKey, selectDraftNode, unqueuedInputCount, updateDraftArrangement, updateDraftMotionRangeInput, updateDraftTransformInput,
 } from "./scopedChangeDraft";
+import type { TimelineObjectTimingTarget } from "./timelineSelection";
 import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasNode, DeliverableProfile, Project, Scene, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
@@ -45,7 +47,7 @@ interface Props {
   initialNodeId?: string | null;
   arrangementOpen?: boolean;
   initialArrangementNodeIds?: string[];
-  selectionRequest?: { nonce: number; nodeId: string };
+  selectionRequest?: { nonce: number; nodeId: string; objectTiming?: TimelineObjectTimingTarget };
   assistantDraft?: ScopedChangeDraft;
   assistantReview?: "compact" | "wide";
   onAssistantDraftHandled?: () => void;
@@ -208,6 +210,20 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     update(next);
   };
   const handledSelection = useRef<number | null>(null);
+  const [incomingRange, setIncomingRange] = useState<{ nodeId: string; nonce: number; target: TimelineObjectTimingTarget } | null>(null);
+  const visibleRange = node?.id === incomingRange?.nodeId && draft.editor.kind === "motion" ? incomingRange : null;
+  const proposedStart = visibleRange?.target.start;
+  const timelineRangeBlocked = Boolean(proposedStart && (visibleRange?.target.revision !== project.revision ||
+    draftStale || backupBlocked || lockedUi || nativeSource || !hasTargetSource ||
+    (node && !sameValue(draftMotionInput(draft), scopedMotionRows(node.keyframes)))));
+  const useTimelineRange = useRef<HTMLButtonElement>(null);
+  const timelineRangeHint = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (proposedStart) (timelineRangeBlocked ? timelineRangeHint.current : useTimelineRange.current)?.focus();
+  }, [visibleRange?.nonce, proposedStart, timelineRangeBlocked]);
+  const revealTimelineRange = () => setIncomingRange(current => current ? {
+    ...current, target: { ...current.target, start: undefined },
+  } : null);
   useEffect(() => {
     if (lockedUi || !selectionRequest || handledSelection.current === selectionRequest.nonce) return;
     handledSelection.current = selectionRequest.nonce;
@@ -219,6 +235,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     try {
       const next=selectDraftNode(draft,target);
       update({...next,editor:{...next.editor,kind:"motion"}});
+      setIncomingRange(selectionRequest.objectTiming ? {
+        nodeId: target.id, nonce: selectionRequest.nonce, target: selectionRequest.objectTiming,
+      } : null);
     } catch(reason) { setError(message(reason)); }
     // This is an explicit navigation request. Subsequent edits keep their local
     // selection and RAW inputs rather than replaying the request on each render.
@@ -257,6 +276,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     catch (reason) { setError(message(reason)); }
   };
   const selectTarget = (nodeId: string) => {
+    setIncomingRange(null);
     try { update(selectDraftNode(draft, scene?.nodes.find(item => item.id === nodeId))); }
     catch (reason) { setError(message(reason)); }
   };
@@ -601,6 +621,18 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       disabled={lockedUi||draftStale||backupBlocked||nativeSource!==null} onChange={update}/>
     <div className="production-plan-grid">
       <section className="production-patch-editor" aria-label="Scoped proposal editor">
+        {proposedStart && <section ref={timelineRangeHint} tabIndex={-1} className="production-notice" aria-label="Animation range from Timeline">
+          <strong>Animation range from Timeline</strong>
+          <span>Proposed start {formatBeatTime(proposedStart)} s in this scene.</span>
+          {timelineRangeBlocked && <span>Review the saved animation and keep or resolve its edited keys before using this range.</span>}
+          <div className="production-button-row">
+            <button type="button" className="secondary-button" onClick={revealTimelineRange}>Keep current range</button>
+            <button ref={useTimelineRange} type="button" className="primary-button" disabled={timelineRangeBlocked} onClick={() => {
+              update(updateDraftMotionRangeInput(draft, { mode: "move", start: formatBeatTime(proposedStart), end: "" }));
+              revealTimelineRange();
+            }}>Use proposed range</button>
+          </div>
+        </section>}
         {!hasTargetSource && <p className="production-help" role="status">{!scene
           ? "Select a working scene before editing an object."
           : draft.editor.nodeId && !node
@@ -622,7 +654,8 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
               aria-invalid={invalidTransformFields.includes(field) || undefined}
               aria-describedby={invalidTransformFields.includes(field) ? "scoped-editor-error" : undefined}
               onChange={event => update(updateDraftTransformInput(draft, field, event.target.value))}/></label>)}</div>
-          : <ScopedPaintMotionEditor duration={scene?.duration} draft={draft} disabled={targetEditingDisabled} onChange={update}/>}
+          : <ScopedPaintMotionEditor duration={scene?.duration} draft={draft} disabled={targetEditingDisabled} onChange={update}
+            timelineRange={visibleRange && !proposedStart ? { nonce: visibleRange.nonce, mode: visibleRange.target.operation } : undefined}/>}
         {editorInputError && <p className="production-error" role="status" id="scoped-editor-error">{editorInputError}</p>}
         <button className="secondary-button" disabled={!hasTargetSource || !node || draftStale || sourceUnchanged || editorInputError !== null || lockedUi || (nativeSource !== null && node.id !== nativeSource.targetNodeId)} onClick={queue}><Plus size={14}/> Add to proposal</button>
         <label className="production-field"><span>Visible reason for this change</span><textarea aria-label="Patch rationale" rows={3} placeholder="What is wrong, where is it visible, and why does this edit help?" value={draft.rationale} disabled={lockedUi}
