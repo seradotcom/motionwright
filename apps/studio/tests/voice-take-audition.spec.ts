@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {test,expect} from "./support/selectedSyntheticProject";
 import {fixtureBootstrap} from "../src/fixture";
+import {openDeliveryProfilePicker} from "./support/deliveryProfileActions";
 
 function originalWav(rate:number,channels:number,level:number){
   const data=rate*channels*2,bytes=Buffer.alloc(44+data);
@@ -143,6 +144,7 @@ test("review either retained original voice take, verify its bytes and never cha
   await master.getByRole("link",{name:"Choose original voice",exact:true}).press("Enter");
   await expect(page.getByRole("combobox",{name:"Voice take",exact:true})).toBeFocused();
   const profile=page.getByRole("button",{name:/^Vertical 9:16/});
+  await openDeliveryProfilePicker(page);
   await profile.click();
   await master.getByRole("button",{name:"Review original voice",exact:true}).press("Enter");
   const audition=panel.getByRole("button",{name:"Listen to an original voice take"});
@@ -162,7 +164,11 @@ test("review either retained original voice take, verify its bytes and never cha
   await page.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
   await expect(master).toBeFocused();
   await expect(master.getByText("Native hybrid master",{exact:true})).toBeInViewport();
+  await openDeliveryProfilePicker(page);
+  await expect(profile).toBeVisible();
   await expect(profile).toHaveAttribute("aria-pressed","true");
+  const timelineToggle=page.getByRole("button",{name:"Show timeline",exact:true});
+  if (await timelineToggle.isVisible()) await timelineToggle.press("Enter");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
   await expect(clock).toHaveText(savedClock);
   await expect(audio).toHaveCount(0);
