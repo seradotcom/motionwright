@@ -26,6 +26,8 @@ test("review framing keeps the note profile visible and restores the editor prof
     await page.setViewportSize({ width: 390, height: 844 });
 
     const timebase = page.getByRole("combobox", { name: "Editor preview timebase", exact: true });
+    const showTimeline = button(page, "Show timeline");
+    await showTimeline.press("Enter");
     await timebase.selectOption(editorProfile.id);
     const card = page.locator('[data-review-id="' + review.id + '"]');
     const anchor = button(card, "Open scene " + scene.name);
@@ -57,6 +59,7 @@ test("review framing keeps the note profile visible and restores the editor prof
       profile: { ...noteProfile, name: "Square crop", width: 1200, height: 1200 } });
     await page.reload();
     await button(page, "Review").click();
+    await showTimeline.press("Enter");
     await timebase.selectOption(editorProfile.id);
     await anchor.press("Enter");
     await expect(current).toContainText("Square crop");
