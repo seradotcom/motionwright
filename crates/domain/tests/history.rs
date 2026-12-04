@@ -904,6 +904,67 @@ fn merge_preserves_disjoint_scene_objectives_in_editorial_order() {
 }
 
 #[test]
+fn branch_merge_preserves_a_project_content_lock_over_narrative() {
+    let mut project = Project::new("Protected narrative").unwrap();
+    apply(
+        &mut project,
+        Change::SetNarrativePremise {
+            premise: "Current premise".into(),
+        },
+    );
+    let main = project.active_branch;
+    apply(
+        &mut project,
+        Change::CreateBranch {
+            name: "alternate".into(),
+        },
+    );
+    let alternate = project.branches.last().unwrap().id;
+    apply(
+        &mut project,
+        Change::CheckoutBranch {
+            branch_id: alternate,
+        },
+    );
+    apply(
+        &mut project,
+        Change::SetNarrativePremise {
+            premise: "Earlier alternate premise".into(),
+        },
+    );
+    apply(&mut project, Change::CheckoutBranch { branch_id: main });
+    let resource = project.resource_key();
+    apply(
+        &mut project,
+        Change::SetLock {
+            resource: resource.clone(),
+            kind: LockKind::Content,
+            note: "Preserve the authored premise".into(),
+        },
+    );
+    let lock_id = project
+        .locks
+        .iter()
+        .find(|lock| lock.resource == resource && lock.kind == LockKind::Content)
+        .unwrap()
+        .id;
+    let previous = serde_json::to_value(&project).unwrap();
+    let merge = Change::MergeBranch {
+        source_branch_id: alternate,
+    };
+    assert!(matches!(
+        project.apply_change(&merge),
+        Err(DomainError::Locked(_))
+    ));
+    assert_eq!(serde_json::to_value(&project).unwrap(), previous);
+
+    apply(&mut project, Change::RemoveLock { lock_id });
+    apply(&mut project, merge);
+    assert_eq!(project.active_branch, main);
+    assert_eq!(project.narrative.premise, "Earlier alternate premise");
+}
+
+#[test]
 fn branch_merge_rejects_an_objective_protected_after_fork() {
     let mut project = Project::new("Independent content protection").unwrap();
     apply(

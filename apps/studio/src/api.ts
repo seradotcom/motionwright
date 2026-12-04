@@ -3348,6 +3348,9 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       assertSceneTimingUnlocked(next, merged.scenes);
       assertAudioMergeUnlocked(next, target.audio, merged.audio);
       const resource = projectResource(next);
+      if (!sameValue(target.narrative, merged.narrative)) {
+        assertUnlocked(next, resource, ["content"]);
+      }
       if (!sameValue(target.brief, merged.brief)) {
         assertUnlocked(next, resource, ["content"]);
         const archived = merged.brief.retired_claims ?? [];
