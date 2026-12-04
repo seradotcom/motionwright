@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown } from "./studioIcons";
+import AgentRequestText from "./AgentRequestText";
 import { readProjectAgentConversations, type AgentConversationLink, type SavedAgentConversation } from "./agentConversations";
 import { listProjectLibrary, type ProjectLibrarySummary } from "./projectLibrary";
 
@@ -55,14 +56,14 @@ function RecentConversations({ project, disabled, onResume }: {
     {resumeError && <p role="alert">Open the same project generation and branch to resume this conversation.</p>}
     {selected.requests.length > 0 && <ol className="assistant-saved-messages" aria-label="Saved requests">
       {selected.requests.map((request, index) => <li key={index}>
-        <p dir="auto">{request.text}</p>
+        <AgentRequestText text={request.text} />
         <small className="assistant-saved-source"><span>{request.scene}</span><span>{request.scope}</span><span>r{request.revision}</span></small>
         <small className="assistant-request-state">Prepared locally</small>
       </li>)}
     </ol>}
     {selected.proposals.length > 0 && <ul aria-label="Saved proposals">{selected.proposals.map((label, index) =>
       <li key={index}><p dir="auto">{label}</p></li>)}</ul>}
-    {selected.draft && <div><small>Draft</small><p dir="auto">{selected.draft}</p></div>}
+    {selected.draft && <div><small>Draft</small><AgentRequestText text={selected.draft} readMoreLabel="Read full draft" /></div>}
   </section>;
   if (failed) return <div className="assistant-saved-conversation">
     <p role="alert">Saved conversations could not be read.</p>
