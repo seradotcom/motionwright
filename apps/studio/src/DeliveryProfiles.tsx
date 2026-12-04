@@ -1851,9 +1851,9 @@ export default function DeliveryProfiles({
     const filmCheck = filmCheckButton.current;
     const repairAction = renderResume.focusFilmCheck && filmCheck && !filmCheck.disabled ? filmCheck : null;
     const firstScene = !stage && renderResume.section !== "hybrid" ? emptyCutAction.current : null;
-    const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? target;
+    const destination = originalAction?.closest<HTMLElement>(".delivery-render-unconfirmed") ?? timingAction ?? target;
     const heading = renderResume.focusRenderHeading ? destination?.querySelector<HTMLElement>("h2") : null;
-    if (destination && revealDeliverySection(destination, originalAction ?? timingAction ?? repairAction ?? firstScene ?? heading ?? destination)) {
+    if (destination && revealDeliverySection(destination, originalAction ?? repairAction ?? firstScene ?? heading ?? destination)) {
       renderResume.onResumed();
     }
   }, [renderResume, checkSavedAttempt, navigationHost, savedAttempt]);

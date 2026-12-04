@@ -105,7 +105,10 @@ export function assertSavedArrangement(base: Project, saved: Project, sceneId: s
 }
 export async function undoArrangement(page: Page, revision: number) {
   const history = page.getByRole("region", { name: "Reversible scoped changes", exact: true });
-  await history.getByRole("button", { name: "Preview undo", exact: true }).click();
+  const record = history.locator("article").filter({ hasText: new RegExp(`\\bBase r${revision - 2}\\b`) });
+  const undo = record.getByRole("button", { name: "Preview undo", exact: true });
+  await expect(undo).toHaveAccessibleDescription(new RegExp(`Base r${revision - 2}\\b`));
+  await undo.click();
   await button(page, "Apply undo as new revision").click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + revision);
 }
