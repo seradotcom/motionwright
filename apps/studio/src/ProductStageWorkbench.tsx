@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Save } from "lucide-react";
-import type { CanvasNode, Change, Project, Scene } from "./types";
+import type { CanvasNode, Change, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 import CompositionStudy from "./CompositionStudy";
 import { inheritedTextInk } from "./canvasInheritedInk";
-import { sameValue } from "./creativeProduction";
+import { mergeComponentNodes, sameValue } from "./creativeProduction";
+import { reflowSceneForProfile, resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
+import { scenePreviewClock } from "./timelineNavigation";
 import { productStageCreationIssue, rawStage, stageConfig, workbenchScope, workbenchHasWork } from "./creativeWorkbenchDraft";
 import {craftAuthoringExample, type CraftDefinition} from "./craftLibrary";
 import type { StageRaw, WorkbenchInput } from "./creativeWorkbenchDraft";
@@ -22,12 +24,21 @@ const aspects=[
 const previewId="00000000-0000-4000-8000-000000000005";
 type Props={
   project:Project;scene:Scene|null;catalogChoice?:CraftDefinition|null;displayProfile?:Project["deliverables"][number]|null;commit:(change:Change)=>Promise<Project>;
-  busy:boolean;playhead:number;onSeek:(n:number)=>void;onOpenCanvas:()=>void;
+  busy:boolean;playhead:number;exactPlayhead?:RationalTime|null;onSeek:(n:number)=>void;onOpenCanvas:()=>void;
 };
+type StageAspect=(typeof aspects)[number];
+type PreviewTag={
+  project:Project;scene:Scene|null;draft:StageRaw;aspect:StageAspect;profile:Props["displayProfile"];
+};
+type StagePreview=PreviewTag & (
+  {kind:"concept";nodes:CanvasNode[]} |
+  {kind:"scene";output:Scene} |
+  {kind:"merge-error"|"view-error";message:string}
+);
 export default function ProductStageWorkbench(props: Props) {
   return <ProductStageEditor key={workbenchScope(props.project,{kind:"stage",sceneId:props.scene?.id??null})} {...props}/>;
 }
-function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCanvas,displayProfile,catalogChoice}:Props){
+function ProductStageEditor({project,scene,commit,busy,playhead,exactPlayhead,onSeek,onOpenCanvas,displayProfile,catalogChoice}:Props){
   const stored=project.production_design?.stages?.find(stage=>stage.scene_id===scene?.id);
   const linked=project.production_design?.stage_capture_cards?.find(card=>card.stage_id===stored?.id);
   const sources=(project.production_design?.captures??[])
@@ -38,10 +49,8 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
   const input=editor.draft.input as Extract<WorkbenchInput,{kind:"stage"}>, draft=input.config;
   const selectedCapture=input.captureId, setSelectedCapture=(captureId:string)=>editor.edit({...input,captureId});
   const example=catalogChoice?craftAuthoringExample(catalogChoice):null;
-  const [aspect,setAspect]=useState<(typeof aspects)[number]>(aspects[0]);
-  const [preview,setPreview]=useState<CanvasNode[]>([]);
-  const [previewError,setPreviewError]=useState<string|null>(null);
-  const [loading,setLoading]=useState(false);
+  const [aspect,setAspect]=useState<StageAspect>(aspects[0]);
+  const [preview,setPreview]=useState<StagePreview|null>(null);
   const locked=project.locks.some(lock=>
     ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) &&
     ["content","position","style","timing","renderer"].includes(lock.kind));
@@ -67,19 +76,56 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
     }
     return null;
   })();
-  const creationIssue=productStageCreationIssue(project,scene?.id??null);
-  const canSave=!!scene && scene.renderer==="motion-canvas" && seconds(scene.duration)>=2 &&
-    valid && !brandConflict && !creationIssue && !!preview.length && !previewError && !loading && !editor.blocked && !locked;
   useEffect(()=>{
     let active=true;
-    setLoading(true);setPreviewError(null);
-    Promise.resolve().then(()=>realizeProductStage(stored?.id??previewId,stageConfig(draft),aspect.width,aspect.height)).then(
-      nodes=>{if(active){setPreview(nodes);setLoading(false);}},
-      error=>{if(active){setPreview([]);setPreviewError(String(error instanceof Error?error.message:error));setLoading(false);}}
-    );
+    const tag={project,scene,draft,aspect,profile:displayProfile};
+    const prepare=async ():Promise<StagePreview>=>{
+      let proposed:Scene;
+      try {
+        const config=stageConfig(draft);
+        if(!stored || !scene){
+          const nodes=await realizeProductStage(previewId,config,aspect.width,aspect.height);
+          return {...tag,kind:"concept",nodes};
+        }
+        // The saved recipe always regenerates against its canonical Canvas baseline.
+        const baseline=await realizeProductStage(stored.id,config);
+        proposed={...scene,nodes:mergeComponentNodes(stored.baseline,scene.nodes,baseline)};
+      } catch(error) {
+        return {...tag,kind:"merge-error",message:error instanceof Error?error.message:String(error)};
+      }
+      try {
+        const profile=displayProfile && {...displayProfile,width:aspect.width,height:aspect.height};
+        const output=profile?await reflowSceneForProfile(project,proposed,profile):proposed;
+        return {...tag,kind:"scene",output};
+      } catch(error) {
+        return {...tag,kind:"view-error",message:error instanceof Error?error.message:String(error)};
+      }
+    };
+    void prepare().then(result=>{if(active)setPreview(result);});
     return ()=>{active=false;};
-  },[stored?.id,draft,aspect]);
-  const localTime=scene?Math.max(0,Math.min(seconds(scene.duration),playhead-seconds(scene.start))):0;
+  },[project,scene,stored,draft,aspect,displayProfile]);
+  const current=preview?.project===project && preview.scene===scene && preview.draft===draft &&
+    preview.aspect===aspect && preview.profile===displayProfile?preview:null;
+  const clock=useMemo(()=>scene?scenePreviewClock(scene,playhead,exactPlayhead??null):null,[scene,playhead,exactPlayhead]);
+  const localTime=clock?.value??0, localAt=clock?.at??null;
+  const study=useMemo(()=>{
+    if(!current || current.kind==="merge-error")return null;
+    if(current.kind==="concept")return {nodes:current.nodes,error:null};
+    if(current.kind==="view-error")return {nodes:[],error:current.message};
+    if(current.kind!=="scene")return null;
+    try {
+      const profile={width:aspect.width,height:aspect.height,
+        framing_strategy:displayProfile?.framing_strategy??"replan",
+        frame_rate:displayProfile?.frame_rate??project.deliverables[0]?.frame_rate??{num:"30",den:"1"}} as const;
+      return {nodes:sampleProfileLayout(project,current.output,profile,localTime,localAt).nodes,error:null};
+    } catch(error) {
+      return {nodes:[],error:error instanceof Error?error.message:String(error)};
+    }
+  },[current,aspect,displayProfile,project,localTime,localAt]);
+  const previewError=current?.kind==="merge-error"?current.message:null;
+  const creationIssue=productStageCreationIssue(project,scene?.id??null);
+  const canSave=!!scene && scene.renderer==="motion-canvas" && seconds(scene.duration)>=2 &&
+    valid && !brandConflict && !creationIssue && current!==null && !previewError && !editor.blocked && !locked;
   const background=project.visual_language.palette.find(token=>
     ["surface","background"].includes(token.name.toLowerCase()))?.value??"#0F1216";
   async function save(){ if(canSave) await editor.send("save"); }
@@ -196,7 +242,7 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
     </section>
     <section className="production-viewer" aria-label="ProductStage editable study viewer">
       <div className="production-viewer-toolbar">
-        <div><strong>Original stage preview</strong><span>
+        <div><strong>{stored?"Proposed scene with retained Canvas edits":"Original stage preview"}</strong><span>
           {valid&&sameValue(stageConfig(draft),stored?.config)?"Parameters match saved values":"Uncommitted parameters"} · editorial only
         </span></div>
         <div className="production-segmented" aria-label="ProductStage preview aspect">
@@ -205,11 +251,14 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
         </div>
       </div>
       <div className={"production-preview-mat "+(aspect.height>aspect.width?"portrait":"")}>
-        {loading?<p role="status">Preparing stage preview…</p>:
-          preview.length?<CompositionStudy nodes={preview} width={aspect.width} height={aspect.height}
-            background={background} time={localTime} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={displayProfile?.text_overrides} textRunOverrides={displayProfile?.text_run_overrides}
+        {!current?<p role="status">Preparing stage preview…</p>:
+          study?.error?<p role="status" className="production-error">Output study unavailable. {study.error}</p>:
+          study?.nodes.length?<CompositionStudy nodes={study.nodes} width={aspect.width} height={aspect.height}
+            background={background} time={localTime} exactTime={localAt} ink={inheritedTextInk(project.visual_language.palette)}
+            textOverrides={stored && displayProfile?resolvedProfileTextOverrides(study.nodes,displayProfile):displayProfile?.text_overrides}
+            textRunOverrides={stored?undefined:displayProfile?.text_run_overrides} responsiveTextLayout={!!stored && !!displayProfile}
             label={"ProductStage "+draft.frame+" "+aspect.label+", original graphic, selected output profile, editorial preview"}/>:
-          <p role="status">Declare original-content rights to preview this stage.</p>}
+          <p role="status">{draft.author_attestation.trim()?"Stage preview unavailable.":"Declare original-content rights to preview this stage."}</p>}
       </div>
       <div className="production-transport">
         <span className="mono">{localTime.toFixed(3)} s</span>
