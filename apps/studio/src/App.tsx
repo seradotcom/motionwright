@@ -6055,7 +6055,7 @@ export default function App() {
               side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <div ref={editorAgentHost} className="agent-dock-mount" />
-            {createPortal(<AssistantDock proposalScope={proposalScope} persistent={desktopBridge}
+            {createPortal(<AssistantDock proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
               panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen || settingsAgentOpen}
               placementControl={settingsAgentOpen ? undefined : placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}

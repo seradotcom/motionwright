@@ -1434,6 +1434,39 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
 .assistant-composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-inline-size: 0; }
 .assistant-composer-actions > .button.compact { min-block-size: 44px; }
 .assistant-prepare-request { margin-inline-start: auto; min-inline-size: 44px; max-inline-size: 100%; white-space: normal; }
+.agent-attachment-picker {
+  position: fixed;
+  inset: auto;
+  inline-size: min(288px, calc(100vw - 16px));
+  max-block-size: min(276px, calc(100dvh - 16px));
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  color: var(--ink);
+  box-shadow: 0 6px 24px #0004;
+}
+.agent-attachment-picker:popover-open { display: grid; gap: 4px; }
+.agent-attachment-picker .button {
+  inline-size: 100%;
+  min-block-size: 44px;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+}
+.agent-attachment-picker .button:hover:not(:disabled) { background: var(--tool-hover); }
+.agent-attachment-picker .button > span { display: grid; flex: 1; min-inline-size: 0; gap: 2px; }
+.agent-attachment-picker .button bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-attachment-picker .button small, .agent-attachment-note { color: var(--muted); font-size: 11px; font-weight: 500; }
+.agent-attachment-picker .button > svg, .agent-attachment-search > svg { flex: none; }
+.agent-attachment-search { position: relative; display: grid; margin-block: 2px; }
+.agent-attachment-search > svg { position: absolute; inset-inline-start: 10px; inset-block-start: 50%; translate: 0 -50%; }
+.agent-attachment-search > input { min-inline-size: 0; inline-size: 100%; padding-inline-start: 32px; }
+.agent-attachment-results { display: grid; margin: 0; padding: 0; list-style: none; }
+.agent-attachment-note { margin: 0; padding: 6px 8px; }
 .assistant-project-references, .assistant-request-references {
   display: flex; gap: 6px; min-inline-size: 0; max-inline-size: 100%; list-style: none;
   margin: 0; padding: 0; overflow-x: auto; scrollbar-width: thin;
