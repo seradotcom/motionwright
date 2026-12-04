@@ -141,7 +141,9 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock, { AssistantPlacementControl, assistantWidthKey, assistantWidthMin, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantPosition } from "./AssistantDock";
+import AssistantDock, { AssistantPlacementControl, assistantFloatStyle, assistantWidthKey, assistantWidthMin,
+  changeAssistantPlacement, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds,
+  type AssistantPosition } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -2900,12 +2902,16 @@ export default function App() {
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
   const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
+  const canFloatAssistant = !compactAgentWorkspace;
+  const editorAssistantPosition = assistantPosition.placement === "floating" && !canFloatAssistant
+    ? changeAssistantPlacement(assistantPosition, assistantPosition.dock) : assistantPosition;
+  const assistantDockSide = editorAssistantPosition.placement === "floating" ? editorAssistantPosition.dock : editorAssistantPosition.placement;
   const { defaultWidth, widthLimit } = useAssistantBounds(editorShellRef, movableAssistant);
   const [preferredAssistantWidth, setPreferredAssistantWidth] = useState(readAssistantWidth);
   const [previewAssistantWidth, setPreviewAssistantWidth] = useState<number>();
   const timelineCorner = useRef<TimelineCornerControls | null>(null);
   const assistantWidth = Math.min(widthLimit, previewAssistantWidth ?? preferredAssistantWidth ?? defaultWidth);
-  const showAssistantResize = movableAssistant && widthLimit > assistantWidthMin;
+  const showAssistantResize = movableAssistant && editorAssistantPosition.placement !== "floating" && widthLimit > assistantWidthMin;
   const saveAssistantWidth = (width: number | undefined) => {
     setPreferredAssistantWidth(width);
     try {
@@ -2917,8 +2923,9 @@ export default function App() {
     setAssistantPosition(position);
     rememberAssistantPosition(position);
   };
-  const placementControl = movableAssistant ? <AssistantPlacementControl current={assistantPosition}
-    projectTitle={boot?.project.title} shell={editorShellRef.current} panelRef={assistantPanel} onChange={saveAssistantPosition} /> : null;
+  const placementControl = movableAssistant ? <AssistantPlacementControl current={editorAssistantPosition}
+    canFloat={canFloatAssistant} projectTitle={boot?.project.title} shell={editorShellRef.current}
+    panelRef={assistantPanel} onChange={saveAssistantPosition} /> : null;
   useLayoutEffect(() => {
     const destination = paletteDestination.current;
     if (paletteOpen || !destination) return;
@@ -5704,8 +5711,10 @@ export default function App() {
     <main className="app-shell" data-workspace={workspace === "Jobs" ? "jobs" : undefined} ref={editorShellRef}
       data-editor-desk={workspace === "Timeline" && !activeProposalReview ? "" : undefined}
       data-workspace-navigation={workspaceNavigationExpanded ? "expanded" : undefined}
-      data-assistant-placement={movableAssistant ? assistantPosition.placement : undefined}
-      style={movableAssistant ? { "--assistant-preferred-width": assistantWidth + "px" } as CSSProperties : undefined}>
+      data-assistant-placement={movableAssistant ? editorAssistantPosition.placement : undefined}
+      style={movableAssistant ? {
+        "--assistant-preferred-width": assistantWidth + "px", ...assistantFloatStyle(editorAssistantPosition),
+      } as CSSProperties : undefined}>
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
@@ -5724,7 +5733,7 @@ export default function App() {
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
               projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
               assistantPosition={assistantPosition.placement}
-              onAssistantPositionChange={placement => saveAssistantPosition({ ...assistantPosition, placement })}
+              onAssistantPositionChange={placement => saveAssistantPosition(changeAssistantPlacement(assistantPosition, placement))}
               settingsRequest={settingsRequest} onSettingsOpened={() => setSettingsRequest(null)}
               agent={desktopBridge ? { open: settingsAgentOpen, setOpen: setSettingsAgentOpen, hostRef: setSettingsAgentHost } : undefined}
               onBrowseSaved={desktopBridge ? () => {
@@ -6050,7 +6059,7 @@ export default function App() {
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             {showAssistantResize && <PanelResizeHandle width={assistantWidth} min={assistantWidthMin} max={widthLimit}
               label="Resize Agent" controls="studio-assistant-panel" className="assistant-width-resize"
-              side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
+              side={assistantDockSide === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <div ref={editorAgentHost} className="agent-dock-mount" />
             {createPortal(<AssistantDock proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
@@ -6141,7 +6150,7 @@ export default function App() {
           setWorkspace("Canvas");
         } : null} />}
       {showAssistantResize && workspace === "Timeline" && !activeProposalReview && !activeSceneOrderPreview &&
-        <WorkspaceCornerResize shell={editorShellRef} timeline={timelineCorner} side={assistantPosition.placement}
+        <WorkspaceCornerResize shell={editorShellRef} timeline={timelineCorner} side={assistantDockSide}
           width={assistantWidth} minWidth={assistantWidthMin} maxWidth={widthLimit}
           previewWidth={setPreviewAssistantWidth} saveWidth={saveAssistantWidth} />}
       <Timeline

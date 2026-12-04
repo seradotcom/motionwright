@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, Ref, RefObject } from "react";
+import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, MessageSquare, Palette, Pencil, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, Maximize, MessageSquare, Palette, Pencil, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
@@ -986,20 +986,40 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   </>;
 }
 
-type AssistantPlacement = "left" | "right";
-export type AssistantPosition = { placement: AssistantPlacement };
+type AssistantDockSide = "left" | "right";
+type FloatingAssistantPosition = { placement: "floating"; dock: AssistantDockSide; x: number; y: number };
+export type AssistantPosition = { placement: AssistantDockSide } | FloatingAssistantPosition;
 
 const placementKey = "motionwright.assistant.position";
 const defaultPosition: AssistantPosition = { placement: "left" };
 const positions = [
   { value: "left", label: "Dock left", icon: PanelLeft },
   { value: "right", label: "Dock right", icon: PanelRight },
+  { value: "floating", label: "Float Agent", icon: Maximize },
 ] as const;
+const floatMargin = 12;
+const positionStep = 16;
+
+export function changeAssistantPlacement(current: AssistantPosition, placement: AssistantPosition["placement"]): AssistantPosition {
+  if (placement !== "floating") return { placement };
+  return current.placement === "floating" ? current : { placement, dock: current.placement, x: 0.94, y: 0.04 };
+}
+
+export function assistantFloatStyle(position: AssistantPosition): CSSProperties {
+  return position.placement === "floating"
+    ? { "--assistant-float-x": position.x, "--assistant-float-y": position.y } as CSSProperties
+    : {};
+}
 
 export function readAssistantPosition(): AssistantPosition {
   try {
     const value = JSON.parse(window.localStorage.getItem(placementKey) ?? "null");
     if (value?.placement === "left" || value?.placement === "right") return { placement: value.placement };
+    if (value?.placement === "floating" && (value.dock === "left" || value.dock === "right") &&
+        Number.isFinite(value.x) && value.x >= 0 && value.x <= 1 &&
+        Number.isFinite(value.y) && value.y >= 0 && value.y <= 1) {
+      return { placement: "floating", dock: value.dock, x: value.x, y: value.y };
+    }
   } catch { /* Keep the default if browser storage is unavailable. */ }
   return defaultPosition;
 }
@@ -1081,8 +1101,9 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
   return width;
 }
 
-export function AssistantPlacementControl({ current, projectTitle, shell, panelRef, onChange }: {
+export function AssistantPlacementControl({ current, canFloat, projectTitle, shell, panelRef, onChange }: {
   current: AssistantPosition;
+  canFloat: boolean;
   projectTitle?: string;
   shell: HTMLElement | null;
   panelRef: RefObject<HTMLElement | null>;
@@ -1091,7 +1112,8 @@ export function AssistantPlacementControl({ current, projectTitle, shell, panelR
   const control = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLButtonElement>(null);
   const menu = useId();
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const floatingHelp = useId();
+  const drag = useRef<{ id: number; x: number; y: number; rect: DOMRect } | null>(null);
   const suppressClick = useRef(false);
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<AssistantPosition | null>(null);
@@ -1115,22 +1137,43 @@ export function AssistantPlacementControl({ current, projectTitle, shell, panelR
     setOpen(false);
     grip.current?.focus({ preventScroll: true });
   };
+  const panelRect = () => grip.current?.closest<HTMLElement>(".workspace-inspector")?.getBoundingClientRect();
+  const moveFloating = (frame: DOMRect, x: number, y: number): FloatingAssistantPosition | null => {
+    if (current.placement !== "floating" || !shell) return null;
+    const editor = shell.querySelector<HTMLElement>(":scope > .editor-grid");
+    const room = Number.parseFloat(shell.style.getPropertyValue("--assistant-room"));
+    if (!editor || !Number.isFinite(room)) return null;
+    const bounds = shell.getBoundingClientRect();
+    const fraction = (position: number, travel: number) => travel > 0 ? Math.min(1, Math.max(0, position / travel)) : 0;
+    const left = bounds.left + floatMargin;
+    const top = editor.getBoundingClientRect().top + floatMargin;
+    return {
+      ...current,
+      x: fraction(frame.left + x - left, shell.clientWidth - frame.width - floatMargin * 2),
+      y: fraction(frame.top + y - top, room - frame.height - floatMargin * 2),
+    };
+  };
   const destination = (clientX: number, clientY: number): AssistantPosition | null => {
+    if (current.placement === "floating") {
+      const origin = drag.current;
+      return origin ? moveFloating(origin.rect, clientX - origin.x, clientY - origin.y) : null;
+    }
     const editor = shell?.querySelector<HTMLElement>(":scope > .editor-grid");
-    const panel = grip.current?.closest<HTMLElement>(".workspace-inspector");
+    const panel = panelRect();
     if (!shell || !editor || !panel) return null;
     const bounds = shell.getBoundingClientRect();
     const top = editor.getBoundingClientRect().top;
     const height = Number.parseFloat(shell.style.getPropertyValue("--assistant-room"));
     if (!height || clientX < bounds.left || clientX > bounds.right || clientY < top || clientY > top + height) return null;
     const railRight = shell.querySelector(".workspace-bar")?.getBoundingClientRect().right ?? bounds.left;
-    const leftEdge = railRight + (current.placement === "left" ? panel.offsetWidth : 0);
-    const rightEdge = bounds.right - (current.placement === "right" ? panel.offsetWidth : 0);
+    const leftEdge = railRight + (current.placement === "left" ? panel.width : 0);
+    const rightEdge = bounds.right - (current.placement === "right" ? panel.width : 0);
     const edge = Math.min(96, bounds.width * 0.12);
     if (clientX <= leftEdge + edge) return { ...current, placement: "left" };
     if (clientX >= rightEdge - edge) return { ...current, placement: "right" };
     return null;
   };
+  const floating = current.placement === "floating";
   return <div ref={control} className="assistant-placement-control"
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={event => {
@@ -1147,10 +1190,26 @@ export function AssistantPlacementControl({ current, projectTitle, shell, panelR
     }}>
     <h2><button ref={grip} type="button" className="assistant-placement-title"
       aria-label="Agent position" aria-expanded={open} aria-controls={open ? menu : undefined}
+      aria-describedby={floating ? floatingHelp : undefined}
+      onKeyDown={event => {
+        if (!floating || open || drag.current || event.nativeEvent.isComposing) return;
+        const step = {
+          ArrowLeft: [-positionStep, 0], ArrowRight: [positionStep, 0],
+          ArrowUp: [0, -positionStep], ArrowDown: [0, positionStep],
+        }[event.key];
+        const frame = panelRect();
+        if (!step || !frame) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = moveFloating(frame, step[0], step[1]);
+        if (next) onChange(next);
+      }}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || open) return;
+        const rect = panelRect();
+        if (!rect) return;
         suppressClick.current = false;
-        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, rect };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
@@ -1172,15 +1231,16 @@ export function AssistantPlacementControl({ current, projectTitle, shell, panelR
       }}><AssistantAI size={16} aria-hidden="true" /><span className="assistant-title-copy">
         <span>Agent</span>{projectTitle && <bdi>{projectTitle}</bdi>}
       </span><ChevronDown size={14} aria-hidden="true" /></button></h2>
+    {floating && <span id={floatingHelp} className="sr-only">Move the floating panel with the arrow keys.</span>}
     {open && <div id={menu} role="group" aria-label="Agent position" className="assistant-placement-choices">
-      {positions.map(({ value, label, icon: Icon }) => <button type="button" key={value}
+      {positions.filter(({ value }) => value !== "floating" || canFloat).map(({ value, label, icon: Icon }) => <button type="button" key={value}
         aria-pressed={current.placement === value} onClick={() => {
-          onChange({ ...current, placement: value });
+          onChange(changeAssistantPlacement(current, value));
           closeMenu();
         }}><Icon size={16} aria-hidden="true" />{label}{current.placement === value && <Check size={14} aria-hidden="true" />}</button>)}
     </div>}
     {preview && shell && createPortal(<div aria-hidden="true" className="assistant-placement-preview"
-      data-preview-placement={preview.placement}>
+      data-preview-placement={preview.placement} style={assistantFloatStyle(preview)}>
       {positions.find(({ value }) => value === preview.placement)?.label}
     </div>, shell)}
   </div>;
