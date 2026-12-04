@@ -1,4 +1,4 @@
-import { Circle, Diamond } from "lucide-react";
+import { Circle, Diamond } from "./studioIcons";
 import { useMemo } from "react";
 import { formatFrameTimecode, validEditorRate, type TimecodeMode } from "./timecode";
 import type { TimelineSelection } from "./timelineSelection";

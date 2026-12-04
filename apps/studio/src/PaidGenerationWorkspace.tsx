@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Plus,ShieldCheck} from 'lucide-react';
+import {Plus,ShieldCheck} from "./studioIcons";
 import type {Change,Project,Scene} from './types';
 import type {
  PaidGenerationKind,PaidGenerationSpec,PaidGenerationEdit,

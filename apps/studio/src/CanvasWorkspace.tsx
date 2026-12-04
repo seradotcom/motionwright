@@ -20,7 +20,7 @@ import { sampledSceneCamera } from "./cameraReframe";
 import { isStaticNativeGroup, nativeGroupOrderIssue, nativeGroupTreeRows, staticNativeGroupAncestors, staticNativeGroupParent } from "./nativeGroupHierarchy";
 import NativePoseMotion from "./NativePoseMotion";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
-import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "lucide-react";
+import { ArrowLeft, Camera, Check, Circle, CircleDashed, Diamond, Folder, LockKeyhole, Palette, Scan, Square, Tags, Type, Unlock } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import CanvasStructureEditor from "./CanvasStructureEditor";
 import TypographySafetyReview from "./TypographySafetyReview";

@@ -831,7 +831,7 @@ textarea:focus-visible {
 .panel-disclosure-icon[data-open="false"] { --divider-shift: -2px; }
 .panel-disclosure-icon[data-edge="right"][data-open="false"],
 .panel-disclosure-icon[data-edge="bottom"][data-open="false"] { --divider-shift: 2px; }
-.panel-disclosure-icon > path {
+.panel-disclosure-icon > path:last-of-type {
   transform-box: view-box;
   transform-origin: center;
   transform: translateX(var(--divider-shift)) scaleY(.55);
@@ -848,7 +848,7 @@ textarea:focus-visible {
     --disclosure-time: 180ms;
     --disclosure-ease: cubic-bezier(.18, .75, .3, 1);
   }
-  .panel-disclosure-icon > path { transition: transform var(--disclosure-time) var(--disclosure-ease); }
+  .panel-disclosure-icon > path:last-of-type { transition: transform var(--disclosure-time) var(--disclosure-ease); }
   .panel-disclosure-icon > .panel-disclosure-fill { transition: opacity var(--disclosure-time) var(--disclosure-ease); }
 }
 @media (forced-colors: active) {
@@ -10083,3 +10083,5 @@ select:focus {
     border-inline-start-color: Highlight;
   }
 }
+
+.primary-workspaces button:has(> svg) { display: inline-flex; align-items: center; gap: 5px; }

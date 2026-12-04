@@ -1,4 +1,4 @@
-import { Folder, Play, Square } from "lucide-react";
+import { Folder, Play, Square } from "./studioIcons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";

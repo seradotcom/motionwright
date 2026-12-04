@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "./studioIcons";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {exportSavedNativeMaster} from "./api";
 import {captureDeliveryDispatch,type DeliveryProjectState} from "./deliveryProfileDraft";

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Eye, Flag, RefreshCw } from "lucide-react";
+import { Eye, Flag, RefreshCw } from "./studioIcons";
 import { readNativePreviewFrame } from "./api";
 import NativeExactFrameComparison from "./NativeExactFrameComparison";
 import { planNativeInspection } from "./nativeInspection";

@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { Change, Claim, CreativeReview, Project } from "./types";
 import { claimFields, claimRaw, claimScope } from "./claimSourceDraft";

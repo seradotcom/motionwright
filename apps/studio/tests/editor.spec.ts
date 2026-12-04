@@ -71,10 +71,10 @@ test("project heading and revision remain visible in compact editor windows", as
   await expect(inspector).toBeFocused();
   await expect(inspectorPanel).toBeHidden();
 
-  const assistant = header.getByRole("button", { name: "Assistant", exact: true });
+  const assistant = header.getByRole("button", { name: "Agent", exact: true });
   await assistant.focus();
   await page.keyboard.press("Enter");
-  const assistantPanel = page.getByRole("complementary", { name: "Assistant", exact: true });
+  const assistantPanel = page.getByRole("complementary", { name: "Agent", exact: true });
   await expect(assistantPanel).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(assistant).toBeFocused();
@@ -199,8 +199,8 @@ test("settings stays over the current workspace while checking access and changi
   expect(settingsBounds.height).toBeLessThan(568);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: info.outputPath("studio-settings-permissions-390.png") });
-  await find("panel position", "Assistant");
-  await expect(settings.getByRole("button", { name: "Open Assistant", exact: true })).toHaveCount(0);
+  await find("panel position", "Agent");
+  await expect(settings.getByRole("button", { name: "Open Agent", exact: true })).toHaveCount(0);
   const positions = settings.getByRole("group", { name: "Panel position", exact: true });
   const requested = (await positions.getByRole("radio", { checked: true }).getAttribute("value")) === "left" ? "Right" : "Left";
   await positions.getByText(requested, { exact: true }).click();
@@ -226,7 +226,7 @@ test("settings stays over the current workspace while checking access and changi
   await expect(revision).toHaveText(savedRevision);
 
   await openSettings();
-  await find("assistant", "Assistant");
+  await find("assistant", "Agent");
   await expect(settings.getByRole("radio", { name: requested, exact: true })).toBeChecked();
   await settings.getByRole("button", { name: "Close settings", exact: true }).press("Enter");
   await expect(options).toBeFocused();
@@ -256,10 +256,10 @@ test("settings stays over the current workspace while checking access and changi
   await expect(revision).toHaveText(savedRevision);
   await page.reload();
   await openSettings();
-  await find("assistant", "Assistant");
+  await find("assistant", "Agent");
   await expect(settings.getByRole("radio", { name: requested, exact: true })).toBeChecked();
   await settings.getByRole("button", { name: "Close settings", exact: true }).press("Enter");
-  await page.locator(".command-bar").getByRole("button", { name: "Assistant", exact: true }).press("Enter");
+  await page.locator(".command-bar").getByRole("button", { name: "Agent", exact: true }).press("Enter");
   await expect(page.locator("main.app-shell")).toHaveAttribute("data-assistant-placement", requested.toLowerCase());
 });
 

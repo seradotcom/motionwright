@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Download, FileCheck2, RefreshCw } from "lucide-react";
+import { Download, FileCheck2, RefreshCw } from "./studioIcons";
 import {
   FILE_IMPORT_CHANGED, FILE_IMPORT_PREFIX, fileImportDownload, fileImportIntentName, readFileImports, removeFileImport,
   type FileImportEntry, type FileImportRead,

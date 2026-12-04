@@ -1,6 +1,6 @@
 import { validateVoiceCutIntervals } from "./voiceCut";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, AudioWaveform, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, AudioWaveform, ShieldCheck } from "./studioIcons";
 import { nativeOriginalMixAudition, readOriginalVoiceCutAudition } from "./api";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions } from "./audioReviewClock";
 import { useLocalAudioElement } from "./audioReviewPlayback";

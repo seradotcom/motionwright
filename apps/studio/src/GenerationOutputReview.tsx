@@ -1,5 +1,5 @@
 import { useState, type Ref } from "react";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen } from "./studioIcons";
 import type { PaidGenerationJob } from "./paidGenerationTypes";
 import type { Asset, Project } from "./types";
 

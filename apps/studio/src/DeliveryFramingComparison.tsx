@@ -1,4 +1,4 @@
-import { ChevronRight, PanelsLeftRight } from "lucide-react";
+import { ChevronRight, PanelsLeftRight } from "./studioIcons";
 import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type Ref } from "react";
 import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
 import ProfileCompositionStudy from "./ProfileCompositionStudy";

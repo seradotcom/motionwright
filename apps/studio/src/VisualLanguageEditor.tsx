@@ -1,4 +1,4 @@
-import { ArrowLeft, LockKeyhole, Plus, Trash2, Unlock } from "lucide-react";
+import { ArrowLeft, LockKeyhole, Plus, Trash2, Unlock } from "./studioIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import VisualLanguageComparison, { TITLE_FAMILY_TOKEN, titleFamilyIndex, titleTypefaces, type VisualLanguageReferenceProps } from "./VisualLanguageComparison";
 import "./visual-language-workspace.css";

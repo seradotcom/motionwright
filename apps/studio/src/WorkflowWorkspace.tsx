@@ -11,7 +11,7 @@ import {
   Square,
   TriangleAlert,
   Workflow,
-} from "lucide-react";
+} from "./studioIcons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { storedWorkflowCompletion, workflowAction, workflowOverview } from "./api";
 import WorkflowActionRecovery from "./WorkflowActionRecovery";

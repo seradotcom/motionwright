@@ -1,6 +1,6 @@
 import NarrativeEditingPanel from "./NarrativeEditingPanel";
 import type { CanvasConceptEntry } from "./ConceptContinuityEditor";
-import { Type } from "lucide-react";
+import { Type } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
 import {

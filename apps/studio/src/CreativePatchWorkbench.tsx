@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Check, Eye, Plus, Trash2 } from "lucide-react";
+import { Check, Eye, Plus, Trash2 } from "./studioIcons";
 import { observeScopedChangeReceipt, previewCreativePatch, previewScopedUndo } from "./api";
 import { sameValue } from "./creativeProduction";
 import { finishScopedSave, readScopedSaves, retainScopedSave, sameRetainedDraft, scopedSaveStorageChanged } from "./scopedChangeRecovery";
@@ -547,13 +547,13 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       </div>)}
     </section>}
     {assistantDraft && (!assistantDraftCurrent || backupBlocked || scopedDraftHasWork(draft)) && <div className="production-notice" role="status">
-      <strong>Assistant proposal · {assistantDraft.edits.length} suggested edits</strong>
-      <span>{!assistantDraftCurrent ? "The saved revision changed. Export current context from the Assistant to request an updated proposal."
+      <strong>Agent proposal ({assistantDraft.edits.length} suggested edits)</strong>
+      <span>{!assistantDraftCurrent ? "The saved revision changed. Export current context from Agent to request an updated proposal."
         : backupBlocked ? "Resolve the saved recovery copy before replacing it."
         : "An existing draft is open. Choose which proposal to review."}</span>
       <div className="production-button-row">
         {assistantDraftCurrent && !backupBlocked && <button type="button" className="secondary-button" disabled={lockedUi}
-          onClick={acceptAssistantDraft}>Replace draft with assistant proposal</button>}
+          onClick={acceptAssistantDraft}>Replace draft with Agent proposal</button>}
         <button type="button" className="secondary-button" disabled={lockedUi} onClick={onAssistantDraftHandled}>Keep current draft</button>
       </div>
     </div>}

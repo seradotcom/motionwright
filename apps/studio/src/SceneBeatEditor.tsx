@@ -1,4 +1,4 @@
-import { Clock3, Plus, X } from "lucide-react";
+import { Clock3, Plus, X } from "./studioIcons";
 import { useEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
 import {

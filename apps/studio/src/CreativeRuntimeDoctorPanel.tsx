@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Activity, ClipboardCopy, ScanSearch, ShieldAlert } from "lucide-react";
+import { Activity, ClipboardCopy, ScanSearch, ShieldAlert } from "./studioIcons";
 import { inspectCreativeRuntime } from "./api";
 import type {
   Bootstrap, CreativeRuntimeDoctorReport, ProductionRuntimeCompatibility, Project,

@@ -1,4 +1,4 @@
-import { Scissors } from "lucide-react";
+import { Scissors } from "./studioIcons";
 import { useEffect, useRef, useState } from "react";
 import { observeSceneTimingReceipt, previewSceneSplit, previewSceneTrim, previewSceneTrimReverse, projectHistoryRecent } from "./api";
 import type { SceneSplitPreview, SceneTrimPreview, SceneTrimReversePreview } from "./api";

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { FileText, GitCompareArrows, ShieldAlert } from "lucide-react";
+import { FileText, GitCompareArrows, ShieldAlert } from "./studioIcons";
 import type { DeliverableProfile, Project } from "./types";
 import { inspectVariantContinuity } from "./variantContinuity";
 import "./variant-continuity.css";

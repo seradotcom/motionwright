@@ -1,4 +1,4 @@
-import { ChevronRight, CircleHelp } from "lucide-react";
+import { ChevronRight, CircleHelp } from "./studioIcons";
 import { useMemo } from "react";
 import { inspectVariantImpact, type VariantBaseline, type VariantCutOrder, type VariantImpact, type VariantImpactReport } from "./deliveryVariantImpact";
 import type { DeliverableProfile, Project } from "./types";

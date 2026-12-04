@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { FileCode2 } from "lucide-react";
+import { FileCode2 } from "./studioIcons";
 import HyperframesRenderPanel from "./HyperframesRenderPanel";
 import type { Project } from "./types";
 import { exportHyperframesSource, readHyperframesSource,

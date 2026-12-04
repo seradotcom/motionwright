@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
-import { Film } from "lucide-react";
+import { Film } from "./studioIcons";
 import { addTimelineTime, projectTimelineDuration, sceneAtTimelineTime, subtractTimelineTime } from "./timelineNavigation";
 import { formatEditorTimecode, type TimecodeMode } from "./timecode";
 import { seconds, type Project, type RationalTime, type Scene, type SceneOrderChange } from "./types";

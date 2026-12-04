@@ -1,5 +1,5 @@
-import { FolderOpen, Keyboard, Search, X } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { FolderOpen, Keyboard, Search, X } from "./studioIcons";
+import type { StudioIcon } from "./studioIcons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { filterPaletteCommands, normalizeEditorSearch, type PaletteSearchItem } from "./editorCommandSearch";
@@ -8,7 +8,7 @@ import type { ListProjectsRequest, ProjectLibraryPage, ProjectLibrarySummary } f
 import "./command-palette.css";
 
 export interface EditorCommand extends PaletteSearchItem {
-  icon: LucideIcon;
+  icon: StudioIcon;
   shortcut?: string;
   movesFocus?: boolean;
   run: (origin: HTMLElement | null) => void;

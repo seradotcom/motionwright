@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import type { TimelineCornerControls } from "./Timeline";
 
 type Drag = { id: number; x: number; y: number; width: number; height: number };
-const label = "Resize Program, Timeline and Assistant";
+const label = "Resize Program, Timeline and Agent";
 
 export function WorkspaceCornerResize({ shell, timeline, side, width, minWidth, maxWidth, previewWidth, saveWidth }: {
   shell: RefObject<HTMLElement | null>;

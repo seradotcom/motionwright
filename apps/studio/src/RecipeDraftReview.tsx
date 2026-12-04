@@ -1,4 +1,4 @@
-import { ChevronRight, Save, Trash2 } from "lucide-react";
+import { ChevronRight, Save, Trash2 } from "./studioIcons";
 import { useRef, type KeyboardEvent, type Ref } from "react";
 import type { Project } from "./types";
 import { recipeHasWork, type useDeliveryRecipeDraft } from "./deliveryRecipeDraft";

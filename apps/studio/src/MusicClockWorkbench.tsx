@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AudioLines, MoveRight, ShieldAlert } from "lucide-react";
+import { AudioLines, MoveRight, ShieldAlert } from "./studioIcons";
 import MusicConformWorkbench from "./MusicConformWorkbench";
 import type { Change, Project, RationalTime } from "./types";
 import { seconds } from "./types";

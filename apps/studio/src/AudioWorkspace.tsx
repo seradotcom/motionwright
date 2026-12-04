@@ -15,7 +15,7 @@ import {
   Volume2,
   Trash2,
   X,
-} from "lucide-react";
+} from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import SemanticSfxWorkbench from "./SemanticSfxWorkbench";
 import NarrationTakeReview, { narrationComparisonCopy } from "./NarrationTakeReview";

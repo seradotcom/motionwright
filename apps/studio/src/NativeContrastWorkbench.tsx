@@ -1,5 +1,5 @@
 import { useEffect,useMemo,useRef,useState,type MouseEvent,type Ref } from "react";
-import { ExternalLink, ScanEye, RefreshCw } from "lucide-react";
+import { ExternalLink, ScanEye, RefreshCw } from "./studioIcons";
 import { readNativePreviewFrame } from "./api";
 import { planNativeInspection } from "./nativeInspection";
 import type { NativeFindingSource } from "./nativeFindingDraft";

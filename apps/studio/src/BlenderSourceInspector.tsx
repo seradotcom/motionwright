@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronRight, RefreshCw } from "./studioIcons";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
 import {
   readBlenderSource, readBlenderAttempt,

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, MessageSquare, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, AssistantAI, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun, X } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { productionRuntimeCompatibility, workflowOverview } from "./api";
 import type { AssistantPosition } from "./AssistantDock";
@@ -9,7 +9,7 @@ import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
   { id: "shortcuts", label: "Keyboard shortcuts", keywords: "keys hotkeys playback palette", Icon: Keyboard },
-  { id: "assistant", label: "Assistant", keywords: "draft chat panel position docking", Icon: MessageSquare },
+  { id: "assistant", label: "Agent", keywords: "assistant draft chat panel position docking", Icon: AssistantAI },
   { id: "permissions", label: "Permissions", keywords: "agent access workflow authorization grants computer use desktop control", Icon: ShieldCheck },
   { id: "storage", label: "Storage", keywords: "backup backups portable copy copies bundle library import export files", Icon: HardDrive },
   { id: "connections", label: "Connections", keywords: "runtime semwright integrations drivers packages", Icon: Plug },
@@ -274,12 +274,12 @@ export default function StudioOptions({
                 </label>)}
               </div>
             </fieldset>
-            <p className="studio-settings-assistant-help">Prepared requests stay local and can be downloaded from the Assistant.</p>
+            <p className="studio-settings-assistant-help">Prepared requests stay local and can be downloaded from the Agent.</p>
           </>}
           {activeSection.id === "permissions" && <>
             {settingsEntry && <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="workflow" />}
             <div className="studio-settings-action">
-              <div><h4>Assistant requests</h4><p>Preparing a request gathers context from the open project. This step stays local.</p></div>
+              <div><h4>Agent requests</h4><p>Preparing a request gathers context from the open project. This step stays local.</p></div>
             </div>
             <div className="studio-settings-action">
               <div><h4>Computer use</h4><p>Desktop control for agents is unavailable in Studio.</p></div>

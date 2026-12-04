@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, RefreshCw, Save } from "lucide-react";
+import { ArrowUpRight, RefreshCw, Save } from "./studioIcons";
 import type { Change, Project, Scene } from "./types";
 import { seconds } from "./types";
 import CompositionStudy from "./CompositionStudy";

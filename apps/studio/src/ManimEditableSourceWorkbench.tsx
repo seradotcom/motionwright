@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileBox, RefreshCw, Save } from "lucide-react";
+import { Download, FileBox, RefreshCw, Save } from "./studioIcons";
 import type { Change, DeliverableProfile, Project, Scene, ProjectEvent } from "./types";
 import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";

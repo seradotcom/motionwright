@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "./studioIcons";
 import type { Project } from "./types";
 import { inspectRenderTailImpact } from "./renderTailImpact";
 import type { RenderImpactCause, RenderTailInspectRequest } from "./renderTailImpact";

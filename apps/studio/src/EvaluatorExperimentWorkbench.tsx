@@ -1,5 +1,5 @@
 import "./evaluator-experiment.css";
-import {GitCompareArrows,FileCheck2} from "lucide-react";
+import {GitCompareArrows,FileCheck2} from "./studioIcons";
 import {useEffect,useRef,type Ref} from "react";
 import type {Change,Project,Scene} from "./types";
 import type {CreativeEvaluatorBundle} from "./creativeEvaluator";

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquarePlus, MousePointer2, Pencil, ScanLine, Trash2, X } from "lucide-react";
+import { MessageSquarePlus, MousePointer2, Pencil, ScanLine, Trash2, X } from "./studioIcons";
 import { useProgramPictureOverlay } from "./ProgramViewTools";
 import { frameAnnotationAnchorKey, frameAnnotationLabel, MAX_FRAME_ANNOTATION_POINTS, type FrameAnnotation,
   type FrameAnnotationAnchor, type FrameAnnotationKind, type FramePoint } from "./programFrameAnnotation";
@@ -271,7 +271,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
             }}><Trash2 size={15} aria-hidden="true" /></button>
           <button type="submit" className="button compact" value="save" disabled={busy}>Save changes</button>
         </>}
-        <button type="submit" className="button button-primary compact" value="attach" disabled={busy}>Attach to Assistant</button>
+        <button type="submit" className="button button-primary compact" value="attach" disabled={busy}>Attach to Agent</button>
       </div>
     </form>}
   </>;

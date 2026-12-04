@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ArrowRight, ChevronDown, Maximize, Minimize } from "lucide-react";
+import { ArrowRight, ChevronDown, Maximize, Minimize } from "./studioIcons";
 import type { RationalTime } from "./types";
 import { seconds } from "./types";
 import { exactFramePosition, formatEditorTimecode, parseEditorSeekTime, projectFrameIndex, type TimecodeMode } from "./timecode";

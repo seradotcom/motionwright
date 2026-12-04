@@ -19,8 +19,8 @@ test("the panel junction resizes both axes and colors only the joined edges whil
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const shell = page.locator(".app-shell");
-  const corner = page.getByRole("button", { name: "Resize Program, Timeline and Assistant", exact: true });
-  const assistant = page.getByRole("separator", { name: "Resize Assistant", exact: true });
+  const corner = page.getByRole("button", { name: "Resize Program, Timeline and Agent", exact: true });
+  const assistant = page.getByRole("separator", { name: "Resize Agent", exact: true });
   const timeline = page.getByRole("separator", { name: "Resize timeline", exact: true });
   const panel = page.getByRole("region", { name: "Timeline", exact: true });
   const width = async () => Number(await assistant.getAttribute("aria-valuenow"));
@@ -31,10 +31,10 @@ test("the panel junction resizes both axes and colors only the joined edges whil
     return [t.borderTopColor, s.getAttribute("data-assistant-placement") === "left" ? a.borderRightColor : a.borderLeftColor];
   });
 
-  await page.getByRole("button", { name: "Assistant", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Agent", exact: true }).press("Enter");
   await expect(corner).toBeVisible();
   await expect(corner).not.toHaveAttribute("title");
-  const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  const dock = page.getByRole("complementary", { name: "Agent", exact: true });
   const note = dock.getByLabel("Editing instruction", { exact: true });
   const revision = await page.locator(".revision-chip").first().innerText();
   const clock = panel.locator(".timeline-header .timecode");
@@ -91,7 +91,7 @@ test("the panel junction resizes both axes and colors only the joined edges whil
   await expect.poll(edges).toEqual(neutral);
   expect(await height()).toBe(origin.height + 24);
 
-  const position = page.getByRole("button", { name: "Assistant position", exact: true });
+  const position = page.getByRole("button", { name: "Agent position", exact: true });
   await position.press("Enter");
   await page.getByRole("button", { name: "Dock right", exact: true }).press("Enter");
   await expect(shell).toHaveAttribute("data-assistant-placement", "right");
@@ -110,7 +110,7 @@ test("the panel junction resizes both axes and colors only the joined edges whil
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
   await page.reload();
-  await page.getByRole("button", { name: "Assistant", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Agent", exact: true }).press("Enter");
   await expect(shell).toHaveAttribute("data-assistant-placement", "right");
   await expect(assistant).toHaveAttribute("aria-valuenow", String(rightBefore + 24));
   await expect(timeline).toHaveAttribute("aria-valuenow", String(savedHeight));
@@ -132,8 +132,8 @@ test("joined edges survive forced colors and show keyboard focus without an extr
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   await page.goto("/");
   const shell = page.locator(".app-shell");
-  await page.getByRole("button", { name: "Assistant", exact: true }).press("Enter");
-  const corner = page.getByRole("button", { name: "Resize Program, Timeline and Assistant", exact: true });
+  await page.getByRole("button", { name: "Agent", exact: true }).press("Enter");
+  const corner = page.getByRole("button", { name: "Resize Program, Timeline and Agent", exact: true });
   await expect(corner).toBeVisible();
   await corner.press("Tab");
   await page.keyboard.press("Shift+Tab");

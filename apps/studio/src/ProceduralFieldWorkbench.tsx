@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, ExternalLink, Save, Unlink } from "lucide-react";
+import { ChevronRight, ExternalLink, Save, Unlink } from "./studioIcons";
 import type { CameraState, CanvasNode, Change, Project, Scene } from "./types";
 import { seconds } from "./types";
 import SceneCompositionStudy from "./SceneCompositionStudy";

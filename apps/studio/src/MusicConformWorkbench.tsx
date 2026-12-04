@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ListChecks, MoveRight, ShieldAlert } from "lucide-react";
+import { ListChecks, MoveRight, ShieldAlert } from "./studioIcons";
 import type { Change, Project, RationalTime } from "./types";
 import { seconds } from "./types";
 import type { ProductionClock } from "./creativeProduction";

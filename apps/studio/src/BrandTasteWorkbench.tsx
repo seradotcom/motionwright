@@ -1,4 +1,4 @@
-import { Palette } from "lucide-react";
+import { Palette } from "./studioIcons";
 import { useEffect, useRef } from "react";
 import BrandCampaignWorkbench from "./BrandCampaignWorkbench";
 import type { Project, Change } from "./types";

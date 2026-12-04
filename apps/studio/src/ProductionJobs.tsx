@@ -8,7 +8,7 @@ import {
   RefreshCw,
   Search,
   TriangleAlert,
-} from "lucide-react";
+} from "./studioIcons";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import {
   closeOriginalMltProject, inspectMltCleanupInventory, productionJobs, productionJobsForMotionRender, productionJobsHistory,

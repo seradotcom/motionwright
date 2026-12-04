@@ -1,4 +1,4 @@
-import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "lucide-react";
+import { ArrowRight, Clock3, MessageSquareText, ShieldCheck } from "./studioIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import type { CombinationNavigation } from "./BranchCombinationEditor";

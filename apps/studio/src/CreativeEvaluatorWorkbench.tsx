@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import "./creative-evaluation.css";
-import { FileCheck2, Save } from "lucide-react";
+import { FileCheck2, Save } from "./studioIcons";
 import EvaluatorExperimentWorkbench from "./EvaluatorExperimentWorkbench";
 import { EvaluatorDraftFeedback, useCreativeEvaluatorDraft } from "./useCreativeEvaluatorDraft";
 import { seconds, type Change, type Project, type Scene } from "./types";

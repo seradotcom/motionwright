@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, MessageSquareText, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, AssistantAI, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "./studioIcons";
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -213,7 +213,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         return null;
       }
       if (existing < 0 && references.length >= MAX_ASSISTANT_REFERENCES) {
-        return "Remove a reference from the Assistant draft to make room.";
+        return "Remove a reference from the Agent draft to make room.";
       }
       annotationFocus.current = true;
       updateComposer({ intention: intention.trim() ? intention : annotation.note, requests, references: existing < 0
@@ -318,10 +318,10 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </select>
         </label>;
 
-  return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Assistant">
+  return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Agent">
     <header className="inspector-heading">
-      {placementControl ?? <h2><MessageSquareText size={14} aria-hidden="true" /> Assistant</h2>}
-      <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close assistant"><X size={16} aria-hidden="true" /></button>
+      {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
+      <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
     </header>
     {!scene ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <div className="assistant-fields">
       <div className="assistant-source">
@@ -680,7 +680,7 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
       if (open) closeMenu();
     }}>
     <h2><button ref={grip} type="button" className="assistant-placement-title"
-      aria-label="Assistant position" aria-expanded={open} aria-controls={open ? menu : undefined}
+      aria-label="Agent position" aria-expanded={open} aria-controls={open ? menu : undefined}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0 || open) return;
         suppressClick.current = false;
@@ -703,8 +703,8 @@ export function AssistantPlacementControl({ current, shell, panelRef, onChange }
       onClick={event => {
         if (event.detail && suppressClick.current) { suppressClick.current = false; return; }
         setOpen(value => !value);
-      }}><MessageSquareText size={16} aria-hidden="true" /> <span>Assistant</span> <ChevronDown size={14} aria-hidden="true" /></button></h2>
-    {open && <div id={menu} role="group" aria-label="Assistant position" className="assistant-placement-choices">
+      }}><AssistantAI size={16} aria-hidden="true" /> <span>Agent</span> <ChevronDown size={14} aria-hidden="true" /></button></h2>
+    {open && <div id={menu} role="group" aria-label="Agent position" className="assistant-placement-choices">
       {positions.map(({ value, label, icon: Icon }) => <button type="button" key={value}
         aria-pressed={current.placement === value} onClick={() => {
           onChange({ ...current, placement: value });

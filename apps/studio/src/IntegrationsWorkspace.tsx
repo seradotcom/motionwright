@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "./studioIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import CreativeRuntimeDoctorPanel from "./CreativeRuntimeDoctorPanel";
 import RuntimeProfilesPanel from "./RuntimeProfilesPanel";

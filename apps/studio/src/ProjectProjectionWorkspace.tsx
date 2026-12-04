@@ -1,4 +1,4 @@
-import { ArrowUp, BookOpen, RotateCw } from "lucide-react";
+import { ArrowUp, BookOpen, RotateCw } from "./studioIcons";
 import { useEffect, useId, useRef, useState } from "react";
 import { ProjectReadSupersededError } from "./projectMutation";
 import {
