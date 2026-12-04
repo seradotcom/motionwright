@@ -311,6 +311,7 @@ fn branch_merge_respects_target_visual_language_and_governance_locks() {
             decision: "Prefer longer headline holds".into(),
             rationale: "Allow time for the source note".into(),
             story_order_choice: None,
+            canvas_layout_choice: None,
         },
     };
     for (edit, kind, allowed) in [

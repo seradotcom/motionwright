@@ -501,6 +501,7 @@ impl ProjectBackup {
                     Change::SetTasteProfile { profile: Some(_) }
                         | Change::RecordCreativeDecision { .. }
                         | Change::SelectStoryOrderWithReason { .. }
+                        | Change::SelectCanvasLayoutWithReason { .. }
                         | Change::ApplyBrandCampaign { .. }
                 )
             })
@@ -1696,7 +1697,25 @@ mod tests {
             rationale: "An original private reason retained only in the journal.".into(),
             rejected: vec![],
         };
-        let mut project = Project::new("Story with an older decision").unwrap();
+        assert_private_choice_journal_blocks_publication(change);
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn a_private_visual_choice_in_the_journal_alone_blocks_publication() {
+        assert_private_choice_journal_blocks_publication(Change::SelectCanvasLayoutWithReason {
+            proposal_set_id: Uuid::now_v7(),
+            proposal_id: Uuid::now_v7(),
+            decision_id: Uuid::now_v7(),
+            author: "Fixture editor".into(),
+            rationale: "An original private visual reason retained only in the journal.".into(),
+            rejected: vec![],
+        });
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn assert_private_choice_journal_blocks_publication(change: Change) {
+        let mut project = Project::new("Project with an older decision").unwrap();
         project.commit_revision(1, &change).unwrap();
         assert!(!project.includes_private_creative_state());
         let events = vec![ProjectEvent {

@@ -2173,6 +2173,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     case "combine_creative_branches":
       throw new Error("Combining editable branches requires the actual StudioService and canonical source preview.");
     case "select_story_order_with_reason":
+    case "select_canvas_layout_with_reason":
       throw new Error("Saving a private choice requires the actual StudioService.");
     case "materialize_canvas_layout":
     case "materialize_story_order":

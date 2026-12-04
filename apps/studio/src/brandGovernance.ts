@@ -13,11 +13,13 @@ export interface BrandException {
   campaign:string; author:string; rationale:string;
 }
 export interface StoryOrderRejection { proposal_id: string; rationale: string; }
+interface LocalProposalChoice {
+  proposal_set_id: string; proposal_id: string; source_revision: number; rejected?: StoryOrderRejection[];
+}
 export interface CreativeDecision {
   id:string; scene_id:string; author:string; decision:string; rationale:string;
-  story_order_choice?: {
-    proposal_set_id: string; proposal_id: string; source_revision: number; rejected?: StoryOrderRejection[];
-  };
+  story_order_choice?: LocalProposalChoice;
+  canvas_layout_choice?: LocalProposalChoice;
 }
 const hexColor=/^#[a-fA-F0-9]{6}$/;
 const sha=/^[0-9a-f]{64}$/;

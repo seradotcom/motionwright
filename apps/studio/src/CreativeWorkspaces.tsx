@@ -5,7 +5,7 @@ import LocalStoryExploration from "./LocalStoryExploration";
 import LocalCanvasExploration, { VisualProposalPreview } from "./LocalCanvasExploration";
 import { proposalCanvasLayout } from "./canvasLayout";
 import StoryOrderBranchDraft from "./StoryOrderBranchDraft";
-import StoryOrderDecision, { storyChoiceIntentPending } from "./StoryOrderDecision";
+import StoryOrderDecision, { localChoiceIntentPending, localChoiceSource } from "./StoryOrderDecision";
 import type { Change, Project, ProposalSet, Scene } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
@@ -56,11 +56,11 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
 
   const proposalSet = activeSet?.set;
   const stale = !!proposalSet && proposalSet.base_revision + 1 !== project.revision;
-  const localDecision = !!offer && !!proposalSet?.story_order_source &&
+  const localDecision = !!offer && !!proposalSet && !!localChoiceSource(proposalSet) &&
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const decisionScope = JSON.stringify([scope, proposalSet?.id, project.revision]);
   const decisionPending = !!proposalSet && localDecision &&
-    (retainedChoice === decisionScope || storyChoiceIntentPending(project, proposalSet));
+    (retainedChoice === decisionScope || localChoiceIntentPending(project, proposalSet));
   return (
     <div className="workspace-scroll alternatives-view">
       <header className="workspace-heading">
@@ -114,7 +114,7 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
                 <button type="button" className="button compact"
                   disabled={stale || selected || decisionPending}
                   onClick={() => {
-                    if (localDecision && storyChoiceIntentPending(project, proposalSet)) return;
+                    if (localDecision && localChoiceIntentPending(project, proposalSet)) return;
                     void commit({ type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: proposal.id });
                   }}>
                   {selected ? "Selected" : "Select for review"}

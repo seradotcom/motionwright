@@ -186,3 +186,60 @@ fn visual_offers_reject_a_foreign_beat_a_relabelled_template_and_a_position_lock
     assert!(project.apply_change(&add(blocked)).is_err());
     assert_eq!(project, locked);
 }
+
+#[test]
+fn visual_choice_saves_only_explicit_reasons_with_the_current_offer() {
+    let (mut project, layout) = layout_source();
+    let set = offer(&project, &layout);
+    let add = Change::AddProposalSet {
+        proposal_set: set.clone(),
+    };
+    project.apply_change(&add).unwrap();
+    project.commit_revision(1, &add).unwrap();
+    let choice = |rejected_id| Change::SelectCanvasLayoutWithReason {
+        proposal_set_id: set.id,
+        proposal_id: set.proposals[2].id,
+        decision_id: Uuid::now_v7(),
+        author: "Owner".into(),
+        rationale: "Keep the main signal at the center of attention".into(),
+        rejected: vec![motionwright_domain::StoryOrderRejection {
+            proposal_id: rejected_id,
+            rationale: "The supporting entries should carry less weight".into(),
+        }],
+    };
+    let original = project.clone();
+    assert!(project.apply_change(&choice(Uuid::now_v7())).is_err());
+    assert_eq!(project, original);
+
+    let command = choice(set.proposals[0].id);
+    let mut stale = project.clone();
+    stale.commit_revision(2, &add).unwrap();
+    let stale_original = stale.clone();
+    assert!(stale.apply_change(&command).is_err());
+    assert_eq!(stale, stale_original);
+
+    project.apply_change(&command).unwrap();
+    project.commit_revision(2, &command).unwrap();
+    assert_eq!(
+        project.proposal_sets.last().unwrap().selected,
+        Some(set.proposals[2].id)
+    );
+    let decision = &project.production_design.project_decisions[0];
+    let anchor = decision.canvas_layout_choice.as_ref().unwrap();
+    assert!(decision.story_order_choice.is_none());
+    assert_eq!(decision.scene_id, layout.scene_id);
+    assert_eq!(anchor.proposal_set_id, set.id);
+    assert_eq!(anchor.proposal_id, set.proposals[2].id);
+    assert_eq!(anchor.source_revision, 1);
+    assert_eq!(anchor.rejected[0].proposal_id, set.proposals[0].id);
+    assert_eq!(
+        anchor.rejected[0].rationale,
+        "The supporting entries should carry less weight"
+    );
+    let restored: Project =
+        serde_json::from_value(serde_json::to_value(&project).unwrap()).unwrap();
+    assert_eq!(restored, project);
+    let settled = project.clone();
+    assert!(project.apply_change(&command).is_err());
+    assert_eq!(project, settled);
+}
