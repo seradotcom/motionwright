@@ -151,7 +151,7 @@ reviewed_otio_sources = {
     "tooling/mlt_official_runtime_intake.py":
         "0d5e640f0b4750c30666bcdad1968d9883c1ab86866b391949f4bf45fa1f1467",
     "tooling/otio-media/bridge.py":
-        "6b0e1e0f8bf21f6edf55c8166947f44a612e272b3f52b7314e714002aeac779f",
+        "03d2ecc8888630e2ecdfca324f4ca3d9c249796b7e71eb5049d28f8324f3846e",
     "tooling/otio-media/kdenlive_firstparty_audio_track.py":
         "3995594d644563b9d89fa7d7543afa006144167763048d72f93209ceeecb93a1",
 }

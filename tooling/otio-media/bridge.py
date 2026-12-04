@@ -734,21 +734,22 @@ def export_portable(root:Path,request:dict,output:Path,
             "portable_zip_sha256":fingerprint(output/"portable-cut.zip",MAX_TOTAL+MAX_JSON)[0],
             "owner_publication_authorized":False}
 
+def read_time_stamp(value:object,label:str)->tuple[int,int]:
+    time=exact(value,{"OTIO_SCHEMA","rate","value"},label+" RationalTime")
+    insist(time["OTIO_SCHEMA"]=="RationalTime.1"and
+           type(time["rate"])in (float,int) and
+           type(time["value"])in (float,int)and
+           time["rate"]in RATES and
+           0<=time["value"]<=216000 and
+           float(time["value"]).is_integer(),
+           "Imported media cut needs an exact integral video-frame time")
+    return int(time["value"]),int(time["rate"])
+
 def read_time_range(value:object,label:str)->tuple[int,int,int]:
     item=exact(value,{"OTIO_SCHEMA","duration","start_time"},label)
     insist(item["OTIO_SCHEMA"]=="TimeRange.1",f"{label} requires a native OTIO TimeRange")
-    def stamp(value:object)->tuple[int,int]:
-        time=exact(value,{"OTIO_SCHEMA","rate","value"},label+" RationalTime")
-        insist(time["OTIO_SCHEMA"]=="RationalTime.1"and
-               type(time["rate"])in (float,int) and
-               type(time["value"])in (float,int)and
-               time["rate"]in RATES and
-               float(time["value"]).is_integer() and
-               0<=time["value"]<=216000,
-               "Imported media cut needs an exact integral video-frame time")
-        return int(time["value"]),int(time["rate"])
-    begin,rate=stamp(item["start_time"])
-    duration,other_rate=stamp(item["duration"])
+    begin,rate=read_time_stamp(item["start_time"],label)
+    duration,other_rate=read_time_stamp(item["duration"],label)
     insist(rate==other_rate and duration>=1,"Imported source range rate/duration mismatch")
     return begin,duration,rate
 
@@ -887,13 +888,25 @@ def import_preview(bundle:Path,edit_name:str,current_project:Path,
         edited,manifest,allow_bounded_edit=edit_name != "timeline.otio")
     insist(not source_audio or retained_alab is None,
            "First-party audio cannot widen the retained ALab contract")
-    all_tracks=edited.get("tracks",{}).get("children",[])
+    stack=edited.get("tracks")
+    insist(isinstance(stack,dict) and stack.get("OTIO_SCHEMA")=="Stack.1",
+           "Bounded import requires an OTIO track stack")
+    all_tracks=stack.get("children")
     insist(isinstance(all_tracks,list) and len(all_tracks)==(2 if source_audio else 1) and
-           all_tracks[0].get("OTIO_SCHEMA")=="Track.1" and
-           all_tracks[0].get("kind")=="Video" and
-           not all_tracks[0].get("effects") and not all_tracks[0].get("markers"),
-           "Bounded import accepts one video-only clean editorial track")
-    clips=all_tracks[0].get("children",[])
+           isinstance(all_tracks[0],dict) and all_tracks[0].get("OTIO_SCHEMA")=="Track.1" and
+           all_tracks[0].get("kind")=="Video",
+           "Bounded import requires the original video editorial track")
+    video=all_tracks[0]
+    compositions=((stack,"OTIO stack"),(video,"OTIO video track"))
+    for composition,label in compositions:
+        insist(composition.get("enabled",True)is True and
+               composition.get("effects",[])==[] and composition.get("markers",[])==[],
+               f"{label} must remain enabled without effects or markers")
+    clock=edited.get("global_start_time")
+    if clock is not None:
+        start,_=read_time_stamp(clock,"OTIO global clock")
+        insist(start==0,"OTIO global clock must start at zero")
+    clips=video.get("children",[])
     scenes=source["scenes"]
     original_ids=[scene["id"]for scene in scenes]
     insist(isinstance(clips,list) and len(clips)==len(scenes),
@@ -901,6 +914,7 @@ def import_preview(bundle:Path,edit_name:str,current_project:Path,
     indexed={scene["id"]:scene for scene in scenes}
     observed_order=[]
     updates={}
+    cut_duration=Fraction(0)
     for clip in clips:
         insist(isinstance(clip,dict) and clip.get("OTIO_SCHEMA")=="Clip.1"
                and clip.get("enabled") is True
@@ -947,6 +961,14 @@ def import_preview(bundle:Path,edit_name:str,current_project:Path,
         if imported_duration!=original_duration:
             updates[scene_id]={"num":str(imported_duration.numerator),
                                "den":str(imported_duration.denominator)}
+        cut_duration+=imported_duration
+    # The proposal edits individual clips. Container ranges can only restate
+    # their exact resulting span, including cuts with different source rates.
+    for composition,label in compositions:
+        if composition.get("source_range")is not None:
+            start,duration,rate=read_time_range(composition["source_range"],label)
+            insist(start==0 and Fraction(duration,rate)==cut_duration,
+                   f"{label} range must cover the complete video cut")
     insist(set(observed_order)==set(original_ids),
            "NLE omitted, repeated or invented a source scene")
     expected_source_sha=manifest["project_sha256"]

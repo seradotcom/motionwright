@@ -274,6 +274,46 @@ class PortableOtioTests(unittest.TestCase):
         with self.assertRaisesRegex(BridgeRefused,"unique scene identity"):
             self.preview("unknown.otio")
 
+        for name, location, key, value, error in (
+            ("stack-trim", "stack", "source_range", trange(6, 54, 24), "complete video cut"),
+            ("track-tail", "video", "source_range", trange(0, 59, 24), "complete video cut"),
+            ("shifted-clock", "timeline", "global_start_time", rtc(1, 24), "global clock"),
+            ("boolean-clock", "timeline", "global_start_time",
+             {"OTIO_SCHEMA":"RationalTime.1","rate":24,"value":False}, "frame time"),
+            ("disabled-stack", "stack", "enabled", False, "enabled"),
+            ("disabled-video", "video", "enabled", False, "enabled"),
+            ("stack-effect", "stack", "effects", [{"OTIO_SCHEMA":"Effect.1"}], "effects"),
+            ("stack-marker", "stack", "markers", [{"OTIO_SCHEMA":"Marker.2"}], "markers"),
+        ):
+            with self.subTest(name=name):
+                cut=self.read()
+                stack=cut["tracks"]
+                video=stack["children"][0]
+                video["children"][0]["source_range"]["duration"]["value"]=15.0
+                {"timeline":cut, "stack":stack, "video":video}[location][key]=value
+                edited_path=self.out/(name+".otio")
+                original=json.dumps(cut).encode()
+                edited_path.write_bytes(original)
+                with self.assertRaisesRegex(BridgeRefused,error):
+                    self.preview(edited_path.name)
+                self.assertEqual(edited_path.read_bytes(),original)
+
+        # Two bound clips use 30 fps and the MissingReference uses 24 fps.
+        # A declared range for the exact total at a third admitted rate is neutral.
+        complete=self.read()
+        complete["global_start_time"]=rtc(0,25)
+        stack=complete["tracks"]
+        video=stack["children"][0]
+        video["children"][0]["source_range"]["duration"]["value"]=15.0
+        stack["source_range"]=trange(0,60,24)
+        video["source_range"]=trange(0,75,30)
+        (self.out/"complete-clock.otio").write_text(json.dumps(complete))
+        preview=self.preview("complete-clock.otio")
+        self.assertEqual(preview["native_change_proposals"],[
+            {"type":"set_scene_duration","scene_id":ID(10),"duration":{"num":"1","den":"2"}},
+        ])
+        self.assertEqual(preview["missing_references_retained"],1)
+
     def test_tampered_available_range_cannot_fake_source_length(self):
         self.export()
         edited=self.read()
