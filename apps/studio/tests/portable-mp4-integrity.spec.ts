@@ -33,6 +33,10 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
             pinned_revision: "a".repeat(40), connection_identity: null, executable_sha256: null,
           };
         }
+        if (command === "hyperframes_render_admission" || command === "native_hybrid_receipt_needs_review"
+          || command === "read_otio_bridge_status") {
+          throw new Error("This fixture has no native production or interchange runtime");
+        }
         if (command === "verify_local_media_integrity") {
           const request = args?.request as { manifest_path: string; trusted_sha256: string | null };
           runtime.__MEDIA_CHECK__.calls.push(request);
@@ -127,11 +131,18 @@ test("browser preview cannot claim to verify local files", async ({ page }) => {
   const verifyLink = page.getByRole("link", { name: "Verify delivered MP4" });
   const panel = page.getByRole("region", { name: "Verify portable MP4 integrity" });
   const heading = panel.getByRole("heading", { name: "Verify a delivered MP4" });
-  for (const width of [1440, 1024, 768, 390]) {
-    await page.setViewportSize({ width, height: 768 });
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 768 });
     await exportLink.press("Enter");
     await expect(verifyLink).toBeInViewport({ ratio: 1 });
     await expect(verifyLink).toHaveAccessibleDescription("Requires Desktop");
+    await expect(page.getByLabel("Verified MP4 export path")).toBeHidden();
+    await page.keyboard.press("Tab");
+    const master = page.getByRole("link", { name: "Open hybrid master", exact: true });
+    await expect(master).toBeFocused();
+    await expect(master).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".delivery-mp4-settings > summary")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(verifyLink).toBeFocused();
     await page.keyboard.press("Enter");

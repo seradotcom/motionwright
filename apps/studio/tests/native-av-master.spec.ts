@@ -312,6 +312,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await expect(receipt).toContainText("Earlier revision");
   await expect(exportReceipt).toContainText("Verified for an earlier revision");
   await expect(assemble).toBeDisabled();
+  await page.locator(".delivery-mp4-settings > summary").press("Enter");
   await expect(page.getByRole("button", { name: "Export verified MP4" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Review native MP4" })).toBeDisabled();
 });
@@ -409,5 +410,6 @@ test("browser demo never claims native AV master authority", async ({ page }) =>
   await expect(page.getByRole("button", { name: "Assemble native AV master" })).toHaveCount(0);
   await expect(page.getByLabel("Native AV master evidence")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Review native MP4" })).toBeDisabled();
+  await page.locator(".delivery-mp4-settings > summary").press("Enter");
   await expect(page.getByRole("checkbox", { name: "Write portable MP4 integrity receipt" })).toBeDisabled();
 });

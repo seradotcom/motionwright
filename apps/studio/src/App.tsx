@@ -5690,8 +5690,9 @@ export default function App() {
 
       {project.schema_version === 1 && <div className="project-format-notice">
         <FileArchive size={16} aria-hidden="true" />
-        <p role="status">Editing upgrades this project. Keep a backup for older versions.</p>
-        <button type="button" className="button compact" onClick={openPortableProject}>Open backup export <MoveRight size={13} aria-hidden="true" /></button>
+        <p role="status">Editing upgrades the project format.</p>
+        <button type="button" className="button compact" onClick={openPortableProject}
+          data-studio-tooltip="Keep a copy for earlier versions.">Back up project <MoveRight size={13} aria-hidden="true" /></button>
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")

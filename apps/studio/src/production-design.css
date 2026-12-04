@@ -430,8 +430,6 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .production-workspace input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; padding: 0; margin: 0; }
 .production-workspace .production-check { justify-content: flex-start; }
 .production-workspace .production-transport .secondary-button { min-height: 28px; padding: 5px 9px; font-size: 10px; }
-.project-format-notice { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 15px; background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; }
-.project-format-notice button { flex-shrink: 0; }
 @media (max-width: 800px) {
   .production-workspace { overflow-y: auto; }
   .production-workspace-header { flex-wrap: wrap; gap: 12px; }
@@ -440,7 +438,6 @@ header.blender-source-evidence h5 { font-size: 17px; }
   .production-inspector { overflow: visible; }
   .production-viewer { min-height: 440px; }
   .production-plan, .production-sources, .production-patch, .production-native-inspection { overflow: visible; flex: none; }
-  .project-format-notice { align-items: start; }
 }
 
 .production-expanded-study {

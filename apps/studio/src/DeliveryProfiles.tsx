@@ -2056,7 +2056,7 @@ export default function DeliveryProfiles({
               </div>
             )}
 
-            <details ref={profileCustomization} className="delivery-profile-customization detail-disclosure"
+            <details ref={profileCustomization} className="delivery-profile-customization detail-disclosure" data-delivery-disclosure
               open={previewHost === undefined ? true : undefined}>
               <summary><ChevronRight size={14} aria-hidden="true" />Customize profile</summary>
               <div className="delivery-profile-customization-fields">
@@ -3037,62 +3037,57 @@ export default function DeliveryProfiles({
               <header>
                 <div>
                   <strong>Export MP4</strong>
-                  <span>Save the verified H.264 video and AAC audio to a new file.</span>
-                </div>
-                <div className="delivery-verify-shortcut">
-                  <a className="button compact" href="#delivery-verify-mp4" onClick={jumpToDeliverySection}
-                    aria-describedby={desktopMode ? undefined : "delivery-verify-shortcut-desktop"}>
-                    <CircleCheck size={14} aria-hidden="true" /> Verify delivered MP4
-                  </a>
-                  {!desktopMode && <span id="delivery-verify-shortcut-desktop">Requires Desktop</span>}
+                  {activeExportToken && <span>Save the verified H.264 video and AAC audio to a new file.</span>}
                 </div>
               </header>
               {reviewReturn}
-              {!activeExportToken && !mixedRendererCut && (
-                <div className="delivery-truth-note">
-                  <CircleDashed size={14} aria-hidden="true" />
-                  <span>Open a verified master to export it.{" "}
-                    <a className="delivery-cut-link" href="#delivery-master" onClick={jumpToDeliverySection}>Open Master</a>
-                  </span>
+              {!activeExportToken && (
+                <div className="delivery-export-next">
+                  <p>{mixedRendererCut ? "Export the finished MP4 from its hybrid master." : "Open a verified master to export it."}</p>
+                  <a className="button button-primary" href={mixedRendererCut ? "#" + hybridMasterSectionId : "#delivery-master"}
+                    onClick={jumpToDeliverySection}>{mixedRendererCut ? "Open hybrid master" : "Open Master"}</a>
                 </div>
               )}
-              <div className="caption-controls delivery-mp4-controls">
-                <label className="caption-path">
-                  <span className="field-label">MP4 destination</span>
-                  <input type="text"
-                    aria-label="Verified MP4 export path"
-                    value={masterDeliveryPath}
+              <details className="delivery-mp4-settings detail-disclosure" open={activeExportToken ? true : undefined}>
+                <summary hidden={Boolean(activeExportToken)}><ChevronRight size={14} aria-hidden="true" />MP4 options</summary>
+                <div className="caption-controls delivery-mp4-controls">
+                  <label className="caption-path">
+                    <span className="field-label">MP4 destination</span>
+                    <input type="text"
+                      aria-label="Verified MP4 export path"
+                      value={masterDeliveryPath}
+                      disabled={!desktopMode}
+                      placeholder="/absolute/path/final-master.mp4"
+                      onChange={(event) => { noteNativeInput(); setMasterDeliveryPath(event.target.value); }}
+                    />
+                  </label>
+                  <button className="button button-primary" type="button"
+                    disabled={!exportReady || busy !== null}
+                    onClick={exportMaster}>
+                    <FileOutput size={14} />
+                    {busy === "export-master" ? "Verifying…" : "Export verified MP4"}
+                  </button>
+                </div>
+                <label className="caption-toggle">
+                  <input type="checkbox"
+                    aria-label="Write portable MP4 integrity receipt"
+                    checked={includeMediaIntegrity}
                     disabled={!desktopMode}
-                    placeholder="/absolute/path/final-master.mp4"
-                    onChange={(event) => { noteNativeInput(); setMasterDeliveryPath(event.target.value); }}
+                    onChange={(event) => { noteNativeInput(); setIncludeMediaIntegrity(event.target.checked); }}
                   />
+                  Include an integrity receipt (.json)
                 </label>
-                <button className="button button-primary" type="button"
-                  disabled={!exportReady || busy !== null}
-                  onClick={exportMaster}>
-                  <FileOutput size={14} />
-                  {busy === "export-master" ? "Verifying…" : "Export verified MP4"}
-                </button>
+                {includeMediaIntegrity && <p className="production-help">
+                  The unsigned receipt records the file's SHA-256 and source revision for offline comparison.
+                </p>}
+              </details>
+              <div className="delivery-verify-shortcut">
+                <a className="button compact" href="#delivery-verify-mp4" onClick={jumpToDeliverySection}
+                  aria-describedby={desktopMode ? undefined : "delivery-verify-shortcut-desktop"}>
+                  <CircleCheck size={14} aria-hidden="true" /> Verify delivered MP4
+                </a>
+                {!desktopMode && <span id="delivery-verify-shortcut-desktop">Requires Desktop</span>}
               </div>
-              <label className="caption-toggle">
-                <input type="checkbox"
-                  aria-label="Write portable MP4 integrity receipt"
-                  checked={includeMediaIntegrity}
-                  disabled={!desktopMode}
-                  onChange={(event) => { noteNativeInput(); setIncludeMediaIntegrity(event.target.checked); }}
-                />
-                Include an integrity receipt (.json)
-              </label>
-              {includeMediaIntegrity && <p className="production-help">
-                The unsigned receipt records the file's SHA-256 and source revision for offline comparison.
-              </p>}
-              {!activeExportToken && mixedRendererCut && (
-                <div className="delivery-truth-note">
-                  <CircleDashed size={14} aria-hidden="true" />
-                  <span>Export the verified file from <a className="delivery-cut-link" href={"#" + hybridMasterSectionId}
-                    onClick={jumpToDeliverySection}>Native hybrid master</a>.</span>
-                </div>
-              )}
               {currentAv && currentAv.revision !== project.revision && (
                 <div className="delivery-truth-note warning">
                   <CircleDashed size={14} /> Previous MP4 master belongs to revision r{currentAv.revision}. Re-render current creative changes before exporting.
@@ -3112,70 +3107,73 @@ export default function DeliveryProfiles({
               )}
             </section>
 
-            <section className="caption-export-panel" aria-label="Verify portable MP4 integrity">
-              <header>
-                <div>
-                  <h4 id="delivery-verify-mp4" tabIndex={-1}>Verify a delivered MP4</h4>
-                  <span>Compare an existing MP4 with its portable receipt.</span>
-                  {!desktopMode && <span>Open this project in Desktop to check local files.</span>}
+            <details className="delivery-media-verification detail-disclosure" data-delivery-disclosure>
+              <summary><ChevronRight size={14} aria-hidden="true" />Verify an existing MP4</summary>
+              <section className="caption-export-panel" aria-label="Verify portable MP4 integrity">
+                <header>
+                  <div>
+                    <h4 id="delivery-verify-mp4" tabIndex={-1}>Verify a delivered MP4</h4>
+                    <span>Compare an existing MP4 with its portable receipt.</span>
+                    {!desktopMode && <span>Open this project in Desktop to check local files.</span>}
+                  </div>
+                </header>
+                <div className="caption-controls delivery-mp4-controls">
+                  <label className="caption-path">
+                    <span className="field-label">Verification receipt path</span>
+                    <input type="text"
+                      aria-label="Portable MP4 receipt path"
+                      placeholder="/absolute/path/final-master.mp4.motionwright-integrity.json"
+                      value={verifyManifestPath}
+                      disabled={!desktopMode || busy !== null}
+                      onChange={(event) => {
+                        setVerifyManifestPath(event.target.value);
+                        setVerifiedMedia(null);
+                        setMessage(null);
+                        setError(null);
+                      }}
+                    />
+                  </label>
+                  <button className="button button-primary" type="button"
+                    disabled={!desktopMode || !verifyManifestPath.trim() || busy !== null}
+                    onClick={inspectPortableMedia}>
+                    <CircleCheck size={14} aria-hidden="true" />
+                    {busy === "verify-media" ? "Comparing bytes…" : "Verify local MP4"}
+                  </button>
                 </div>
-              </header>
-              <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
-                  <span className="field-label">Verification receipt path</span>
+                  <span className="field-label">Trusted SHA-256 (optional)</span>
                   <input type="text"
-                    aria-label="Portable MP4 receipt path"
-                    placeholder="/absolute/path/final-master.mp4.motionwright-integrity.json"
-                    value={verifyManifestPath}
+                    aria-label="Independent trusted MP4 SHA-256"
+                    maxLength={64}
+                    spellCheck={false}
+                    className="mono"
+                    placeholder="64 lowercase hexadecimal characters"
+                    value={trustedMediaSha256}
                     disabled={!desktopMode || busy !== null}
                     onChange={(event) => {
-                      setVerifyManifestPath(event.target.value);
+                      setTrustedMediaSha256(event.target.value);
                       setVerifiedMedia(null);
                       setMessage(null);
                       setError(null);
                     }}
                   />
                 </label>
-                <button className="button button-primary" type="button"
-                  disabled={!desktopMode || !verifyManifestPath.trim() || busy !== null}
-                  onClick={inspectPortableMedia}>
-                  <CircleCheck size={14} aria-hidden="true" />
-                  {busy === "verify-media" ? "Comparing bytes…" : "Verify local MP4"}
-                </button>
-              </div>
-              <label className="caption-path">
-                <span className="field-label">Trusted SHA-256 (optional)</span>
-                <input type="text"
-                  aria-label="Independent trusted MP4 SHA-256"
-                  maxLength={64}
-                  spellCheck={false}
-                  className="mono"
-                  placeholder="64 lowercase hexadecimal characters"
-                  value={trustedMediaSha256}
-                  disabled={!desktopMode || busy !== null}
-                  onChange={(event) => {
-                    setTrustedMediaSha256(event.target.value);
-                    setVerifiedMedia(null);
-                    setMessage(null);
-                    setError(null);
-                  }}
-                />
-              </label>
-              {verifyMediaError && <p className="portable-message error" role="alert">{verifyMediaError}</p>}
-              {verifiedMedia && (
-                <div className="portable-plan" aria-label="Portable MP4 integrity result" role="status">
-                  <div><span>Byte comparison</span><strong>SHA-256 CONTENT MATCH</strong></div>
-                  <div><span>File</span><strong>{verifiedMedia.filename}</strong></div>
-                  <div><span>Size</span><strong>{verifiedMedia.size_bytes.toLocaleString()} bytes</strong></div>
-                  <div><span>SHA-256</span><strong className="mono">{verifiedMedia.sha256}</strong></div>
-                  <div><span>Origin described</span><strong className="mono">r{verifiedMedia.source_revision} (declared by receipt)</strong></div>
-                  <div><span>Independent anchor</span><strong>{verifiedMedia.trusted_anchor_matched ? "MATCHED" : "NOT PROVIDED"}</strong></div>
+                {verifyMediaError && <p className="portable-message error" role="alert">{verifyMediaError}</p>}
+                {verifiedMedia && (
+                  <div className="portable-plan" aria-label="Portable MP4 integrity result" role="status">
+                    <div><span>Byte comparison</span><strong>SHA-256 CONTENT MATCH</strong></div>
+                    <div><span>File</span><strong>{verifiedMedia.filename}</strong></div>
+                    <div><span>Size</span><strong>{verifiedMedia.size_bytes.toLocaleString()} bytes</strong></div>
+                    <div><span>SHA-256</span><strong className="mono">{verifiedMedia.sha256}</strong></div>
+                    <div><span>Origin described</span><strong className="mono">r{verifiedMedia.source_revision} (declared by receipt)</strong></div>
+                    <div><span>Independent anchor</span><strong>{verifiedMedia.trusted_anchor_matched ? "MATCHED" : "NOT PROVIDED"}</strong></div>
+                  </div>
+                )}
+                <div className="delivery-truth-note">
+                  <CircleDashed size={14} aria-hidden="true" /> Local SHA-256 consistency does not authenticate the publisher, certify playback or constitute human approval. A receipt can be replaced together with its MP4; use a hash obtained independently when authenticity matters.
                 </div>
-              )}
-              <div className="delivery-truth-note">
-                <CircleDashed size={14} aria-hidden="true" /> Local SHA-256 consistency does not authenticate the publisher, certify playback or constitute human approval. A receipt can be replaced together with its MP4; use a hash obtained independently when authenticity matters.
-              </div>
-            </section>
+              </section>
+            </details>
 
             <section className="caption-export-panel" aria-label="Caption sidecar export">
               <header>
