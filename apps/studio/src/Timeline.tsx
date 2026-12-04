@@ -1388,6 +1388,7 @@ export default function Timeline({
           data-view-start={windowRange.start}
           data-view-end={windowRange.end}
           data-studio-tooltip={timelineCopyEn.navigationHelp}
+          data-suppress-studio-tooltip={scrubbing || undefined}
           onBlur={event => {
             if (event.target === event.currentTarget) cancelDrag();
           }}

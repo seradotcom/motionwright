@@ -114,7 +114,8 @@ export function installStudioTooltips() {
   document.addEventListener("fullscreenchange", dismiss, events);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    if (tooltip && anchor && anchor === document.activeElement && anchor.matches(":focus-visible") && !anchor.matches("[role=separator]")) {
+    if (tooltip && anchor && anchor === document.activeElement && labelFor(anchor)
+        && anchor.matches(":focus-visible") && !anchor.matches("[role=separator]")) {
       event.preventDefault();
       event.stopPropagation();
     }

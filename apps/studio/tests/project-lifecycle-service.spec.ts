@@ -360,7 +360,9 @@ test("a missing remembered identity keeps the library available and never opens 
   const second = await createStored(service, "Second healthy saved project");
   const missing = randomUUID();
   await page.addInitScript(({ key, projectId }) => localStorage.setItem(key, JSON.stringify({ schema: "motionwright.project-selection/1", project_id: projectId })), { key: SELECTION, projectId: missing });
-  await page.goto("/"); await openLibrary(page);
+  await page.goto("/");
+  await expect(page.getByRole("alert", { name: "Project open error", exact: true })).toBeVisible();
+  await button(page, "Open project library").press("Enter");
   await expect(dialog(page).getByRole("button", { name: "Open " + first.title, exact: true })).toBeVisible();
   await expect(dialog(page).getByRole("button", { name: "Open " + second.title, exact: true })).toBeVisible();
   const projections = calls(service, "project_projection_head");
@@ -685,6 +687,7 @@ test("editable bundled example is created from the empty library, edited and reo
   const timeline = page.getByRole("region", { name: "Timeline", exact: true });
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "Show timeline").press("Enter");
   const tracks = timeline.locator(".timeline-body");
   const music = surface.locator(".timeline-music-track");
   await music.scrollIntoViewIfNeeded();
@@ -788,6 +791,8 @@ test("editable bundled example is created from the empty library, edited and reo
   await expect(activeLayer.locator("bdi")).toHaveText(selectedLayer.name);
   await expect(activeLayer).toBeInViewport({ ratio: 1 });
   await expect(activeLayer).toHaveCSS("text-transform", "none");
+  await button(page, "Show timeline").press("Enter");
+  await expect(timeline).toBeVisible();
   await expect(music).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("editor-position-reopened-390.png") });
   await viewOptions.press("Enter");
