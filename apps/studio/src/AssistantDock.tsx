@@ -10,6 +10,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentRecentProjects from "./AgentRecentProjects";
+import AgentRequestText from "./AgentRequestText";
 import AssistantPlanningReview from "./AssistantPlanningReview";
 import { useAgentConversations, type AgentConversationLink, type AgentConversations, type AssistantComposer } from "./agentConversations";
 import { timelineSelectionScope } from "./timelineSelection";
@@ -64,31 +65,6 @@ const assistantPrepareCopy = {
   attachSelection: "Attach selection",
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
-
-function PreparedRequestText({ text }: { text: string }) {
-  const id = useId();
-  const body = useRef<HTMLParagraphElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [clipped, setClipped] = useState(false);
-
-  useLayoutEffect(() => {
-    const paragraph = body.current;
-    if (expanded || !paragraph) return;
-    const measure = () => setClipped(paragraph.scrollHeight > paragraph.clientHeight + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(paragraph);
-    return () => observer.disconnect();
-  }, [expanded, text]);
-
-  return <div className="assistant-request-content">
-    {(expanded || clipped) && <button type="button" className="button compact assistant-request-expand"
-      aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-      {expanded ? "Show less" : "Read full request"}
-    </button>}
-    <p id={id} ref={body} className="assistant-request-text" data-expanded={expanded} dir="auto">{text}</p>
-  </div>;
-}
 
 function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HTMLDivElement | null) {
   const viewport = input?.closest<HTMLElement>(".editor-grid.assistant-after-program");
@@ -703,7 +679,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               <Download size={15} aria-hidden="true" />
             </button>
           </div>
-          <PreparedRequestText text={request.text} />
+          <AgentRequestText text={request.text} />
           {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
             {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
           </ul>}
