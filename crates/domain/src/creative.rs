@@ -1,4 +1,4 @@
-use crate::{DomainError, RationalTime, Result, non_negative};
+use crate::{CanvasLayout, DomainError, RationalTime, Result, non_negative};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -721,6 +721,7 @@ impl ProposalSet {
                 "invalid local story order source or budget".into(),
             ));
         }
+        self.validate_canvas_layout_round()?;
         self.search_budget.validate()
     }
 
@@ -814,6 +815,7 @@ pub enum CreativeEdit {
     SceneOrder { scene_ids: Vec<Uuid> },
     BeatRewrite { beat_id: Uuid, objective: String },
     RendererChoice { scene_id: Uuid, renderer: String },
+    CanvasLayout { layout: CanvasLayout },
 }
 
 impl CreativeEdit {
@@ -831,6 +833,7 @@ impl CreativeEdit {
                     Ok(())
                 }
             }
+            Self::CanvasLayout { .. } => Ok(()),
             Self::RendererChoice { renderer, .. } => {
                 nonempty_bounded_text(renderer, 128, "renderer choice")
             }

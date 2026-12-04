@@ -2,6 +2,8 @@ import { LockKeyhole, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import ModelContextInspector from "./ModelContextInspector";
 import LocalStoryExploration from "./LocalStoryExploration";
+import LocalCanvasExploration, { VisualProposalPreview } from "./LocalCanvasExploration";
+import { proposalCanvasLayout } from "./canvasLayout";
 import StoryOrderBranchDraft from "./StoryOrderBranchDraft";
 import StoryOrderDecision, { storyChoiceIntentPending } from "./StoryOrderDecision";
 import type { Change, Project, ProposalSet, Scene } from "./types";
@@ -72,6 +74,8 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
       </header>
       {scene && offer && <LocalStoryExploration key={scope} project={project} scene={scene} offer={offer}
         onSaved={setId => setChoice({ scope, setId })} />}
+      {scene && offer && <LocalCanvasExploration key={scope} project={project} scene={scene} offer={offer}
+        onSaved={setId => setChoice({ scope, setId })} />}
       {scene && <ModelContextInspector project={project} scene={scene} />}
       {!proposalSet ? <div className="alternatives-empty-inline">
         <Sparkles size={20} />
@@ -92,6 +96,7 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
       <div className="alternatives-grid">
         {proposalSet.proposals.map((proposal, index) => {
           const selected = proposalSet.selected === proposal.id;
+          const layout = proposalCanvasLayout(proposal);
           return (
             <article className={"alternative stored-alternative" + (selected ? " selected" : "")} key={proposal.id}>
               <div className="alternative-head">
@@ -101,6 +106,9 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
               <h3>{proposal.title}</h3>
               <p className="alternative-structure">{proposal.structure.join(" → ")}</p>
               <p>{proposal.rationale}</p>
+              {scene && layout && scene.id === layout.scene_id &&
+                (!stale || (proposalSet.selected && project.revision === proposalSet.base_revision + 2)) &&
+                <VisualProposalPreview project={project} scene={scene} layout={layout} title={proposal.title} />}
               <div className="proposal-footer">
                 <span>{proposal.edits.length} typed edit{proposal.edits.length === 1 ? "" : "s"}</span>
                 <button type="button" className="button compact"
@@ -118,7 +126,7 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
       </div>
       {localDecision && offer && <StoryOrderDecision key={JSON.stringify([scope, proposalSet.id])}
         project={project} set={proposalSet} commit={offer} onRetained={() => setRetainedChoice(decisionScope)} />}
-      {offer && proposalSet.story_order_source && proposalSet.selected &&
+      {offer && (proposalSet.story_order_source || proposalSet.proposals.some(proposalCanvasLayout)) && proposalSet.selected &&
         typeof window !== "undefined" && "__TAURI_INTERNALS__" in window &&
         <StoryOrderBranchDraft key={JSON.stringify([scope, proposalSet.id, proposalSet.selected])}
           project={project} offer={proposalSet} commit={offer} />}

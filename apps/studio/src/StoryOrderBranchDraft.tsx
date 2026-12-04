@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Change, Project, ProposalSet } from "./types";
 import { sameValue } from "./creativeProduction";
+import { previewCanvasLayout, proposalCanvasLayout } from "./canvasLayout";
 
 type Attempt = { branchId: string; revision: number; name: string };
 type Draft = { name: string; attempt: Attempt | null };
@@ -39,19 +40,30 @@ export default function StoryOrderBranchDraft({ project, offer, commit }: {
   const proposal = offer.proposals.find(candidate => candidate.id === offer.selected);
   const order = proposal?.edits.length === 1 && proposal.edits[0].kind === "scene_order"
     ? proposal.edits[0].scene_ids : null;
-  const eligible = !!offer.story_order_source && !!order && project.revision === offer.base_revision + 2;
+  const layout = proposalCanvasLayout(proposal);
+  const eligible = (!!layout || (!!offer.story_order_source && !!order)) && project.revision === offer.base_revision + 2;
+  const kind = layout ? "layout" : "story";
+  const nameLabel = layout ? "Layout branch name" : "Story branch name";
   const nameTaken = project.branches.some(branch => asciiLower(branch.name) === asciiLower(draft.name.trim()));
 
   function observedBranch(head: Project, attempt: Attempt) {
-    if (!order || head.id !== project.id || head.generation !== project.generation
+    if ((!order && !layout) || head.id !== project.id || head.generation !== project.generation
       || head.active_branch !== project.active_branch || head.revision <= attempt.revision) return undefined;
     const branch = head.branches.find(item => item.id === attempt.branchId
       && item.parent_branch === project.active_branch && item.name === attempt.name
       && item.base_revision === attempt.revision && item.head_revision > attempt.revision && !item.protected);
     const workspace = branch && head.branch_workspaces.find(item =>
       item.branch_id === branch.id && item.base_revision === attempt.revision);
-    return workspace && sameValue(workspace.current_state.scenes.map(scene => scene.id), order)
-      && sameValue(workspace.base_state.audio, workspace.current_state.audio) ? branch : undefined;
+    if (!workspace || !sameValue(workspace.base_state.audio, workspace.current_state.audio)) return undefined;
+    if (layout) {
+      const base = workspace.base_state.scenes.find(scene => scene.id === layout.scene_id);
+      const candidate = workspace.current_state.scenes.find(scene => scene.id === layout.scene_id);
+      try {
+        if (base && candidate && sameValue(candidate.nodes, previewCanvasLayout(base, layout))) return branch;
+      } catch { return undefined; }
+      return undefined;
+    }
+    return sameValue(workspace.current_state.scenes.map(scene => scene.id), order) ? branch : undefined;
   }
   const saved = draft.attempt && observedBranch(project, draft.attempt);
 
@@ -83,7 +95,8 @@ export default function StoryOrderBranchDraft({ project, offer, commit }: {
       const attempt = { branchId: crypto.randomUUID(), revision: project.revision, name: draft.name.trim() };
       if (!retain({ ...draft, attempt })) return;
       const receipt = await commit({
-        type: "materialize_story_order", proposal_set_id: offer.id, proposal_id: proposal.id,
+        type: layout ? "materialize_canvas_layout" : "materialize_story_order",
+        proposal_set_id: offer.id, proposal_id: proposal.id,
         candidate_branch_id: attempt.branchId, candidate_name: attempt.name,
       });
       if (receipt.revision !== attempt.revision + 1 || !observedBranch(receipt, attempt))
@@ -97,12 +110,13 @@ export default function StoryOrderBranchDraft({ project, offer, commit }: {
   }
 
   if (!eligible && !draft.attempt && !draft.name && !error) return null;
-  return <section className="production-plan" aria-label="Selected story branch">
-    <h3>Create an editable story branch</h3>
+  return <section className="production-plan" aria-label={"Selected " + kind + " branch"}>
+    <h3>Create an editable {kind} branch</h3>
     {saved ? <p role="status">Saved inactive branch {saved.name}. Compare it from Review.</p> : <>
-      <p>The selected order is realized on a separate branch with the same voice and source objects.</p>
-      <label className="production-field">Story branch name
-        <input aria-label="Story branch name" maxLength={120} value={draft.name}
+      <p>{layout ? "The selected composition changes only the chosen objects on a separate branch."
+        : "The selected order is realized on a separate branch with the same voice and source objects."}</p>
+      <label className="production-field">{nameLabel}
+        <input aria-label={nameLabel} maxLength={120} value={draft.name}
           disabled={working || !!draft.attempt || !!initial.error}
           onChange={event => { setError(null); retain({ name: event.target.value, attempt: null }); }} />
       </label>
@@ -110,9 +124,9 @@ export default function StoryOrderBranchDraft({ project, offer, commit }: {
         "The branch outcome is unconfirmed. Reopen the project to read the saved branch before taking another action."}</p>
         : <button type="button" className="button compact"
           disabled={!eligible || !validName(draft.name) || nameTaken || storageBlocked || working}
-          onClick={() => void create()}>Create inactive story branch</button>}
+          onClick={() => void create()}>Create inactive {kind} branch</button>}
       {nameTaken && !draft.attempt && <p role="status">Choose a branch name that is not already in use.</p>}
-      {!eligible && !draft.attempt && <p role="status">The chosen order is no longer current. The branch name is retained.</p>}
+      {!eligible && !draft.attempt && <p role="status">The chosen proposal is no longer current. The branch name is retained.</p>}
     </>}
     {error && <p role="alert">{error}</p>}
   </section>;
