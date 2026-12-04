@@ -1593,8 +1593,9 @@ async fn voice_alignment_preflight(
     owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: voice_alignment_desktop::Selection,
+    recover: Option<bool>,
 ) -> Result<voice_alignment_desktop::Plan, String> {
-    voice_alignment_desktop::preflight(owner, &state, request).await
+    voice_alignment_desktop::preflight(owner, &state, request, recover == Some(true)).await
 }
 
 #[tauri::command]

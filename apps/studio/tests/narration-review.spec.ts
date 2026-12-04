@@ -246,30 +246,55 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   project.audio.transcript = [];
   const measurementGrant = "00000000-0000-4000-8000-000000000621";
   const saveGrant = "00000000-0000-4000-8000-000000000622";
+  const receiptId = "00000000-0000-4000-8000-000000000623";
   const calls: { command: string; request: Record<string, unknown> }[] = [];
   await page.exposeFunction("recordAlignmentDispatch", (command: string, request: Record<string, unknown>) => calls.push({ command, request }));
   await seedSyntheticProjectSelection(page, project.id);
-  await page.addInitScript(({ boot, take, script, measurementGrant, saveGrant }) => {
+  await page.addInitScript(({ boot, take, script, measurementGrant, saveGrant, receiptId }) => {
     const runtime = window as unknown as {
       recordAlignmentDispatch: (command: string, request: Record<string, unknown>) => void;
       __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
     };
     runtime.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
-      if (["bootstrap", "project_projection_head", "open_project"].includes(command))
-        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(boot));
+      if (["bootstrap", "project_projection_head", "open_project"].includes(command)) {
+        const saved = localStorage.getItem("synthetic-saved-alignment");
+        const snapshot = structuredClone(boot);
+        if (saved) {
+          snapshot.project.revision++;
+          snapshot.project.audio.voice_alignment_results = [{
+            voice_track_id: take.id, asset_id: take.asset_id, source_sha256: take.source_sha256,
+            transcript_version: script.version, transcript_text: script.text, transcript_sha256: script.sha256,
+            approved_script: { script_id: script.id, approval_id: script.approval.id },
+            receipt: { id: receiptId, request_id: saved }, segments: [], unresolved_word_indices: [0, 1],
+          }];
+        }
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, snapshot);
+      }
       const request = args?.request as Record<string, unknown>;
       if (["voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment"].includes(command))
         await runtime.recordAlignmentDispatch(command, request);
-      if (command === "voice_alignment_preflight") return {
-        selection: request, voice_track_id: take.id, source_sha256: take.source_sha256,
-        script_id: script.id, approval_id: script.approval.id, script_sha256: script.sha256,
-        connection_identity: "b".repeat(64), admission_sha256: "c".repeat(64),
-      };
+      if (command === "voice_alignment_preflight") {
+        if (args?.recover && sessionStorage.getItem("synthetic-terminal") !== "available") {
+          throw new Error("The original alignment does not have a confirmed dispatch and terminal");
+        }
+        return {
+          selection: request, voice_track_id: take.id, source_sha256: take.source_sha256,
+          script_id: script.id, approval_id: script.approval.id, script_sha256: script.sha256,
+          connection_identity: "b".repeat(64),
+          ...(args?.recover ? { recovery_receipt: { id: receiptId, sha256: "d".repeat(64) } }
+            : { admission_sha256: "c".repeat(64) }),
+        };
+      }
       if (command === "issue_effect_grant") return { token: request.effect === "render_local" ? measurementGrant : saveGrant };
-      if (command === "run_voice_alignment") throw new Error("Synthetic lost acknowledgement");
+      if (command === "run_voice_alignment") {
+        if (request.measurement_grant) throw new Error("Synthetic lost acknowledgement");
+        const plan = request.expected as { selection: { request_id: string } };
+        localStorage.setItem("synthetic-saved-alignment", plan.selection.request_id);
+        return null;
+      }
       throw new Error("Unavailable in this fixture.");
     } };
-  }, { boot, take, script, measurementGrant, saveGrant });
+  }, { boot, take, script, measurementGrant, saveGrant, receiptId });
   await page.goto("/");
   const audio = () => page.getByRole("button", { name: "Audio", exact: true }).click();
   const panel = page.getByRole("region", { name: "Measure approved script" });
@@ -293,6 +318,35 @@ test("an admitted alignment binds both grants and keeps a lost acknowledgement f
   await audio();
   await expect(panel.getByRole("button", { name: "Measure and save alignment" })).toHaveCount(0);
   await panel.getByRole("button", { name: "Refresh alignment result" }).click();
-  await expect(panel).toContainText("awaiting confirmation");
-  expect(calls).toHaveLength(4);
+  await expect(panel.getByRole("status")).toContainText("does not have a confirmed dispatch and terminal");
+  await expect(panel.getByRole("button", { name: "Save original alignment" })).toHaveCount(0);
+  expect(calls).toHaveLength(5);
+  await page.evaluate(() => sessionStorage.setItem("synthetic-terminal", "available"));
+  await panel.getByRole("button", { name: "Refresh alignment result" }).click();
+  await panel.getByRole("button", { name: "Save original alignment" }).click();
+  const saved = page.getByRole("region", { name: "Saved alignment results" });
+  await expect(saved).toContainText("0 of 2 words measured");
+  await expect(panel.getByRole("button", { name: "Inspect voice alignment" })).toBeEnabled();
+  expect(calls.map(call => call.command)).toEqual([
+    "voice_alignment_preflight", "issue_effect_grant", "issue_effect_grant", "run_voice_alignment",
+    "voice_alignment_preflight", "voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment",
+  ]);
+  expect(calls[4].request).toEqual(source);
+  expect(calls[5].request).toEqual(source);
+  expect(calls[6].request).toMatchObject({
+    effect: "project_edit", revision: project.revision,
+    subject: ["voice-alignment-save/1", source.request_id, take.id, take.source_sha256,
+      script.id, script.approval.id, script.sha256, "b".repeat(64), receiptId, "d".repeat(64)].join("|"),
+  });
+  expect(calls[7].request).not.toHaveProperty("measurement_grant");
+  expect(calls[7].request).toMatchObject({
+    expected: { selection: source, recovery_receipt: { id: receiptId, sha256: "d".repeat(64) } },
+    save_grant: saveGrant,
+  });
+  await page.reload();
+  await audio();
+  await saved.locator("summary").click();
+  await expect(saved).toContainText("Approved · UNKNOWN");
+  await expect(saved).toContainText("words · UNKNOWN");
+  expect(calls).toHaveLength(8);
 });

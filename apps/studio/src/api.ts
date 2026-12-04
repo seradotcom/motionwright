@@ -568,7 +568,7 @@ type VoiceAlignmentSelection = {
   request_id: string;
 };
 
-export type VoiceAlignmentPlan = {
+type VoiceAlignmentSource = {
   selection: VoiceAlignmentSelection;
   voice_track_id: string;
   source_sha256: string;
@@ -576,7 +576,11 @@ export type VoiceAlignmentPlan = {
   approval_id: string;
   script_sha256: string;
   connection_identity: string;
-  admission_sha256: string;
+};
+
+export type VoiceAlignmentPlan = VoiceAlignmentSource & { admission_sha256: string };
+export type VoiceAlignmentRecovery = VoiceAlignmentSource & {
+  recovery_receipt: { id: string; sha256: string };
 };
 
 function voiceAlignmentPendingKey(project: Project) {
@@ -596,18 +600,69 @@ export function reconcileVoiceAlignment(project: Project) {
   }
 }
 
-function voicePlanMatches(project: Project, plan: VoiceAlignmentPlan, requestId: string) {
+function voiceSourceMatches(project: Project, plan: VoiceAlignmentSource, requestId: string) {
   const take = project.audio.voice_tracks.find(voice => voice.id === project.audio.active_voice_track_id);
   const script = project.narrative.editing?.script;
   const selection = plan?.selection;
-  const sha256 = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
   return take !== undefined && script?.approval != null && selection != null
     && Object.keys(plan).length === 8 && Object.keys(selection).length === 4
     && selection.project_id === project.id && selection.generation === project.generation
     && selection.revision === project.revision && selection.request_id === requestId
     && plan.voice_track_id === take.id && plan.source_sha256 === take.source_sha256
     && plan.script_id === script.id && plan.approval_id === script.approval.id && plan.script_sha256 === script.sha256
-    && sha256(plan.connection_identity) && sha256(plan.admission_sha256);
+    && isVoiceDigest(plan.connection_identity);
+}
+
+function isVoiceDigest(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+function voicePlanMatches(project: Project, plan: VoiceAlignmentPlan, requestId: string) {
+  return voiceSourceMatches(project, plan, requestId) && isVoiceDigest(plan.admission_sha256);
+}
+
+function voiceRecoveryMatches(project: Project, plan: VoiceAlignmentRecovery, requestId: string) {
+  const receipt = plan?.recovery_receipt;
+  return voiceSourceMatches(project, plan, requestId)
+    && receipt != null && Object.keys(receipt).length === 2
+    && typeof receipt.id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(receipt.id)
+    && receipt.id !== "00000000-0000-0000-0000-000000000000" && isVoiceDigest(receipt.sha256);
+}
+
+function requireRetainedVoiceRequest(project: Project) {
+  const requestId = readPendingEffect(voiceAlignmentPendingKey(project));
+  if (!isTauri() || typeof requestId !== "string" || !requestId) {
+    throw new Error("The original voice request could not be read.");
+  }
+  return requestId;
+}
+
+export async function inspectRetainedVoiceAlignment(project: Project): Promise<VoiceAlignmentRecovery> {
+  const requestId = requireRetainedVoiceRequest(project);
+  const request = { project_id: project.id, generation: project.generation, revision: project.revision, request_id: requestId };
+  const plan = await invoke<VoiceAlignmentRecovery>("voice_alignment_preflight", { request, recover: true });
+  if (requireRetainedVoiceRequest(project) !== requestId || !voiceRecoveryMatches(project, plan, requestId)) {
+    throw new Error("The original alignment receipt differs from the retained request.");
+  }
+  return plan;
+}
+
+export async function saveRetainedVoiceAlignment(project: Project, plan: VoiceAlignmentRecovery, checkCurrent: () => void) {
+  const requestId = requireRetainedVoiceRequest(project);
+  if (!voiceRecoveryMatches(project, plan, requestId)) {
+    throw new Error("Inspect the original completed alignment before saving.");
+  }
+  const { id, sha256 } = plan.recovery_receipt;
+  const subject = ["voice-alignment-save/1", requestId, plan.voice_track_id, plan.source_sha256,
+    plan.script_id, plan.approval_id, plan.script_sha256, plan.connection_identity, id, sha256].join("|");
+  checkCurrent();
+  const grant = await issueEffectGrant("project_edit", project, subject);
+  checkCurrent();
+  if (requireRetainedVoiceRequest(project) !== requestId) {
+    throw new Error("The retained alignment changed while waiting for approval.");
+  }
+  await invoke("run_voice_alignment", { request: { expected: plan, save_grant: grant.token } });
 }
 
 export async function inspectVoiceAlignment(project: Project): Promise<VoiceAlignmentPlan> {

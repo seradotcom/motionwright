@@ -41,8 +41,9 @@ import {
 } from "./audioDraft";
 import type { AudioDraft, AudioDraftGroup, AudioRecovery, AudioRecoveryCopy, AudioSubmission, ActiveVoiceOutcomeReview } from "./audioDraft";
 import {
-  bootstrap, inspectVoiceAlignment, measureVoiceAlignment, projectHistory, reconcileVoiceAlignment,
-  voiceAlignmentNeedsObservation, waveformPage as loadWaveformPage, type VoiceAlignmentPlan,
+  bootstrap, inspectRetainedVoiceAlignment, inspectVoiceAlignment, measureVoiceAlignment, projectHistory,
+  reconcileVoiceAlignment, saveRetainedVoiceAlignment, voiceAlignmentNeedsObservation, waveformPage as loadWaveformPage,
+  type VoiceAlignmentPlan, type VoiceAlignmentRecovery,
 } from "./api";
 
 type Commit = (change: Change) => Promise<void>;
@@ -789,6 +790,7 @@ function AudioWorkspaceEditor({
 
 function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; refreshProject: () => Promise<Project> }) {
   const [plan, setPlan] = useState<VoiceAlignmentPlan>();
+  const [recovery, setRecovery] = useState<VoiceAlignmentRecovery>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(() => voiceAlignmentNeedsObservation(project));
@@ -801,23 +803,32 @@ function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; 
     return () => { live.current = false; };
   }, [project]);
 
-  const action = async (kind: "inspect" | "measure" | "refresh") => {
+  const action = async (kind: "inspect" | "measure" | "refresh" | "save") => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setMessage("");
     setPlan(undefined);
+    setRecovery(undefined);
+    const checkCurrent = () => {
+      if (!live.current) throw new Error("The saved project is no longer displayed.");
+    };
     try {
       if (kind === "inspect") {
         const next = await inspectVoiceAlignment(project);
         if (live.current) setPlan(next);
       } else {
-        if (kind === "measure" && plan) await measureVoiceAlignment(project, plan, () => {
-          if (!live.current) throw new Error("The saved project is no longer displayed.");
-        });
+        if (kind === "measure" && plan) await measureVoiceAlignment(project, plan, checkCurrent);
+        if (kind === "save" && recovery) await saveRetainedVoiceAlignment(project, recovery, checkCurrent);
         if (live.current) {
           const saved = await refreshProject();
-          if (saved.id === project.id && saved.generation === project.generation) reconcileVoiceAlignment(saved);
+          if (saved.id === project.id && saved.generation === project.generation) {
+            reconcileVoiceAlignment(saved);
+            if (kind === "refresh" && saved.revision === project.revision && voiceAlignmentNeedsObservation(saved)) {
+              const original = await inspectRetainedVoiceAlignment(saved);
+              if (live.current) setRecovery(original);
+            }
+          }
         }
       }
     } catch (reason) {
@@ -834,6 +845,10 @@ function MeasureVoiceAlignment({ project, refreshProject }: { project: Project; 
     {pending ? <>
       <p>The original alignment request is awaiting confirmation.</p>
       <button type="button" className="button" disabled={busy} onClick={() => void action("refresh")}>Refresh alignment result</button>
+      {recovery && <>
+        <p>The original measurement completed. Save its observed result to this revision.</p>
+        <button type="button" className="button" disabled={busy} onClick={() => void action("save")}>Save original alignment</button>
+      </>}
     </> : <>
       <button type="button" className="button" disabled={busy} onClick={() => void action("inspect")}>Inspect voice alignment</button>
       {plan && <>
