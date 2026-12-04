@@ -1543,6 +1543,35 @@ async fn asset_preview_open(
 }
 
 #[tauri::command]
+async fn asset_preview_playback_bytes(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: asset_preview::PlaybackBytesRequest,
+) -> Result<tauri::ipc::Response, String> {
+    if !cfg!(target_os = "linux") {
+        return Err("This original uses the Desktop streaming preview.".into());
+    }
+    let service = state.service.clone();
+    let previews = state.asset_previews.clone();
+    let scope = request.clone();
+    let preparation = state
+        .av_review
+        .admit_preparation()
+        .ok_or("Original media read capacity is busy; try after current readers finish.")?;
+    let bytes = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let _preparation = preparation;
+        previews.playback_bytes(&service, &scope)
+    })
+    .await
+    .map_err(|_| "Original media playback preparation failed.".to_owned())??;
+    owner.begin_phase()?;
+    state
+        .asset_previews
+        .playback_descriptor(&state.service, &request)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 fn asset_preview_close(
     _owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
@@ -6282,6 +6311,7 @@ fn main() {
             workflow_stored_completion,
             registered_capture_png,
             asset_preview_open,
+            asset_preview_playback_bytes,
             asset_preview_close,
             production_jobs,
             mlt_cleanup_inventory,

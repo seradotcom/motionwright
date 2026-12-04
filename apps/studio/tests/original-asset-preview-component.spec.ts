@@ -28,26 +28,38 @@ test("original preview retains its source through React setup and isolates modal
     if(selected)headers["content-range"]="bytes "+start+"-"+end+"/"+bytes.length;
     await route.fulfill({status:selected?206:200,headers,body});
   });
-  await page.addInitScript(({boot,asset,size})=>{
+  await page.addInitScript(({boot,asset,size,encoded})=>{
     const runtime=window as unknown as {__TAURI_INTERNALS__:{invoke:(command:string,args?:Record<string,unknown>)=>Promise<unknown>};
-      __assetOpens:string[];__assetCloses:string[]};
-    runtime.__assetOpens=[];runtime.__assetCloses=[];
+      __assetOpens:string[];__assetCloses:string[];__assetBlobReads:string[];__useAssetBlob:boolean};
+    runtime.__assetOpens=[];runtime.__assetCloses=[];runtime.__assetBlobReads=[];runtime.__useAssetBlob=false;
     runtime.__TAURI_INTERNALS__={invoke:async(command,args)=>{
       if(command==="bootstrap"||command==="project_projection_head"||command==="open_project")
         return window.__SYNTHETIC_PROJECT_READ__(command,args,boot);
       if(command==="asset_preview_close"){
         runtime.__assetCloses.push((args?.request as {stream_token:string}).stream_token);return null;
       }
+      if(command==="asset_preview_playback_bytes"){
+        const request=args?.request as Record<string,unknown>;
+        if(!runtime.__useAssetBlob||request.project_id!==boot.project.id||request.generation!==boot.project.generation||
+          request.revision!==boot.project.revision||request.asset_id!==asset.id||request.sha256!==asset.content_sha256||
+          request.stream_token!==runtime.__assetOpens.at(-1)){
+          throw new Error("Playback requested a different original.");
+        }
+        runtime.__assetBlobReads.push(String(request.stream_token));
+        return Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)).buffer;
+      }
       if(command==="asset_preview_open"){
         const token="22222222-2222-4222-8222-"+String(runtime.__assetOpens.length+1).padStart(12,"0");
         runtime.__assetOpens.push(token);
         return {schema:"motionwright.original-asset-preview/1",project_id:boot.project.id,generation:boot.project.generation,
-          revision:boot.project.revision,asset_id:asset.id,stream_token:token,url:"http://motionwright-asset.localhost/"+token,
-          sha256:asset.content_sha256,size_bytes:size,max_range_bytes:4194304,media_type:"video/mp4"};
+          revision:boot.project.revision,asset_id:asset.id,stream_token:token,
+          url:runtime.__useAssetBlob?"motionwright-asset://localhost/"+token:"http://motionwright-asset.localhost/"+token,
+          sha256:asset.content_sha256,size_bytes:size,max_range_bytes:4194304,media_type:"video/mp4",
+          ...(runtime.__useAssetBlob?{playback_transport:"verified_blob"}:{})};
       }
       throw new Error("Unexpected component fixture command: "+command);
     }};
-  },{boot,asset,size:bytes.length});
+  },{boot,asset,size:bytes.length,encoded:bytes.toString("base64")});
   await page.goto("/");
   await page.getByRole("button",{name:"Preview original "+asset.name,exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"Original imported media",exact:true});
@@ -71,4 +83,17 @@ test("original preview retains its source through React setup and isolates modal
   expect(await handle!.evaluate(v=>(v as HTMLVideoElement).paused)).toBe(true);
   await expect.poll(()=>page.evaluate(token=>(window as unknown as {__assetCloses:string[]}).__assetCloses.includes(token),selected)).toBe(true);
   expect(ranges.length).toBeGreaterThan(0);
+
+  await page.evaluate(()=>{(window as unknown as {__useAssetBlob:boolean}).__useAssetBlob=true;});
+  await page.getByRole("button",{name:"Preview original "+asset.name,exact:true}).click();
+  await expect(dialog.getByRole("status")).toContainText("Original media ready");
+  const blobUrl=(await video.getAttribute("src"))!;
+  expect(blobUrl.startsWith("blob:")).toBe(true);
+  const readTokens=await page.evaluate(()=>(window as unknown as {__assetBlobReads:string[]}).__assetBlobReads);
+  expect(readTokens).toHaveLength(1);
+  await dialog.getByRole("button",{name:"Close preview",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(token=>(window as unknown as {__assetCloses:string[]}).__assetCloses.includes(token),readTokens[0])).toBe(true);
+  const stillReadable=await page.evaluate(async url=>fetch(url).then(response=>response.ok,()=>false),blobUrl);
+  expect(stillReadable).toBe(false);
 });
