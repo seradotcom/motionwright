@@ -91,6 +91,15 @@ class SelectedGraphStudioG1(unittest.TestCase):
             self.assertIn(title, job)
         self.assertIn("read_text(encoding=\"utf-8\").count(title) == 1", job)
 
+    def test_grouped_push_fetches_only_its_exact_missing_base(self):
+        job = self.selected()
+        self.assertIn("fetch-depth: 100", job)
+        fetch = 'git fetch --depth=1 --no-tags origin "$GRAPH_SELECTED_BASE"'
+        self.assertEqual(job.count(fetch), 1)
+        self.assertLess(job.index('[[ "$GRAPH_SELECTED_BASE" =~ ^[0-9a-f]{40}$ ]]'), job.index(fetch))
+        self.assertIn('if ! git cat-file -e "$GRAPH_SELECTED_BASE^{commit}" 2>/dev/null;', job)
+        self.assertLess(job.index(fetch), job.index('git cat-file -e "$GRAPH_SELECTED_BASE^{commit}"\n'))
+
     def test_run_exact_four_vitest_and_four_chromium_tests(self):
         job = self.selected()
         self.assertEqual(job.count("src/semanticGraphDraft.test.ts"), 3)

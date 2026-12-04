@@ -6111,7 +6111,7 @@ impl ProductionCoordinator {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let digest = if media_context.is_some() {
-            bound_request_digest(command, &args, &with_context)?
+            bound_request_digest(command, &args, with_context)?
         } else {
             request_digest(command, &args)?
         };

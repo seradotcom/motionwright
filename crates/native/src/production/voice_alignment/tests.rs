@@ -320,7 +320,7 @@ fn bound_voice_receipt_requires_the_original_request_and_binding() {
 
 #[test]
 fn recovery_requires_an_ordered_original_bound_voice_terminal() {
-    use super::{COMMAND, recovery_context};
+    use super::{COMMAND, original_voice_receipts};
     use motionwright_storage::ProductionReceipt;
     use uuid::Uuid;
 
@@ -355,7 +355,7 @@ fn recovery_requires_an_ordered_original_bound_voice_terminal() {
     };
     let pair = [dispatch.clone(), terminal.clone()];
     assert_eq!(
-        recovery_context(
+        original_voice_receipts(
             &pair,
             project,
             generation,
@@ -369,7 +369,7 @@ fn recovery_requires_an_ordered_original_bound_voice_terminal() {
     );
     let rejects = |rows: &[ProductionReceipt]| {
         assert!(
-            recovery_context(
+            original_voice_receipts(
                 rows,
                 project,
                 generation,
@@ -386,7 +386,17 @@ fn recovery_requires_an_ordered_original_bound_voice_terminal() {
         stage: "outcome_unknown".into(),
         ..terminal.clone()
     };
-    rejects(&[dispatch.clone(), unknown.clone()]);
+    let bound_unknown = [dispatch.clone(), unknown.clone()];
+    let (_, retained_unknown) = original_voice_receipts(
+        &bound_unknown,
+        project,
+        generation,
+        12,
+        &dispatch.request_id,
+        &connection,
+    )
+    .unwrap();
+    assert_eq!(retained_unknown.stage, "outcome_unknown");
     rejects(&[dispatch.clone(), unknown, terminal.clone()]);
     let foreign = ProductionReceipt {
         generation: Uuid::now_v7(),
@@ -399,7 +409,7 @@ fn recovery_requires_an_ordered_original_bound_voice_terminal() {
     let mut foreign = dispatch;
     foreign.payload["connection"] = json!("e".repeat(64));
     assert!(
-        recovery_context(
+        original_voice_receipts(
             &[foreign, terminal],
             project,
             generation,

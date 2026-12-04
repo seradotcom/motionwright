@@ -199,6 +199,21 @@ fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
             .voice_alignment_refused_before_launch(project.id, &project.stamp(), other_id)
             .unwrap()
     );
+    for request_id in [other_id, refusal_id] {
+        let mut incomplete = intent.clone();
+        incomplete.request_id = request_id;
+        let Err(error) =
+            recovered.recover_voice_alignment(project.id, &project.stamp(), incomplete)
+        else {
+            panic!("only a qualified completed terminal can become saved evidence");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("does not have a qualified completed terminal"),
+            "{error}"
+        );
+    }
     recovered
         .verify_voice_alignment_source(project.id, &project.stamp(), intent.clone())
         .unwrap();

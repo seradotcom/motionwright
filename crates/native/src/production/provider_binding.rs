@@ -715,16 +715,15 @@ impl BoundMediaContext {
                     "Bound media Driver result does not match its authenticated execution",
                 ));
             }
-            if let Some(voice) = &self.voice {
-                if provenance.provider_version != voice.provider_version
+            if let Some(voice) = &self.voice
+                && (provenance.provider_version != voice.provider_version
                     || provenance.capability_version != voice.capability_version
                     || provenance.descriptor_sha256 != voice.descriptor_sha256
-                    || provenance.catalog_revision != voice.catalog_revision
-                {
-                    return Err(backend(
-                        "Voice result differs from its admitted registration",
-                    ));
-                }
+                    || provenance.catalog_revision != voice.catalog_revision)
+            {
+                return Err(backend(
+                    "Voice result differs from its admitted registration",
+                ));
             }
             if self.profile == BindingProfile::MltClose
                 && (nested.execution.policy_decision != "allow_after_confirmation"
