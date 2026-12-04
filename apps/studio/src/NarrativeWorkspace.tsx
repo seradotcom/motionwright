@@ -128,20 +128,20 @@ function replace(session: Session, draft: NarrativeDraft, persist = true) {
 
 export default function NarrativeWorkspace({ project, scene, commit }: Props) {
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
-  if (!selected) return <div className="workspace-scroll narrative-view">
-    <header className="workspace-heading"><div><h2>Narrative</h2><p>Editorial intent is available before selecting or creating a scene.</p></div></header>
-    <NarrativeEditingPanel project={project} commit={commit} />
-    <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
-  </div>;
   const premise: NarrativeTarget = { kind: "premise" };
-  const objective: NarrativeTarget = { kind: "objective", sceneId: selected.id };
+  const objective: NarrativeTarget | null = selected ? { kind: "objective", sceneId: selected.id } : null;
   return <div className="workspace-scroll narrative-view">
     <header className="workspace-heading"><div><h2>Narrative</h2>
-      <p>The project premise and selected-scene objective remain semantic intent, independent of renderer code.</p></div>
-      <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span></header>
+      <p>{selected
+        ? "The project premise and selected-scene objective remain semantic intent, independent of renderer code."
+        : "Editorial intent is available before selecting or creating a scene."}</p></div>
+      {selected && <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>}
+    </header>
     <div className="narrative-columns">
       <NarrativeEditor key={narrativeScope(project, premise)} project={project} target={premise} commit={commit} />
-      <NarrativeEditor key={narrativeScope(project, objective)} project={project} target={objective} commit={commit} />
+      {objective
+        ? <NarrativeEditor key={narrativeScope(project, objective)} project={project} target={objective} commit={commit} />
+        : <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>}
     </div>
     <NarrativeEditingPanel project={project} commit={commit} />
   </div>;
