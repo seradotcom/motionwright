@@ -924,7 +924,8 @@ impl Project {
             if !proposal_set_ids.insert(set.id) {
                 return Err(DomainError::Invalid("duplicate proposal set id".into()));
             }
-            self.validate_proposal_set_targets(set)?;
+            // A retained order keeps the roster of its source revision.
+            self.validate_proposal_set_targets(set, false)?;
         }
         let mut model_receipt_ids = BTreeSet::new();
         for receipt in &self.model_invocations {
@@ -1062,7 +1063,11 @@ impl Project {
         }
     }
 
-    fn validate_proposal_set_targets(&self, proposal_set: &ProposalSet) -> Result<()> {
+    fn validate_proposal_set_targets(
+        &self,
+        proposal_set: &ProposalSet,
+        require_current_scene_order: bool,
+    ) -> Result<()> {
         proposal_set.validate()?;
         match &proposal_set.scope {
             ProposalScope::Project => {}
@@ -1124,7 +1129,7 @@ impl Project {
                         let candidate: HashSet<_> = scene_ids.iter().copied().collect();
                         if !matches!(&proposal_set.scope, ProposalScope::Project)
                             || candidate.len() != scene_ids.len()
-                            || candidate != project_scene_ids
+                            || (require_current_scene_order && candidate != project_scene_ids)
                         {
                             return Err(DomainError::Invalid(
                                 "proposal scene order must be a complete project permutation"
@@ -2980,7 +2985,7 @@ impl Project {
                         "proposal set base does not match the current project revision".into(),
                     ));
                 }
-                self.validate_proposal_set_targets(proposal_set)?;
+                self.validate_proposal_set_targets(proposal_set, true)?;
                 // Apply candidate admission only when offering a new set; saved sets stay readable.
                 proposal_set.validate_new_candidates()?;
                 self.proposal_sets.push(proposal_set.clone());
@@ -2989,13 +2994,14 @@ impl Project {
                 proposal_set_id,
                 proposal_id,
             } => {
-                let set = self
+                let set_index = self
                     .proposal_sets
-                    .iter_mut()
-                    .find(|set| set.id == *proposal_set_id)
+                    .iter()
+                    .position(|set| set.id == *proposal_set_id)
                     .ok_or_else(|| {
                         DomainError::NotFound(format!("proposal-set:{proposal_set_id}"))
                     })?;
+                let set = &self.proposal_sets[set_index];
                 if set.base_revision.saturating_add(1) != self.revision {
                     return Err(DomainError::Invalid(
                         "proposal set is stale for the current project revision".into(),
@@ -3008,7 +3014,8 @@ impl Project {
                 {
                     return Err(DomainError::NotFound(format!("proposal:{proposal_id}")));
                 }
-                set.selected = Some(*proposal_id);
+                self.validate_proposal_set_targets(set, true)?;
+                self.proposal_sets[set_index].selected = Some(*proposal_id);
             }
             Change::UpsertExtension { extension } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;

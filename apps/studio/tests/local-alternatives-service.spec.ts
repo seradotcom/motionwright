@@ -102,6 +102,13 @@ test("saves one bounded local story round and reopens an exact selected strategy
     await expect(candidate).toContainText("Selected");
     await expect(generate).toHaveCount(0);
     expect(await service.project(before.id)).toEqual(saved);
+    const selected = saved;
+    saved = await service.apply(selected, {
+      type: "add_scene", name: "A later scene", objective: "Continue the active story", duration_seconds: 4,
+    });
+    expect(saved.scenes.at(-1)?.name).toBe("A later scene");
+    expect(saved.proposal_sets).toEqual(selected.proposal_sets);
+    expect(saved.active_branch).toBe(selected.active_branch);
   } finally {
     await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [() => page.close()]);
   }

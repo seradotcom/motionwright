@@ -2038,6 +2038,18 @@ export function preflightSceneReorderDissolves(project: Project, change: Extract
   }
 }
 
+function requireCurrentProposalSceneOrders(project: Project, set: Project["proposal_sets"][number]): void {
+  const sceneIds = new Set(project.scenes.map(scene => scene.id));
+  for (const proposal of set.proposals) {
+    for (const edit of proposal.edits) {
+      if (edit.kind === "scene_order" && (set.scope.kind !== "project"
+        || edit.scene_ids.length !== sceneIds.size || new Set(edit.scene_ids).size !== sceneIds.size
+        || edit.scene_ids.some(id => !sceneIds.has(id))))
+        throw new Error("proposal scene order must be a complete project permutation");
+    }
+  }
+}
+
 export async function applyChange(project: Project, change: Change, retainedGraphRequestId?: string): Promise<Project> {
   const graphChange = change.type === "upsert_semantic_graph" || change.type === "remove_semantic_graph";
   // Graph persists its original application key before requesting a grant.
@@ -3027,6 +3039,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       ))) {
         throw new Error("proposal alternatives have the same structure and edits");
       }
+      requireCurrentProposalSceneOrders(next, set);
       next.proposal_sets.push(structuredClone(set));
       break;
     }
@@ -3037,6 +3050,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (!set.proposals.some((proposal) => proposal.id === change.proposal_id)) {
         throw new Error("resource not found: proposal:" + change.proposal_id);
       }
+      requireCurrentProposalSceneOrders(next, set);
       set.selected = change.proposal_id;
       break;
     }
