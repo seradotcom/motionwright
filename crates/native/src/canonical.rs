@@ -104,6 +104,7 @@ pub struct CanonicalProvenanceInput {
 #[serde(deny_unknown_fields)]
 pub struct CanonicalNativeProvenance {
     schema: String,
+    subject_generation: Option<String>,
     view: graph::ProvenanceView,
     inputs: Vec<CanonicalProvenanceInput>,
 }
@@ -120,6 +121,7 @@ fn decode_native_provenance(
     value: Value,
     resource: &str,
     stable_id: &str,
+    generation: uuid::Uuid,
 ) -> NativeResult<(graph::ProjectId, CanonicalNativeProvenance)> {
     let response: GraphReadResponse = serde_json::from_value(value)
         .map_err(|error| value_error("Malformed canonical provenance", error))?;
@@ -134,7 +136,16 @@ fn decode_native_provenance(
         .producer
         .as_ref()
         .map_or(&[][..], |producer| producer.inputs.as_slice());
+    let exact_generation = match &report.subject_generation {
+        Some(observed) => observed == &generation.to_string(),
+        None => {
+            report.view.asset.latest_revision.is_none()
+                && report.view.producer.is_none()
+                && report.view.asset.knowledge.freshness == graph::Freshness::Unknown
+        }
+    };
     if response.graph_schema != graph::SCHEMA_VERSION
+        || !exact_generation
         || report.schema != "semwright.native-graph-provenance/1"
         || !exact_locator
         || pins.len() != report.inputs.len()
@@ -145,7 +156,7 @@ fn decode_native_provenance(
     {
         return Err(Error::new(
             ErrorCode::ProtocolMismatch,
-            "Canonical provenance differs from the requested native locator or visible inputs",
+            "Canonical provenance differs from the requested native locator, generation or visible inputs",
         ));
     }
     Ok((response.project, response.result))
@@ -185,7 +196,7 @@ pub async fn read_native_provenance(
             "Canonical provenance data is absent",
         )
     })?;
-    decode_native_provenance(data, &resource, &stable_id)
+    decode_native_provenance(data, &resource, &stable_id, project.generation)
 }
 
 /// Prepare Semwright's protected Effects specification from canonical JSON input.
@@ -294,21 +305,51 @@ mod tests {
             "project": graph_project, "graph_schema": graph::SCHEMA_VERSION,
             "result": {
                 "schema":"semwright.native-graph-provenance/1",
+                "subject_generation":project.generation,
                 "view":state.provenance(&access, &asset, 64).unwrap(),
                 "inputs":[]
             }
         });
-        let report = decode_native_provenance(proven.clone(), &resource, &stable_id).unwrap();
+        let report =
+            decode_native_provenance(proven.clone(), &resource, &stable_id, project.generation)
+                .unwrap();
+        assert!(
+            decode_native_provenance(proven.clone(), &resource, &stable_id, uuid::Uuid::new_v4())
+                .is_err()
+        );
+        let mut legacy = proven.clone();
+        legacy["result"]
+            .as_object_mut()
+            .unwrap()
+            .remove("subject_generation");
+        assert!(
+            decode_native_provenance(legacy.clone(), &resource, &stable_id, project.generation)
+                .is_ok()
+        );
+        legacy["result"]["view"]["asset"]["latest_revision"] = json!(graph::AssetRevision::new());
+        assert!(
+            decode_native_provenance(legacy, &resource, &stable_id, project.generation).is_err()
+        );
         assert_eq!(report.0, graph_project);
         assert_eq!(report.1.view.asset.asset.id, asset);
-        assert!(decode_native_provenance(proven.clone(), &resource, "foreign-result").is_err());
+        assert!(
+            decode_native_provenance(
+                proven.clone(),
+                &resource,
+                "foreign-result",
+                project.generation
+            )
+            .is_err()
+        );
         let mut forged = proven;
         forged["result"]["inputs"] = json!([{
             "asset": asset, "label": "Unrecorded source",
             "used_revision": graph::AssetRevision::new(),
             "observed_revision": null, "requires_reconcile": false
         }]);
-        assert!(decode_native_provenance(forged, &resource, &stable_id).is_err());
+        assert!(
+            decode_native_provenance(forged, &resource, &stable_id, project.generation).is_err()
+        );
     }
 
     #[test]

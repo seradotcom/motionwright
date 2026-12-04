@@ -47,6 +47,8 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
           ...request, graph_project: "prj_" + "f".repeat(32),
           provenance: {
             schema: "semwright.native-graph-provenance/1",
+            subject_generation: app.__GRAPH_INSPECTIONS__.length === 2
+              ? "019d9999-0000-7000-8000-000000000001" : project.generation,
             view: { snapshot: 7, asset: {
               asset: { id: "asset_" + "b".repeat(32), label: "Retained native original", locator: {
                 kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + project.id },
@@ -155,6 +157,10 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
     .toContainText("Original production source · Used rev_" + "1".repeat(32) + " · Observed rev_" + "2".repeat(32));
   await expect(provenance.getByRole("list", { name: "Graph reasons" }))
     .toContainText("The input revision changed · Original production source");
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
+  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  await expect(provenance).not.toContainText("Retained native original");
   const selected = boot.project.assets[0].id;
   await provenance.getByRole("combobox", { name: "Graph source" }).selectOption(selected);
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
@@ -162,7 +168,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
   await expect(provenance).not.toContainText("Retained native original");
   const graphRequests = await page.evaluate(() => (window as unknown as { __GRAPH_INSPECTIONS__: unknown[] }).__GRAPH_INSPECTIONS__);
-  expect(graphRequests).toEqual([boot.project.id, selected].map(subject => ({
+  expect(graphRequests).toEqual([boot.project.id, boot.project.id, selected].map(subject => ({
     project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision, subject,
   })));
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
