@@ -84,8 +84,19 @@ test("owner reviews explicit native changes and accepts one project transaction"
   await acceptedLosses.check();
   await expect(change).toBeDisabled(); // Existing absolute markers and voice are still present.
   await page.getByLabel(/I acknowledge existing audio, transcript or marker timestamps/).check();
+  const reviewer = page.getByLabel("OTIO reviewer declaration");
+  const rationale = page.getByLabel("OTIO review rationale");
+  await reviewer.fill("\u00e9".repeat(81));
+  await expect(change).toBeDisabled({timeout: 2000});
+  await expect(page.getByText(/reviewer declaration must fit in 160 UTF-8 bytes/)).toBeVisible();
+  await reviewer.fill("\u00e9".repeat(80));
+  await rationale.fill("Keep the first cut.\nReview the next source.");
+  await expect(change).toBeDisabled({timeout: 2000});
+  await expect(page.getByText(/review rationale must fit in 1,600 UTF-8 bytes/)).toBeVisible();
+  await rationale.fill("Accept the source-bound tail trim.");
   await expect(change).toBeEnabled();
   const before=await page.evaluate(()=>(window as unknown as {__OTIO_ACCEPTANCE_CALLS__:Array<{name:string}>}).__OTIO_ACCEPTANCE_CALLS__);
+  expect(before.filter(call=>call.name==="issue_effect_grant")).toHaveLength(0);
   expect(before.filter(call=>call.name==="apply_change")).toHaveLength(0);
   await page.screenshot({path:info.outputPath("otio-owner-review-dark.png"),fullPage:true});
   await change.click();

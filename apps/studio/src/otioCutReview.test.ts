@@ -225,6 +225,14 @@ describe("source-bound OTIO cut review is a non-executable proposal",()=>{
     const project=reviewableOtioProject();
     expect(()=>inspectOtioCutPreview(project,"not json")).toThrow();
     expect(()=>inspectOtioCutPreview(project," ".repeat(130000))).toThrow();
+    const proposal = sampleOtioPreview(project);
+    proposal.loss_report = Array.from({length:64}, () => "\u5207".repeat(530));
+    const oversized = " ".repeat(30_000) + JSON.stringify(proposal);
+    expect(oversized.length).toBeLessThan(128_000);
+    expect(new TextEncoder().encode(oversized).length).toBeGreaterThan(128_000);
+    expect(()=>inspectOtioCutPreview(project,oversized)).toThrow(/128,000 UTF-8 bytes/);
+    proposal.loss_report = ["Source \u0086 report"];
+    expect(()=>inspectOtioCutPreview(project,JSON.stringify(proposal))).toThrow(/loss descriptions/);
   });
   it("exposes the source-bound file chooser in the actual owner review screen",()=>{
     const project=reviewableOtioProject();
