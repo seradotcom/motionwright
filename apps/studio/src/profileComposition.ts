@@ -1,4 +1,4 @@
-import type { CanvasNode, DeliverableProfile, Project, Scene } from "./types";
+import type { CanvasNode, DeliverableProfile, Project, RationalTime, Scene } from "./types";
 import { heroNodeId, mergeComponentNodes, realizeVersionedProductHero } from "./creativeProduction";
 import { realizeProceduralFieldForOutput } from "./proceduralField";
 import { sampledSceneCamera,CAMERA_DETAIL_RETURN_VERSION,validateCameraDetailReturnBounds } from "./cameraReframe";
@@ -194,6 +194,7 @@ export function sampleProfileLayout(
   scene: Scene,
   profile: Pick<DeliverableProfile, "width" | "height" | "framing_strategy" | "frame_rate">,
   time: number,
+  exactTime: RationalTime | null = null,
 ): ProfileLayoutSample {
   // Validate the retained tree before sampling erases tracks and relations.
   const hierarchyIssue = nativeGroupOrderIssue(scene);
@@ -230,7 +231,7 @@ export function sampleProfileLayout(
   const boundary = extraLayoutMargin > cameraMargin ? "saved " + layoutInset + "% layout inset" : "output safe area";
   const nodes = scene.nodes.map(node => {
     const track = alignment.tracks.get(node.id);
-    const pose = { ...previewTransform(track ? { ...node, keyframes: track } : node, time), ...alignment.positions.get(node.id) };
+    const pose = { ...previewTransform(track ? { ...node, keyframes: track } : node, time, exactTime), ...alignment.positions.get(node.id) };
     const width = pose.width * scale, height = pose.height * scale;
     const projected: CanvasNode = { ...structuredClone(node), ...pose,
       x: zoom===1?(pose.x+pose.width/2)*sx+offsetX-width/2:
