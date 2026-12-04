@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { openProductionTool } from "./support/productionTools";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
@@ -1217,7 +1217,11 @@ async function authoredRemovalFixture(page: Page, service: ScopedChangeService, 
     expect(created).toHaveLength(1);
     return created[0];
   }
-  const target = await add(targetKind), survivor = await add("text");
+  // Adding to a selected group creates a child. Start with the independent
+  // object when the scenario will add a group and exercise its guards.
+  const first = await add("text");
+  const target = targetKind === "group" ? await add("group") : first;
+  const survivor = targetKind === "group" ? first : await add("text");
   return { initial, project: current, scene, target, survivor };
 }
 
@@ -1587,7 +1591,7 @@ test("saved parented Canvas text stays visible in real editorial study after ser
       await expect(parentSVG).toHaveAttribute("transform", parentRotation);
       await expect(parentSVG).toHaveAttribute("opacity", String(parentGeometry.opacity));
       await expect(parentSVG.locator("text")).toHaveAttribute("x", String(parentGeometry.x));
-      expect(await study.locator(":scope > g[data-canvas-node-id]").evaluateAll(nodes =>
+      expect(await study.locator("[data-canvas-node-id]").evaluateAll(nodes =>
         nodes.map(node => node.getAttribute("data-canvas-node-id")))).toEqual([parent.id, child.id]);
       await expect(study).toContainText("Native Film");
       return childSVG.evaluate(group => {
@@ -1665,6 +1669,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     const original = initial.deliverables[0];
     await (await openDeliveryProfileAction(page, "derive")).click();
     initial = await checkpoint(service, page, evidence, initial.id, initial.revision + 1, "derived profile from original");
+    await openDeliveryProfileCustomization(page);
     await page.getByLabel("Language / locale", { exact: true }).fill("es-MX");
     const localized = page.getByRole("region", { name: "Localized text", exact: true });
     await expect(localized).toBeVisible();
@@ -1684,6 +1689,15 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     expect(firstOverride).toMatch(/^Texto localizado original/);
 
     const profileIndex = page.getByRole("list", { name: "Delivery profile index", exact: true });
+    async function selectProfile(name: string) {
+      await openDeliveryProfilePicker(page);
+      await profileIndex.getByText(name, { exact: true }).click();
+    }
+    async function selectEditorialProfile(id: string) {
+      const timeline = page.getByRole("button", { name: "Show timeline", exact: true });
+      if (await timeline.isVisible()) await timeline.press("Enter");
+      await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(id);
+    }
     async function compareSelectedProfileText(expected: string, origin: "profile" | "source") {
       await button(page, "Production").click();
       await page.getByLabel("Production working scene", { exact: true })
@@ -1703,16 +1717,18 @@ test("saved localized profile text overrides the editorial SVG across two revisi
       await expect(cameraNode).toHaveAttribute("data-text-origin", origin);
       await expect(cameraNode).toContainText(expected);
     }
-    await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(variant.id);
+    await selectEditorialProfile(variant.id);
     await compareSelectedProfileText(firstOverride, "profile");
     await button(page, "Deliver").click();
-    await profileIndex.getByText(original.name, { exact: true }).click();
-    await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(original.id);
+    await selectProfile(original.name);
+    await selectEditorialProfile(original.id);
+    await openDeliveryProfileCustomization(page);
     await expect(page.getByLabel("Profile name", { exact: true })).toHaveValue(original.name);
     await compareSelectedProfileText(node.text ?? "", "source");
     await button(page, "Deliver").click();
-    await profileIndex.getByText(variant.name, { exact: true }).click();
-    await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(variant.id);
+    await selectProfile(variant.name);
+    await selectEditorialProfile(variant.id);
+    await openDeliveryProfileCustomization(page);
     await expect(page.getByLabel("Profile name", { exact: true })).toHaveValue(variant.name);
     const editorsNext = page.getByRole("region", { name: "Localized text", exact: true })
       .locator(".localized-text-ledger textarea");
@@ -1737,9 +1753,8 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     await service.close(); await service.start();
     await page.reload(); await revision(page, saved.revision);
     await button(page, "Deliver").click();
-    await page.getByRole("list", { name: "Delivery profile index", exact: true })
-      .getByText(finalVariant.name, { exact: true }).click();
-    await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(finalVariant.id);
+    await selectProfile(finalVariant.name);
+    await selectEditorialProfile(finalVariant.id);
     await compareSelectedProfileText(secondOverride, "profile");
     expect(await service.project(saved.id)).toEqual(saved);
     expect(await service.history(saved.id, evidence.initial.revision)).toEqual(journal);
@@ -1966,8 +1981,9 @@ test("explicit Canvas world and local reparent preserve authored channels throug
       parent_id: newParent.id, z_index: 7, preserve: "local" };
     const beforeBlockedUi = applyRequests(service).length;
     await expect(button(page, "Commit hierarchy")).toBeDisabled();
-    await expect(button(page, "Commit hierarchy")).toHaveAttribute("title",
-      "A saved lock protects these Canvas reparent fields. Your draft is kept.");
+    await expect(inspector(page).getByRole("status").filter({
+      hasText: "A saved lock protects these Canvas reparent fields. Your draft is kept.",
+    })).toBeVisible();
     await paint(page);
     expect(applyRequests(service)).toHaveLength(beforeBlockedUi);
     // Check the same real service denial independently of the UI guard.
