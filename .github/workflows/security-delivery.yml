@@ -105,7 +105,7 @@ on:
           - native-film-hold
           - native-geometry-readback
       desktop_compile_platform:
-        description: Operating system for targeted Desktop checks; macOS applies to desktop-compile; no Native execution
+        description: Operating system for targeted Desktop checks; desktop-playback always uses Linux
         type: choice
         required: false
         default: linux
@@ -241,7 +241,7 @@ jobs:
   desktop-boundary:
     needs: source-boundary
     if: ${{ !cancelled() && (needs.source-boundary.result == 'success' || (github.event_name == 'workflow_dispatch' && contains(fromJSON('["desktop-source","desktop-compile","desktop-hyperframes","desktop-blender","desktop-playback","desktop-saved-delivery","desktop-workflow"]'), inputs.verification_scope))) }}
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'desktop-compile' && inputs.desktop_compile_platform == 'macos' && 'macos-latest' || github.event_name == 'workflow_dispatch' && contains(fromJSON('["desktop-compile","desktop-blender","desktop-playback","desktop-saved-delivery"]'), inputs.verification_scope) && inputs.desktop_compile_platform == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.verification_scope == 'desktop-compile' && inputs.desktop_compile_platform == 'macos' && 'macos-latest' || github.event_name == 'workflow_dispatch' && contains(fromJSON('["desktop-compile","desktop-blender","desktop-saved-delivery"]'), inputs.verification_scope) && inputs.desktop_compile_platform == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: '2'
@@ -303,7 +303,7 @@ jobs:
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
           set -euo pipefail
-          for element in qtdemux h264parse avdec_h264 aacparse avdec_aac gtksink; do
+          for element in qtdemux h264parse avdec_h264 aacparse avdec_aac wavparse gtksink; do
             gst-inspect-1.0 "$element" >/dev/null
           done
           fixture="$RUNNER_TEMP/synthetic-playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mp4"
@@ -327,11 +327,15 @@ jobs:
           cargo test --locked --jobs 2 -p motionwright-storage --test voice_alignment_receipt -- --test-threads=1 | tee "$log"
           grep -F 'qualified_alignment_survives_presentation_edits_and_reopen_without_a_new_observation ... ok' "$log"
           grep -F '10 passed; 0 failed; 0 ignored' "$log"
-      - name: Seek and play a large verified original through the Linux GTK player
+      - name: Seek and play large verified originals through the Linux GTK player
         if: inputs.verification_scope == 'desktop-playback' && runner.os == 'Linux'
         run: |
           set -euo pipefail
           export MOTIONWRIGHT_GTK_TEST_MP4="$RUNNER_TEMP/synthetic-playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mp4"
+          export MOTIONWRIGHT_GTK_TEST_WAV="$RUNNER_TEMP/synthetic-playback-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.wav"
+          ffmpeg -nostdin -hide_banner -loglevel error -n \
+            -f lavfi -i sine=frequency=440:sample_rate=48000:duration=96 \
+            -ac 2 -c:a pcm_s16le "$MOTIONWRIGHT_GTK_TEST_WAV"
           python -B - <<'PY_MP4'
           import os
           import struct
@@ -345,6 +349,9 @@ jobs:
           PY_MP4
           cargo test --locked --jobs 2 -p motionwright-desktop --no-run
           log="$RUNNER_TEMP/gtk-large-original-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.log"
+          # The disposable runner has no physical audio device. The test
+          # observes decoded position and range reads for each original.
+          export GST_PLUGIN_FEATURE_RANK="pulsesink:NONE,pipewiresink:NONE,alsasink:NONE,jackaudiosink:NONE"
           timeout -k 5s 75s xvfb-run -a cargo test --locked --jobs 2 -p motionwright-desktop \
             av_delivery::streaming::linux_playback::tests::large_original_uses_retained_ranges_in_the_gtk_player \
             -- --exact --ignored --test-threads=1 | tee "$log"
