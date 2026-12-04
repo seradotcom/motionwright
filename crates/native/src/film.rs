@@ -225,11 +225,16 @@ fn uses_continuous_visual_clock(scene: &Scene, camera_reframe: bool) -> bool {
     camera_reframe || scene.nodes.iter().any(|node| !node.keyframes.is_empty())
 }
 
-fn project_scene_span_cost(
+struct SceneSpanBudget {
+    total: usize,
+    share_opacity: bool,
+}
+
+fn project_scene_span_budget(
     project: &Project,
     scene: &Scene,
     fps: RationalTime,
-) -> NativeResult<usize> {
+) -> NativeResult<SceneSpanBudget> {
     let extra = project
         .production_design
         .camera_reframes
@@ -238,9 +243,40 @@ fn project_scene_span_cost(
             camera.scene_id == scene.id
                 && camera.component_version == motionwright_domain::CAMERA_DETAIL_RETURN_VERSION
         });
-    Ok(scene_span_cost(scene, has_camera_reframe(project, scene))
+    let total = scene_span_cost(scene, has_camera_reframe(project, scene))
         + usize::from(extra)
-        + sampled_motion_extra_spans(scene, fps)?)
+        + sampled_motion_extra_spans(scene, fps)?;
+    // Keep the existing Film and span IDs for scenes already admitted by
+    // the original budget, including their historical saved manifests.
+    if total <= MAX_TEMPORAL_SPANS {
+        return Ok(SceneSpanBudget {
+            total,
+            share_opacity: false,
+        });
+    }
+    let rate = Rate::new(
+        u32::try_from(fps.num).map_err(|_| invalid("Invalid native Film rate numerator"))?,
+        u32::try_from(fps.den).map_err(|_| invalid("Invalid native Film rate denominator"))?,
+    )
+    .map_err(|error| contract("Native Film opacity span clock", error))?;
+    let mut intervals = BTreeSet::new();
+    let mut repeated = 0;
+    for node in &scene.nodes {
+        let composed = composed_shape_motion(node);
+        let opacity = composed.as_ref().map_or(node, |(_, opacity)| opacity);
+        if let Some(fades) = native_exact_opacity_fade(opacity, scene, rate)? {
+            for fade in fades {
+                repeated += usize::from(!intervals.insert((fade.start, fade.duration)));
+            }
+        }
+    }
+    let total = total
+        .checked_sub(repeated)
+        .ok_or_else(|| invalid("Native Film opacity span budget underflow"))?;
+    Ok(SceneSpanBudget {
+        total,
+        share_opacity: repeated > 0,
+    })
 }
 
 fn easing_interval_frames(
@@ -506,12 +542,14 @@ fn motion_canvas_runs(
     let sequence = variant_scene_sequence(project, profile)?;
     let mut runs = Vec::new();
     let mut current = Vec::new();
+    let mut current_span_cost = 0;
     let max_duration = max_film_duration()?;
 
     for scene in sequence {
         let end = segment_end(&scene)?;
         if scene.renderer != RendererKind::MotionCanvas {
             flush_run(&mut runs, &mut current);
+            current_span_cost = 0;
             continue;
         }
         let source = project
@@ -537,23 +575,22 @@ fn motion_canvas_runs(
             )));
         }
 
+        let scene_span_cost = project_scene_span_budget(project, &scene, profile.frame_rate)?.total;
         let starts_new = if let Some(first) = current.first() {
             let last_end = segment_end(current.last().expect("run is nonempty"))?;
             let candidate_duration = sub(end, first.start, "Film segment duration underflow")?;
-            let span_cost = current.iter().try_fold(0, |total, item| {
-                project_scene_span_cost(project, item, profile.frame_rate).map(|cost| total + cost)
-            })?;
             scene.start != last_end
                 || candidate_duration > max_duration
                 || current.len() >= MAX_SEQUENCES
-                || span_cost + project_scene_span_cost(project, &scene, profile.frame_rate)? + 1
-                    > MAX_TEMPORAL_SPANS
+                || current_span_cost + scene_span_cost + 1 > MAX_TEMPORAL_SPANS
         } else {
             false
         };
         if starts_new {
             flush_run(&mut runs, &mut current);
+            current_span_cost = 0;
         }
+        current_span_cost += scene_span_cost;
         current.push(scene);
     }
     flush_run(&mut runs, &mut current);
@@ -2516,7 +2553,9 @@ fn attach_entrance_motion(
     projection: LayoutProjection,
     frame_rate: Rate,
     spans: &mut Vec<TemporalSpan>,
+    share_opacity: bool,
 ) -> NativeResult<()> {
+    let mut shared = BTreeMap::new();
     for node in &scene.nodes {
         if !node
             .keyframes
@@ -2538,11 +2577,6 @@ fn attach_entrance_motion(
         let composed = composed_shape_motion(node);
         let opacity_source = composed.as_ref().map_or(node, |(_, opacity)| opacity);
         if let Some(fades) = native_exact_opacity_fade(opacity_source, scene, frame_rate)? {
-            if spans.len().saturating_add(fades.len()) > MAX_TEMPORAL_SPANS {
-                return Err(unsupported(
-                    "Opacity intervals exceed the Native temporal span budget",
-                ));
-            }
             let multiple = fades.len() > 1;
             for (index, fade) in fades.into_iter().enumerate() {
                 let suffix = if multiple {
@@ -2550,17 +2584,36 @@ fn attach_entrance_motion(
                 } else {
                     String::new()
                 };
-                let span_id = format!("linear-opacity-{}{suffix}", node.id.simple());
-                spans.push(TemporalSpan {
-                    id: span_id.clone(),
-                    minimum: fade.duration,
-                    preferred: fade.duration,
-                    maximum: fade.duration,
-                    anchor: StartAnchor::Absolute {
-                        time: add(scene_start, fade.start, "Opacity interval start overflow")?,
-                    },
-                    preference_priority: 0,
-                });
+                let individual_id = format!("linear-opacity-{}{suffix}", node.id.simple());
+                let (span_id, new_span) = if share_opacity {
+                    match shared.entry((fade.start, fade.duration)) {
+                        std::collections::btree_map::Entry::Occupied(entry) => {
+                            (entry.get().clone(), false)
+                        }
+                        std::collections::btree_map::Entry::Vacant(entry) => {
+                            (entry.insert(individual_id).clone(), true)
+                        }
+                    }
+                } else {
+                    (individual_id, true)
+                };
+                if new_span {
+                    if spans.len() >= MAX_TEMPORAL_SPANS {
+                        return Err(unsupported(
+                            "Opacity intervals exceed the Native temporal span budget",
+                        ));
+                    }
+                    spans.push(TemporalSpan {
+                        id: span_id.clone(),
+                        minimum: fade.duration,
+                        preferred: fade.duration,
+                        maximum: fade.duration,
+                        anchor: StartAnchor::Absolute {
+                            time: add(scene_start, fade.start, "Opacity interval start overflow")?,
+                        },
+                        preference_priority: 0,
+                    });
+                }
                 let target = subject_id(node.id, None);
                 let primitive = match fade.direction {
                     NativeOpacityDirection::In => Primitive::FadeIn { target },
@@ -2767,11 +2820,15 @@ fn build_segment(
         font_family: &options.font_family,
     };
 
-    let span_capacity = scenes
+    let scene_budgets = scenes
         .iter()
-        .try_fold(usize::from(scenes.len() > 1), |total, scene| {
-            project_scene_span_cost(project, scene, profile.frame_rate).map(|cost| total + cost)
-        })?;
+        .map(|scene| project_scene_span_budget(project, scene, profile.frame_rate))
+        .collect::<NativeResult<Vec<_>>>()?;
+    let span_capacity = usize::from(scenes.len() > 1)
+        + scene_budgets
+            .iter()
+            .map(|budget| budget.total)
+            .sum::<usize>();
     if span_capacity > MAX_TEMPORAL_SPANS {
         return Err(unsupported(
             "Canonical Film segment exceeds 128 bounded temporal spans including keyframe motion",
@@ -2781,7 +2838,7 @@ fn build_segment(
     let mut constraints = Vec::with_capacity(span_capacity.saturating_sub(scenes.len()));
     let mut sequences = Vec::with_capacity(scenes.len());
 
-    for scene in scenes {
+    for (scene, budget) in scenes.iter().zip(scene_budgets) {
         if scene.nodes.is_empty() {
             return Err(unsupported(format!(
                 "Scene {} has no semantic canvas objects to render",
@@ -3144,6 +3201,7 @@ fn build_segment(
                 projection,
                 options.frame_rate,
                 &mut spans,
+                budget.share_opacity,
             )?;
             authoring_beats.push(AuthoringBeat {
                 id: uid("beat", scene.id),
@@ -6072,33 +6130,146 @@ mod tests {
             intervals[1].duration,
             RationalTime::new(1001, 3000).unwrap()
         );
+    }
+
+    fn opacity_budget_fixture() -> Project {
+        let mut project = fixture_project();
+        project.scenes.truncate(1);
+        project.scenes[0].nodes = (0..20)
+            .map(|index| {
+                let mut shape = node("shape", None);
+                shape.x = 120.0 + 320.0 * f64::from(index % 5);
+                shape.y = 130.0 + 220.0 * f64::from(index / 5);
+                shape.width = 100.0;
+                shape.height = 60.0;
+                shape.z_index = index;
+                shape.keyframes = (0..8)
+                    .map(|frame| CanvasKeyframe {
+                        at: RationalTime::new(frame, 30).unwrap(),
+                        property: MotionProperty::Opacity,
+                        value: (frame % 2) as f64,
+                        interpolation: MotionInterpolation::Linear,
+                    })
+                    .collect();
+                shape
+            })
+            .collect();
+        project
+    }
+
+    #[test]
+    fn repeated_opacity_intervals_fit_one_film_and_keep_all_independent_motion() {
+        use semwright_motion_authoring::{Instruction, NativeOp};
+
+        fn opacity_track(
+            instructions: &[Instruction],
+            expected_target: &str,
+        ) -> Vec<(
+            RationalTime,
+            RationalTime,
+            MotionEasing,
+            Option<Operand>,
+            Operand,
+        )> {
+            instructions
+                .iter()
+                .filter_map(|instruction| match &instruction.operation {
+                    NativeOp::Tween {
+                        target,
+                        channel: Channel::Opacity,
+                        from,
+                        to,
+                    } if target == expected_target => Some((
+                        instruction.start,
+                        instruction.duration,
+                        instruction.easing,
+                        from.clone(),
+                        to.clone(),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        let project = opacity_budget_fixture();
+        let scene = &project.scenes[0];
+        assert!(scene_span_cost(scene, false) > MAX_TEMPORAL_SPANS);
+        let original = project.clone();
+        let mut reference = project.clone();
+        reference.scenes[0].nodes.truncate(1);
+        let control = |source: &Project| {
+            build_motion_canvas_segments(
+                source,
+                source.deliverables[0].id,
+                &fixture_options(source),
+            )
+            .unwrap()
+        };
+        let reference_segments = control(&reference);
+        let admitted = control(&project);
+        assert_eq!(admitted.len(), 1);
+        assert_eq!(admitted[0].frame_count, reference_segments[0].frame_count);
+        assert_eq!(admitted[0].global_start, reference_segments[0].global_start);
+        assert_eq!(admitted[0].scene_ids, [scene.id]);
+        let native = &admitted[0].film;
+        assert_eq!(
+            native.timing.spans.len(),
+            reference_segments[0].film.timing.spans.len()
+        );
+        let realized = realize(native).unwrap();
+        let reference_instructions = realize(&reference_segments[0].film).unwrap().instructions;
+        let expected = opacity_track(
+            &reference_instructions,
+            &subject_id(scene.nodes[0].id, None),
+        );
+        assert_eq!(expected.len(), 7);
+        for shape in &scene.nodes {
+            assert_eq!(
+                opacity_track(&realized.instructions, &subject_id(shape.id, None)),
+                expected
+            );
+        }
+        assert_eq!(
+            realized.instructions.len(),
+            reference_instructions.len() * scene.nodes.len()
+        );
+        assert_eq!(project, original);
+    }
+
+    #[test]
+    fn truly_distinct_opacity_intervals_still_exceed_the_canonical_solver_budget() {
+        let mut project = opacity_budget_fixture();
         let scene = &mut project.scenes[0];
-        let mut template = scene.nodes[0].clone();
-        template.keyframes = (0..8)
-            .map(|frame| CanvasKeyframe {
+        scene.duration = RationalTime::new(10, 1).unwrap();
+        for (index, shape) in scene.nodes.iter_mut().enumerate() {
+            let key = |frame, value| CanvasKeyframe {
                 at: RationalTime::new(frame, 30).unwrap(),
                 property: MotionProperty::Opacity,
-                value: (frame % 2) as f64,
+                value,
                 interpolation: MotionInterpolation::Linear,
-            })
-            .collect();
-        scene.nodes = (0..20)
-            .map(|index| {
-                let mut node = template.clone();
-                node.id = Uuid::now_v7();
-                node.z_index = index;
-                node
-            })
-            .collect();
-        assert!(scene_span_cost(scene, false) > MAX_TEMPORAL_SPANS);
+            };
+            let mut keys = vec![key(0, 0.0)];
+            let mut opacity = 0.0;
+            for interval in 0..7 {
+                let start = 1 + i64::try_from(index).unwrap() * 14 + interval * 2;
+                keys.push(key(start, opacity));
+                opacity = 1.0 - opacity;
+                keys.push(key(start + 1, opacity));
+            }
+            shape.keyframes = keys;
+        }
+        let before = project.clone();
+        let error = build_motion_canvas_segments(
+            &project,
+            project.deliverables[0].id,
+            &fixture_options(&project),
+        )
+        .unwrap_err();
         assert!(
-            build_motion_canvas_segments(
-                &project,
-                project.deliverables[0].id,
-                &fixture_options(&project)
-            )
-            .is_err()
+            error.message.contains("128 bounded temporal spans"),
+            "{error:?}"
         );
+        assert_eq!(project, before);
     }
 
     #[test]
