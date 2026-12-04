@@ -137,6 +137,14 @@ fn one_atomic_otio_review_preserves_native_scenes_and_reflows_only_approved_cuts
     let mut p = source();
     let original = p.clone();
     let cut = review(&p);
+    for rate in [24, 25, 30, 60] {
+        let mut fractional = cut.clone();
+        fractional.preview.native_change_proposals[1] = OtioNativeCut::SetSceneDuration {
+            scene_id: original.scenes[0].id,
+            duration: RationalTime::new(2 * rate + 1, rate).unwrap(),
+        };
+        assert!(fractional.preview.bounded_native_changes(&original).is_ok());
+    }
     let encoded = serde_json::to_value(&cut.preview).unwrap();
     assert_eq!(encoded["schema"], OTIO_PREVIEW_SCHEMA);
     p.apply_change(&Change::ApplyOtioOwnerCutReview {
@@ -218,6 +226,21 @@ fn stale_foreign_forged_or_structurally_ambiguous_otio_review_fails_closed() {
     item.preview.native_change_proposals[1] = OtioNativeCut::SetSceneDuration {
         scene_id: p.scenes[0].id,
         duration: RationalTime::new(6, 1).unwrap(),
+    };
+    attempts.push(item);
+    let mut item = good.clone();
+    item.preview.native_change_proposals[1] = OtioNativeCut::SetSceneDuration {
+        scene_id: p.scenes[0].id,
+        duration: RationalTime::new(36, 37).unwrap(),
+    };
+    attempts.push(item);
+    let mut item = good.clone();
+    item.preview.media_refs_verified = 0;
+    item.preview.missing_references_retained = p.scenes.len();
+    item.preview.property_fidelity = fidelity(p.scenes.len());
+    item.preview.native_change_proposals[1] = OtioNativeCut::SetSceneDuration {
+        scene_id: p.scenes[0].id,
+        duration: RationalTime::new(51, 25).unwrap(),
     };
     attempts.push(item);
     for (index, cut) in attempts.into_iter().enumerate() {

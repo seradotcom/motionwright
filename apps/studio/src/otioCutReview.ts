@@ -49,6 +49,9 @@ export function reconcileOtioMediaBindings(
   return [emptyOtioMediaBinding(scenes[0].id)];
 }
 
+// Frame rates admitted by tooling/otio-media/bridge.py.
+const OTIO_SOURCE_FRAME_RATES = [24n, 25n, 30n, 60n] as const;
+
 const FIDELITY: ReadonlyArray<readonly [string, string, string]> = [
   ["scene_order","editable_otio","bounded_proposal_only"],
   ["scene_duration","editable_otio","bounded_frame_exact_end_trim_only"],
@@ -198,6 +201,10 @@ export function inspectOtioCutPreview(project:Project, text:string):OtioEditPrev
       const old=durationFraction(scene.duration);
       if(num*old[1]>=old[0]*den || num>600n*den)
         return invalid("OTIO cannot extend a scene, preserve an unchanged trim, or exceed 600 seconds.");
+      // With no bound media, the bridge uses 24 fps for every MissingReference.
+      const rates=row.media_refs_verified===0 ? [24n] : OTIO_SOURCE_FRAME_RATES;
+      if(!rates.some(rate=>num*rate%den===0n))
+        return invalid("An OTIO tail trim must be a whole number of frames at a supported source rate.");
       trimmed.set(op.scene_id,op.duration as RationalTime);
     }else return invalid("This receiver supports only MoveScene and SetSceneDuration.");
   }

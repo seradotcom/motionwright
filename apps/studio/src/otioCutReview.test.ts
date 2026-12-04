@@ -197,6 +197,24 @@ describe("source-bound OTIO cut review is a non-executable proposal",()=>{
     data.native_change_proposals[1]={type:"set_scene_duration",scene_id:project.scenes[2].id,duration};
     expect(()=>inspectOtioCutPreview(project,JSON.stringify(data))).toThrow(/cannot extend/i);
   });
+  it("requires an end trim that a supported OTIO source rate can express",()=>{
+    const project=reviewableOtioProject(),data=sampleOtioPreview(project);
+    const scene_id=project.scenes[2].id;
+    data.native_change_proposals[1]={type:"set_scene_duration",scene_id,duration:{num:"297",den:"37"}};
+    expect(()=>inspectOtioCutPreview(project,JSON.stringify(data))).toThrow(/whole number of frames/i);
+
+    data.native_change_proposals[1]={type:"set_scene_duration",scene_id,duration:{num:"201",den:"25"}};
+    expect(()=>inspectOtioCutPreview(project,JSON.stringify(data))).toThrow(/whole number of frames/i);
+
+    data.media_refs_verified=1;
+    data.missing_references_retained--;
+    data.property_fidelity[4].missing_count=data.missing_references_retained;
+    for(const den of ["24","25","30","60"]){
+      data.native_change_proposals[1]={type:"set_scene_duration",scene_id,duration:{num:String(8*Number(den)+1),den}};
+      expect(inspectOtioCutPreview(project,JSON.stringify(data)).native_change_proposals[1])
+        .toEqual(data.native_change_proposals[1]);
+    }
+  });
   it("honors existing project and scene content locks plus human approval",()=>{
     const project=reviewableOtioProject(),data=sampleOtioPreview(project);
     project.scenes[0].status="approved";
