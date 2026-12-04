@@ -32,7 +32,8 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       __GRAPH_INSPECTIONS__: Array<Record<string, unknown>>;
       __GRAPH_EFFECTS__: Array<{ command: string; request: Record<string, unknown> }>;
     };
-    let project = structuredClone(initial.project);
+    const saved = sessionStorage.getItem("fixture.graph.saved-project");
+    let project = saved ? JSON.parse(saved) as typeof initial.project : structuredClone(initial.project);
     let truncateTerminalPage = true;
     app.__ASSET_INSPECTIONS__ = [];
     app.__GRAPH_INSPECTIONS__ = JSON.parse(sessionStorage.getItem("fixture.graph.inspections") ?? "[]");
@@ -52,8 +53,9 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
           generation: project.generation,
           revision: app.__GRAPH_EFFECTS__.length === 1 ? project.revision + 1 : project.revision,
           one_time: true,
-          graph_connection_identity: "a".repeat(64),
+          graph_connection_identity: (sessionStorage.getItem("fixture.graph.connection") ?? "a").repeat(64),
         };
+        if (sessionStorage.getItem("fixture.graph.lost-response")) throw new Error("Synthetic Graph acknowledgement lost.");
         if (app.__GRAPH_EFFECTS__.length === 5) return {
           outcome: "not_recorded", message: "The local Semwright connection could not authorize a Graph mount.",
         };
@@ -80,16 +82,17 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
         const input = "asset_" + "a".repeat(32);
         const ancestor = "asset_" + "e".repeat(32);
         const read = app.__GRAPH_INSPECTIONS__.length;
+        const observed = sessionStorage.getItem("fixture.graph.observed-revision");
         const source = { asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
           observed_revision: "rev_" + (read === 1 ? "1" : "2").repeat(32), requires_reconcile: false };
         return {
           ...request, graph_project: "prj_" + "f".repeat(32),
-          connection_identity: (read === 7 ? "b" : "a").repeat(64),
+          connection_identity: (sessionStorage.getItem("fixture.graph.connection") ?? (read === 7 ? "b" : "a")).repeat(64),
           provenance: {
             schema: "semwright.native-graph-provenance/1",
             subject_generation: read === 2
               ? "019d9999-0000-7000-8000-000000000001" : project.generation,
-            subject_revision: String(read === 3 || read === 6
+            subject_revision: observed ?? String(read === 3 || read === 6
               ? (request.revision > 0 ? request.revision - 1 : 1) : request.revision),
             view: { snapshot: read === 7 ? 9 : 7, asset: {
               asset: { id: "asset_" + "b".repeat(32), label: "Retained native original", locator: {
@@ -152,6 +155,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
           throw new Error("Unsupported synthetic creative change: " + request.change.type);
         }
         project = { ...project, title: request.change.title, revision: project.revision + 1 };
+        sessionStorage.setItem("fixture.graph.saved-project", JSON.stringify(project));
         return structuredClone(project);
       }
       throw new Error("Unexpected synthetic operation: " + command);
@@ -255,6 +259,14 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
   expect(await graphEffects()).toHaveLength(3);
   await expect(record).toBeDisabled();
+  const pendingKey = "motionwright.project-graph/" + boot.project.id + "/" + boot.project.generation;
+  const scopedKey = pendingKey + "/" + boot.project.revision;
+  expect(await page.evaluate(key => localStorage.getItem(key), scopedKey)).toBe("a".repeat(64));
+  // Reopening also accepts the original single-slot format from previous builds.
+  await page.evaluate(({key, scoped, revision}) => {
+    localStorage.setItem(key, revision + "/" + localStorage.getItem(scoped));
+    localStorage.removeItem(scoped);
+  }, {key: pendingKey, scoped: scopedKey, revision: boot.project.revision});
   await page.reload();
   await page.getByRole("button", { name: "Dependencies", exact: true }).click();
   await expect(record).toBeDisabled();
@@ -276,7 +288,6 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
   await expect(provenance).not.toContainText("Graph snapshot 9");
   await expect(record).toBeDisabled();
-  const pendingKey = "motionwright.project-graph/" + boot.project.id + "/" + boot.project.generation;
   expect(await page.evaluate(key => localStorage.getItem(key), pendingKey))
     .toBe(boot.project.revision + "/" + "a".repeat(64));
   expect(await graphEffects()).toHaveLength(3);
@@ -306,6 +317,55 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await page.getByRole("button", { name: "Dependencies", exact: true }).click();
   await expect(audit).toContainText("Not checked");
   await expect(table.getByRole("row", { name: "Asset voiceover.wav" })).toContainText("Not checked");
+
+  const older = boot.project.revision + 1;
+  const latest = older + 1;
+  await page.evaluate(() => sessionStorage.setItem("fixture.graph.lost-response", "1"));
+  await record.click();
+  await expect(record).toBeDisabled();
+  await expect(provenance.getByRole("status")).toContainText("could not be confirmed");
+
+  await page.getByRole("button", { name: "Brief", exact: true }).click();
+  await page.locator("#project-title-rich").fill("A later revision after the first Graph attempt");
+  await page.getByRole("button", { name: "Save title" }).click();
+  await page.evaluate(() => sessionStorage.setItem("fixture.graph.connection", "b"));
+  await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+  await expect(record).toBeEnabled();
+  await record.click();
+  await expect(record).toBeDisabled();
+  await expect(provenance.getByRole("status")).toContainText("could not be confirmed");
+
+  await page.reload();
+  await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+  await expect(record).toBeDisabled();
+  const retained = async (version: number) => page.evaluate(({key, version}) =>
+    localStorage.getItem(key + "/" + version), {key: pendingKey, version});
+  expect(await retained(older)).toBe("a".repeat(64));
+  expect(await retained(latest)).toBe("b".repeat(64));
+  const numberOfGraphCalls = (await graphEffects()).length;
+
+  const readGraph = provenance.getByRole("button", { name: "Read Graph provenance" });
+  await page.evaluate(revision => sessionStorage.setItem("fixture.graph.observed-revision", String(revision)), older);
+  await readGraph.click();
+  await expect(provenance.getByRole("status")).toContainText("original Semwright connection");
+  expect(await retained(older)).toBe("a".repeat(64));
+  expect(await retained(latest)).toBe("b".repeat(64));
+
+  await page.evaluate(() => sessionStorage.setItem("fixture.graph.connection", "a"));
+  await readGraph.click();
+  await expect(provenance).toContainText("Recorded project r" + older + " · Saved project r" + latest);
+  expect(await retained(older)).toBeNull();
+  expect(await retained(latest)).toBe("b".repeat(64));
+  await expect(record).toBeDisabled();
+
+  await page.evaluate(() => {
+    sessionStorage.setItem("fixture.graph.connection", "b");
+    sessionStorage.removeItem("fixture.graph.observed-revision");
+  });
+  await readGraph.click();
+  await expect(record).toBeEnabled();
+  expect(await retained(latest)).toBeNull();
+  expect(await graphEffects()).toHaveLength(numberOfGraphCalls);
 });
 
 test("browser demo cannot claim local CAS integrity or fabricate Graph associations", async ({ page }) => {

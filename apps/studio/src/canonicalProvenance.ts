@@ -120,9 +120,11 @@ async function requestGraphGrant(project: Project, subject: string, isCurrent: (
 export const projectGraphUnconfirmed =
   "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.";
 
-export function confirmsRecordedProjectRevision(project: Project, report: CanonicalProvenance): boolean {
+export function confirmsRecordedProjectRevision(
+  project: Project, report: CanonicalProvenance, revision = String(project.revision),
+): boolean {
   return report.subject_generation === project.generation
-    && report.subject_revision === String(project.revision)
+    && report.subject_revision === revision
     && report.view.asset.knowledge.freshness === "current"
     && report.view.asset.latest_revision !== null;
 }
