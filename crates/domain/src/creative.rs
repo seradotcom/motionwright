@@ -648,6 +648,17 @@ pub struct ProposalSet {
     pub search_budget: SearchBudget,
     pub proposals: Vec<Proposal>,
     pub selected: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story_order_source: Option<LocalStoryOrderSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalStoryOrderSource {
+    pub scene_id: Uuid,
+    pub beat_id: Uuid,
+    pub context_scene_id: Uuid,
+    pub evidence_scene_id: Uuid,
 }
 
 impl ProposalSet {
@@ -688,6 +699,28 @@ impl ProposalSet {
                 }
             }
         }
+        if let Some(source) = &self.story_order_source
+            && (!matches!(self.scope, ProposalScope::Project)
+                || self.search_budget.model_calls != 0
+                || self.search_budget.max_tokens != 0
+                || !matches!(self.search_budget.candidates, 2 | 3)
+                || self.proposals.len() > usize::from(self.search_budget.candidates)
+                || [
+                    source.scene_id,
+                    source.beat_id,
+                    source.context_scene_id,
+                    source.evidence_scene_id,
+                ]
+                .iter()
+                .any(Uuid::is_nil)
+                || self.proposals.iter().any(|proposal| {
+                    !matches!(proposal.edits.as_slice(), [CreativeEdit::SceneOrder { .. }])
+                }))
+        {
+            return Err(DomainError::Invalid(
+                "invalid local story order source or budget".into(),
+            ));
+        }
         self.search_budget.validate()
     }
 
@@ -703,10 +736,10 @@ impl ProposalSet {
             ));
         }
         for (index, proposal) in self.proposals.iter().enumerate() {
-            if self.proposals[..index]
-                .iter()
-                .any(|other| other.structure == proposal.structure && other.edits == proposal.edits)
-            {
+            if self.proposals[..index].iter().any(|other| {
+                other.edits == proposal.edits
+                    && (self.story_order_source.is_some() || other.structure == proposal.structure)
+            }) {
                 return Err(DomainError::Invalid(
                     "proposal alternatives have the same structure and edits".into(),
                 ));
@@ -1013,6 +1046,7 @@ mod tests {
             },
             proposals: vec![],
             selected: None,
+            story_order_source: None,
         };
         assert!(set.validate().is_err());
     }

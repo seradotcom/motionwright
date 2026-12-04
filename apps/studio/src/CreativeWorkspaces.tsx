@@ -2,6 +2,7 @@ import { LockKeyhole, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import ModelContextInspector from "./ModelContextInspector";
 import LocalStoryExploration from "./LocalStoryExploration";
+import StoryOrderBranchDraft from "./StoryOrderBranchDraft";
 import type { Change, Project, ProposalSet, Scene } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
@@ -33,7 +34,7 @@ export function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
 
 export function RichAlternativesView({ project, scene, commit, offer }: {
   project: Project; scene: Scene | null; commit: Commit;
-  offer?: (change: Extract<Change, { type: "add_proposal_set" }>) => Promise<Project>;
+  offer?: (change: Change) => Promise<Project>;
 }) {
   const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
   const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
@@ -105,6 +106,10 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
           );
         })}
       </div>
+      {offer && proposalSet.story_order_source && proposalSet.selected &&
+        typeof window !== "undefined" && "__TAURI_INTERNALS__" in window &&
+        <StoryOrderBranchDraft key={JSON.stringify([scope, proposalSet.id, proposalSet.selected])}
+          project={project} offer={proposalSet} commit={offer} />}
       <div className="evidence-callout">
         <LockKeyhole size={18} />
         <div><strong>Selection is not execution</strong><span>Choosing a proposal records intent. Its edits still pass through normal locks, CAS and transaction checks.</span></div>

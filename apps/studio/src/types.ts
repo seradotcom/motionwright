@@ -377,6 +377,7 @@ export interface BranchCombinationPreviewRequest {
 export interface ProposalSet {
   id: string; base_revision: number; scope: ProposalScope;
   search_budget: SearchBudget; proposals: Proposal[]; selected: string | null;
+  story_order_source?: { scene_id: string; beat_id: string; context_scene_id: string; evidence_scene_id: string };
 }
 export type DataClass = "metadata" | "text" | "frame" | "audio" | "source_code";
 export type InvocationOutcome = "succeeded" | "failed" | "cancelled" | "unknown";
@@ -1003,6 +1004,7 @@ export type Change =
   | { type: "combine_creative_branches"; input: BranchCombination }
   | { type: "add_proposal_set"; proposal_set: ProposalSet }
   | { type: "select_proposal"; proposal_set_id: string; proposal_id: string }
+  | { type: "materialize_story_order"; proposal_set_id: string; proposal_id: string; candidate_branch_id: string; candidate_name: string }
   | { type: "upsert_extension"; extension: ExtensionProfile }
   | { type: "remove_extension"; extension_id: string }
   | { type: "upsert_handoff"; binding: HandoffBinding }
