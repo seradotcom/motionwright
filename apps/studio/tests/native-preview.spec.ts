@@ -344,8 +344,10 @@ async function installNativeWindowFixture(page: RecipeFixturePage) {
     const pendingRenderGrants: Array<() => void> = [];
     const issued = new Map<string, { request: SyntheticWindowRequest; count: number; originalRevision?: number }>();
     let ordinal = 0;
+    const reopenedProject = sessionStorage.getItem("synthetic-window-project");
     const state: SyntheticWindowHarness = {
-      project: structuredClone(initialBoot.project), trace: [], holdWindows: false, holdFrames: false,
+      project: reopenedProject ? JSON.parse(reopenedProject) as RecipeFixtureProject : structuredClone(initialBoot.project),
+      trace: [], holdWindows: false, holdFrames: false,
       holdRenderGrant: false, pendingRenderGrants: 0,
       rejectWarm: false, invalidDecode: false, pendingWindows: [], pendingFrames: 0, settledWindows: [], recoveryWrites: 0,
       settleWindow: (requestId, outcome) => {
@@ -532,7 +534,8 @@ async function nativeWindowTrace(page: RecipeFixturePage, command: string) {
     .__MW_WINDOW_FIXTURE__.trace.filter(call => call.command === name).map(call => call.request), command);
 }
 
-async function expectNoWindowPromotion(page: RecipeFixturePage) {
+async function expectNoWindowPromotion(page: RecipeFixturePage, retainedWindow = false) {
+  if (retainedWindow) await expect(page.getByLabel("Preview recovery status")).toContainText("Recovery copy confirmed for reopening");
   const observations = await page.evaluate(async () => {
     const state = (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__;
     let retained = 0;
@@ -557,7 +560,9 @@ async function expectNoWindowPromotion(page: RecipeFixturePage) {
         || call.command === "issue_effect_grant" && call.request.effect === "deliver_local"),
     };
   });
-  expect(observations).toEqual({ recoveryWrites: 0, retained: 0, forbidden: [] });
+  expect(observations.retained).toBe(retainedWindow ? 1 : 0);
+  expect(observations.forbidden).toEqual([]);
+  if (!retainedWindow) expect(observations.recoveryWrites).toBe(0);
   await expect(page.getByRole("button", { name: "Show native frames", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Review final AV", exact: true })).toHaveCount(0);
 }
@@ -614,6 +619,7 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   const frame = page.getByRole("region", { name: "Native window PNG frame preview", exact: true });
   await expect.poll(() => frame.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
   await expect(frame).toContainText("Source frame 1; segment frame 271");
+  await expect(page.getByLabel("Preview recovery status")).toContainText("Recovery copy confirmed for reopening");
   expect((await nativeWindowTrace(page, "preview_native_frame")).map(request => request.frame_index)).toEqual([0]);
 
   // A later PNG read cannot revive a consumed opt-in after profile A -> B -> A.
@@ -628,6 +634,8 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
   });
   await expect(frame).toHaveCount(0);
   expect((await nativeWindowTrace(page, "preview_native_frame")).map(request => request.frame_index)).toEqual([0, 1]);
+  const historical = page.getByRole("region", { name: "Retained historical preview" });
+  await expect(historical).toContainText("Source frame 1 · segment frame 271");
   await page.getByRole("button", { name: "Show window frames", exact: true }).click();
   await expect.poll(() => frame.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
   await expect(frame).toContainText("Source frame 2; segment frame 272");
@@ -640,7 +648,22 @@ test("Window PNG opt-in keeps source, reordered cut and local indices distinct w
     expect(request).toMatchObject({ project_id: boot.project.id, generation: boot.project.generation, revision });
     expect(Object.keys(request).sort()).toEqual(["frame_index", "generation", "project_id", "revision", "token"]);
   }
-  await expectNoWindowPromotion(page);
+  await expectNoWindowPromotion(page, true);
+  await page.evaluate(() => {
+    const project = (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__.project;
+    sessionStorage.setItem("synthetic-window-project", JSON.stringify(project));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect(historical).toContainText("HISTORICAL WINDOW PREVIEW · NOT CURRENT · source r" + revision);
+  await expect(historical).toContainText("Source frame 2 · segment frame 272");
+  await expect(historical).toContainText("Local PNG 1 / 2 selected · full raster 1 × 1 · 30/1 fps");
+  await expect.poll(() => historical.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
+  await expect(frame).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show window frames", exact: true })).toHaveCount(0);
+  expect(await nativeWindowTrace(page, "preview_native_frame")).toEqual([]);
+  expect(await nativeWindowTrace(page, "render_motion_canvas_window")).toEqual([]);
+  await expectNoWindowPromotion(page, true);
 });
 
 test("a late Window outcome cannot clear a newer pending intent or overwrite later incomplete input", async ({ page }) => {
@@ -764,7 +787,7 @@ test("a saved unrelated revision can request its original window and display onl
     project_id: boot.project.id, generation: boot.project.generation, revision: revision + 1,
     token: "cb060ec7-a16b-4f38-bae2-000000000002", frame_index: 0,
   }]);
-  await expectNoWindowPromotion(page);
+  await expectNoWindowPromotion(page, true);
 });
 
 test("Window PNG browser decode failure retries only the selected frame on an explicit gesture", async ({ page }) => {
@@ -781,12 +804,13 @@ test("Window PNG browser decode failure retries only the selected frame on an ex
   const before = await nativeWindowTrace(page, "preview_native_frame");
   expect(before).toHaveLength(1);
   expect(before[0].frame_index).toBe(0);
+  await expectNoWindowPromotion(page);
   await page.evaluate(() => { (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__.invalidDecode = false; });
   await frame.getByRole("button", { name: "Retry this frame", exact: true }).click();
   await expect.poll(() => frame.getByRole("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(1);
   expect(await nativeWindowTrace(page, "preview_native_frame")).toEqual([before[0], before[0]]);
   expect((await nativeWindowTrace(page, "render_motion_canvas_window")).length).toBe(1);
-  await expectNoWindowPromotion(page);
+  await expectNoWindowPromotion(page, true);
 });
 
 test("reduced native window selection uses provider raster identity without changing delivery or reusing a different scale",async({page})=>{
@@ -847,5 +871,8 @@ test("reduced native window selection uses provider raster identity without chan
   });
   expect(await nativeWindowTrace(page,"render_motion_canvas_window")).toHaveLength(3);
   await expect(page.locator(".revision-chip")).toHaveText("r"+revision);
-  await expectNoWindowPromotion(page);
+  await expectNoWindowPromotion(page, true);
+  await scale.selectOption("half");
+  await expect(page.getByRole("region", { name: "Retained historical preview" })).toContainText(
+    "quarter raster "+profile.width/4+" × "+profile.height/4);
 });

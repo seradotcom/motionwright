@@ -436,10 +436,11 @@ export function PreviewSurface({
     setChoice(previous => previous.authority === (previous.source === "av" ? avAuthorityKey : previous.source === "window" ? windowAuthorityKey : authorityKey)
       ? previous : { source: "recovery", authority: authorityKey });
   }, [avAuthorityKey, authorityKey, windowAuthorityKey]);
-  const recovery = usePreviewRecovery(previewRecoveryScope(project, scene, profile), project.revision, authorityKey);
   const showingNative = choice.source === "frames" && choice.authority === authorityKey && nativeFrame !== null;
   const showingAv = choice.source === "av" && choice.authority === avAuthorityKey && nativeAv !== null;
   const showingWindow = choice.source === "window" && choice.authority === windowAuthorityKey && windowFrame !== null;
+  const recovery = usePreviewRecovery(previewRecoveryScope(project, scene, profile), project.revision,
+    showingWindow ? windowAuthorityKey : showingNative ? authorityKey : "");
   const showingHistorical = recovery.frame !== null && !showingNative && !showingWindow && !showingAv && choice.source !== "design";
   const relative = scene ? Math.max(0, Math.min(seconds(scene.duration), playhead - seconds(scene.start))) : 0;
   const hasProgramDesign = hasEditableProgramDesign(scene);
@@ -613,7 +614,8 @@ export function PreviewSurface({
           {showingWindow && windowFrame && currentWindowReceipt && (
             <NativeFrameStage key={windowAuthorityKey}
               project={project} selection={windowFrame} editorialPlaying={editorialPlaying}
-              windowReceipt={currentWindowReceipt} />
+              windowReceipt={currentWindowReceipt}
+              onDecoded={decoded => recovery.remember(decoded, windowAuthorityKey, scene?.name ?? "Scene")} />
           )}
           {showingAv && nativeAv && (
             <NativeAvReview
