@@ -1482,12 +1482,6 @@ button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
   overflow: hidden;
 }
 
-.rail-count {
-  color: var(--dim);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
 .flip-x {
   transform: scaleX(-1);
 }

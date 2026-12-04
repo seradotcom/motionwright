@@ -25,6 +25,14 @@ for (const colorScheme of ["dark", "light"] as const) {
       expect(box?.width).toBeGreaterThanOrEqual(44);
       expect(box?.height).toBeGreaterThanOrEqual(44);
     }
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await rail.press("Enter");
+    await expect(rail).toHaveAttribute("aria-expanded", "false");
+    await expect(rail).toHaveAttribute("aria-controls", "studio-project-rail");
+    await expect(rail).toBeFocused();
+    await rail.press("Enter");
+    await expect(rail).toHaveAttribute("aria-expanded", "true");
+    await expect(rail).toBeFocused();
     await timeline.click();
     const folded = page.getByRole("button", { name: "Show timeline", exact: true });
     await folded.hover();
