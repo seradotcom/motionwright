@@ -1,12 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, Layers, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, FolderOpen, Layers, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, reviewAssistantObjectiveAgain,
   type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
+import AgentRecentProjects from "./AgentRecentProjects";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
 
@@ -32,6 +33,7 @@ interface Props {
   onOpenReview: (nodeId: string | null) => void;
   onUseObjective?: (proposal: AssistantObjectiveProposal) => void;
   onUsePlanning?: (proposal: AssistantPlanningProposal) => void;
+  onOpenRecentProject?: (projectId: string) => Promise<void>;
 }
 
 type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
@@ -64,7 +66,7 @@ function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HT
   }
 }
 
-export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning }: Props) {
+export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject }: Props) {
   const [scope, setScope] = useState<AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null }>();
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const [planningError, setPlanningError] = useState<string | null>(null);
@@ -75,6 +77,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const [composer, setComposer] = useState(initialComposer);
   const { intention, requests, references, historyOpen = false } = composer;
   const requestHistoryId = useId();
+  const recentProjectsId = useId();
+  const [recentProjectsOpen, setRecentProjectsOpen] = useState(false);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
   const preparedRequests = useRef<HTMLOListElement>(null);
@@ -299,6 +303,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       if (!raw) return;
       const request = { text: intention, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
         revision: project.revision, references: resolvedReferences.map(item => item.label) };
+      setRecentProjectsOpen(false);
       updateComposer({ intention: "", requests: [...requests, request], references: [], historyOpen: true });
       setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
       setReferenceNotice({ text: "" });
@@ -387,6 +392,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     }
   };
 
+  const hasEditingContext = Boolean(scene || onUsePlanning);
   const reviewingPlanning = Boolean(planningReview || (objectiveEditing && objectiveReview));
   const returnToPlanningInput = () => {
     const launcher = planningReviewLauncher.current;
@@ -420,17 +426,30 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     <header className="inspector-heading">
       {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
       <div className="assistant-header-actions">
+        {onOpenRecentProject && <button type="button" className="icon-button assistant-history-toggle"
+          aria-label="Recent projects" aria-expanded={recentProjectsOpen} aria-controls={recentProjectsId}
+          data-studio-tooltip={recentProjectsOpen ? "Hide recent projects" : "Show recent projects"}
+          onClick={() => {
+            if (!recentProjectsOpen && historyOpen) updateComposer({ historyOpen: false });
+            setRecentProjectsOpen(!recentProjectsOpen);
+          }}><FolderOpen size={16} aria-hidden="true" /></button>}
         {requests.length > 0 && <button type="button" className="icon-button assistant-history-toggle"
           aria-label="Request history" aria-expanded={historyOpen} aria-controls={requestHistoryId}
           data-studio-tooltip={historyOpen ? "Hide request history" : "Show request history"}
-          onClick={() => updateComposer({ historyOpen: !historyOpen })}><Clock3 size={16} aria-hidden="true" /></button>}
+          onClick={() => {
+            setRecentProjectsOpen(false);
+            updateComposer({ historyOpen: !historyOpen });
+          }}><Clock3 size={16} aria-hidden="true" /></button>}
         <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
       </div>
     </header>
     <div className="assistant-fields">
-      {(scene || onUsePlanning) && <div className="assistant-source">
+      {hasEditingContext && <div className="assistant-source">
         <strong>{planningTarget ? project.title : scene?.name}</strong>
         <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
+      </div>}
+      {onOpenRecentProject && <div id={recentProjectsId} hidden={!recentProjectsOpen}>
+        {open && recentProjectsOpen && <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} />}
       </div>}
       <div className="sr-only" role="status">{preparedNotice}</div>
       <ol id={requestHistoryId} ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests"
@@ -456,7 +475,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </ul>}
         </li>)}
       </ol>
-      {!scene && !onUsePlanning ? <p className="inspector-empty">Select a scene to define the editing context.</p> : <>
+      {!hasEditingContext && !recentProjectsOpen && <p className="inspector-empty">Select a scene to define the editing context.</p>}
+      {hasEditingContext && <>
         {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
           {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
         </p>}

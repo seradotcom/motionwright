@@ -3242,6 +3242,14 @@ export default function App() {
     return identity;
   }, [admitSavedView, rememberSelection]);
 
+  const openAgentRecentProject = useCallback(async (projectId: string) => {
+    const opened = await openLibraryProject(projectId);
+    requestAnimationFrame(() => {
+      const active = viewRef.current;
+      if (active?.kind === "full" && active.boot.project.id === opened.id) projectTitleRef.current?.focus();
+    });
+  }, [openLibraryProject]);
+
   const readProjectedPage = useCallback(async <R,>(load: () => Promise<R>, publish: (result: R) => void): Promise<R> => {
     // Bind a page callback to its rendered view. A newer opening must not
     // silently give an older scene request another project's identity.
@@ -5951,6 +5959,7 @@ export default function App() {
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
+              onOpenRecentProject={desktopBridge ? openAgentRecentProject : undefined}
               onUseObjective={planningExchangeAvailable ? proposal => {
                 const current = bootRef.current?.project;
                 if (!current || !selectedScene || selectedScene.id !== proposal.source.scene_id)
