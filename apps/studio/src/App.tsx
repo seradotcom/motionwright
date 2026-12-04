@@ -57,6 +57,7 @@ import {
   Film,
   FolderOpen,
   GitBranch,
+  GitCompareArrows,
   Image,
   Info,
   Layers3,
@@ -69,6 +70,7 @@ import {
   Palette,
   Pause,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   SkipBack,
@@ -77,7 +79,6 @@ import {
   Settings2,
   Shapes,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Type,
   Wand2,
@@ -310,8 +311,8 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Timeline", icon: Film },
   { name: "Jobs", icon: Activity },
   { name: "Workflows", icon: Wand2 },
-  { name: "Integrations", icon: Settings2 },
-  { name: "Alternatives", icon: Sparkles },
+  { name: "Integrations", icon: Plug },
+  { name: "Alternatives", icon: GitCompareArrows },
   { name: "Changes", icon: GitBranch },
   { name: "Dependencies", icon: Workflow },
   { name: "Review", icon: MessageCheck },
@@ -363,18 +364,24 @@ function IconButton({
   onClick,
   children,
   disabled = false,
+  expanded,
+  controls,
 }: {
   id?: string;
   label: string;
   onClick?: () => void;
   children: React.ReactNode;
   disabled?: boolean;
+  expanded?: boolean;
+  controls?: string;
 }) {
   return (
     <button
       id={id}
       className="icon-button"
       aria-label={label}
+      aria-expanded={expanded}
+      aria-controls={controls}
       data-studio-tooltip={label}
       onClick={onClick}
       disabled={disabled}
@@ -1356,7 +1363,7 @@ function NarrativeView({
 function AlternativesView({ scene }: { scene: Scene | null }) {
   const [choice, setChoice] = useState<"A" | "B" | "C">("B");
   if (!scene) {
-    return <EmptyWorkspace icon={Sparkles} title="No comparison target" body="Select a scene before generating or comparing structural alternatives." />;
+    return <EmptyWorkspace icon={GitCompareArrows} title="No comparison target" body="Select a scene before generating or comparing structural alternatives." />;
   }
   const alternatives = [
     { id: "A" as const, title: "Direct proof", structure: "Problem → semantic control → persisted revision", note: "Fastest comprehension; low visual detour." },
@@ -2427,11 +2434,11 @@ function ProjectRail({
 
   if (collapsed) {
     return (
-      <aside className="project-rail collapsed" ref={rail}>
-        <IconButton id="studio-project-rail-toggle" label="Open project rail" onClick={toggleRail}>
+      <aside id="studio-project-rail" className="project-rail collapsed" ref={rail}>
+        <IconButton id="studio-project-rail-toggle" label="Open project rail" expanded={false}
+          controls="studio-project-rail" onClick={toggleRail}>
           <PanelDisclosureIcon edge="left" open={false} motionKey="project-rail" />
         </IconButton>
-        <span className="rail-count">{project.scenes.length}</span>
       </aside>
     );
   }
@@ -2442,7 +2449,8 @@ function ProjectRail({
     <aside id="studio-project-rail" className="project-rail" ref={rail}>
       <div className="rail-heading">
         <span>Project</span>
-        <IconButton id="studio-project-rail-toggle" label="Collapse project rail" onClick={toggleRail}>
+        <IconButton id="studio-project-rail-toggle" label="Collapse project rail" expanded
+          controls="studio-project-rail" onClick={toggleRail}>
           <PanelDisclosureIcon edge="left" open motionKey="project-rail" />
         </IconButton>
       </div>
