@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type {
@@ -858,6 +859,68 @@ function expectOnlyBoundaries(before: Project, after: Project, boundaries: Scene
   if (current) delete current.scene_boundaries;
   expect(current).toEqual(earlier); expect(after.production_design?.scene_boundaries ?? []).toEqual(boundaries);
 }
+
+test("Cut review retains mapped focal objects across saved tiled beats after SQLite reopen", async ({ page }, info) => {
+  const service = await setup(info), observations: Record<string, unknown> = {};
+  let final: Project | undefined, primary: Failure | undefined;
+  try {
+    let project = await unlocked(service);
+    const template = boundaryAuthoring(project).scene.nodes[0];
+    const scenes: string[] = [], nodes: string[] = [];
+    for (const name of ["Focal setup", "Focal payoff"]) {
+      project = await service.apply(project, { type: "add_scene", name, objective: "Preserve focal identity at the cut", duration_seconds: 2 });
+      const scene = project.scenes.at(-1)!;
+      const node = { ...structuredClone(template), id: randomUUID(), name: "Retained focal object",
+        kind: "rectangle", parent_id: null, text: null, coordinate_space: "project_pixels" as const,
+        x: 650, y: 350, width: 250, height: 180, rotation_deg: 0, opacity: 1,
+        style: { ...template.style, blend_mode: "normal" as const, fill: "#4281a4" },
+        relations: [], property_locks: [], keyframes: [],
+      };
+      project = await service.apply(project, { type: "add_canvas_node", scene_id: scene.id, node });
+      for (const start of ["0", "1"]) project = await service.apply(project, { type: "upsert_scene_beat", scene_id: scene.id,
+        beat: { id: randomUUID(), label: "Editorial beat " + start, objective: "Keep the source object visible",
+          start: { num: start, den: "1" }, duration: { num: "1", den: "1" } } });
+      scenes.push(scene.id); nodes.push(node.id);
+    }
+    const { profile, options } = boundaryAuthoring(project);
+    const declarations: SceneBoundary[] = [];
+    for (const sceneId of scenes) {
+      const predecessor = declarations.at(-1) ?? null;
+      const request: SceneBoundaryContextRequest = { project_id: project.id,
+        expected: { resource: "project:" + project.id, generation: project.generation, revision: project.revision },
+        branch_id: project.active_branch, scene_id: sceneId, deliverable_profile_id: profile.id,
+        authored_film_options: options, predecessor_boundary_id: predecessor?.id ?? null,
+      };
+      const context = await service.invoke<SceneBoundaryAuthoringContext>("scene_boundary_authoring_context", { request });
+      const scene = project.scenes.find(value => value.id === sceneId)!;
+      const endpoint = { nodes: scene.nodes, camera: scene.camera, assets: [] };
+      const boundary: SceneBoundary = { id: randomUUID(), version: 1, scene_id: sceneId,
+        definition: { kind: "explicit", source: context.source, entry: endpoint, exit: endpoint },
+        input: predecessor ? { kind: "predecessor", scene_id: context.predecessor!.scene_id,
+          boundary_id: context.predecessor!.boundary_id, exit_sha256: context.predecessor!.exit_sha256,
+          appearances: [{ predecessor_node_id: nodes[0], successor_node_id: nodes[1] }],
+        } : { kind: "self_contained" },
+      };
+      project = await service.apply(project, { type: "upsert_scene_boundary", boundary });
+      declarations.push(boundary);
+    }
+    final = project;
+    const writes = applies(service).length, grants = requests(service, "issue_effect_grant").length;
+    await service.close(); await service.start();
+    expect(await service.project(project.id)).toEqual(project);
+    await service.attachFixturePage(page, project.id); await page.goto("/");
+    await openBoundaries(page, scenes[1], declarations[1].id);
+    const review = page.getByLabel("Authored appearance continuity review", { exact: true });
+    await expect(review).toContainText("Appearance 1: Pose match");
+    await expect(review).toContainText("Center displacement: 0.00 output px.");
+    expect(await service.project(project.id)).toEqual(project);
+    expect(await service.history(project.id, project.revision)).toEqual([]);
+    expect(applies(service)).toHaveLength(writes);
+    expect(requests(service, "issue_effect_grant")).toHaveLength(grants);
+    observations.declarations = declarations;
+  } catch (reason) { primary = { reason }; }
+  finally { await finish(page, info, service, [], final, observations, [], primary); }
+});
 
 test("Scene boundary explicit source binding, Draft and Explicit saves preserve authored objects and assets through SQLite reopen and journalled removal", async ({ page }, info) => {
   const service = await setup(info), observations: Record<string, unknown> = {};
