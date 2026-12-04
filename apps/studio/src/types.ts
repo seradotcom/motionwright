@@ -1009,7 +1009,7 @@ export type Change =
   | { type: "combine_creative_branches"; input: BranchCombination }
   | { type: "add_proposal_set"; proposal_set: ProposalSet }
   | { type: "select_proposal"; proposal_set_id: string; proposal_id: string }
-  | { type: "select_story_order_with_reason"; proposal_set_id: string; proposal_id: string; decision_id: string; author: string; rationale: string; rejected: StoryOrderRejection[] }
+  | { type: "select_story_order_with_reason" | "select_canvas_layout_with_reason"; proposal_set_id: string; proposal_id: string; decision_id: string; author: string; rationale: string; rejected: StoryOrderRejection[] }
   | { type: "materialize_story_order" | "materialize_canvas_layout"; proposal_set_id: string; proposal_id: string; candidate_branch_id: string; candidate_name: string }
   | { type: "upsert_extension"; extension: ExtensionProfile }
   | { type: "remove_extension"; extension_id: string }

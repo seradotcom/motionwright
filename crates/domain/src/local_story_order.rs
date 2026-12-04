@@ -1,7 +1,6 @@
 use crate::{
     Branch, BranchWorkspace, Change, CreativeDecision, CreativeEdit, DomainError,
-    LocalStoryOrderSource, Project, ProposalSet, Result, StoryOrderChoice, StoryOrderRejection,
-    UtcTimestamp,
+    LocalStoryOrderSource, Project, ProposalSet, Result, StoryOrderChoice, UtcTimestamp,
 };
 use uuid::Uuid;
 
@@ -75,30 +74,44 @@ impl Project {
         Ok(())
     }
 
-    pub(crate) fn select_story_order_with_reason(
+    pub(crate) fn select_local_proposal_with_reason(
         &mut self,
-        set_id: Uuid,
-        proposal_id: Uuid,
+        visual: bool,
+        choice: StoryOrderChoice,
         decision_id: Uuid,
         author: &str,
         rationale: &str,
-        rejected: &[StoryOrderRejection],
     ) -> Result<()> {
+        let StoryOrderChoice {
+            proposal_set_id: set_id,
+            proposal_id,
+            ..
+        } = choice;
         let offer = self
             .proposal_sets
             .iter()
             .find(|offer| offer.id == set_id)
             .ok_or_else(|| DomainError::NotFound(format!("proposal-set:{set_id}")))?;
-        let source = offer.story_order_source.as_ref().ok_or_else(|| {
-            DomainError::Invalid("the proposal set has no local story source".into())
+        let (scene_id, label) = if visual {
+            offer
+                .canvas_layout()
+                .map(|layout| (layout.scene_id, "visual layout"))
+        } else {
+            offer
+                .story_order_source
+                .as_ref()
+                .map(|source| (source.scene_id, "story order"))
+        }
+        .ok_or_else(|| {
+            DomainError::Invalid("the offer has no matching local proposal source".into())
         })?;
         if offer.selected.is_some() {
             return Err(DomainError::Invalid(
-                "the local story order is already selected".into(),
+                "the local proposal is already selected".into(),
             ));
         }
-        if rejected.len() > 2
-            || rejected.iter().any(|rejection| {
+        if choice.rejected.len() > 2
+            || choice.rejected.iter().any(|rejection| {
                 !offer
                     .proposals
                     .iter()
@@ -106,7 +119,7 @@ impl Project {
             })
         {
             return Err(DomainError::Invalid(
-                "a rejected order does not belong to this offer".into(),
+                "a rejected proposal does not belong to this offer".into(),
             ));
         }
         let picked = offer
@@ -116,16 +129,12 @@ impl Project {
             .ok_or_else(|| DomainError::NotFound(format!("proposal:{proposal_id}")))?;
         let decision = CreativeDecision {
             id: decision_id,
-            scene_id: source.scene_id,
+            scene_id,
             author: author.to_owned(),
-            decision: format!("Selected story order: {}", picked.title),
+            decision: format!("Selected {label}: {}", picked.title),
             rationale: rationale.to_owned(),
-            story_order_choice: Some(StoryOrderChoice {
-                proposal_set_id: set_id,
-                proposal_id,
-                source_revision: self.revision,
-                rejected: rejected.to_vec(),
-            }),
+            story_order_choice: (!visual).then(|| choice.clone()),
+            canvas_layout_choice: visual.then_some(choice),
         };
         let mut candidate = self.clone();
         candidate.select_saved_proposal(set_id, proposal_id)?;

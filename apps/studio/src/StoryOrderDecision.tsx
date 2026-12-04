@@ -1,21 +1,29 @@
 import { useRef, useState } from "react";
 import { brandLocked } from "./brandAuthoringDraft";
+import { proposalCanvasLayout } from "./canvasLayout";
 import { sameValue } from "./creativeProduction";
 import type { Change, Project, ProposalSet } from "./types";
-import type { StoryOrderRejection } from "./brandGovernance";
+import type { CreativeDecision, StoryOrderRejection } from "./brandGovernance";
 
-type Selection = Extract<Change, { type: "select_story_order_with_reason" }>;
+type Selection = Extract<Change, { type: "select_story_order_with_reason" | "select_canvas_layout_with_reason" }>;
 const textFits = (value: string, bytes: number) => value.trim() !== ""
   && new TextEncoder().encode(value).length <= bytes && !/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/u.test(value);
 
+export function localChoiceSource(set: ProposalSet) {
+  if (set.story_order_source) return { sceneId: set.story_order_source.scene_id, visual: false };
+  const layout = proposalCanvasLayout(set.proposals[0]);
+  return layout ? { sceneId: layout.scene_id, visual: true } : null;
+}
+
 function intentKey(project: Project, set: ProposalSet) {
-  return "motionwright.story-choice/1/" + JSON.stringify([
+  const prefix = localChoiceSource(set)?.visual ? "motionwright.visual-choice/1/" : "motionwright.story-choice/1/";
+  return prefix + JSON.stringify([
     project.id, project.generation, project.active_branch, project.revision, set.id,
   ]);
 }
 
-export function storyChoiceIntentPending(project: Project, set: ProposalSet): boolean {
-  if (typeof window === "undefined" || !set.story_order_source || set.selected) return false;
+export function localChoiceIntentPending(project: Project, set: ProposalSet): boolean {
+  if (typeof window === "undefined" || !localChoiceSource(set) || set.selected) return false;
   try { return sessionStorage.getItem(intentKey(project, set)) !== null; }
   catch { return true; }
 }
@@ -27,29 +35,38 @@ export default function StoryOrderDecision({ project, set, commit, onRetained }:
   const [author, setAuthor] = useState("");
   const [rationale, setRationale] = useState("");
   const [rejectedNotes, setRejectedNotes] = useState<Record<string, string>>({});
-  const [retained, setRetained] = useState(() => storyChoiceIntentPending(project, set));
+  const source = localChoiceSource(set);
+  const visual = source?.visual === true;
+  const sectionLabel = visual ? "Private visual decision" : "Private story decision";
+  const strategyLabel = visual ? "Visual strategy" : "Story strategy";
+  const [retained, setRetained] = useState(() => localChoiceIntentPending(project, set));
   const [working, setWorking] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const retainedDecision = project.production_design?.project_decisions?.find(decision =>
-    decision.story_order_choice?.proposal_set_id === set.id && decision.story_order_choice?.proposal_id === set.selected);
+  const anchorFor = (decision?: CreativeDecision) =>
+    visual ? decision?.canvas_layout_choice : decision?.story_order_choice;
+  const retainedDecision = project.production_design?.project_decisions?.find(decision => {
+    const anchor = anchorFor(decision);
+    return anchor?.proposal_set_id === set.id && anchor.proposal_id === set.selected;
+  });
   const otherProposals = set.proposals.filter(proposal => proposal.id !== proposalId);
   const rejected: StoryOrderRejection[] = otherProposals.flatMap(proposal => {
     const note = rejectedNotes[proposal.id]?.trim();
     return note ? [{ proposal_id: proposal.id, rationale: note }] : [];
   });
-  const eligible = !!set.story_order_source && !set.selected && project.revision === set.base_revision + 1;
+  const eligible = !!source && !set.selected && project.revision === set.base_revision + 1;
   const decisionLocked = brandLocked(project);
   const ready = eligible && !decisionLocked && set.proposals.some(choice => choice.id === proposalId) &&
     textFits(author, 160) && textFits(rationale, 2000) && rejected.every(choice => textFits(choice.rationale, 2000));
 
   async function save() {
-    if (!ready || retained || inFlight.current || storyChoiceIntentPending(project, set)) return;
+    if (!ready || retained || inFlight.current || localChoiceIntentPending(project, set)) return;
     inFlight.current = true;
     setIssue(null);
     setWorking(true);
     const change: Selection = {
-      type: "select_story_order_with_reason", proposal_set_id: set.id, proposal_id: proposalId,
+      type: visual ? "select_canvas_layout_with_reason" : "select_story_order_with_reason",
+      proposal_set_id: set.id, proposal_id: proposalId,
       decision_id: crypto.randomUUID(), author: author.trim(), rationale: rationale.trim(), rejected,
     };
     try {
@@ -70,10 +87,10 @@ export default function StoryOrderDecision({ project, set, commit, onRetained }:
       const saved = await commit(change);
       const choice = saved.proposal_sets.find(value => value.id === set.id);
       const decision = saved.production_design?.project_decisions?.find(value => value.id === change.decision_id);
-      const anchor = decision?.story_order_choice;
+      const anchor = anchorFor(decision);
       if (saved.id !== project.id || saved.generation !== project.generation || saved.active_branch !== project.active_branch
         || saved.revision !== project.revision + 1 || choice?.selected !== proposalId
-        || decision?.scene_id !== set.story_order_source?.scene_id || decision?.author !== change.author
+        || decision?.scene_id !== source?.sceneId || decision?.author !== change.author
         || decision?.rationale !== change.rationale || anchor?.proposal_set_id !== set.id
         || anchor?.proposal_id !== proposalId || anchor?.source_revision !== project.revision
         || !sameValue(anchor.rejected ?? [], rejected)) throw new Error("The choice was not confirmed.");
@@ -85,21 +102,21 @@ export default function StoryOrderDecision({ project, set, commit, onRetained }:
     }
   }
 
-  if (retainedDecision) return <section className="production-plan" aria-label="Private story decision">
+  if (retainedDecision) return <section className="production-plan" aria-label={sectionLabel}>
     <h3>Saved private decision</h3>
     <p><strong>{retainedDecision.author}</strong> · {set.proposals.find(proposal => proposal.id === set.selected)?.title}</p>
     <p>{retainedDecision.rationale}</p>
-    {retainedDecision.story_order_choice?.rejected?.map(choice => <p key={choice.proposal_id}>
+    {anchorFor(retainedDecision)?.rejected?.map(choice => <p key={choice.proposal_id}>
       <strong>Rejected · {set.proposals.find(proposal => proposal.id === choice.proposal_id)?.title ?? choice.proposal_id}</strong>
       {" "}{choice.rationale}
     </p>)}
   </section>;
   if (!eligible && !retained && !author && !rationale) return null;
-  return <section className="production-plan" aria-label="Private story decision">
+  return <section className="production-plan" aria-label={sectionLabel}>
     <details open={retained || undefined}>
       <summary>Select with a private reason</summary>
-      <label className="production-field">Story strategy
-        <select aria-label="Story strategy" disabled={retained} value={proposalId} onChange={event => setProposalId(event.target.value)}>
+      <label className="production-field">{strategyLabel}
+        <select aria-label={strategyLabel} disabled={retained} value={proposalId} onChange={event => setProposalId(event.target.value)}>
           <option value="">Choose a saved strategy</option>
           {set.proposals.map(proposal => <option key={proposal.id} value={proposal.id}>{proposal.title}</option>)}
         </select>

@@ -63,10 +63,17 @@ test("saves distinct visual alternatives and reopens the chosen editable layout 
     }
     expect(xValues).toEqual([106, 100, 146]);
 
-    const focus = page.locator("article.stored-alternative").filter({
-      has: page.getByRole("heading", { name: "Focal object with context", exact: true }),
-    });
-    await focus.getByRole("button", { name: "Select for review", exact: true }).click();
+    const privateChoice = page.getByRole("region", { name: "Private visual decision", exact: true });
+    const reason = "The focal slot makes the source hierarchy visible.";
+    const rejected = "The columns draw equal attention to both signals.";
+    await privateChoice.getByText("Select with a private reason", { exact: true }).click();
+    await privateChoice.getByLabel("Visual strategy", { exact: true }).selectOption(offer.proposals[2].id);
+    await privateChoice.getByLabel("Decision author", { exact: true }).fill("Owner");
+    await privateChoice.getByLabel("Reason for the choice", { exact: true }).fill(reason);
+    await privateChoice.getByLabel("Reason to reject Parallel comparison", { exact: false }).fill(rejected);
+    await privateChoice.getByRole("button", { name: "Save reason and select", exact: true }).click();
+    await expect(privateChoice).toContainText(reason);
+    await expect(privateChoice).toContainText(rejected);
     const branchPanel = page.getByRole("region", { name: "Selected layout branch", exact: true });
     await branchPanel.getByLabel("Layout branch name", { exact: true }).fill("Focused comparison example");
     await branchPanel.getByRole("button", { name: "Create inactive layout branch", exact: true }).click();
@@ -77,6 +84,13 @@ test("saves distinct visual alternatives and reopens the chosen editable layout 
     expect(saved.active_branch).toBe(before.active_branch);
     expect(saved.scenes).toEqual(before.scenes);
     expect(variant.audio).toEqual(before.audio);
+    expect(saved.production_design?.project_decisions?.at(-1)).toMatchObject({
+      scene_id: scene.id, author: "Owner", rationale: reason,
+      canvas_layout_choice: {
+        proposal_set_id: offer.id, proposal_id: offer.proposals[2].id, source_revision: before.revision + 1,
+        rejected: [{ proposal_id: offer.proposals[0].id, rationale: rejected }],
+      },
+    });
     const candidate = variant.scenes.find(item => item.id === scene.id)!;
     expect(candidate.beats).toEqual([beat]);
     expect(candidate.start).toEqual(scene.start);
@@ -84,13 +98,15 @@ test("saves distinct visual alternatives and reopens the chosen editable layout 
     expect(candidate.nodes[0].x).toBe(146);
     expect(candidate.nodes[0].width).toBe(1008);
     expect((await service.history(before.id, before.revision)).map(event => event.change.type))
-      .toEqual(["add_proposal_set", "select_proposal", "materialize_canvas_layout"]);
+      .toEqual(["add_proposal_set", "select_canvas_layout_with_reason", "materialize_canvas_layout"]);
 
     await service.close();
     await service.start();
     await page.reload();
     await alternatives();
     await expect(branchPanel).toContainText("Saved inactive branch Focused comparison example");
+    await expect(privateChoice).toContainText(reason);
+    await expect(privateChoice).toContainText(rejected);
     expect(await service.project(before.id)).toEqual(saved);
   } finally {
     await service.finalizeClosedStore(info.outputPath("closed-store"), saved, [], [() => page.close()]);

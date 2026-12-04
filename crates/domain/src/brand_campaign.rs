@@ -280,6 +280,7 @@ impl Project {
                     ),
                     rationale: proposal.rationale.clone(),
                     story_order_choice: None,
+                    canvas_layout_choice: None,
                 });
         }
         candidate.validate()?;

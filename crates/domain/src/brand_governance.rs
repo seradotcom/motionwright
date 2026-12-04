@@ -178,6 +178,8 @@ pub struct CreativeDecision {
     pub rationale: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub story_order_choice: Option<StoryOrderChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_layout_choice: Option<StoryOrderChoice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,7 +204,16 @@ impl CreativeDecision {
         design_text(&self.author, 160, "decision author")?;
         design_text(&self.decision, 1000, "creative decision")?;
         design_text(&self.rationale, 2000, "decision rationale")?;
-        if let Some(choice) = &self.story_order_choice {
+        if self.story_order_choice.is_some() && self.canvas_layout_choice.is_some() {
+            return Err(DomainError::Invalid(
+                "creative decision has two choice anchors".into(),
+            ));
+        }
+        if let Some(choice) = self
+            .story_order_choice
+            .as_ref()
+            .or(self.canvas_layout_choice.as_ref())
+        {
             let mut seen = std::collections::HashSet::from([choice.proposal_id]);
             if self.id.is_nil()
                 || choice.proposal_set_id.is_nil()
@@ -211,20 +222,16 @@ impl CreativeDecision {
                 || choice.rejected.len() > 2
             {
                 return Err(DomainError::Invalid(
-                    "invalid story order choice anchor".into(),
+                    "invalid local proposal choice anchor".into(),
                 ));
             }
             for rejection in &choice.rejected {
                 if rejection.proposal_id.is_nil() || !seen.insert(rejection.proposal_id) {
                     return Err(DomainError::Invalid(
-                        "invalid rejected story order identity".into(),
+                        "invalid rejected proposal identity".into(),
                     ));
                 }
-                design_text(
-                    &rejection.rationale,
-                    2000,
-                    "story order rejection rationale",
-                )?;
+                design_text(&rejection.rationale, 2000, "proposal rejection rationale")?;
             }
         }
         if !scenes.iter().any(|scene| scene.id == self.scene_id) {

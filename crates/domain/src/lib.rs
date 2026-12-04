@@ -1718,7 +1718,8 @@ impl Project {
                 self.production_design.taste_profile = profile.clone();
             }
             Change::RecordCreativeDecision { decision } => {
-                if decision.story_order_choice.is_some() {
+                if decision.story_order_choice.is_some() || decision.canvas_layout_choice.is_some()
+                {
                     return Err(DomainError::Invalid(
                         "record a story choice with its selection".into(),
                     ));
@@ -3059,13 +3060,25 @@ impl Project {
                 author,
                 rationale,
                 rejected,
-            } => self.select_story_order_with_reason(
-                *proposal_set_id,
-                *proposal_id,
-                *decision_id,
+            }
+            | Change::SelectCanvasLayoutWithReason {
+                proposal_set_id,
+                proposal_id,
+                decision_id,
                 author,
                 rationale,
                 rejected,
+            } => self.select_local_proposal_with_reason(
+                matches!(change, Change::SelectCanvasLayoutWithReason { .. }),
+                StoryOrderChoice {
+                    proposal_set_id: *proposal_set_id,
+                    proposal_id: *proposal_id,
+                    source_revision: self.revision,
+                    rejected: rejected.clone(),
+                },
+                *decision_id,
+                author,
+                rationale,
             )?,
             Change::UpsertExtension { extension } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
@@ -3689,6 +3702,15 @@ pub enum Change {
         proposal_id: Uuid,
     },
     SelectStoryOrderWithReason {
+        proposal_set_id: Uuid,
+        proposal_id: Uuid,
+        decision_id: Uuid,
+        author: String,
+        rationale: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rejected: Vec<StoryOrderRejection>,
+    },
+    SelectCanvasLayoutWithReason {
         proposal_set_id: Uuid,
         proposal_id: Uuid,
         decision_id: Uuid,
