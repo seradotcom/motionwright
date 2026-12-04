@@ -8,7 +8,7 @@ mod tests;
 use super::{AuthenticatedSdkResult, ProductionCoordinator, request_digest, storage_error};
 use motionwright_domain::{
     AlignmentEvidence, Change, Project, RationalTime, RevisionStamp, TranscriptSegment,
-    VoiceAlignmentApplication, VoiceAlignmentReceiptRef,
+    VoiceAlignmentApplication, VoiceAlignmentReceiptRef, VoiceAlignmentScriptRef,
 };
 use motionwright_storage::{
     APPLY_REQUEST_ENCODING_V1, ApplyReceiptObservation, voice_alignment_receipt_sha256_v1,
@@ -94,6 +94,7 @@ struct PreparedAlignment {
     project_id: Uuid,
     expected: RevisionStamp,
     intent: VoiceAlignmentIntent,
+    approved_script: VoiceAlignmentScriptRef,
     asset_id: Uuid,
     request: Value,
     args: Value,
@@ -265,12 +266,16 @@ impl ProductionCoordinator {
             "runtime":evidence::runtime_request(),
         });
         evidence::validate_request(&request, &source).map_err(rejected)?;
+        let approved_script = project
+            .approved_voice_alignment_script(intent.transcript_version, &intent.transcript_text)
+            .map_err(|error| rejected(&error.to_string()))?;
         let file_name = format!("{}.wav", intent.request_id);
         let args = json!({"file_name":file_name,"request":request});
         let prepared = PreparedAlignment {
             project_id,
             expected: expected.clone(),
             intent,
+            approved_script,
             asset_id: track.asset_id,
             request: args["request"].clone(),
             args,
@@ -453,12 +458,20 @@ impl ProductionCoordinator {
                     .all(|word| word.frames.is_some()),
             "Alignment contains Unknown words; no transcript will be installed",
         )?;
-        current_project(
-            &self
-                .service
-                .project(prepared.project_id)
-                .map_err(storage_error)?,
-            &prepared.expected,
+        let current = self
+            .service
+            .project(prepared.project_id)
+            .map_err(storage_error)?;
+        current_project(&current, &prepared.expected)?;
+        checked(
+            current
+                .approved_voice_alignment_script(
+                    prepared.intent.transcript_version,
+                    &prepared.intent.transcript_text,
+                )
+                .map_err(|error| rejected(&error.to_string()))?
+                == prepared.approved_script,
+            "Editorial script approval changed while qualifying alignment",
         )?;
         let receipt_ref = VoiceAlignmentReceiptRef {
             id: receipt.id,
@@ -495,6 +508,7 @@ impl ProductionCoordinator {
             transcript_version: prepared.intent.transcript_version,
             transcript_sha256: evidence::digest(prepared.intent.transcript_text.as_bytes()),
             transcript_text: prepared.intent.transcript_text,
+            approved_script: Some(prepared.approved_script),
             receipt: receipt_ref,
             segments,
             // No cue ownership has been granted by this initial profile.

@@ -1,6 +1,7 @@
 use super::super::tests::{fake_transport_connection, transport_reply};
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use motionwright_domain::{NarrativeEdit, NarrativeEditSource, script_sha256};
 use motionwright_service::{StudioService, VoiceImportMetadata};
 use motionwright_storage::{ProductionReceipt, ProductionReceiptInput};
 use std::fs;
@@ -51,6 +52,36 @@ fn backend_fixture() -> BackendFixture {
         )
         .unwrap()
         .project;
+    let script_id = Uuid::new_v4();
+    let mut project = project;
+    for edit in [
+        NarrativeEdit::SetScript {
+            script_id,
+            expected_version: None,
+            text: "A B".into(),
+        },
+        NarrativeEdit::ApproveScript {
+            approval_id: Uuid::new_v4(),
+            script_id,
+            expected_version: 1,
+            expected_sha256: script_sha256("A B"),
+            reviewer: "Fixture editorial reviewer".into(),
+            reason: "Approve fixture script".into(),
+        },
+    ] {
+        project = service
+            .apply(
+                project.id,
+                &project.stamp(),
+                &Uuid::new_v4().to_string(),
+                &Change::EditNarrative {
+                    expected: NarrativeEditSource::from(&project),
+                    edit: Box::new(edit),
+                },
+            )
+            .unwrap()
+            .project;
+    }
     let track = project.audio.voice_tracks[0].clone();
     assert_eq!(
         project.audio.active_voice_track_id,
@@ -144,6 +175,9 @@ fn backend_fixture() -> BackendFixture {
     let prepared = PreparedAlignment {
         project_id: project.id,
         expected: RevisionStamp::from(&project),
+        approved_script: project
+            .approved_voice_alignment_script(intent.transcript_version, &intent.transcript_text)
+            .unwrap(),
         intent,
         asset_id: track.asset_id,
         request: args["request"].clone(),

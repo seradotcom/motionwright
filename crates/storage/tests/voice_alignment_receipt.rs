@@ -3,9 +3,9 @@
 #[path = "support/sqlite_v6_corruptible.rs"]
 mod fixture;
 use motionwright_domain::{
-    AlignmentEvidence, Asset, AudioCue, Change, CueEvidence, Project, RationalTime, RevisionStamp,
-    TranscriptSegment, VOICE_ALIGNMENT_PROFILE_V1, VoiceAlignmentApplication,
-    VoiceAlignmentReceiptRef, VoiceTrack,
+    AlignmentEvidence, Asset, AudioCue, Change, CueEvidence, NarrativeEdit, NarrativeEditSource,
+    Project, RationalTime, RevisionStamp, TranscriptSegment, VOICE_ALIGNMENT_PROFILE_V1,
+    VoiceAlignmentApplication, VoiceAlignmentReceiptRef, VoiceTrack,
 };
 use motionwright_storage::{
     ProductionReceiptInput, StorageError, Store, voice_alignment_receipt_sha256_v1,
@@ -66,6 +66,10 @@ struct Fixture {
 }
 impl Fixture {
     fn new(stage: &str) -> Self {
+        Self::new_with_script(stage, false)
+    }
+
+    fn new_with_script(stage: &str, approve_script: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("project.sqlite3");
         let mut store = Store::open(&database).unwrap();
@@ -95,6 +99,44 @@ impl Fixture {
         });
         project.audio.active_voice_track_id = Some(voice_track_id);
         store.create_project(&project).unwrap();
+        let approved_script = if approve_script {
+            let script_id = Uuid::new_v4();
+            for edit in [
+                NarrativeEdit::SetScript {
+                    script_id,
+                    expected_version: None,
+                    text: "Hello world".into(),
+                },
+                NarrativeEdit::ApproveScript {
+                    approval_id: Uuid::new_v4(),
+                    script_id,
+                    expected_version: 1,
+                    expected_sha256: sha(b"Hello world"),
+                    reviewer: "Fixture reviewer".into(),
+                    reason: "Approve the exact fixture words".into(),
+                },
+            ] {
+                project = store
+                    .apply(
+                        project.id,
+                        &project.stamp(),
+                        &Uuid::new_v4().to_string(),
+                        &Change::EditNarrative {
+                            expected: NarrativeEditSource::from(&project),
+                            edit: Box::new(edit),
+                        },
+                    )
+                    .unwrap()
+                    .project;
+            }
+            Some(
+                project
+                    .approved_voice_alignment_script(1, "Hello world")
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
         let receipt = store
             .append_production_receipt(ProductionReceiptInput {
                 project_id: project.id,
@@ -145,6 +187,7 @@ impl Fixture {
             transcript_version: 1,
             transcript_text: "Hello world".into(),
             transcript_sha256: sha(b"Hello world"),
+            approved_script,
             receipt: VoiceAlignmentReceiptRef {
                 id: receipt.id,
                 request_id: receipt.request_id.clone(),
@@ -222,9 +265,13 @@ impl Fixture {
 
 #[test]
 fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() {
-    let mut fixture = Fixture::new("completed");
-    let before = fixture.snapshot();
+    let mut fixture = Fixture::new_with_script("completed", true);
     let stamp = fixture.stamp();
+    let mut wrong = fixture.application.clone();
+    wrong.approved_script.as_mut().unwrap().approval_id = Uuid::new_v4();
+    fixture.reject(&stamp, "different-editorial-approval", wrong);
+    let before = fixture.snapshot();
+    let approved_script = fixture.application.approved_script.clone().unwrap();
     let segments = fixture.application.segments.clone();
     let cues = fixture.application.cues.clone();
     let outcome = fixture
@@ -260,6 +307,20 @@ fn whole_alignment_commits_once_and_reopens_with_exact_words_cues_and_receipt() 
     assert_eq!(loaded.audio.transcript, segments);
     assert_eq!(loaded.audio.cues, cues);
     loaded.validate().unwrap();
+    let event: String = fixture::open_v6_writer(&database)
+        .query_row(
+            "SELECT payload_json FROM events WHERE project_id=?1 AND revision=?2",
+            params![
+                loaded.id.to_string(),
+                i64::try_from(loaded.revision).unwrap()
+            ],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let Change::ApplyVoiceAlignment { application } = serde_json::from_str(&event).unwrap() else {
+        panic!("expected committed alignment event");
+    };
+    assert_eq!(application.approved_script, Some(approved_script));
     drop(reopened);
     drop(directory);
 }
