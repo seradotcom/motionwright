@@ -553,15 +553,29 @@ impl PreparedProjectBundleExport {
         source: &Path,
         admission: &impl BundleAssetAdmission,
     ) -> Result<VerifiedProjectBundle> {
+        Store::verify_existing_project_bundle(source, admission, |_| Ok(self.backup))
+    }
+}
+
+impl Store {
+    /// Read a bounded manifest first, then compare it to an owner-bound Store
+    /// snapshot. The caller's capture lock need not cover member verification.
+    pub fn verify_existing_project_bundle(
+        source: &Path,
+        admission: &impl BundleAssetAdmission,
+        capture: impl FnOnce(&RevisionStamp) -> Result<ProjectBackup>,
+    ) -> Result<VerifiedProjectBundle> {
         let bytes = read_bundle_manifest_bytes(source)?;
         let manifest: ProjectBundleManifest = serde_json::from_slice(&bytes)?;
-        if manifest.backup.payload_sha256 != self.backup.payload_sha256 {
+        Store::validate_bundle_header(&manifest)?;
+        validate_backup(&manifest.backup)?;
+        let original = capture(&manifest.backup.project.stamp())?;
+        if manifest.backup.project != original.project || manifest.backup.events != original.events
+        {
             return Err(StorageError::InvalidBackup(
                 "existing bundle does not match the saved project and journal".into(),
             ));
         }
-        Store::validate_bundle_header(&manifest)?;
-        validate_backup(&manifest.backup)?;
         let total_blob_bytes = Store::verify_bundle_blob_bytes(source, &manifest, admission)?;
         if read_bundle_manifest_bytes(source)? != bytes {
             return Err(StorageError::InvalidBackup(
@@ -577,9 +591,7 @@ impl PreparedProjectBundleExport {
             total_blob_bytes,
         })
     }
-}
 
-impl Store {
     /// Capture a bundle at an optional exact revision before releasing the Store.
     pub fn prepare_project_bundle_export(
         &mut self,
@@ -647,8 +659,33 @@ impl Store {
         source: &Path,
         admission: &impl BundleAssetAdmission,
     ) -> Result<VerifiedProjectBundle> {
-        self.prepare_project_bundle_export(id, Some(expected))?
-            .verify_existing_with_admission(source, admission)
+        Self::verify_existing_project_bundle(source, admission, |source| {
+            self.capture_bundle_verification_snapshot(id, expected, source)
+        })
+    }
+
+    /// The source stamp came from the selected manifest. Only the current
+    /// generation can authorize an earlier saved project and journal prefix.
+    pub fn capture_bundle_verification_snapshot(
+        &mut self,
+        id: Uuid,
+        head: &RevisionStamp,
+        source: &RevisionStamp,
+    ) -> Result<ProjectBackup> {
+        if source.resource != head.resource || source.generation != head.generation {
+            return Err(StorageError::GenerationConflict);
+        }
+        if source.revision > head.revision {
+            return Err(StorageError::InvalidBackup(
+                "existing bundle is newer than the saved project".into(),
+            ));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let backup = Self::bundle_backup_in_snapshot(&tx, id, Some(head), Some(source.revision))?;
+        tx.commit()?;
+        Ok(backup)
     }
 
     pub fn inspect_project_bundle_with_fingerprint(
@@ -1078,6 +1115,17 @@ impl Store {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let backup = Self::bundle_backup_in_snapshot(&tx, id, expected, None)?;
+        tx.commit()?;
+        Ok(backup)
+    }
+
+    fn bundle_backup_in_snapshot(
+        tx: &Connection,
+        id: Uuid,
+        expected: Option<&RevisionStamp>,
+        source_revision: Option<u64>,
+    ) -> Result<ProjectBackup> {
         let (generation, revision, title, json): (String, i64, String, String) = tx
             .query_row(
                 "SELECT generation,revision,title,document_json FROM projects WHERE id=?1",
@@ -1112,13 +1160,25 @@ impl Store {
             }
         }
 
+        let through = source_revision.filter(|source| *source < project.revision);
+        let project = if let Some(source) = through {
+            super::apply_receipt_binding::historical_project_in_snapshot(tx, &project, source)?
+                .ok_or_else(|| {
+                    StorageError::InvalidBackup(
+                        "the original saved revision is unavailable for bundle verification".into(),
+                    )
+                })?
+        } else {
+            project
+        };
+        let through = through.map(|revision| revision as i64);
         let events = {
             let mut stmt = tx.prepare(
                 "SELECT revision,kind,payload_json,created_at FROM events
-                 WHERE project_id=?1
+                 WHERE project_id=?1 AND (?2 IS NULL OR revision<=?2)
                  ORDER BY revision ASC",
             )?;
-            let mapped = stmt.query_map([id.to_string()], |row| {
+            let mapped = stmt.query_map(params![id.to_string(), through], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -1160,7 +1220,6 @@ impl Store {
             payload_sha256,
         };
         validate_backup(&backup)?;
-        tx.commit()?;
         Ok(backup)
     }
 

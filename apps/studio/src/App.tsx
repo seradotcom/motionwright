@@ -1095,9 +1095,10 @@ function DeliverView({
       const result = await verifyProjectBundleExport(project, path);
       if (exportTurn.current !== turn) return;
       setPortableStatus(
-        "Verified existing bundle against saved r" + project.revision + ". The saved project, journal and " +
+        "Verified existing bundle against saved r" + result.revision + ". The saved project, journal and " +
         result.blob_count + " original CAS blobs (" + formatByteCount(result.total_blob_bytes) + ") match at " +
-        result.destination + ".",
+        result.destination + "." +
+        (result.revision < project.revision ? " Current project r" + project.revision + " remains open." : ""),
       );
     } catch (reason) {
       if (exportTurn.current === turn) {

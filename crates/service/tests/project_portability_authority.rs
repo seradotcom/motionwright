@@ -1454,13 +1454,44 @@ fn existing_export_verifies_the_exact_saved_revision_and_original_media_after_re
             .verify_project_bundle_export_at(project.id, &project.stamp(), &bundle)
             .is_err()
     );
+    drop(reopened);
+    let reopened = StudioService::open(&database).unwrap();
+    let historical = reopened
+        .verify_project_bundle_export_at(updated.id, &updated.stamp(), &bundle)
+        .unwrap();
+    assert_eq!(historical.revision, project.revision);
+    assert_eq!(historical.event_count, 1);
+    assert_eq!(historical.generation, updated.generation);
+    assert_eq!(historical.total_blob_bytes, original.len() as u64);
+    assert_eq!(reopened.project(updated.id).unwrap(), updated);
+    assert_eq!(fs::read(&manifest_path).unwrap(), manifest_bytes);
+    assert_eq!(fs::read(&member).unwrap(), original);
+
+    // A self-consistent hash of a changed backup does not establish the saved journal.
+    let mut forged: motionwright_service::ProjectBundleManifest =
+        serde_json::from_slice(&manifest_bytes).unwrap();
+    forged.backup.events[0].created_at = "2000-01-01T00:00:00Z".into();
+    let forged_payload = serde_json::to_vec(&(
+        forged.backup.format_version,
+        forged.backup.source_storage_schema,
+        &forged.backup.project,
+        &forged.backup.events,
+    ))
+    .unwrap();
+    forged.backup.payload_sha256 = format!("{:x}", Sha256::digest(forged_payload));
+    fs::write(&manifest_path, serde_json::to_vec(&forged).unwrap()).unwrap();
+    assert!(matches!(
+        reopened.verify_project_bundle_export_at(updated.id, &updated.stamp(), &bundle),
+        Err(StorageError::InvalidBackup(reason)) if reason.contains("saved project and journal")
+    ));
+    fs::write(&manifest_path, manifest_bytes).unwrap();
+
+    fs::write(&member, vec![b'x'; original.len()]).unwrap();
     assert!(
         reopened
             .verify_project_bundle_export_at(updated.id, &updated.stamp(), &bundle)
             .is_err()
     );
-    assert_eq!(reopened.project(updated.id).unwrap(), updated);
-    assert_eq!(fs::read(&manifest_path).unwrap(), manifest_bytes);
 }
 
 #[test]
