@@ -144,6 +144,8 @@ pub struct EffectGrantReceipt {
     pub revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_session: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graph_connection_identity: Option<String>,
     pub expires_in_seconds: u64,
     pub one_time: bool,
 }
@@ -277,6 +279,7 @@ impl EffectGrantRegistry {
             generation: scope.generation,
             revision: scope.revision,
             workspace_session: scope.workspace_session,
+            graph_connection_identity: None,
             expires_in_seconds: GRANT_TTL.as_secs(),
             one_time: true,
         })

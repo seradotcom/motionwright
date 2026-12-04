@@ -35,8 +35,8 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
     let project = structuredClone(initial.project);
     let truncateTerminalPage = true;
     app.__ASSET_INSPECTIONS__ = [];
-    app.__GRAPH_INSPECTIONS__ = [];
-    app.__GRAPH_EFFECTS__ = [];
+    app.__GRAPH_INSPECTIONS__ = JSON.parse(sessionStorage.getItem("fixture.graph.inspections") ?? "[]");
+    app.__GRAPH_EFFECTS__ = JSON.parse(sessionStorage.getItem("fixture.graph.effects") ?? "[]");
     app.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
       if (command === "bootstrap" || command === "project_projection_head" || command === "open_project") {
         return window.__SYNTHETIC_PROJECT_READ__(command, args, { ...initial, project: structuredClone(project) });
@@ -44,6 +44,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       if (command === "issue_effect_grant" || command === "reconcile_native_project_graph") {
         const request = args?.request as Record<string, unknown>;
         app.__GRAPH_EFFECTS__.push({ command, request });
+        sessionStorage.setItem("fixture.graph.effects", JSON.stringify(app.__GRAPH_EFFECTS__));
         if (command === "issue_effect_grant") return {
           token: "019d9999-0000-7000-8000-000000000002",
           effect: request.effect,
@@ -51,10 +52,14 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
           generation: project.generation,
           revision: app.__GRAPH_EFFECTS__.length === 1 ? project.revision + 1 : project.revision,
           one_time: true,
+          graph_connection_identity: "a".repeat(64),
+        };
+        if (app.__GRAPH_EFFECTS__.length === 5) return {
+          outcome: "not_recorded", message: "The local Semwright connection could not authorize a Graph mount.",
         };
         return {
           project_id: project.id, generation: project.generation, revision: project.revision, subject: project.id,
-          graph_project: "prj_" + "f".repeat(32),
+          graph_project: "prj_" + "f".repeat(32), connection_identity: "a".repeat(64),
           provenance: {
             schema: "semwright.native-graph-provenance/1", subject_generation: project.generation,
             subject_revision: String(app.__GRAPH_EFFECTS__.length === 3 ? project.revision + 1 : project.revision),
@@ -71,21 +76,25 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
       if (command === "native_dependency_provenance") {
         const request = args?.request as { project_id: string; generation: string; revision: number; subject: string };
         app.__GRAPH_INSPECTIONS__.push(request);
+        sessionStorage.setItem("fixture.graph.inspections", JSON.stringify(app.__GRAPH_INSPECTIONS__));
         const input = "asset_" + "a".repeat(32);
         const read = app.__GRAPH_INSPECTIONS__.length;
         return {
           ...request, graph_project: "prj_" + "f".repeat(32),
+          connection_identity: (read === 7 ? "b" : "a").repeat(64),
           provenance: {
             schema: "semwright.native-graph-provenance/1",
             subject_generation: read === 2
               ? "019d9999-0000-7000-8000-000000000001" : project.generation,
-            subject_revision: String(read === 3 ? (request.revision > 0 ? request.revision - 1 : 1) : request.revision),
-            view: { snapshot: 7, asset: {
+            subject_revision: String(read === 3 || read === 6
+              ? (request.revision > 0 ? request.revision - 1 : 1) : request.revision),
+            view: { snapshot: read === 7 ? 9 : 7, asset: {
               asset: { id: "asset_" + "b".repeat(32), label: "Retained native original", locator: {
                 kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + project.id },
                 stable_id: project.id,
               } },
-              latest_revision: "rev_" + "c".repeat(32), knowledge: { freshness: read >= 3 ? "current" : "stale" },
+              latest_revision: "rev_" + "c".repeat(32),
+              knowledge: { freshness: read >= 3 && read !== 6 ? "current" : "stale" },
             }, reasons: [{ kind: "input_changed", asset: input }], unknown_frontier: true, truncated: false },
             inputs: [{ asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
               observed_revision: "rev_" + "2".repeat(32), requires_reconcile: false }],
@@ -225,16 +234,40 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   );
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
   expect(await graphEffects()).toHaveLength(3);
+  await expect(record).toBeDisabled();
+  await page.reload();
+  await page.getByRole("button", { name: "Dependencies", exact: true }).click();
+  await expect(record).toBeDisabled();
+  await expect(provenance.getByRole("status")).toHaveText(
+    "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.",
+  );
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
   await expect(provenance).toContainText("Graph snapshot 7");
+  await expect(page.getByText("GRAPH · STALE")).toBeVisible();
+  await expect(record).toBeDisabled();
   expect(await graphEffects()).toHaveLength(3);
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance).toContainText("Graph snapshot 9");
+  await expect(page.getByText("GRAPH · CURRENT")).toBeVisible();
+  await expect(record).toBeDisabled();
+  expect(await graphEffects()).toHaveLength(3);
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance).toContainText("Graph snapshot 7");
+  await expect(record).toBeEnabled();
+  expect(await graphEffects()).toHaveLength(3);
+  await record.click();
+  await expect(provenance.getByRole("status")).toHaveText(
+    "The local Semwright connection could not authorize a Graph mount.",
+  );
+  await expect(record).toBeEnabled();
+  expect(await graphEffects()).toHaveLength(5);
   await record.click();
   await expect(provenance).toContainText("Graph snapshot 8");
   await expect(provenance.getByRole("status")).toHaveText("Saved revision recorded in Graph.");
   const scope = { project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision };
   const grant = { command: "issue_effect_grant", request: { ...scope, effect: "reconcile_graph", subject: boot.project.id } };
   const write = { command: "reconcile_native_project_graph", request: { ...scope, effect_grant: "019d9999-0000-7000-8000-000000000002" } };
-  expect(await graphEffects()).toEqual([grant, grant, write, grant, write]);
+  expect(await graphEffects()).toEqual([grant, grant, write, grant, write, grant, write]);
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
 
   await page.getByRole("button", { name: "Brief", exact: true }).click();

@@ -58,13 +58,27 @@ export function provenanceExplanation(reason: CanonicalProvenance["view"]["reaso
   return source ? label + " · " + source : label;
 }
 
-export async function readCanonicalProvenance(project: Project, subject: string): Promise<CanonicalProvenance | null> {
+interface ProjectGraphReadback {
+  report: CanonicalProvenance;
+  connectionIdentity: string;
+}
+
+function checkedGraphConnection(identity: unknown): string {
+  if (typeof identity !== "string" || !/^[a-f0-9]{64}$/.test(identity))
+    throw new Error("Graph response did not identify the selected connection.");
+  return identity;
+}
+
+export async function readCanonicalProvenance(project: Project, subject: string): Promise<ProjectGraphReadback | null> {
   if (subject !== project.id && !project.assets.some(asset => asset.id === subject))
     throw new Error("Select a source in the saved project.");
-  const result = await invoke<unknown>("native_dependency_provenance", { request: {
+  const result = await invoke<{ connection_identity?: unknown } | null>("native_dependency_provenance", { request: {
     project_id: project.id, generation: project.generation, revision: project.revision, subject,
   } });
-  return result === null ? null : parseCanonicalProvenance(project, subject, result);
+  return result === null ? null : {
+    report: parseCanonicalProvenance(project, subject, result),
+    connectionIdentity: checkedGraphConnection(result?.connection_identity),
+  };
 }
 
 export async function readSavedMasterGraphProvenance(
@@ -79,7 +93,7 @@ export async function readSavedMasterGraphProvenance(
 
 async function requestGraphGrant(project: Project, subject: string, isCurrent: () => boolean) {
   const scope = { project_id: project.id, generation: project.generation, revision: project.revision };
-  const grant = await invoke<EffectGrantReceipt>("issue_effect_grant", {
+  const grant = await invoke<EffectGrantReceipt & { graph_connection_identity?: unknown }>("issue_effect_grant", {
     request: { ...scope, effect: "reconcile_graph", subject },
   });
   if (!isCurrent()) throw new Error("The selected project changed before Graph reconciliation.");
@@ -89,22 +103,45 @@ async function requestGraphGrant(project: Project, subject: string, isCurrent: (
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(grant.token)) {
     throw new Error("Graph permission did not match the saved project revision.");
   }
-  return { ...scope, effect_grant: grant.token };
+  return {
+    request: { ...scope, effect_grant: grant.token },
+    connectionIdentity: grant.graph_connection_identity,
+  };
+}
+
+export const projectGraphUnconfirmed =
+  "Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.";
+
+export function confirmsRecordedProjectRevision(project: Project, report: CanonicalProvenance): boolean {
+  return report.subject_generation === project.generation
+    && report.subject_revision === String(project.revision)
+    && report.view.asset.knowledge.freshness === "current"
+    && report.view.asset.latest_revision !== null;
 }
 
 export async function recordCanonicalProjectRevision(
   project: Project,
   isCurrent: () => boolean,
-): Promise<CanonicalProvenance> {
-  const request = await requestGraphGrant(project, project.id, isCurrent);
-  const result = await invoke<unknown>("reconcile_native_project_graph", { request });
+  beforeDispatch: (connectionIdentity: string) => void,
+): Promise<ProjectGraphReadback | { outcome: "not_recorded"; message: string; connectionIdentity: string }> {
+  const grant = await requestGraphGrant(project, project.id, isCurrent);
+  const connectionIdentity = checkedGraphConnection(grant.connectionIdentity);
+  beforeDispatch(connectionIdentity);
   try {
+    const result = await invoke<{ outcome?: string; message?: unknown; connection_identity?: unknown }>(
+      "reconcile_native_project_graph", { request: grant.request },
+    );
+    if (result?.outcome === "not_recorded" && typeof result.message === "string"
+      && result.message.length > 0 && result.message.length <= 240) {
+      return { outcome: "not_recorded", message: result.message, connectionIdentity };
+    }
+    if (result?.outcome !== undefined || result?.connection_identity !== connectionIdentity)
+      throw new Error(projectGraphUnconfirmed);
     const report = parseCanonicalProvenance(project, project.id, result);
-    if (report.view.asset.knowledge.freshness !== "current" || report.view.asset.latest_revision === null)
-      throw new Error("Missing current Graph revision.");
-    return report;
+    if (!confirmsRecordedProjectRevision(project, report)) throw new Error("Missing current Graph revision.");
+    return { report, connectionIdentity };
   } catch {
-    throw new Error("Graph reconciliation could not be confirmed. Read Graph provenance before another attempt.");
+    throw new Error(projectGraphUnconfirmed);
   }
 }
 
@@ -128,7 +165,7 @@ export async function recordSavedMasterGraphProvenance(
   try {
     const result = await invoke<{ outcome?: string; message?: string }>("reconcile_native_project_graph", {
       request: {
-        ...grant,
+        ...grant.request,
         saved_master: { receipt_id: master.receiptId, source: {
           deliverable_id: master.deliverableId, source_revision: master.sourceRevision,
           expected_master_sha256: master.sha256,
