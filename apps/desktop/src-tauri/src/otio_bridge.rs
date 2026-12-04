@@ -1255,6 +1255,10 @@ pub fn preview(
             bundle.as_os_str().to_owned(),
             OsString::from("--edited"),
             OsString::from(request.edited_file.as_str()),
+            OsString::from("--manifest-sha256"),
+            OsString::from(sha(&manifest)),
+            OsString::from("--edited-sha256"),
+            OsString::from(sha(&edited)),
         ]
     };
     arguments.extend([

@@ -114,8 +114,11 @@ def capture_owner_original(root:Path,name:str,budget:int,
     path=owner_file(root,name,budget,extension)
     raw,observed=capture_original(path,budget)
     return path,raw,observed
-def read_json(root:Path,name:str)->dict:
-    _,data,_=capture_owner_original(root,name,MAX_JSON)
+def read_json(root:Path,name:str,*,expected_sha256:str|None=None)->dict:
+    _,data,observed=capture_owner_original(root,name,MAX_JSON)
+    if expected_sha256 is not None:
+        insist(observed["sha256"]==expected_sha256,
+               "The OTIO document differs from the selected original")
     result=strict_json(data,"owner JSON")
     insist(isinstance(result,dict),"Expected a bounded JSON object")
     return result
@@ -810,12 +813,14 @@ def _require_firstparty_audio_track(timeline:dict,manifest:dict,*,allow_bounded_
 
 
 def import_preview(bundle:Path,edit_name:str,current_project:Path,
-                   *,retained_alab:_RetainedAlabObservation|None=None)->dict:
+                   *,retained_alab:_RetainedAlabObservation|None=None,
+                   expected_manifest_sha256:str|None=None,
+                   expected_edit_sha256:str|None=None)->dict:
     insist(current_project.is_file() and not current_project.is_symlink(),
            "A live current Project snapshot is required for a bounded edit proposal")
     root=_resolve_plain_path(bundle.absolute(),
         "A portable media bundle must be an extracted owner-controlled directory",directory=True)
-    manifest=read_json(root,"bridge-manifest.json")
+    manifest=read_json(root,"bridge-manifest.json",expected_sha256=expected_manifest_sha256)
     insist(manifest.get("schema")==SCHEMA and
            manifest.get("output_profile")==_retained_output_profile(retained_alab) and
            manifest.get("nle_import_verified") is False and
@@ -832,6 +837,7 @@ def import_preview(bundle:Path,edit_name:str,current_project:Path,
            source["generation"]==manifest.get("generation") and
            source["revision"]==manifest.get("revision"),
            "Original project/manifest generation or byte digest has changed")
+    edited=read_json(root,edit_name,expected_sha256=expected_edit_sha256)
     rows=manifest.get("bound_media",[])
     insist(isinstance(rows,list)and len(rows)<=MAX_SCENES,
            "Portable source media ledger exceeds receiver profile")
@@ -859,7 +865,6 @@ def import_preview(bundle:Path,edit_name:str,current_project:Path,
         insist(probe["fps"]==row["source_fps"] and probe["frames"]==row["actual_media_frames"],
                "Portable source media stream changed rate or length")
         per_scene[row["scene_id"]]=row
-    edited=read_json(root,edit_name)
     insist(edited.get("OTIO_SCHEMA")=="Timeline.1","Edited source must be OTIO Timeline")
     inherited=edited.get("metadata",{}).get("motionwright",{})
     insist(inherited.get("project_id")==source["id"] and
@@ -1251,7 +1256,9 @@ def preview_kdenlive_cut(bundle:Path,raw_root:Path,request:dict,current_project:
     original,original_path=read_bound(bundle,"timeline.otio",manifest.get("otio_sha256"))
     # Reuse the established source/rights/fidelity/current-Project/media checks.
     # Its legacy contract and raw metadata requirements are not relaxed.
-    legacy=import_preview(bundle,"timeline.otio",current_project,retained_alab=retained_alab)
+    legacy=import_preview(bundle,"timeline.otio",current_project,retained_alab=retained_alab,
+                          expected_manifest_sha256=request["capsule_manifest_sha256"],
+                          expected_edit_sha256=manifest["otio_sha256"])
     source,source_sha=parse_project(bundle,"source-project.json")
     for path in (bundle/"source-project.json",current_project):
         hash_,size=fingerprint(path,MAX_JSON)
@@ -2066,6 +2073,8 @@ def main()->None:
     importer=mode.add_parser("preview-import")
     importer.add_argument("--bundle",type=Path,required=True)
     importer.add_argument("--edited",required=True)
+    importer.add_argument("--manifest-sha256")
+    importer.add_argument("--edited-sha256")
     importer.add_argument("--current-project",type=Path,required=True)
     importer.add_argument("--output",type=Path,required=True)
     native=mode.add_parser("preview-kdenlive-cut")
@@ -2113,7 +2122,9 @@ def main()->None:
                 stream.write(json.dumps(result,sort_keys=True,indent=2)+"\n")
         else:
             insist(not args.output.exists(),"Refusing to overwrite an import proposal")
-            result=import_preview(args.bundle,args.edited,args.current_project)
+            result=import_preview(args.bundle,args.edited,args.current_project,
+                                  expected_manifest_sha256=args.manifest_sha256,
+                                  expected_edit_sha256=args.edited_sha256)
             args.output.parent.mkdir(parents=True,exist_ok=True)
             args.output.write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
         print(json.dumps(result,sort_keys=True))

@@ -246,6 +246,29 @@ class PortableOtioTests(unittest.TestCase):
         with self.assertRaisesRegex(BridgeRefused,"exact original creative revision"):
             self.preview("other.otio")
 
+        current=self.out/"source-project.json"
+        cut=self.read()
+        cut["tracks"]["children"][0]["children"][0]["source_range"]["duration"]["value"]=15.0
+        original_cut=json.dumps(cut).encode()
+        original_manifest=(self.out/"bridge-manifest.json").read_bytes()
+        (self.out/"selected.otio").write_bytes(original_cut)
+        pins={
+            "expected_manifest_sha256":hashlib.sha256(original_manifest).hexdigest(),
+            "expected_edit_sha256":hashlib.sha256(original_cut).hexdigest(),
+        }
+        for field in pins:
+            with self.subTest(field=field),patch("bridge.file_probe",return_value=VIDEO_INFO)as probe:
+                with self.assertRaisesRegex(BridgeRefused,"differs from the selected original"):
+                    import_preview(self.out,"selected.otio",current,**{**pins,field:"0"*64})
+                probe.assert_not_called()
+        with patch("bridge.file_probe",return_value=VIDEO_INFO):
+            preview=import_preview(self.out,"selected.otio",current,**pins)
+        self.assertEqual(preview["native_change_proposals"],[
+            {"type":"set_scene_duration","scene_id":ID(10),"duration":{"num":"1","den":"2"}},
+        ])
+        self.assertEqual((self.out/"selected.otio").read_bytes(),original_cut)
+        self.assertEqual((self.out/"bridge-manifest.json").read_bytes(),original_manifest)
+
     def test_unknown_nle_media_inpoint_and_unverified_target_are_rejected(self):
         self.export()
         edited=self.read()
