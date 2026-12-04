@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {assetPreviewSupported,parseAssetPreview} from "./assetPreview";
+import {assetPreviewSupported,parseAssetPreview,verifyAssetPlaybackBytes} from "./assetPreview";
 import {fixtureProject} from "./fixture";
 import type {Asset} from "./types";
 const asset:Asset={id:"00000000-0000-4000-8000-000000000051",name:"Original.mp4",media_type:"video/mp4",
@@ -43,6 +43,23 @@ describe("imported original media descriptor",()=>{
     }
     for(const media_type of ["image/svg+xml","image/gif","text/html"])
       expect(assetPreviewSupported({...asset,media_type})).toBe(false);
+  });
+  it("binds WebKit playback Blob bytes to the same descriptor and rejects substitutions",async()=>{
+    const bytes=Uint8Array.from({length:16},(_,index)=>index);
+    const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
+    const original={...asset,content_sha256:sha};
+    const saved={...project,assets:[original]};
+    const wire={...source(),url:"motionwright-asset://localhost/"+token,sha256:sha,
+      size_bytes:bytes.length,playback_transport:"verified_blob"};
+    const descriptor=parseAssetPreview(wire,saved,original);
+    const verified=await verifyAssetPlaybackBytes(bytes.buffer,descriptor);
+    expect(verified.type).toBe("video/mp4");
+    expect(new Uint8Array(await verified.arrayBuffer())).toEqual(bytes);
+    await expect(verifyAssetPlaybackBytes(new Uint8Array(bytes.length).buffer,descriptor)).rejects.toThrow(/digest/i);
+    await expect(verifyAssetPlaybackBytes(new ArrayBuffer(bytes.length-1),descriptor)).rejects.toThrow(/byte count/i);
+    expect(()=>parseAssetPreview({...wire,url:source().url},saved,original)).toThrow();
+    expect(()=>parseAssetPreview({...wire,size_bytes:16*1024*1024+1},saved,original)).toThrow();
+    expect(()=>parseAssetPreview({...wire,playback_transport:"file"},saved,original)).toThrow();
   });
   it("preserves byte, range and supported-type bounds",()=>{
     for(const patch of [{size_bytes:0},{size_bytes:2**30+1},{size_bytes:12.5},

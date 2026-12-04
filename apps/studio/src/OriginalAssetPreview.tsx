@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Image as ImageIcon,Play,X} from "lucide-react";
 import type {Asset,Project} from "./types";
-import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
+import {assetPreviewSupported,closeAssetPreview,openAssetPreview,readAssetPlaybackBlob,
+  type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
 
 export default function OriginalAssetPreviewButton({project,asset,disabled}:{project:Project;asset:Asset;disabled:boolean}){
@@ -17,7 +18,9 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
   const dialog=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const media=useRef<HTMLMediaElement|null>(null);
   const attachMedia=useCallback((node:HTMLMediaElement|null)=>{media.current=node;},[]);
-  const [attempt,setAttempt]=useState(0),[descriptor,setDescriptor]=useState<AssetPreviewDescriptor|null>(null);
+  const [attempt,setAttempt]=useState(0);
+  const [source,setSource]=useState<{descriptor:AssetPreviewDescriptor;url:string}|null>(null);
+  const descriptor=source?.descriptor;
   const [error,setError]=useState<string|null>(null),[ready,setReady]=useState(false),[duration,setDuration]=useState<number|null>(null);
   const [dimensions,setDimensions]=useState<{width:number;height:number}|null>(null);
   useEffect(()=>{
@@ -28,25 +31,33 @@ function OriginalAssetPreview({project,asset,onClose}:{project:Project;asset:Ass
     return()=>{element?.close();if(previous instanceof HTMLElement&&previous.isConnected)previous.focus();};
   },[]);
   useEffect(()=>{
-    let current=true,owned:AssetPreviewDescriptor|null=null;
-    setDescriptor(null);setError(null);setReady(false);setDuration(null);setDimensions(null);
-    void openAssetPreview(project,asset).then(value=>{
-      if(!current){void closeAssetPreview(value.stream_token).catch(()=>undefined);return;}
-      owned=value;setDescriptor(value);
-    },reason=>{if(current)setError(reason instanceof Error?reason.message:"Original media is unavailable.");});
-    return()=>{
-      current=false;
-      if(owned)void closeAssetPreview(owned.stream_token).catch(()=>undefined);
+    let current=true,owned:AssetPreviewDescriptor|null=null,blobUrl:string|null=null;
+    const release=()=>{
+      if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl=null;}
+      if(owned){void closeAssetPreview(owned.stream_token).catch(()=>undefined);owned=null;}
     };
+    setSource(null);setError(null);setReady(false);setDuration(null);setDimensions(null);
+    void openAssetPreview(project,asset).then(async value=>{
+      if(!current){void closeAssetPreview(value.stream_token).catch(()=>undefined);return;}
+      owned=value;
+      const blob=value.playback_transport==="verified_blob"?await readAssetPlaybackBlob(value):null;
+      if(!current)return;
+      if(blob)blobUrl=URL.createObjectURL(blob);
+      setSource({descriptor:value,url:blobUrl??value.url});
+    }).catch(reason=>{
+      release();
+      if(current)setError(reason instanceof Error?reason.message:"Original media is unavailable.");
+    });
+    return()=>{current=false;release();};
   },[project.id,project.generation,project.revision,asset.id,asset.content_sha256,attempt]);
   useEffect(()=>{
-    const element=media.current,url=descriptor?.url;
+    const element=media.current,url=source?.url;
     if(!element||!url)return;
     // Own setup and teardown together. React can replay ref attachment without
     // rewriting an unchanged JSX src attribute; a ref cleanup must not erase it.
     element.setAttribute("src",url);element.load();
     return()=>{element.pause();element.removeAttribute("src");element.load();};
-  },[descriptor?.url]);
+  },[source?.url]);
   const loaded=()=>{
     const value=media.current?.duration;
     if(value!==undefined&&Number.isFinite(value)&&value>0)setDuration(value);
