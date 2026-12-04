@@ -146,6 +146,11 @@ test("the saved profile preview follows all delivery stages", async ({ browser, 
       await page.keyboard.press("Escape");
       await expect(picker).toBeFocused();
       await expect(profiles).toBeHidden();
+      await picker.press("Enter");
+      await profiles.getByRole("button", { name: /^Square 1:1/ }).focus();
+      await page.keyboard.press("Tab");
+      await expect(prepare).toBeFocused();
+      await expect(profiles).toBeHidden();
     }
     if (width === 320 || width === 1440) await page.screenshot({ path: info.outputPath("delivery-profile-" + width + ".png") });
     if (width === 320) {

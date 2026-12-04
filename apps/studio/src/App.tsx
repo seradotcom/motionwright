@@ -1788,7 +1788,7 @@ function DeliverView({
         )}
         <div className="portable-plan portable-export-scope" aria-label="Portable original source coverage">
           <div><span>Source revision</span><strong>r{portableReport.revision}</strong></div>
-          <div><span>Original files</span><strong>{portableReport.expected_unique_blob_count} unique files from {portableReport.asset_count} assets</strong></div>
+          <div><span>Expected originals</span><strong>{portableReport.expected_unique_blob_count} unique files from {portableReport.asset_count} assets</strong></div>
         </div>
         <div className="portable-operation">
           <div className="portable-operation-copy">
