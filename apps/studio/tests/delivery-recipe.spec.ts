@@ -5,6 +5,7 @@
  * Captures contain every file present after verified EOF/exit0/signal-null;
  * the sealed ZIP still requires extraction and fresh-process readback later.
  */
+import { openPortableImport } from "./support/portableBundleActions";
 import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -921,6 +922,7 @@ test("portable export and verified import preserve both recipes and CAS while is
   const targetOriginal = (await target.fixtureBootstrap()).project;
   expect(targetOriginal.id).not.toBe(donor.id);
   await proof.attach(target, targetPage); await button(targetPage, "Deliver").click();
+  await openPortableImport(targetPage);
   await field(targetPage, "Portable import path").fill(bundlePath);
   await button(targetPage, "Inspect bundle").click();
   await expect(targetPage.getByLabel("Portable bundle preflight", { exact: true })).toContainText(donor.title);

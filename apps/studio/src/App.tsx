@@ -1811,7 +1811,8 @@ function DeliverView({
           </label>
           <div className="portable-actions">
             {desktopMode && (
-              <button type="button" className="button" aria-disabled={portableBusy !== null}
+              <button type="button" className={!exportPath.trim() && portableReport.blocking.length === 0
+                ? "button button-primary" : "button"} aria-disabled={portableBusy !== null}
                 onClick={event => void chooseExportDestination(event.currentTarget)}>Choose portable bundle destination</button>
             )}
             <button
@@ -1823,12 +1824,6 @@ function DeliverView({
             >
               {portableBusy === "export" ? "Exporting…" : "Export bundle"}
             </button>
-            {desktopMode && (
-              <button type="button" className="button secondary" aria-disabled={portableBusy !== null}
-                onClick={event => void verifyExistingExport(event.currentTarget)}>
-                {portableBusy === "verify_export" ? "Checking existing bundle…" : "Verify existing export"}
-              </button>
-            )}
           </div>
           <div className="portable-export-feedback" data-has-result={Boolean(currentExportFeedback)}>
             <div role="status" aria-atomic="true"
@@ -1864,62 +1859,6 @@ function DeliverView({
           </div>
         </div>
 
-        <div className="portable-operation import-operation">
-          <div className="portable-operation-copy">
-            <strong>Inspect and import</strong>
-            <span>Inspect a Motionwright folder or a Sequencewright archive (.json) before importing it.</span>
-          </div>
-          <label>
-            <span className="field-label">Source path</span>
-            <input
-              ref={importPathInput}
-              aria-label="Portable import path"
-              value={importPath}
-              disabled={!desktopMode || portableBusy !== null}
-              placeholder="/absolute/path/project.motionwright"
-              onChange={(event) => {
-                setImportPath(event.target.value);
-                setBundleInspection(null);
-                setPortableImportStatus(null);
-                setPortableImportError(null);
-              }}
-            />
-          </label>
-          <div className="portable-actions portable-source-actions">
-            {desktopMode && <>
-              <button type="button" className="button" disabled={portableBusy !== null}
-                onClick={() => void chooseImportSource("folder")}>Choose project folder</button>
-              <button type="button" className="button" disabled={portableBusy !== null}
-                onClick={() => void chooseImportSource("archive")}>Choose project archive</button>
-            </>}
-            <button
-              type="button"
-              className="button"
-              disabled={!desktopMode || !importPath.trim() || (portableBusy !== null && portableBusy !== "inspect")}
-              aria-disabled={portableBusy === "inspect" || undefined}
-              onClick={event => void inspectBundle(event.currentTarget)}
-            >
-              {portableBusy === "inspect" ? "Inspecting…" : "Inspect bundle"}
-            </button>
-          </div>
-        </div>
-
-        {bundlePlan && (
-          <section className="portable-inspection-review" aria-labelledby="portable-inspection-heading">
-            <h3 id="portable-inspection-heading" tabIndex={-1} ref={inspectionResult}>Bundle inspected</h3>
-            <div className="portable-plan" aria-label="Portable bundle preflight">
-              <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
-              <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
-              <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
-              <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs totaling {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
-              <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
-              {bundlePlan.migration_notes && <ul aria-label="Legacy archive migration notes">
-                {bundlePlan.migration_notes.map(note => <li key={note}>{note}</li>)}
-              </ul>}
-            </div>
-          </section>
-        )}
-
         {desktopMode && retainedImportPending && (
           <div className="portable-message portable-actions portable-source-actions">
             <span role="status">Check the retained import before importing another project.</span>
@@ -1940,22 +1879,80 @@ function DeliverView({
             </button>}
           </div>
         )}
-        <div className="portable-actions portable-import-confirm">
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={!desktopMode || retainedImportPending || !bundlePlan || portableBusy !== null}
-            onClick={() => void importBundle()}
-          >
-            {portableBusy === "import" ? "Importing…" : "Import verified bundle"}
-          </button>
-        </div>
         {portableImportStatus && (
           <div className="portable-message success" role="status">
             <CircleCheck size={15} aria-hidden="true" />
             <span>{portableImportStatus}</span>
           </div>
         )}
+        <details className="portable-scope-details detail-disclosure" data-delivery-disclosure>
+          <summary><ChevronRight size={14} aria-hidden="true" />Import a project</summary>
+          <div className="portable-operation import-operation">
+            <div className="portable-operation-copy">
+              <strong>Inspect and import</strong>
+              <span>Inspect a Motionwright folder or a Sequencewright archive (.json) before importing it.</span>
+            </div>
+            <label>
+              <span className="field-label">Source path</span>
+              <input
+                ref={importPathInput}
+                aria-label="Portable import path"
+                value={importPath}
+                disabled={!desktopMode || portableBusy !== null}
+                placeholder="/absolute/path/project.motionwright"
+                onChange={(event) => {
+                  setImportPath(event.target.value);
+                  setBundleInspection(null);
+                  setPortableImportStatus(null);
+                  setPortableImportError(null);
+                }}
+              />
+            </label>
+            <div className="portable-actions portable-source-actions">
+              {desktopMode && <>
+                <button type="button" className="button" disabled={portableBusy !== null}
+                  onClick={() => void chooseImportSource("folder")}>Choose project folder</button>
+                <button type="button" className="button" disabled={portableBusy !== null}
+                  onClick={() => void chooseImportSource("archive")}>Choose project archive</button>
+              </>}
+              <button
+                type="button"
+                className="button"
+                disabled={!desktopMode || !importPath.trim() || (portableBusy !== null && portableBusy !== "inspect")}
+                aria-disabled={portableBusy === "inspect" || undefined}
+                onClick={event => void inspectBundle(event.currentTarget)}
+              >
+                {portableBusy === "inspect" ? "Inspecting…" : "Inspect bundle"}
+              </button>
+            </div>
+          </div>
+
+          {bundlePlan && (
+            <section className="portable-inspection-review" aria-labelledby="portable-inspection-heading">
+              <h3 id="portable-inspection-heading" tabIndex={-1} ref={inspectionResult}>Bundle inspected</h3>
+              <div className="portable-plan" aria-label="Portable bundle preflight">
+                <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
+                <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
+                <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
+                <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs totaling {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
+                <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
+                {bundlePlan.migration_notes && <ul aria-label="Legacy archive migration notes">
+                  {bundlePlan.migration_notes.map(note => <li key={note}>{note}</li>)}
+                </ul>}
+              </div>
+            </section>
+          )}
+          <div className="portable-actions portable-import-confirm">
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={!desktopMode || retainedImportPending || !bundlePlan || portableBusy !== null}
+              onClick={() => void importBundle()}
+            >
+              {portableBusy === "import" ? "Importing…" : "Import verified bundle"}
+            </button>
+          </div>
+        </details>
         <details className="portable-scope-details detail-disclosure">
           <summary><ChevronRight size={14} aria-hidden="true" />Bundle details</summary>
           <div className="portable-plan">
@@ -1963,6 +1960,12 @@ function DeliverView({
             <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count}</strong></div>
             <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count}</strong></div>
           </div>
+          {desktopMode && (
+            <button type="button" className="button secondary" aria-disabled={portableBusy !== null}
+              onClick={event => void verifyExistingExport(event.currentTarget)}>
+              {portableBusy === "verify_export" ? "Checking existing bundle…" : "Verify existing export"}
+            </button>
+          )}
         </details>
         {portableReport.external.length > 0 && (
           <details className="portable-operation" aria-label="Portable references not included">

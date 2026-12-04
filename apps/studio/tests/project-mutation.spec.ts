@@ -1,3 +1,4 @@
+import { openPortableImport } from "./support/portableBundleActions";
 import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
@@ -288,10 +289,12 @@ test("a pending portable restore cannot race source edits or publish into anothe
   await expect(page.getByLabel("Portable export path")).toHaveValue("/owner/previous.motionwright");
   await chooseDestination.click();
   await expect(page.getByLabel("Portable export path")).toHaveValue("E:/Original projects/Edición final.motionwright");
+  await page.getByText("Bundle details", { exact: true }).press("Enter");
   await page.getByRole("button", { name: "Verify existing export", exact: true }).click();
   await expect(page.locator(".portable-project .portable-message"))
     .toContainText("Verified existing bundle against saved r" + initial.project.revision);
   await expect(page.getByLabel("Portable export path")).toHaveValue("E:/Original projects/Edición final.motionwright");
+  await openPortableImport(page);
   await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await expect(page.getByLabel("Portable import path")).toHaveValue("/synthetic-fixture/portable.motionwright");
   expect(await page.evaluate(() => (window as unknown as {
@@ -314,6 +317,7 @@ test("a pending portable restore cannot race source edits or publish into anothe
   expect(exportCalls).toEqual([]);
 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openPortableImport(page);
   await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
   await expect(page.getByLabel("Portable bundle preflight")).toContainText("Portable restored project");
@@ -397,6 +401,7 @@ test("Delivery recovers a retained portable import without replaying it", async 
   }, { boot: initial, restored, plan, key, copy });
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openPortableImport(page);
   await page.getByLabel("Portable import path").fill("/fixtures/another.motionwright");
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).click();
   await expect(page.getByLabel("Portable bundle preflight")).toBeVisible();
@@ -1028,6 +1033,7 @@ for (const invalid of [
     }, { boot: initial, fingerprint: invalid.fingerprint, invalidGeneration: "invalidGeneration" in invalid });
     await page.goto("/");
     await page.getByRole("button", { name: "Deliver", exact: true }).click();
+    await openPortableImport(page);
     const source = page.getByLabel("Portable import path");
     await source.fill("/synthetic-fixture/incomplete.motionwright");
     await page.getByRole("button", { name: "Inspect bundle", exact: true }).press("Enter");
@@ -1110,6 +1116,7 @@ test("a late portable inspection cannot replace the new view's inspected path an
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
+  await openPortableImport(page);
   await page.getByLabel("Portable import path").fill("/synthetic-fixture/first.motionwright");
   await page.getByRole("button", { name: "Inspect bundle", exact: true }).press("Enter");
   await expect.poll(() => page.evaluate(() => (window as unknown as {
@@ -1124,6 +1131,7 @@ test("a late portable inspection cannot replace the new view's inspected path an
   await inspecting.press("Enter");
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openPortableImport(page);
   await expect(page.getByLabel("Portable import path")).toHaveValue("");
   await expect(page.getByRole("button", { name: "Import verified bundle", exact: true })).toBeDisabled();
   await page.getByLabel("Portable import path").fill("/synthetic-fixture/second.motionwright");
@@ -1903,6 +1911,7 @@ test.describe("real service imports and portable restore", () => {
       const corruptBlob = join(corruptBundle, manifest.blobs[0].relative_path);
       const corrupted = await readFile(corruptBlob); corrupted[corrupted.length - 1] ^= 1;
       await writeFile(corruptBlob, corrupted);
+      await openPortableImport(targetPage);
       await field(targetPage, "Portable import path").fill(corruptBundle);
       await button(targetPage, "Inspect bundle").press("Enter");
       const inspectionError = targetPage.locator(".portable-project .portable-message.error");
