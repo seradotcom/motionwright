@@ -1741,6 +1741,7 @@ impl Store {
 
         let previous_revision = project.revision;
         let base = apply_receipt_binding::ApplyBase::capture(&project);
+        let canvas_gesture = project.canvas_gesture_preimage(change);
         let result_revision = previous_revision
             .checked_add(1)
             .filter(|revision| i64::try_from(*revision).is_ok())
@@ -1786,6 +1787,9 @@ impl Store {
             // The qualified source must still exist with its exact CAS bytes.
             // No media decoder or worker runs inside this transaction.
             read_verified_blob_from_root(&blob_root, &application.source_sha256, 8 * 1024 * 1024)?;
+        }
+        if let Some(before) = canvas_gesture {
+            project.retain_canvas_gesture(before)?;
         }
         project.commit_revision(result_revision, change)?;
         let project_json = serde_json::to_string(&project)?;

@@ -2437,7 +2437,10 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       const scene = next.scenes.find((entry) => entry.id === change.scene_id);
       const node = scene?.nodes.find((entry) => entry.id === change.node_id);
       if (!node) throw new Error("resource not found: node:" + change.node_id);
+      const before = structuredClone(node);
       applyNodeTransform(node, change.transform);
+      appendCreativePatchRecord(next, { source_revision: next.revision, scene_id: change.scene_id, before:[before], after:[node] },
+        "Transform canvas object", null, true);
       break;
     }
     case "set_canvas_keyframe": {
@@ -2509,6 +2512,7 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (node.keyframes.length + keys.length - existing > 128) {
         throw new Error("atomic canvas position keyframes exceed node budget");
       }
+      const before = structuredClone(node);
       for (const key of keys) {
         syncTerminalMotionPose(node, key, scene.duration);
         const index = node.keyframes.findIndex((item) =>
@@ -2523,6 +2527,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
         const atRight = Number(right.at.num) / Number(right.at.den);
         return atLeft - atRight || left.property.localeCompare(right.property);
       });
+      appendCreativePatchRecord(next, { source_revision: next.revision, scene_id: change.scene_id, before:[before], after:[node] },
+        "Edit canvas position keys", null, true);
       break;
     }
     case "set_canvas_linear_position_motion":

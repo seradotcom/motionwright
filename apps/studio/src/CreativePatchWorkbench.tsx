@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Check, Eye, Plus, Trash2 } from "./studioIcons";
 import { observeScopedChangeReceipt, previewCreativePatch, previewScopedUndo } from "./api";
 import { sameValue } from "./creativeProduction";
+import type { CreativePatchRecord } from "./creativeUndo";
 import { finishScopedSave, readScopedSaves, retainScopedSave, sameRetainedDraft, scopedSaveStorageChanged } from "./scopedChangeRecovery";
 import type { ScopedSaveAttempt } from "./scopedChangeRecovery";
 import SceneCompositionStudy from "./SceneCompositionStudy";
@@ -46,6 +47,7 @@ interface Props {
   onDismissRepair: () => void;
   initialNodeId?: string | null;
   arrangementOpen?: boolean;
+  historyOnly?: boolean;
   initialArrangementNodeIds?: string[];
   selectionRequest?: { nonce: number; nodeId: string; objectTiming?: TimelineObjectTimingTarget };
   assistantDraft?: ScopedChangeDraft;
@@ -58,13 +60,27 @@ interface Props {
 const displayedNumber = (value: number) => String(Number(value.toFixed(3)));
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
+function canvasHistoryAction(record: CreativePatchRecord, records: CreativePatchRecord[]) {
+  let original = record;
+  let redo = false;
+  while (original.reverts) {
+    const prior = records.find(item => item.id === original.reverts);
+    if (!prior || prior.source_revision >= original.source_revision) {
+      return { action: "reversal", label: "Reversal of a Canvas change" };
+    }
+    original = prior;
+    redo = !redo;
+  }
+  return { action: redo ? "redo" : "undo", label: original.rationale };
+}
+
 export default function CreativePatchWorkbench(props: Props) {
   // A project, restore generation, branch or scene never inherits another
   // scope's inputs or in-flight preview. Its own session draft can be restored.
   return <ScopedEditor key={scopedDraftScope(props.project, props.scene)} {...props}/>;
 }
 
-function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, initialArrangementNodeIds, selectionRequest, assistantDraft, assistantReview, onAssistantDraftHandled, onOpenReview, headingRef, onReturnToInspection }: Props) {
+function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, onSeek, displayProfile, repairDraft, onDismissRepair, initialNodeId, arrangementOpen, historyOnly = false, initialArrangementNodeIds, selectionRequest, assistantDraft, assistantReview, onAssistantDraftHandled, onOpenReview, headingRef, onReturnToInspection }: Props) {
   const scope = scopedDraftScope(project, scene);
   const storageKey = DRAFT_STORAGE_PREFIX + scope;
   const desktop = "__TAURI_INTERNALS__" in window;
@@ -136,6 +152,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const activeReview = review?.key === key && (undoTarget !== null || !draftStale) ? review : null;
   const preview = activeReview?.preview ?? null;
   const comparisonRef = useRef<HTMLElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const comparison = comparisonRef.current;
     if (!activeReview || !comparison) return;
@@ -390,6 +407,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         throw new Error("The original reply did not confirm the reviewed change.");
       }
       settleDraft(exactReview.change, saved.revision, savedScene, attempt);
+      if (historyOnly) historyHeading.current?.focus();
     } catch (reason) {
       if (attempt) setSaveMessage(message(reason));
       else setError(message(reason));
@@ -450,7 +468,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const defaultComparison = assistantReview === "compact" ? "proposed" : "compare";
   const proposalFrames = comparisonView === "auto" ? defaultComparison : comparisonView;
   const shownFrames = assistantReview ? (preview ? proposalFrames : "saved") : "compare";
-  const proposedLabel = undoTarget ? "Proposed undo" : "Proposed";
+  const inspectedRecord = records.find(record => record.id === undoTarget);
+  const undoAction = historyOnly && inspectedRecord ? canvasHistoryAction(inspectedRecord, records).action : "undo";
+  const proposedLabel = undoTarget ? "Proposed " + undoAction : "Proposed";
   const comparison = scene && (
     <section ref={comparisonRef} tabIndex={-1} className="production-patch-comparison" aria-label="Scoped comparison"
       data-comparison-view={assistantReview ? shownFrames : undefined}>
@@ -530,14 +550,56 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const reviewActions = (
     <div className="production-button-row">
       <button className="primary-button" disabled={!activeReview || lockedUi || pending} onClick={applyReviewed}>
-        <Check size={14}/> {undoTarget ? "Apply undo as new revision" : "Apply as one revision"}
+        <Check size={14}/> {undoTarget ? `Apply ${undoAction} as new revision` : "Apply as one revision"}
       </button>
-      {undoTarget && <button className="secondary-button" disabled={lockedUi} onClick={() => { invalidate(); setUndoTarget(null); }}>Back to proposal</button>}
+      {undoTarget && <button className="secondary-button" disabled={lockedUi} onClick={() => {
+        invalidate();
+        setUndoTarget(null);
+        if (historyOnly) historyHeading.current?.focus();
+      }}>{historyOnly ? "Back to change history" : "Back to proposal"}</button>}
       {activeReview && onOpenReview && <button type="button" className="secondary-button" disabled={lockedUi || pending}
         onClick={() => onOpenReview(activeReview.preview.after.length === 1 ? activeReview.preview.after[0].id : null)}>Review saved source</button>}
-      <button className="secondary-button" disabled={lockedUi} onClick={reset}>Discard proposal</button>
+      {!historyOnly && <button className="secondary-button" disabled={lockedUi} onClick={reset}>Discard proposal</button>}
     </div>
   );
+
+  const recoverySection = needsRecovery && (<section className="production-notice" aria-label="Original proposal save">
+      <strong>Check the original save</strong>
+      <span>Studio kept the submitted request. Check its saved receipt before another proposal or undo.</span>
+      {pendingSaves.error && <p className="production-error" role="alert">{pendingSaves.error}</p>}
+      {saveMessage && <p className="production-help" role="status">{saveMessage}</p>}
+      {pendingSaves.attempts.map(attempt => <div className="production-button-row" key={attempt.requestId}>
+        <span>{attempt.change.type === "undo_creative_patch" ? "Undo" : "Proposal"} from revision {attempt.revision}</span>
+        <button type="button" className="secondary-button" disabled={busy || submitting} onClick={() => checkOriginalSave(attempt)}>Check original save</button>
+        {unconfirmedAtNewerRevision === attempt.requestId && <button type="button" className="secondary-button"
+          disabled={busy || submitting} onClick={() => checkOriginalSave(attempt, true)}>Keep original and review current</button>}
+      </div>)}
+    </section>);
+  const historySection = (<section className={historyOnly ? "production-undo-history canvas-change-history" : "production-undo-history"}
+    aria-label="Reversible scoped changes">
+      <h3 ref={historyHeading} tabIndex={historyOnly ? -1 : undefined}>{historyOnly ? "Recent changes" : "Reversible scoped changes"}</h3>
+      <p className="production-help">{historyOnly ? "Preview a saved change before undoing or redoing it."
+        : "Undo and redo create new revisions and preserve unrelated edits. Inspecting an undo keeps your uncommitted proposal. The latest 64 changes are available within a four-megabyte window."}</p>
+      {records.length === 0 ? <p className="production-help">No applied scoped changes in this scene yet.</p> : [...records].reverse().map(record => {
+        const reverted = records.some(other => other.reverts === record.id);
+        const { action, label } = historyOnly ? canvasHistoryAction(record, records)
+          : { action: record.reverts ? "redo" : "undo", label: record.rationale };
+        return <article key={record.id}>
+          <div><strong>{label}</strong>{historyOnly ? <span>Revision {record.source_revision + 1}{reverted ? " (reversed)" : ""}</span>
+            : <span>Base r{record.source_revision} · {record.before.length} object{record.before.length === 1 ? "" : "s"}{reverted ? " · inverse recorded" : ""}</span>}</div>
+          {(!historyOnly || !reverted) && <button className="secondary-button" disabled={lockedUi || pending || reverted}
+            onClick={() => inspectUndo(record.id)}>Preview {action}</button>}
+        </article>;
+      })}
+    </section>);
+  if (historyOnly) return <div className="production-patch">
+    {recoverySection}
+    {error && <p className="production-error" role="alert">{error}</p>}
+    {notice && <p className="production-help" role="status">{notice}</p>}
+    {pending && <p className="production-help" role="status">Preparing comparison…</p>}
+    {activeReview && <>{comparison}{reviewActions}</>}
+    {historySection}
+  </div>;
 
   return <div className="production-patch">
     <div className="production-section-title">
@@ -554,18 +616,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       <div><dt>Saved revision</dt><dd>r{project.revision}</dd></div>
       {nativeSource && <div><dt>Source</dt><dd>Native inspection</dd></div>}
     </dl>}
-    {needsRecovery && <section className="production-notice" aria-label="Original proposal save">
-      <strong>Check the original save</strong>
-      <span>Studio kept the submitted request. Check its saved receipt before another proposal or undo.</span>
-      {pendingSaves.error && <p className="production-error" role="alert">{pendingSaves.error}</p>}
-      {saveMessage && <p className="production-help" role="status">{saveMessage}</p>}
-      {pendingSaves.attempts.map(attempt => <div className="production-button-row" key={attempt.requestId}>
-        <span>{attempt.change.type === "undo_creative_patch" ? "Undo" : "Proposal"} from revision {attempt.revision}</span>
-        <button type="button" className="secondary-button" disabled={busy || submitting} onClick={() => checkOriginalSave(attempt)}>Check original save</button>
-        {unconfirmedAtNewerRevision === attempt.requestId && <button type="button" className="secondary-button"
-          disabled={busy || submitting} onClick={() => checkOriginalSave(attempt, true)}>Keep original and review current</button>}
-      </div>)}
-    </section>}
+    {recoverySection}
     {assistantDraft && (!assistantDraftCurrent || backupBlocked || scopedDraftHasWork(draft)) && <div className="production-notice" role="status">
       <strong>Agent proposal ({assistantDraft.edits.length} suggested edits)</strong>
       <span>{!assistantDraftCurrent ? "The saved revision changed. Export current context from Agent to request an updated proposal."
@@ -673,13 +724,6 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       </section>
     </div>
     {!activeReview && <>{comparison}{reviewActions}</>}
-    <section className="production-undo-history" aria-label="Reversible scoped changes"><h3>Reversible scoped changes</h3>
-      <p className="production-help">Undo and redo create new revisions and preserve unrelated edits. Inspecting an undo keeps your uncommitted proposal. The latest 64 changes are available within a four-megabyte window.</p>
-      {records.length === 0 ? <p className="production-help">No applied scoped changes in this scene yet.</p> : [...records].reverse().map(record => {
-        const reverted = records.some(other => other.reverts === record.id);
-        return <article key={record.id}><div><strong>{record.rationale}</strong><span>Base r{record.source_revision} · {record.before.length} object{record.before.length === 1 ? "" : "s"}{reverted ? " · inverse recorded" : ""}</span></div>
-          <button className="secondary-button" disabled={lockedUi || pending || reverted} onClick={() => inspectUndo(record.id)}>{record.reverts ? "Preview redo" : "Preview undo"}</button></article>;
-      })}
-    </section>
+    {historySection}
   </div>;
 }

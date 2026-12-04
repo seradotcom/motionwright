@@ -68,6 +68,12 @@ impl CreativePatchRecord {
     }
 }
 
+fn creative_record_bytes(value: &impl Serialize) -> Result<usize> {
+    serde_json::to_vec(value)
+        .map(|bytes| bytes.len())
+        .map_err(|error| DomainError::Invalid(error.to_string()))
+}
+
 pub(crate) fn validate_creative_patch_records(records: &[CreativePatchRecord]) -> Result<()> {
     if records.len() > MAX_CREATIVE_PATCH_RECORDS {
         return Err(DomainError::Invalid(
@@ -95,7 +101,81 @@ pub(crate) fn validate_creative_patch_records(records: &[CreativePatchRecord]) -
     Ok(())
 }
 
+/// The original node captured in the Store's current edit transaction.
+pub struct CanvasGesturePreimage {
+    stamp: RevisionStamp,
+    branch_id: Uuid,
+    scene_id: Uuid,
+    node: CanvasNode,
+    rationale: &'static str,
+}
+
 impl Project {
+    pub fn canvas_gesture_preimage(&self, change: &Change) -> Option<CanvasGesturePreimage> {
+        let (scene_id, node_id, rationale) = match change {
+            Change::TransformCanvasNode {
+                scene_id, node_id, ..
+            } => (*scene_id, *node_id, "Transform canvas object"),
+            Change::SetCanvasPositionKeyframe {
+                scene_id, node_id, ..
+            } => (*scene_id, *node_id, "Edit canvas position keys"),
+            _ => return None,
+        };
+        let scene = self.scenes.iter().find(|scene| scene.id == scene_id)?;
+        let node = scene.nodes.iter().find(|node| node.id == node_id)?;
+        Some(CanvasGesturePreimage {
+            stamp: self.stamp(),
+            branch_id: self.active_branch,
+            scene_id,
+            node: node.clone(),
+            rationale,
+        })
+    }
+
+    pub fn retain_canvas_gesture(&mut self, before: CanvasGesturePreimage) -> Result<()> {
+        if before.stamp != self.stamp() || before.branch_id != self.active_branch {
+            return Err(DomainError::Invalid(
+                "canvas gesture preimage is stale".into(),
+            ));
+        }
+        let after = self
+            .scenes
+            .iter()
+            .find(|scene| scene.id == before.scene_id)
+            .and_then(|scene| scene.nodes.iter().find(|node| node.id == before.node.id))
+            .ok_or_else(|| DomainError::NotFound(format!("node:{}", before.node.id)))?;
+        if before.node == *after {
+            return Ok(());
+        }
+        let record = CreativePatchRecord {
+            id: Uuid::now_v7(),
+            scene_id: before.scene_id,
+            source_revision: self.revision,
+            rationale: before.rationale.into(),
+            before: vec![before.node],
+            after: vec![after.clone()],
+            reverts: None,
+        };
+        let size = creative_record_bytes(&record)?;
+        // A valid direct edit must still save if its individual undo record is too large.
+        if size > MAX_PATCH_RECORD_BYTES {
+            return Ok(());
+        }
+        record.validate()?;
+        let records = &mut self.production_design.patches;
+        let mut total = creative_record_bytes(records)? + size + usize::from(!records.is_empty());
+        let mut remove = 0;
+        while records.len() - remove >= MAX_CREATIVE_PATCH_RECORDS
+            || total > MAX_PATCH_HISTORY_BYTES
+        {
+            total -= creative_record_bytes(&records[remove])? + 1;
+            remove += 1;
+        }
+        records.drain(..remove);
+        records.push(record);
+        Ok(())
+    }
+
     pub fn preview_creative_patch_undo(&self, patch_id: Uuid) -> Result<CreativePatchPreview> {
         let record = self
             .production_design
@@ -114,24 +194,41 @@ impl Project {
                 "this patch has already been reverted; undo its inverse to redo".into(),
             ));
         }
-        self.ensure_unlocked(
-            &self.resource_key(),
-            &[
-                LockKind::Content,
-                LockKind::Style,
-                LockKind::Position,
-                LockKind::Timing,
-            ],
-        )?;
-        self.ensure_unlocked(
-            &format!("scene:{}", record.scene_id),
-            &[
-                LockKind::Content,
-                LockKind::Style,
-                LockKind::Position,
-                LockKind::Timing,
-            ],
-        )?;
+        let mut changed_text = false;
+        let mut changed_style = false;
+        let mut changed_pose = false;
+        let mut changed_motion = false;
+        for (before, after) in record.before.iter().zip(&record.after) {
+            changed_text |= before.text != after.text;
+            changed_style |= before.style != after.style;
+            changed_pose |= (
+                before.x,
+                before.y,
+                before.width,
+                before.height,
+                before.rotation_deg,
+                before.opacity,
+            ) != (
+                after.x,
+                after.y,
+                after.width,
+                after.height,
+                after.rotation_deg,
+                after.opacity,
+            );
+            changed_motion |= before.keyframes != after.keyframes;
+        }
+        let locks: Vec<_> = [
+            changed_text.then_some(LockKind::Content),
+            changed_style.then_some(LockKind::Style),
+            (changed_pose || changed_motion).then_some(LockKind::Position),
+            changed_motion.then_some(LockKind::Timing),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        self.ensure_unlocked(&self.resource_key(), &locks)?;
+        self.ensure_unlocked(&format!("scene:{}", record.scene_id), &locks)?;
         let scene = self
             .scenes
             .iter()
