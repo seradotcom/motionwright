@@ -999,12 +999,33 @@ function parseUnsettledOtioBridge(value: unknown, project: Project): OtioBridgeU
   return item as OtioBridgeUnsettled;
 }
 
+export class OtioPreviewRejectedError extends Error {
+  constructor() {
+    super("The protected OTIO preview stopped without proposing a cut. Check the selected cut and original media, then inspect again.");
+    this.name = "OtioPreviewRejectedError";
+  }
+}
+
+function isRejectedOtioPreview(value: unknown, project: Project): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return Object.keys(item).length === 6 && item.schema === "motionwright.otio-preview-rejected/1"
+    && item.certainty === "bridge_stopped" && item.project_id === project.id
+    && item.generation === project.generation && item.revision === project.revision
+    && typeof item.attempt_id === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(item.attempt_id)
+    && item.attempt_id !== "00000000-0000-0000-0000-000000000000";
+}
+
 function rethrowOtioBridgeError(reason: unknown, project?: Project, operation?: OtioBridgeOperation): never {
   if (typeof reason === "string" && reason.startsWith(OTIO_BRIDGE_PREFLIGHT)) {
     throw new OtioBridgePreflightError(reason.slice(OTIO_BRIDGE_PREFLIGHT.length));
   }
   const original = project && parseUnsettledOtioBridge(reason, project);
   if (original && original.operation === operation) throw new OtioBridgeUnsettledError(original);
+  if (operation === "preview" && project && isRejectedOtioPreview(reason, project)) {
+    throw new OtioPreviewRejectedError();
+  }
   throw reason;
 }
 

@@ -3,7 +3,8 @@ import { ArrowRightLeft, FileCheck2, ShieldAlert } from "lucide-react";
 import type { Change, Project } from "./types";
 import {
   checkOtioMediaRuntime, chooseBundleExportDestination, chooseOtioMediaBundleFolder, exportPortableOtioMediaBundle,
-  OtioBridgePreflightError, OtioBridgeUnsettledError, previewInstalledOtioMediaCut, readOtioBridgeStatus,
+  OtioBridgePreflightError, OtioBridgeUnsettledError, OtioPreviewRejectedError,
+  previewInstalledOtioMediaCut, readOtioBridgeStatus,
   type OtioBridgeUnsettled, type OtioOriginalMediaExportBinding,
 } from "./api";
 import {
@@ -231,7 +232,9 @@ export default function OtioCutReviewWorkbench({
       if(reason instanceof OtioBridgeUnsettledError){
         retainBridge(reason.original);
       }else if(latest.current===selectedScope&&fileAttempt.current===attempt){
-        if(reason instanceof OtioBridgePreflightError)inspectedSelections.current.delete(inspectionKey);
+        if (reason instanceof OtioBridgePreflightError || reason instanceof OtioPreviewRejectedError) {
+          inspectedSelections.current.delete(inspectionKey);
+        }
         setError(reason instanceof Error?reason.message:String(reason));
       }
     }finally{

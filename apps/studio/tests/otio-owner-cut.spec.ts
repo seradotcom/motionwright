@@ -255,6 +255,13 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
         if (runtime.__OTIO_INSPECTIONS__ === 2) {
           throw "OTIO bridge preflight unavailable: The selected edited OTIO file could not be read safely. Check the name and save the file inside the original bundle.";
         }
+        if (runtime.__OTIO_INSPECTIONS__ === 3) {
+          throw {
+            schema: "motionwright.otio-preview-rejected/1", certainty: "bridge_stopped",
+            project_id: snapshot.id, generation: snapshot.generation, revision: snapshot.revision,
+            attempt_id: "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          };
+        }
         const original = {
           schema: "motionwright.otio-bridge-unsettled/1", certainty: "outcome_unknown",
           operation: "preview", project_id: boot.project.id, generation: boot.project.generation,
@@ -306,6 +313,11 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(2);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(3);
   await inspect.click();
+  await expect(error).toContainText("inspect again");
+  await expect(inspect).toBeEnabled();
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(3);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(4);
+  await inspect.click();
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, "__OTIO_RELEASE_INSPECTION__"))).toBe("function");
   await page.getByRole("button", { name: "New profile", exact: true }).click();
   await expect(page.getByText((project.deliverables.length + 1) + " profiles", { exact: true })).toBeVisible();
@@ -314,8 +326,8 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   await expect(inspect).toBeDisabled();
   await folder.fill("/owner/another-bundle");
   await expect(inspect).toBeDisabled();
-  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(3);
-  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(4);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(4);
+  expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(5);
 
   await openStation(page);
   await expect(error).toContainText("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
