@@ -54,6 +54,7 @@ test("a two-source cut returns from Semwright setup and renders with the normal 
   const savedClock=await clock.innerText();
   await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
   const profile=page.getByRole("button",{name:/^Hybrid output/});
+  await openDeliveryProfilePicker(page);
   await profile.click();
   const configure=panel(page).getByRole("button",{name:"Configure Semwright runtime",exact:true});
   await expect(configure).toBeVisible();
@@ -68,8 +69,12 @@ test("a two-source cut returns from Semwright setup and renders with the normal 
   await setup.getByRole("button",{name:"Back to hybrid master",exact:true}).press("Enter");
   await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByText("Native hybrid master",{exact:true})).toBeInViewport();
+  await openDeliveryProfilePicker(page);
+  await expect(profile).toBeVisible();
   await expect(profile).toHaveAttribute("aria-pressed","true");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r20");
+  const showTimeline=page.getByRole("button",{name:"Show timeline",exact:true});
+  if (await showTimeline.isVisible()) await showTimeline.press("Enter");
   await expect(clock).toHaveText(savedClock);
   await expect(panel(page).getByRole("button",{name:"Create hybrid master",exact:true})).toBeDisabled();
   expect((await commands(page)).filter(call=>["native_hybrid_preflight","issue_effect_grant","render_native_hybrid_master"].includes(call.command))).toHaveLength(0);

@@ -1,5 +1,6 @@
 import { expect, test } from "./support/selectedSyntheticProject";
 import { fixtureBootstrap } from "../src/fixture";
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import type { Page as RecipeFixturePage } from "@playwright/test";
 import { applyChange as applySyntheticFixtureChange } from "../src/api";
 import type { Change as RecipeFixtureChange, Project as RecipeFixtureProject } from "../src/types";
@@ -117,6 +118,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   const savedClock = await clock.innerText();
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   const profile = page.getByRole("button", { name: /^Vertical 9:16/ });
+  await openDeliveryProfilePicker(page);
   await profile.click();
   const render = page.getByRole("button", { name: "Render native segments" });
   await expect(render).toBeDisabled();
@@ -162,8 +164,12 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   await setup.getByRole("button", { name: "Back to Render" }).press("Enter");
   await expect(renderPanel).toBeFocused();
   await expect(renderPanel.getByRole("heading", { name: "Render the cut" })).toBeInViewport();
+  await openDeliveryProfilePicker(page);
+  await expect(profile).toBeVisible();
   await expect(profile).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + revision);
+  const showTimeline = page.getByRole("button", { name: "Show timeline", exact: true });
+  if (await showTimeline.isVisible()) await showTimeline.press("Enter");
   await expect(clock).toHaveText(savedClock);
   await expect(render).toBeDisabled();
   await checkFilm.click();
