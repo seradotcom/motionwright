@@ -1710,6 +1710,33 @@ test.describe("real service imports and portable restore", () => {
         origin: "Original retained SDK test fixture with adjacent license", license: "Apache-2.0",
         note: "Technical fixture declaration; no human or commercial license acceptance",
       }]);
+      const main = donor.active_branch;
+      donor = await source.apply(donor, { type: "create_branch", name: "Alternate font rights" });
+      const alternate = donor.branches.find(branch => branch.name === "Alternate font rights")!.id;
+      const saveAlternateFontRights = async (rights_status: "restricted" | "cleared") => {
+        donor = await source.apply(donor, { type: "checkout_branch", branch_id: alternate });
+        const visual_language = {
+          ...donor.visual_language,
+          fonts: donor.visual_language.fonts.map(font =>
+            font.source === "asset:" + fontAsset.id ? { ...font, rights_status } : font),
+        };
+        donor = await source.apply(donor, { type: "set_visual_language", visual_language });
+        donor = await source.apply(donor, { type: "checkout_branch", branch_id: main });
+        await page.reload();
+        await button(page, "Deliver").click();
+        await field(page, "Portable export path").fill(bundlePath);
+      };
+
+      await saveAlternateFontRights("restricted");
+      const grantCount = requests(source, "issue_effect_grant").length;
+      await expect(button(page, "Export bundle")).toBeDisabled();
+      await expect(page.getByText(/restricted or unknown use rights in another saved branch/)).toBeVisible();
+      expect(requests(source, "issue_effect_grant")).toHaveLength(grantCount);
+      expect(requests(source, "export_project_bundle")).toHaveLength(0);
+      expect(await source.project(donor.id)).toEqual(donor);
+
+      await saveAlternateFontRights("cleared");
+      await expect(button(page, "Export bundle")).toBeEnabled();
       const donorHistory = await source.history(donor.id, 0, 256);
       observations.source = donor;
       observations.fontOwnerEditCount = 4;
