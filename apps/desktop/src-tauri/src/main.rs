@@ -441,6 +441,21 @@ struct ProductionRuntimeStatusResponse {
     executable_sha256: Option<String>,
 }
 
+impl ProductionRuntimeStatusResponse {
+    fn unavailable(reason: &str, executable_sha256: Option<String>) -> Self {
+        Self {
+            status: "unavailable",
+            reason: Some(reason.into()),
+            expected_version: SEMWRIGHT_VERSION,
+            observed_version: None,
+            version_compatible: None,
+            pinned_revision: SEMWRIGHT_REVISION,
+            connection_identity: None,
+            executable_sha256,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 struct WorkflowOverviewResponse {
     status: &'static str,
@@ -1460,7 +1475,7 @@ async fn production_runtime_status(
         });
     };
 
-    let connection = match ProductionConnection::load(connection_path) {
+    let connection = match ProductionConnection::load(&connection_path) {
         Ok(connection) => connection,
         Err(_) => {
             return Ok(ProductionRuntimeStatusResponse {
@@ -1495,9 +1510,21 @@ async fn production_runtime_status(
 
     let client = ProductionClient::new(connection)
         .map_err(|_| "Canonical Semwright connection was rejected".to_string())?;
+    let identity = client
+        .connection()
+        .identity()
+        .map_err(|_| "Selected Semwright connection identity is unavailable.")?;
+    owner.finish_phase();
     let probe = client.probe_runtime(SEMWRIGHT_VERSION).await;
-    // A CLI probe is asynchronous; a creative edit during the probe must not
-    // attribute the result to the old source revision.
+    let connections = state.runtime_connections.clone();
+    let project_id = initial.id;
+    let generation = initial.generation;
+    let selection_matches = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        connections.matches_connection(project_id, generation, &connection_path, &identity)
+    })
+    .await
+    .map_err(|_| "The current Semwright connection could not be rechecked.")?;
+    // A probe belongs to the exact selected connection and project snapshot.
     owner.begin_phase()?;
     let current = state
         .service
@@ -1508,6 +1535,12 @@ async fn production_runtime_status(
         || !runtime_status_scope_matches(&current, &request)
     {
         return Err("Project changed during the Semwright CLI compatibility probe.".into());
+    }
+    if !selection_matches {
+        return Ok(ProductionRuntimeStatusResponse::unavailable(
+            "The Semwright connection changed during this check. Recheck the current selection.",
+            None,
+        ));
     }
     match probe {
         Ok(probe) => Ok(ProductionRuntimeStatusResponse {
@@ -1531,19 +1564,10 @@ async fn production_runtime_status(
             connection_identity: Some(probe.connection_identity),
             executable_sha256: Some(probe.executable_sha256),
         }),
-        Err(_) => Ok(ProductionRuntimeStatusResponse {
-            status: "unavailable",
-            reason: Some(
-                "The digest-pinned Semwright CLI could not complete a bounded read-only version probe."
-                    .into(),
-            ),
-            expected_version: SEMWRIGHT_VERSION,
-            observed_version: None,
-            version_compatible: None,
-            pinned_revision: SEMWRIGHT_REVISION,
-            connection_identity: None,
-            executable_sha256: Some(client.connection().executable_sha256.clone()),
-        }),
+        Err(_) => Ok(ProductionRuntimeStatusResponse::unavailable(
+            "The digest-pinned Semwright CLI could not complete a bounded read-only version probe.",
+            Some(client.connection().executable_sha256.clone()),
+        )),
     }
 }
 
