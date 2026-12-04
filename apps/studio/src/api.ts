@@ -51,6 +51,7 @@ import { assertWorkflowResponse, readWorkflowPayload, workflowCommand, workflowD
 import { openProjectFromLibrary } from "./projectLibrary";
 import { checkedBundlePlan, PortableImportGrantError } from "./projectBundleImport";
 import { portableImportGrantSubject } from "./portableImportGrant";
+import { PortableExportNotStartedError } from "./portableExportRecovery";
 import type { ProjectionRevision } from "./projectMutation";
 import { graphUuid } from "./semanticGraph";
 import {
@@ -1215,15 +1216,29 @@ export async function exportProjectBundle(
   const path = destination.trim();
   const grant = await issueEffectGrant("deliver_local", project, path);
   beforeDispatch();
-  const result = await invoke<PortableBundleExport>("export_project_bundle", {
-    request: {
-      project_id: project.id,
-      generation: project.generation,
-      revision: project.revision,
-      path,
-      effect_grant: grant.token,
-    },
-  });
+  let result: PortableBundleExport;
+  try {
+    result = await invoke<PortableBundleExport>("export_project_bundle", {
+      request: {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        path,
+        effect_grant: grant.token,
+      },
+    });
+  } catch (cause) {
+    if (cause && typeof cause === "object") {
+      const failure = cause as Record<string, unknown>;
+      if (failure.schema === "motionwright.portable-export-failure/1" && failure.certainty === "not_started"
+        && failure.project_id === project.id && failure.generation === project.generation
+        && failure.revision === project.revision && failure.path === path
+        && typeof failure.message === "string" && failure.message.length > 0 && failure.message.length <= 500) {
+        throw new PortableExportNotStartedError(failure.message);
+      }
+    }
+    throw new Error("The bundle export outcome is unknown. Inspect the original destination.");
+  }
   if (!result || result.destination !== path || result.project_id !== project.id
     || result.generation !== project.generation || result.revision !== project.revision) {
     throw new Error("The export destination and saved revision could not be confirmed. Inspect the original destination before trying again.");

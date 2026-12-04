@@ -3,6 +3,8 @@ import type { Project } from "./types";
 
 const prefix = "motionwright.portable-export-continuity/1/";
 
+export class PortableExportNotStartedError extends Error {}
+
 export function portableExportRecoveryKey(project: Pick<Project, "id" | "generation">): string {
   return prefix + project.id + "/" + project.generation;
 }

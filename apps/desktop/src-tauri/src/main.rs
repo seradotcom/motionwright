@@ -5637,7 +5637,7 @@ async fn export_project_bundle(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     request: ExportBundleRequest,
-) -> Result<BundleExportResponse, String> {
+) -> Result<BundleExportResponse, Value> {
     let service = state.service.clone();
     let grants = state.effect_grants.clone();
     let worker = owner.worker_owner();
@@ -5660,8 +5660,9 @@ async fn export_project_bundle(
     })
     .await
     .map_err(|_| {
-        "The bundle export outcome is unknown. Verify the original destination.".to_string()
+        serde_json::json!("The bundle export outcome is unknown. Verify the original destination.")
     })?
+    .map_err(|failure| serde_json::json!(failure))
 }
 
 #[tauri::command]

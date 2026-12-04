@@ -7,7 +7,8 @@ import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import { audioReviewScope, audioSampleToProject, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import { assertPortableExportReceipt, inspectPortableMaterials, rendererLabels } from "./portableMaterialReport";
-import { clearPortableExportRecovery, portableExportRecoveryKey, readPortableExportRecovery, retainPortableExport,
+import { clearPortableExportRecovery, PortableExportNotStartedError, portableExportRecoveryKey,
+  readPortableExportRecovery, retainPortableExport,
   type PortableExportRecovery } from "./portableExportRecovery";
 import SceneInspector from "./SceneInspector";
 import { sceneOrderChanges, StoryboardOrderImpact, type SceneOrderChange } from "./StoryboardOrderImpact";
@@ -1214,7 +1215,12 @@ function DeliverView({
           : ""),
       );
     } catch (reason) {
-      if (exportTurn.current === turn) setPortableError(reason instanceof Error ? reason.message : String(reason));
+      let message = reason instanceof Error ? reason.message : String(reason);
+      if (attempted !== null && reason instanceof PortableExportNotStartedError) {
+        try { clearPortableExportRecovery(exportRecoveryKey, attempted); }
+        catch (error) { message = error instanceof Error ? error.message : String(error); }
+      }
+      if (exportTurn.current === turn) setPortableError(message);
     } finally {
       if (exportTurn.current === turn) {
         setExportRecovery(readPortableExportRecovery(exportRecoveryKey));
