@@ -175,7 +175,66 @@ test("Production plan raw drafts, claim references and content-bound approval su
     await expect(concept(page)).toHaveValue(raw);
     await expect(page.getByRole("combobox", { name: "Terminology", exact: true })).toHaveValue("plain");
     await expect(page.getByRole("combobox", { name: "Information density", exact: true })).toHaveValue("low");
-    observations.journal = events;
+    const source = final;
+    const sourcePlan = source.production_design!.plan!;
+    const sourceName = source.branches.find(branch => branch.id === source.active_branch)!.name;
+    const audienceBranchName = "Technical audience study";
+    await button(page, "Changes").click();
+    await page.getByLabel("New branch name", { exact: true }).fill(audienceBranchName);
+    await button(page, "Create from r" + source.revision).click();
+    await revision(page, source.revision + 1);
+    const forked = await service.project(initial.id);
+    const technicalBranch = forked.branches.find(branch => branch.name === audienceBranchName)!;
+    expect(technicalBranch.parent_branch).toBe(source.active_branch);
+    expect(forked.production_design!.plan).toEqual(sourcePlan);
+    const checkout = (name: string) => page.getByRole("table", { name: "Creative branches", exact: true })
+      .getByRole("row").filter({ has: page.getByText(name, { exact: true }) })
+      .getByRole("button", { name: "Checkout", exact: true }).click();
+    await checkout(audienceBranchName);
+    await revision(page, forked.revision + 1);
+    await openProduction(page, true);
+    const audience = page.getByRole("textbox", { name: "Audience", exact: true });
+    const terminology = page.getByRole("combobox", { name: "Terminology", exact: true });
+    const density = page.getByRole("combobox", { name: "Information density", exact: true });
+    await audience.fill("Specialists examining the evidence trail");
+    await terminology.selectOption("technical");
+    await density.selectOption("high");
+    await button(page, "Save production plan").click();
+    await revision(page, forked.revision + 2);
+    const variant = await service.project(initial.id);
+    final = variant;
+    expect(variant.active_branch).toBe(technicalBranch.id);
+    expect(variant.production_design!.plan).toEqual({
+      ...sourcePlan, audience: "Specialists examining the evidence trail",
+      audience_preferences: { terminology: "technical", information_density: "high" }, approval: null,
+    });
+    expect(variant.branch_workspaces.find(workspace => workspace.branch_id === source.active_branch)
+      ?.current_state.production_design.plan).toEqual(sourcePlan);
+    expect(unrelated(variant)).toEqual({ ...unrelated(source), branch: technicalBranch.id });
+    expect(variant.scenes).toEqual(source.scenes);
+
+    await service.close(); await service.start(); await page.reload(); await openProduction(page, true);
+    await expect(audience).toHaveValue("Specialists examining the evidence trail");
+    await expect(terminology).toHaveValue("technical");
+    await expect(density).toHaveValue("high");
+    expect(await service.project(initial.id)).toEqual(variant);
+    await button(page, "Changes").click();
+    await checkout(sourceName);
+    await revision(page, variant.revision + 1);
+    await openProduction(page, true);
+    await expect(audience).toHaveValue(sourcePlan.audience);
+    await expect(terminology).toHaveValue("plain");
+    await expect(density).toHaveValue("low");
+    final = await service.project(initial.id);
+    expect(final.production_design!.plan).toEqual(sourcePlan);
+    expect(final.branch_workspaces.find(workspace => workspace.branch_id === technicalBranch.id)
+      ?.current_state.production_design.plan).toEqual(variant.production_design!.plan);
+    const branchEvents = await service.history(initial.id, initial.revision);
+    expect(branchEvents.map(event => event.change.type)).toEqual([
+      "set_production_plan", "set_production_plan", "create_branch", "checkout_branch", "set_production_plan", "checkout_branch",
+    ]);
+    expect(applies(service)).toHaveLength(baseApplies + 6);
+    observations.journal = branchEvents;
   } catch (reason) { primary = { reason }; }
   finally { await finish(page, info, service, [], final, observations, [], primary); }
 });
