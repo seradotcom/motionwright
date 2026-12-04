@@ -9,6 +9,9 @@ use uuid::Uuid;
 pub const OTIO_PREVIEW_SCHEMA: &str = "motionwright.otio-edit-preview/1";
 pub const OTIO_MAX_SCENES: usize = 32;
 
+// Frame rates admitted by tooling/otio-media/bridge.py.
+const OTIO_SOURCE_FRAME_RATES: [i128; 4] = [24, 25, 30, 60];
+
 const FIDELITY: [(&str, &str, &str); 12] = [
     ("scene_order", "editable_otio", "bounded_proposal_only"),
     (
@@ -211,6 +214,12 @@ impl OtioEditPreview {
                 ));
             }
         }
+        // With no bound media, the bridge uses 24 fps for every MissingReference.
+        let source_rates: &[i128] = if self.media_refs_verified == 0 {
+            &[24]
+        } else {
+            &OTIO_SOURCE_FRAME_RATES
+        };
         let mut duration_edits = BTreeMap::new();
         for operation in &self.native_change_proposals {
             if let OtioNativeCut::SetSceneDuration { scene_id, duration } = operation {
@@ -229,6 +238,15 @@ impl OtioEditPreview {
                 {
                     return Err(DomainError::Invalid(
                         "OTIO cut accepts only one strict bounded end trim per original scene"
+                            .into(),
+                    ));
+                }
+                if !source_rates
+                    .iter()
+                    .any(|rate| i128::from(duration.num) * rate % i128::from(duration.den) == 0)
+                {
+                    return Err(DomainError::Invalid(
+                        "OTIO tail trim must be a whole number of frames at a supported source rate"
                             .into(),
                     ));
                 }
