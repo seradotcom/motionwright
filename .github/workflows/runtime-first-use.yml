@@ -503,6 +503,7 @@ jobs:
               prefix + "saved_reference_is_project_and_generation_scoped_and_survives_reopen",
               prefix + "verified_replacement_is_persistent_and_no_runtime_secrets_are_copied",
               prefix + "runtime_probe_observation_expires_when_selected_path_or_content_changes",
+              prefix + "changed_connection_candidate_preserves_the_previous_selection",
               prefix + "forged_scope_and_corrupted_records_are_rejected",
               prefix + "clear_saved_rejects_corrupt_reference_without_deleting_bytes",
               prefix + "clear_saved_rejects_foreign_project_scope_without_deleting_bytes",

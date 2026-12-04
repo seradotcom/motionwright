@@ -25,6 +25,15 @@ fn read_reference_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     read_reference_reader(fs::File::open(path)?)
 }
 
+fn connection_matches(path: &Path, project_id: Uuid, identity: &str) -> bool {
+    ProductionConnection::load(path).is_ok_and(|connection| {
+        connection.resource == format!("project:{project_id}")
+            && connection
+                .identity()
+                .is_ok_and(|current| current == identity)
+    })
+}
+
 fn read_reference_reader(reader: impl std::io::Read) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -218,11 +227,7 @@ impl RuntimeConnectionRegistry {
             self.resolve(project_id, generation)
                 .is_ok_and(|current| current.as_deref() == Some(path))
         };
-        selected()
-            && ProductionConnection::load(path)
-                .and_then(|connection| connection.identity())
-                .is_ok_and(|current| current == identity)
-            && selected()
+        selected() && connection_matches(path, project_id, identity) && selected()
     }
 
     fn read_saved_reference(
@@ -274,13 +279,40 @@ impl RuntimeConnectionRegistry {
         Ok(Some(selected))
     }
 
-    /// The selected path must already have been independently validated by
-    /// ProductionConnection::load + resource match + read-only version probe.
-    pub(crate) fn remember_verified(
+    /// Commit the same configuration that completed the read-only CLI probe.
+    /// Recheck the project after reloading the file and before replacing the pointer.
+    pub(crate) fn remember_verified_selection(
         &self,
         project_id: Uuid,
         generation: Uuid,
         connection_file: &Path,
+        probed_identity: &str,
+        check_project: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.remember_selection(project_id, generation, connection_file, || {
+            if !connection_matches(connection_file, project_id, probed_identity) {
+                return Err("The selected Semwright connection changed or could not be revalidated. Choose it again.".into());
+            }
+            check_project()
+        })
+    }
+
+    #[cfg(test)]
+    fn remember_verified(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        connection_file: &Path,
+    ) -> Result<(), String> {
+        self.remember_selection(project_id, generation, connection_file, || Ok(()))
+    }
+
+    fn remember_selection(
+        &self,
+        project_id: Uuid,
+        generation: Uuid,
+        connection_file: &Path,
+        check_current: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
         let mut live = self
             .update_lock
@@ -299,12 +331,16 @@ impl RuntimeConnectionRegistry {
             // even if it selects the same pathname again.
             font_staging: None,
         };
-        self.write_saved_reference(value)?;
+        self.write_saved_reference(value, check_current)?;
         live.remove(&project_id);
         Ok(())
     }
 
-    fn write_saved_reference(&self, value: SavedConnectionReference) -> Result<(), String> {
+    fn write_saved_reference(
+        &self,
+        value: SavedConnectionReference,
+        check_current: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         self.validate_root()?;
         if !value.has_supported_schema() || !value.connection_file.is_absolute() {
             return Err("Semwright connection reference has incorrect scope".into());
@@ -365,6 +401,10 @@ impl RuntimeConnectionRegistry {
         if write_result.is_err() {
             let _ = fs::remove_file(&temporary);
             return Err("Semwright connection reference could not be saved".into());
+        }
+        if let Err(error) = check_current().and_then(|()| self.validate_root()) {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
         }
         // Rust's fs::rename replaces an existing regular file on supported
         // platforms, including Windows (MoveFileExW). Never delete the prior
@@ -477,6 +517,56 @@ mod tests {
         assert!(!still_current());
         assert!(fixture.registry.clear_saved(fixture.project).unwrap());
         assert!(!still_current());
+    }
+
+    #[test]
+    fn changed_connection_candidate_preserves_the_previous_selection() {
+        let fixture = font_staging::tests::Fixture::new();
+        let candidate = fixture.connection_file.with_file_name("candidate.json");
+        let approved = serde_json::to_vec(&fixture.connection).unwrap();
+        let identity = fixture.connection.identity().unwrap();
+        let reference = fixture.registry.destination(fixture.project);
+        let previous = fs::read(&reference).unwrap();
+        let mut changed = fixture.connection.clone();
+        changed.output_root = fixture.media.clone();
+        let changed = serde_json::to_vec(&changed).unwrap();
+        fs::write(&candidate, &changed).unwrap();
+
+        let save = || {
+            fixture.registry.remember_verified_selection(
+                fixture.project,
+                fixture.generation,
+                &candidate,
+                &identity,
+                || Ok(()),
+            )
+        };
+        assert!(save().is_err());
+        assert_eq!(fs::read(&reference).unwrap(), previous);
+        assert_eq!(fs::read(&candidate).unwrap(), changed);
+        assert_eq!(fs::read_dir(&fixture.registry.root).unwrap().count(), 1);
+
+        fs::write(&candidate, approved).unwrap();
+        let stale = fixture.registry.remember_verified_selection(
+            fixture.project,
+            fixture.generation,
+            &candidate,
+            &identity,
+            || Err("Project changed".into()),
+        );
+        assert_eq!(stale.unwrap_err(), "Project changed");
+        assert_eq!(fs::read(&reference).unwrap(), previous);
+        assert_eq!(fs::read_dir(&fixture.registry.root).unwrap().count(), 1);
+
+        save().unwrap();
+        let reopened =
+            RuntimeConnectionRegistry::new(fixture.registry.root.parent().unwrap()).unwrap();
+        assert_eq!(
+            reopened
+                .resolve(fixture.project, fixture.generation)
+                .unwrap(),
+            Some(candidate)
+        );
     }
 
     #[test]

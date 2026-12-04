@@ -1331,6 +1331,7 @@ async fn choose_semwright_connection(
     }
     let client = ProductionClient::new(connection)
         .map_err(|_| "Selected Semwright connection was rejected".to_string())?;
+    owner.finish_phase();
     let probe = client.probe_runtime(SEMWRIGHT_VERSION).await.map_err(|_| {
         "Selected Semwright runtime is unavailable or its digest is invalid".to_string()
     })?;
@@ -1339,17 +1340,28 @@ async fn choose_semwright_connection(
             "Selected Semwright runtime does not match the pinned supported version.".into(),
         );
     }
-    owner.begin_phase()?;
-    let current = state
-        .service
-        .project(request.project_id)
-        .map_err(sanitized)?;
-    if current.generation != project.generation || current.revision != project.revision {
-        return Err("Project changed during runtime setup; no new selection was stored.".into());
-    }
-    state
-        .runtime_connections
-        .remember_verified(request.project_id, request.generation, &path)?;
+    let service = state.service.clone();
+    let connections = state.runtime_connections.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        connections.remember_verified_selection(
+            request.project_id,
+            request.generation,
+            &path,
+            &probe.connection_identity,
+            || {
+                let current = service.project(request.project_id).map_err(sanitized)?;
+                if current.generation != request.generation || current.revision != request.revision
+                {
+                    return Err(
+                        "Project changed during runtime setup; no new selection was stored.".into(),
+                    );
+                }
+                Ok(())
+            },
+        )
+    })
+    .await
+    .map_err(|_| "The Semwright connection could not be saved.")??;
     Ok(true)
 }
 
