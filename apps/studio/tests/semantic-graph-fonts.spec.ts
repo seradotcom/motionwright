@@ -80,7 +80,8 @@ test("A late failure for the previous font cannot replace the current font previ
     began(); await wait; await route.abort("failed"); finished();
   });
   try {
-    await page.goto(fixture); await started;
+    await page.goto(fixture, { waitUntil: "domcontentloaded" });
+    await started;
     await page.getByLabel("Graph font family", { exact: true }).selectOption("IBM Plex Mono");
     await expect(preview(page)).toBeVisible();
     release(); await completed;
