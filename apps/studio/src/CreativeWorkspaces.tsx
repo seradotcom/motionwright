@@ -1,6 +1,7 @@
 import { LockKeyhole, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import ModelContextInspector from "./ModelContextInspector";
+import LocalStoryExploration from "./LocalStoryExploration";
 import type { Change, Project, ProposalSet, Scene } from "./types";
 
 type Commit = (change: Change) => Promise<void>;
@@ -30,43 +31,26 @@ export function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
   });
 }
 
-export function RichAlternativesView({ project, scene, commit }: { project: Project; scene: Scene | null; commit: Commit }) {
+export function RichAlternativesView({ project, scene, commit, offer }: {
+  project: Project; scene: Scene | null; commit: Commit;
+  offer?: (change: Extract<Change, { type: "add_proposal_set" }>) => Promise<Project>;
+}) {
   const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
   const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
   const savedSets = useMemo(() => visibleProposalSets(project.proposal_sets, scene), [project.proposal_sets, scene]);
   const requested = choice?.scope === scope ? savedSets.find(item => item.set.id === choice.setId) : undefined;
   const activeSet = requested ?? savedSets.find(item => item.set.scope.kind !== "project") ?? savedSets[0];
 
-  if (!activeSet) {
-    if (!scene) {
-      return (
-        <div className="empty-workspace">
-          <Sparkles size={24} />
-          <strong>No comparison target</strong>
-          <span>Select a scene before comparing its structural alternatives.</span>
-        </div>
-      );
-    }
-    return (
-      <div className="workspace-scroll alternatives-view">
-        <header className="workspace-heading">
-          <div>
-            <h2>Alternatives</h2>
-            <p>Model context is inspectable even when the creative path remains fully manual.</p>
-          </div>
-        </header>
-        <ModelContextInspector project={project} scene={scene} />
-        <div className="alternatives-empty-inline">
-          <Sparkles size={20} />
-          <strong>No proposals for this scene</strong>
-          <span>Motionwright will not fabricate alternatives. Manual editing and external-agent authoring remain available without a model subscription.</span>
-        </div>
-      </div>
-    );
-  }
+  if (!activeSet && !scene) return (
+    <div className="empty-workspace">
+      <Sparkles size={24} />
+      <strong>No comparison target</strong>
+      <span>Select a scene before comparing its structural alternatives.</span>
+    </div>
+  );
 
-  const { set: proposalSet, label: scopeLabel } = activeSet;
-  const stale = proposalSet.base_revision + 1 !== project.revision;
+  const proposalSet = activeSet?.set;
+  const stale = !!proposalSet && proposalSet.base_revision + 1 !== project.revision;
   return (
     <div className="workspace-scroll alternatives-view">
       <header className="workspace-heading">
@@ -74,17 +58,24 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
           <h2>Alternatives</h2>
           <p>These are stored structural proposals with an explicit search budget and base revision.</p>
         </div>
-        <span className={stale ? "status-pill status-stale" : "revision-chip"}>
+        {proposalSet && <span className={stale ? "status-pill status-stale" : "revision-chip"}>
           {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
-        </span>
+        </span>}
       </header>
+      {scene && offer && <LocalStoryExploration key={scope} project={project} scene={scene} offer={offer}
+        onSaved={setId => setChoice({ scope, setId })} />}
       {scene && <ModelContextInspector project={project} scene={scene} />}
+      {!proposalSet ? <div className="alternatives-empty-inline">
+        <Sparkles size={20} />
+        <strong>No proposals for this scene</strong>
+        <span>Manual editing and external-agent authoring are available without a model subscription.</span>
+      </div> : <>
       {savedSets.length > 1 ? <label>
         Saved proposal set
         <select value={proposalSet.id} onChange={event => setChoice({ scope, setId: event.target.value })}>
           {savedSets.map(({ set, label }) => <option key={set.id} value={set.id}>{label} · base r{set.base_revision}</option>)}
         </select>
-      </label> : <p className="field-label">Scope · {scopeLabel}</p>}
+      </label> : <p className="field-label">Scope · {activeSet?.label}</p>}
       <div className="proposal-budget">
         <span>Candidate budget <strong>{proposalSet.search_budget.candidates}</strong></span>
         <span>Model calls <strong>{proposalSet.search_budget.model_calls}</strong></span>
@@ -118,6 +109,7 @@ export function RichAlternativesView({ project, scene, commit }: { project: Proj
         <LockKeyhole size={18} />
         <div><strong>Selection is not execution</strong><span>Choosing a proposal records intent. Its edits still pass through normal locks, CAS and transaction checks.</span></div>
       </div>
+      </>}
     </div>
   );
 }
