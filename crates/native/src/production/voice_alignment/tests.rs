@@ -289,3 +289,31 @@ fn alignment_staging_uses_only_the_original_owner_input() {
     assert!(fs::read_dir(path).unwrap().next().is_none());
     assert!(!original.join("next.wav").exists());
 }
+
+#[test]
+fn bound_voice_receipt_requires_the_original_request_and_binding() {
+    use super::{COMMAND, check_request_receipt, request_digest};
+
+    let key = "provider_bound_voice_alignment";
+    let args = json!({"file_name":"original.wav","request":{"schema":"fixture"}});
+    let context = json!({"binding_ref":"original-reference","provider_generation":9});
+    let payload = json!({(key): &context, "mutation":true});
+    let digest = request_digest(COMMAND, &json!({"args": &args, (key): &context})).unwrap();
+
+    check_request_receipt(&digest, &payload, &args, Some((key, &context))).unwrap();
+    let bare = request_digest(COMMAND, &args).unwrap();
+    let substituted = json!({"binding_ref":"foreign-reference","provider_generation":9});
+    assert!(check_request_receipt(&bare, &payload, &args, Some((key, &context))).is_err());
+    assert!(check_request_receipt(&digest, &json!({}), &args, Some((key, &context))).is_err());
+    assert!(check_request_receipt(&digest, &payload, &args, Some((key, &substituted))).is_err());
+    assert!(
+        check_request_receipt(
+            &digest,
+            &payload,
+            &json!({"file_name":"other.wav","request":args["request"]}),
+            Some((key, &context)),
+        )
+        .is_err()
+    );
+    check_request_receipt(&bare, &json!({}), &args, None).unwrap();
+}
