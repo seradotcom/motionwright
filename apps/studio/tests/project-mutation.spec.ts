@@ -152,22 +152,12 @@ for (const kind of ["asset", "voice"] as const) {
     await expect(page.getByRole("textbox", { name: "Project title", exact: true })).toHaveValue("Do not race an import");
     await expect(page.getByRole("region", { name: "Project title conflict", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save title", exact: true })).toBeDisabled();
-    // The throwing callback did not establish a typed remote outcome. Reading
-    // this fixture's changed state is an explicit review, not an import replay.
-    const mutationCallsBeforeReview = await page.evaluate(() => (window as unknown as {
-      __MUTATION_FIXTURE__: { calls: string[] };
-    }).__MUTATION_FIXTURE__.calls.filter(command => command === "apply_change" || command === "issue_effect_grant"));
-    await expect(page.getByRole("region", { name: "Unconfirmed brief submission", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Read saved Brief and history", exact: true }).click();
-    const review = page.getByRole("region", { name: "Saved Brief outcome review", exact: true });
-    await expect(review).toContainText("Read saved revision r13");
-    await expect(review).toContainText("does not identify or acknowledge the earlier request");
-    await page.getByRole("button", { name: "Keep earlier attempt and continue editing", exact: true }).click();
+    await expect(page.getByRole("status", { name: "Brief change not sent", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Unconfirmed brief submission", exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as {
       __MUTATION_FIXTURE__: { calls: string[] };
     }).__MUTATION_FIXTURE__.calls.filter(command => command === "apply_change" || command === "issue_effect_grant")))
-      .toEqual(mutationCallsBeforeReview);
+      .toEqual(["issue_effect_grant"]);
     await expect(page.getByRole("textbox", { name: "Project title", exact: true })).toHaveValue("Do not race an import");
     await page.getByRole("button", { name: "Keep my draft Project title", exact: true }).click();
     await page.getByRole("textbox", { name: "Project title", exact: true }).fill("Edit after import");
