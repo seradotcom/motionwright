@@ -85,6 +85,19 @@ describe("native Window authority uses source frames and the original bounded re
       window: { ...response.window, original_revision: f.project.revision + 1 } })).toThrow();
   });
 
+  it("offers no carry when only the saved delivery color space changed", () => {
+    const f = selected();
+    const original = acceptNativeWindowReceipt(f.intent, reply(f.intent));
+    const edited = structuredClone(f.project);
+    edited.revision++;
+    const profile = edited.deliverables[0];
+    profile.color_space = "display_p3";
+    expect(profile.color_space).not.toBe(f.profile.color_space);
+    const intent = createNativeWindowIntent(edited, edited.scenes[0], profile, f.range, f.options, "after-color-change");
+    expect(nativeWindowCarrySource(intent, original)).toBeNull();
+    expect(nativeWindowReuseToken(f.intent, original)).toBe(token);
+  });
+
   it("keeps original source, reordered cut, realized segment and token-local clocks distinct", () => {
     const f = selected();
     const before = structuredClone(f.project);
