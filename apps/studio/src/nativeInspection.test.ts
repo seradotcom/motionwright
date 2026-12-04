@@ -25,6 +25,14 @@ describe("native inspection is a bounded source-granted read plan",()=>{
     expect(new Set(plan.samples.map(s=>s.frameIndex)).size).toBe(plan.samples.length);
     expect(plan.samples.every(s=>s.token==="owned-native-frame-grant")).toBe(true);
   });
+  it("uses the same exact preceding frame as Program for a key just before a boundary",()=>{
+    const {project,scene,profile,evidence}=fixture();
+    const at={num:"3899999999",den:"3000000000"};
+    scene.nodes[0].keyframes=[{at,property:"x",value:60,interpolation:"linear"}];
+    const plan=planNativeInspection(project,scene,profile,evidence)!;
+    expect(plan.samples).toContainEqual(expect.objectContaining({frameIndex:38,timelineTime:{num:"19",den:"15"}}));
+    expect(plan.samples.map(sample=>sample.frameIndex)).not.toContain(39);
+  });
   it("samples an off-frame scene at the exact time of its own rendered frame",()=>{
     const {project,profile,evidence}=fixture();
     const [first,next]=project.scenes;

@@ -1,8 +1,7 @@
-import { nativeSceneFrameCoverage } from "./nativeFrameSelection";
+import { nativeFrameIndexAtExactTime, nativeSceneFrameCoverage } from "./nativeFrameSelection";
 import type { NativeFrameSelection } from "./nativeFrameSelection";
 import { graphAddTime, graphFraction } from "./semanticGraph";
 import type { CreativeReview, DeliverableProfile, MotionCanvasRenderEvidence, Project, RationalTime, Scene } from "./types";
-import { seconds } from "./types";
 
 export interface NativeInspectionSample extends NativeFrameSelection {
   localFrame: number;
@@ -45,25 +44,24 @@ export function planNativeInspection(project:Project,scene:Scene|null,profile:De
   const coverage=nativeSceneFrameCoverage(project,scene,profile,evidence);
   if(!coverage) return null;
   const {startFrame,endFrame,startInSegment,token,segmentId,frameCount}=coverage;
-  const fps=evidence.frame_rate.num/evidence.frame_rate.den;
-  const count=endFrame-startFrame;
   if(endFrame>1_000_000) return null;
-  const last=endFrame-1;
-  const authored=new Set<number>([startFrame,last]);
-  for(const node of scene.nodes) for(const key of node.keyframes) {
-    const index=Math.floor((seconds(startInSegment)+seconds(key.at))*fps+1e-7);
-    if(index>=startFrame && index<=last) authored.add(index);
-  }
-  const ordered=[...authored].sort((a,b)=>a-b);
-  const chosen=new Set<number>();
-  if(ordered.length<=MAX_SAMPLES) ordered.forEach(i=>chosen.add(i));
-  else for(let i=0;i<MAX_SAMPLES;i++) chosen.add(ordered[Math.round(i*(ordered.length-1)/(MAX_SAMPLES-1))]);
-  // Include interior frames even when a static scene has no authored key boundaries.
-  for(const fraction of [.5,.25,.75,.125,.375,.625,.875,.0625,.9375]) {
-    if(chosen.size>=MAX_SAMPLES || chosen.size>=count) break;
-    chosen.add(startFrame+Math.floor((last-startFrame)*fraction));
-  }
   try {
+    const count=endFrame-startFrame;
+    const last=endFrame-1;
+    const authored=new Set<number>([startFrame,last]);
+    for(const node of scene.nodes) for(const key of node.keyframes) {
+      const index=nativeFrameIndexAtExactTime(graphAddTime(startInSegment,key.at),evidence.frame_rate);
+      if(index>=startFrame && index<=last) authored.add(index);
+    }
+    const ordered=[...authored].sort((a,b)=>a-b);
+    const chosen=new Set<number>();
+    if(ordered.length<=MAX_SAMPLES) ordered.forEach(i=>chosen.add(i));
+    else for(let i=0;i<MAX_SAMPLES;i++) chosen.add(ordered[Math.round(i*(ordered.length-1)/(MAX_SAMPLES-1))]);
+    // Include interior frames even when a static scene has no authored key boundaries.
+    for(const fraction of [.5,.25,.75,.125,.375,.625,.875,.0625,.9375]) {
+      if(chosen.size>=MAX_SAMPLES || chosen.size>=count) break;
+      chosen.add(startFrame+Math.floor((last-startFrame)*fraction));
+    }
     const beforeScene={num:(-BigInt(startInSegment.num)).toString(),den:startInSegment.den};
     const samples=[...chosen].sort((a,b)=>a-b).map(frameIndex=>({
       token,segmentId,frameCount,frameIndex,localFrame:frameIndex-startFrame,
