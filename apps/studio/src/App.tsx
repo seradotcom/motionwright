@@ -4330,6 +4330,7 @@ export default function App() {
       sceneId: scene?.id ?? null,
       beatTiming: selection.kind === "beat" && timing?.kind === "beat" ? timing.target : undefined,
       transcriptTiming: selection.kind === "transcript" && timing?.kind === "transcript" ? timing.target : undefined,
+      soundMove: selection.kind === "sfx" && timing?.kind === "sfx" ? timing.target : undefined,
     });
     setWorkspace(destination);
   };

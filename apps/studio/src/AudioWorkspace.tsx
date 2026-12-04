@@ -945,7 +945,8 @@ function AudioWorkspaceEditor({
       </section>
       <div className="audio-section" id="audio-effects-section">
         <SemanticSfxWorkbench project={project} commit={commitRecipe} onSeek={onSeek} craftPreset={soundPreset}
-          timingRate={timingRate} timingMode={timingMode} focusCueId={audioTarget?.kind === "sfx" ? audioTarget.id : undefined} onCueFocused={finishAudioRequest}/>
+          timingRate={timingRate} timingMode={timingMode} focusCueId={audioTarget?.kind === "sfx" ? audioTarget.id : undefined}
+          soundMove={audioTarget?.kind === "sfx" ? audioRequest?.soundMove : undefined} onCueFocused={finishAudioRequest}/>
       </div>
       <section className="audio-section" id="audio-mix-section" aria-labelledby="audio-mix-heading">
         <h3 className="audio-section-heading" id="audio-mix-heading" tabIndex={-1}>{audioSections[2].label}</h3>

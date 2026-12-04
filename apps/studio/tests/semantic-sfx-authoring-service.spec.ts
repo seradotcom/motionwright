@@ -371,8 +371,8 @@ async function withSfx(page: Page, info: TestInfo, run: (value: SfxCase) => Prom
 test("SFX edits preserve the stable ID, other cues, imported asset order and a nonempty recipe through service restart", async ({ page }, info) => {
   await withSfx(page, info, async ({ service, baseline, cue, other, assetB, editor, initialCounts, observe, restart }) => {
     for (const [label, id] of [
-      ["sfx: impact · Synthetic SFX source 2", other.id],
-      ["sfx: scene reveal · Synthetic SFX source 1", cue.id],
+      ["sfx: impact from Synthetic SFX source 2", other.id],
+      ["sfx: scene reveal from Synthetic SFX source 1", cue.id],
     ]) {
       await button(page, "Timeline").click();
       await button(page, label).press("Enter");
@@ -1002,3 +1002,85 @@ test("a silent pending-copy write blocks SFX grant and dispatch; Retry confirms 
     expect(applies(service)).toHaveLength(initialCounts.apply + 1);
   });
 });
+
+for (const width of [390, 1440]) {
+  test("Timeline stages an exact sound move and the same WAV reopens at " + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await withSfx(page, info, async ({ service, baseline, cue, other, editor, initialCounts, observe, restart }) => {
+      await field(editor, "SFX Offset frames").fill("1e");
+      await field(editor, "SFX Gain milli dB").fill("-12500");
+      await button(page, "Timeline").click();
+      const clock = page.locator(".timeline-seek-trigger");
+      const clip = page.locator('[data-timeline-kind="sfx"][data-source-id="' + cue.id + '"]');
+      await clip.scrollIntoViewIfNeeded();
+      await expect(clip).toHaveAttribute("aria-haspopup", "menu");
+      await clip.press("Shift+F10");
+      const menu = page.getByRole("menu", { name: "Sound timing", exact: true });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await expect(menu.getByRole("menuitem", { name: "Move sound", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(clip).toBeFocused();
+      await clip.click({ button: "right" });
+      await menu.getByRole("menuitem", { name: "Move sound", exact: true }).click();
+      await expect(field(editor, "SFX Offset frames")).toBeFocused();
+      await expect(field(editor, "SFX Offset frames")).toHaveValue("1e");
+      await button(page, "Back to selected item").click();
+      await expect(clip).toBeFocused();
+
+      const view = page.getByLabel("Editor preview timebase", { exact: true });
+      await view.selectOption(baseline.deliverables.find(profile => profile.name === "24 fps sound preview")!.id);
+      const clockBeforeDrag = await clock.innerText();
+      const beginSoundDrag = async (frames: number) => {
+        await clip.scrollIntoViewIfNeeded();
+        const box = (await clip.boundingBox())!;
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + frames * box.width / cue.source_frames, y, { steps: 5 });
+      };
+      expect(await clip.evaluate(element => getComputedStyle(element).cursor)).toBe("pointer");
+      await beginSoundDrag(38);
+      await expect(clip).toHaveAttribute("data-clip-dragging", "blocked");
+      await page.mouse.up();
+      await expect(page.getByText("Keep the sound within its source placement and tail limits.", { exact: true })).toBeVisible();
+      await expect(clip).not.toHaveAttribute("data-clip-dragging");
+      expect(mutationCounts(service)).toEqual(initialCounts);
+
+      await beginSoundDrag(8);
+      await expect(clip).toHaveAttribute("data-clip-dragging", "valid");
+      await clip.press("Escape");
+      await page.mouse.up();
+      await expect(clip).not.toHaveAttribute("data-clip-dragging");
+      await expect(clock).toHaveText(clockBeforeDrag);
+      await beginSoundDrag(8);
+      await page.mouse.up();
+
+      const proposal = page.getByRole("region", { name: "Sound move from Timeline", exact: true });
+      await expect(proposal).toBeInViewport({ ratio: 1 });
+      const applyDraft = button(proposal, "Use proposed offset");
+      await expect(applyDraft).toBeFocused();
+      if (width === 390) await proposal.screenshot({ path: info.outputPath("sound-move-review.png") });
+      await expect(field(editor, "SFX Offset frames")).toHaveValue("1e");
+      expect(mutationCounts(service)).toEqual(initialCounts);
+      await applyDraft.click();
+      await expect(field(editor, "SFX Offset frames")).toHaveValue(String(cue.offset_frames + 8));
+      await expect(field(editor, "SFX Gain milli dB")).toHaveValue("-12500");
+      await field(editor, "SFX Gain milli dB").fill(String(cue.gain_milli_db));
+      expect(await observe("proposed move is a draft only")).toEqual(baseline);
+      expect(mutationCounts(service)).toEqual(initialCounts);
+      await button(editor, "Save sound event").click();
+      await revision(page, baseline.revision + 1);
+      const saved = await observe("one offset edit preserves the original");
+      expect(saved.audio.sfx_cues?.find(value => value.id === cue.id)).toEqual({ ...cue, offset_frames: cue.offset_frames + 8 });
+      expect(saved.audio.sfx_cues?.find(value => value.id === other.id)).toEqual(other);
+      preservedNeighbours(baseline, saved);
+      expect(applies(service)).toHaveLength(initialCounts.apply + 1);
+      await button(page, "Back to selected item").click();
+      await expect(clip).toBeFocused();
+      await expect(clock).toHaveText(clockBeforeDrag);
+      await restart(saved);
+      await expect(field(editor, "SFX Offset frames")).toHaveValue(String(cue.offset_frames + 8));
+    }, true);
+  });
+}

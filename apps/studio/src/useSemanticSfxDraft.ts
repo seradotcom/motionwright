@@ -130,8 +130,8 @@ export function useSemanticSfxDraft(project: Project, target: string, commit: (c
     try {
       invalidateReview(); session.error = null; session.notice = null;
       if (session.recoveryProblem) session.editedWhileRecoveryBlocked = true;
-      replace(session, editSfxDraft(session.draft, patch));
-    } catch (reason) { session.error = message(reason); notify(session); }
+      return replace(session, editSfxDraft(session.draft, patch));
+    } catch (reason) { session.error = message(reason); notify(session); return false; }
   }
   async function submit(operation: "save" | "remove") {
     if (busy(current.current) || session.storageError || session.draft.pending) return;
