@@ -132,8 +132,14 @@ test("keyboard focus is visible and workspace navigation remains operable", asyn
   const collapse = page.getByRole("button", { name: "Collapse workspace navigation" });
   const revision = await page.locator(".revision-chip").first().innerText();
   await expect.poll(async () => (await workspaceTools.boundingBox())?.width).toBe(54);
+  const disclosure = expand.locator(".panel-disclosure-icon");
+  await expect(disclosure).toHaveAttribute("data-edge", "left");
+  await expect(disclosure).toHaveAttribute("data-open", "false");
+  expect((await expand.boundingBox())?.width).toBe(44);
+  expect(await expand.evaluate(button => getComputedStyle(button, "::before").inlineSize)).toBe("28px");
   await expand.press("Enter");
   await expect(collapse).toBeFocused();
+  await expect(collapse.locator(".panel-disclosure-icon")).toHaveAttribute("data-open", "true");
   await expect(workspaceTools.getByText("Dependencies", { exact: true })).toBeVisible();
   await page.reload();
   await expect(collapse).toHaveAttribute("aria-expanded", "true");

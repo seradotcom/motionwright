@@ -109,6 +109,7 @@ export function installStudioTooltips() {
     if (event.target === anchor && !anchor?.matches(":hover") && !tooltip?.matches(":hover")) dismiss();
   }, events);
   document.addEventListener("pointerdown", dismiss, capture);
+  document.addEventListener("click", dismiss, capture);
   document.addEventListener("scroll", dismiss, capture);
   document.addEventListener("fullscreenchange", dismiss, events);
   document.addEventListener("keydown", event => {

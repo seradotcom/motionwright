@@ -16,6 +16,7 @@ import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch"
 import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineClipTimingTarget } from "./timelineSelection";
 import Timeline, { EditorPlaybackControls, type TimelineCornerControls, type TimelineReviewNavigation } from "./Timeline";
 import { WorkspaceCornerResize } from "./WorkspaceCornerResize";
+import { PanelDisclosureIcon } from "./PanelDisclosureIcon";
 import type { JobsReturnView } from "./ProductionJobs";
 import type { DependencyReferenceOrigin } from "./DependenciesWorkspace";
 import { addTimelineTime, projectTimelineDuration, projectTimelineEnd, sceneAtTimelineTime, stepTimelineFrame, subtractTimelineTime } from "./timelineNavigation";
@@ -60,10 +61,7 @@ import {
   MessageSquareText,
   Moon,
   MoveRight,
-  PanelBottom,
   PanelLeftClose,
-  PanelLeftOpen,
-  PanelRight,
   Palette,
   Pause,
   Play,
@@ -875,7 +873,8 @@ export function PreviewSurface({
             quality={desktopMode && onWindowEditors && scene && profile && selectedQuality
               ? { summary: selectedQuality.dimensions ?? selectedQuality.label, open: openWindowQuality } : undefined} />}
           {compactProgram && <button type="button" className="button compact program-details-toggle" ref={detailsButton}
-            aria-label="Program details" data-studio-tooltip="Program details" aria-expanded={detailsOpen}
+            aria-label="Program details" data-studio-tooltip="Program details" data-suppress-studio-tooltip={detailsOpen || undefined}
+            aria-expanded={detailsOpen}
             aria-controls={metadataId + " " + sourceActionsId} onClick={() => setDetailsOpen(open => !open)}>
             <Info size={16} aria-hidden="true" />
           </button>}
@@ -5521,7 +5520,7 @@ export default function App() {
                 try { window.localStorage.setItem(WORKSPACE_NAVIGATION_KEY, String(expanded)); }
                 catch { /* Keep the preference for this editor session. */ }
               }}>
-              {workspaceNavigationExpanded ? <PanelLeftClose size={17} aria-hidden="true" /> : <PanelLeftOpen size={17} aria-hidden="true" />}
+              <PanelDisclosureIcon edge="left" open={workspaceNavigationExpanded} />
             </button>
             <StudioOptions project={project} projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
@@ -5562,7 +5561,7 @@ export default function App() {
               aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
               data-studio-tooltip={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
               onClick={() => setOptionalTimelineOpen(open => !open)}>
-              <PanelBottom size={16} aria-hidden="true" />
+              <PanelDisclosureIcon edge="bottom" open={optionalTimelineOpen} />
             </button>}
           </div>}
         </div>
@@ -5570,7 +5569,7 @@ export default function App() {
           <button type="button" className="quick-command-trigger" aria-label="Open command palette"
             data-studio-tooltip={desktopBridge ? "Search projects, workspaces and actions" : "Search workspaces and actions"}
             onClick={() => setPaletteOpen(true)}>
-            <Search size={15} aria-hidden="true" />
+            <Search size={16} aria-hidden="true" />
             <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
           </button>
           <nav className="primary-workspaces" aria-label="Editorial workspaces">
@@ -5591,7 +5590,7 @@ export default function App() {
                 if (assistantOpen) setAssistantOpen(false);
                 setInspectorOpen(opening);
               }}>
-              <PanelRight size={16} aria-hidden="true" />
+              <PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />
             </button>
           </div>}
           {!assistantOpen && !activeProposalReview && <button type="button"

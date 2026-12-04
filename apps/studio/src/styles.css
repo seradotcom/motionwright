@@ -804,9 +804,55 @@ textarea:focus-visible {
 }
 
 .workspace-navigation-toggle {
-  flex: none;
+  position: relative;
+  isolation: isolate;
+  flex: 0 0 44px;
   inline-size: 44px;
   min-block-size: 44px;
+}
+.workspace-navigation-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  z-index: -1;
+}
+.command-bar .icon-button.workspace-navigation-toggle:is(:hover, :active, :focus-visible, [aria-expanded="true"]) {
+  background: transparent;
+  box-shadow: none;
+}
+.workspace-navigation-toggle:is(:hover, :focus-visible)::before { background: var(--tool-hover); }
+.workspace-navigation-toggle:active::before { background: var(--surface-4); }
+
+.panel-disclosure-icon { flex: none; --divider-shift: 0px; }
+.panel-disclosure-icon[data-open="false"] { --divider-shift: -2px; }
+.panel-disclosure-icon[data-edge="right"][data-open="false"],
+.panel-disclosure-icon[data-edge="bottom"][data-open="false"] { --divider-shift: 2px; }
+.panel-disclosure-icon > path {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: translateX(var(--divider-shift)) scaleY(.55);
+  stroke-width: 2;
+}
+.panel-disclosure-icon[data-edge="bottom"] > path {
+  transform: translateY(var(--divider-shift)) scaleX(.55);
+}
+.panel-disclosure-icon > .panel-disclosure-fill { opacity: 0; }
+.panel-disclosure-icon[data-open="true"] > .panel-disclosure-fill { opacity: .19; }
+@media (prefers-reduced-motion: no-preference) {
+  .panel-disclosure-icon { --disclosure-time: 140ms; --disclosure-ease: cubic-bezier(.4, 0, .75, .55); }
+  .panel-disclosure-icon[data-open="true"] {
+    --disclosure-time: 180ms;
+    --disclosure-ease: cubic-bezier(.18, .75, .3, 1);
+  }
+  .panel-disclosure-icon > path { transition: transform var(--disclosure-time) var(--disclosure-ease); }
+  .panel-disclosure-icon > .panel-disclosure-fill { transition: opacity var(--disclosure-time) var(--disclosure-ease); }
+}
+@media (forced-colors: active) {
+  .workspace-navigation-toggle:is(:hover, :focus-visible)::before { border: 1px solid Highlight; }
 }
 
 .studio-control-tooltip {

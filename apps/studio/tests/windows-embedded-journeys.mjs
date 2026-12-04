@@ -393,6 +393,15 @@ try {
   await check(button(compactProgram, "Full screen Program")).toBeInViewport({ ratio: 1 });
   await check(savedClock).toHaveText(originalTimelineTime);
   await button(timeline, "Compact timeline").press("Enter");
+  const programDetails = button(compactProgram, "Program details");
+  await programDetails.focus();
+  await check(page.getByRole("tooltip")).toHaveText("Program details");
+  await programDetails.press("Enter");
+  await check(programDetails).toHaveAttribute("aria-expanded", "true");
+  await check(page.getByRole("tooltip")).toHaveCount(0);
+  await programDetails.press("Escape");
+  await check(programDetails).toHaveAttribute("aria-expanded", "false");
+  await check(programDetails).toBeFocused();
   await viewport(390, 844);
   console.log("windows-studio-timeline-view=PASS");
 
