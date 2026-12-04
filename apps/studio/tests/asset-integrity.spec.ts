@@ -43,18 +43,20 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
         const request = args?.request as { project_id: string; generation: string; revision: number; subject: string };
         app.__GRAPH_INSPECTIONS__.push(request);
         const input = "asset_" + "a".repeat(32);
+        const read = app.__GRAPH_INSPECTIONS__.length;
         return {
           ...request, graph_project: "prj_" + "f".repeat(32),
           provenance: {
             schema: "semwright.native-graph-provenance/1",
-            subject_generation: app.__GRAPH_INSPECTIONS__.length === 2
+            subject_generation: read === 2
               ? "019d9999-0000-7000-8000-000000000001" : project.generation,
+            subject_revision: String(read === 3 ? (request.revision > 0 ? request.revision - 1 : 1) : request.revision),
             view: { snapshot: 7, asset: {
               asset: { id: "asset_" + "b".repeat(32), label: "Retained native original", locator: {
                 kind: "native", resource: { provider: "driver:motionwright", resource: "project:" + project.id },
                 stable_id: project.id,
               } },
-              latest_revision: "rev_" + "c".repeat(32), knowledge: { freshness: "stale" },
+              latest_revision: "rev_" + "c".repeat(32), knowledge: { freshness: read >= 3 ? "current" : "stale" },
             }, reasons: [{ kind: "input_changed", asset: input }], unknown_frontier: true, truncated: false },
             inputs: [{ asset: input, label: "Original production source", used_revision: "rev_" + "1".repeat(32),
               observed_revision: "rev_" + "2".repeat(32), requires_reconcile: false }],
@@ -161,6 +163,11 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
   await expect(provenance).not.toContainText("Retained native original");
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
+  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
+  await expect(page.getByText("GRAPH · CURRENT")).toBeVisible();
   const selected = boot.project.assets[0].id;
   await provenance.getByRole("combobox", { name: "Graph source" }).selectOption(selected);
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
@@ -168,7 +175,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
   await expect(provenance).not.toContainText("Retained native original");
   const graphRequests = await page.evaluate(() => (window as unknown as { __GRAPH_INSPECTIONS__: unknown[] }).__GRAPH_INSPECTIONS__);
-  expect(graphRequests).toEqual([boot.project.id, boot.project.id, selected].map(subject => ({
+  expect(graphRequests).toEqual([boot.project.id, boot.project.id, boot.project.id, boot.project.id, selected].map(subject => ({
     project_id: boot.project.id, generation: boot.project.generation, revision: boot.project.revision, subject,
   })));
   await expect(page.locator(".revision-chip").first()).toHaveText(initialRevision);
