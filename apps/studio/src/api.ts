@@ -3010,6 +3010,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (set.base_revision !== next.revision) {
         throw new Error("proposal set base does not match current project revision");
       }
+      if (set.selected !== null) {
+        throw new Error("new proposal sets must be unselected");
+      }
+      if (next.proposal_sets.some((other) => other.id === set.id)) {
+        throw new Error("duplicate proposal set id");
+      }
       if (set.proposals.length < 2 || set.proposals.length > 12) {
         throw new Error("proposal set must contain 2..=12 alternatives");
       }
