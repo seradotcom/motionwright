@@ -4993,6 +4993,9 @@ select:focus {
   white-space: nowrap;
 }
 
+.canvas-first-text { min-block-size: 44px; white-space: nowrap; }
+.canvas-create-error { flex-basis: 100%; margin: 0; }
+
 .canvas-toolbar-state {
   display: flex;
   align-items: center;
@@ -5056,6 +5059,9 @@ select:focus {
   grid-template-columns: 174px minmax(0, 1fr) 244px;
   overflow: hidden;
 }
+
+.canvas-body > .canvas-object-tree { grid-area: 1 / 1; }
+.canvas-body > .canvas-stage-shell { grid-area: 1 / 2; }
 
 .canvas-object-tree,
 .canvas-properties {

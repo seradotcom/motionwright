@@ -15,6 +15,7 @@ export type DeliveryFramingResume = {
 
 export type DeliveryCanvasTarget =
   | ({ kind: "comparison" } & DeliveryFramingSelection)
+  | { kind: "setup"; sceneId: string; sceneTime: number; profileId: string }
   | { kind: "repair"; sceneId: string; sceneTime: number; profileId: string; nodeId: string; opacityKeyAt?: RationalTime };
 
 export interface FilmOpacityRepair {

@@ -1035,7 +1035,17 @@ try {
   await firstSceneName.fill("Opening shot");
   await button(page.locator(".add-scene-form"), "Add").press("Enter");
   await check(revision).toHaveText("r1");
-  await check(firstRenderSection.getByRole("heading", { name: "Render the cut", exact: true })).toBeFocused();
+  const firstRenderHeading = firstRenderSection.getByRole("heading", { name: "Render the cut", exact: true });
+  await check(firstRenderHeading).toBeFocused();
+  await button(firstRenderSection, "Open in Canvas").press("Enter");
+  const firstCanvas = page.locator(".canvas-workspace");
+  const firstText = button(firstCanvas, "Add text");
+  await check(firstCanvas.locator(".canvas-toolbar")).toBeFocused();
+  await firstText.press("Enter");
+  await check(revision).toHaveText("r2");
+  await check(firstCanvas.locator(".canvas-object.selected")).toHaveCount(1);
+  await button(firstCanvas, "Back to Render").press("Enter");
+  await check(firstRenderHeading).toBeFocused();
   console.log("windows-studio-create-with-brief=PASS");
 } finally {
   await browser.close();

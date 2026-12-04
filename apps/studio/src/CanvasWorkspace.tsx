@@ -819,6 +819,7 @@ export default function CanvasWorkspace({
   const selectionToggle = useRef<HTMLButtonElement>(null);
   const objectTree = useRef<HTMLElement>(null);
   const revealedTreeScope = useRef<string | null>(null);
+  const canvasToolbar = useRef<HTMLElement>(null);
   const arrangementButton = useRef<HTMLButtonElement>(null);
   const arrangementHeading = useRef<HTMLHeadingElement>(null);
   const [scopedToolMode,setScopedToolMode] = useState<"arrange"|"motion">("arrange");
@@ -1488,7 +1489,7 @@ export default function CanvasWorkspace({
       if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey
         && event.target instanceof HTMLElement && event.target.closest("button, summary")) event.stopPropagation();
     }}>
-      <header className="canvas-toolbar" tabIndex={-1} data-scene-form-saved>
+      <header className="canvas-toolbar" ref={canvasToolbar} tabIndex={-1} data-scene-form-saved>
         <div>
           <strong>Canvas</strong>
           <span>{scene.name}</span>
@@ -1523,8 +1524,19 @@ export default function CanvasWorkspace({
             disabled={arrangingDisabled} onClick={onReturnToRender}>
             <ArrowLeft size={14} aria-hidden="true" />Back to Render
           </button>}
-          {!selecting && <button className="button compact" ref={arrangementButton}
-            disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>}
+          {!selecting && (scene.nodes.length === 0 ? (
+            <button type="button" className="button button-primary canvas-first-text"
+              disabled={sceneContentLocked || scenePositionLocked || addBusy}
+              onClick={() => {
+                canvasToolbar.current?.focus({ preventScroll: true });
+                void addNode("text");
+              }}>
+              <Type size={15} aria-hidden="true" /> Add text
+            </button>
+          ) : (
+            <button type="button" className="button compact" ref={arrangementButton}
+              disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>
+          ))}
           <label className="motion-playhead">
             <span className="scene-playhead-value">
               <span>{canvasPlayheadCopy.label}</span>
@@ -1555,83 +1567,10 @@ export default function CanvasWorkspace({
             <span>{autoKeyPosition ? "KEYED POSITION" : "Auto-key X/Y"}</span>
           </label>}
         </div>
+        {addError && <p className="production-error canvas-create-error" role="alert">{addError}</p>}
       </header>
       {craftContext && <CraftSourceBar context={craftContext} />}
       <div className="canvas-body">
-        <aside ref={objectTree} className="canvas-object-tree" aria-label="Canvas object tree">
-          <div className="canvas-panel-heading">
-            <strong>Objects</strong>
-            {(selecting || scene.nodes.length > 1) && <button type="button" ref={selectionToggle}
-              className="canvas-selection-toggle" aria-pressed={selecting}
-              disabled={!selecting && (busy || addBusy || gesturePending.current)}
-              onClick={() => {
-                cancelDrag("Canvas gesture canceled before selecting objects.");
-                setSelection(selecting ? null : { scope: creationScope, nodeIds: [] });
-              }}>Select objects</button>}
-          </div>
-          {!selecting && <div className="canvas-create-row" aria-label="Create canvas object">
-            {(Object.keys(objectGlyphs) as Array<keyof typeof objectGlyphs>).map((kind) => {
-              const Glyph = objectGlyphs[kind];
-              return <button
-                type="button"
-                className="canvas-create-button"
-                key={kind}
-                data-studio-tooltip={kind === "rectangle" ? "Create a filled rectangle without a stroke"
-                  : kind === "circle" ? "Create a filled circle without a stroke" : undefined}
-                disabled={sceneContentLocked || scenePositionLocked || addBusy}
-                onClick={() => void addNode(kind)}
-              >
-                <Glyph size={14} aria-hidden="true" />
-                <span>{kind.replace("_", " ")}</span>
-              </button>;
-            })}
-            <button type="button" className="canvas-create-button canvas-label-tool" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
-              data-studio-tooltip="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
-              <Tags size={14} aria-hidden="true" /> <span>context label</span>
-            </button>
-          </div>}
-          {addError && <p className="production-error" role="alert">{addError}</p>}
-          {scene.nodes.length === 0 ? (
-            <div className="canvas-empty-note">Add an object to start editing this scene.</div>
-          ) : (
-            <div className="canvas-tree-list">
-              {nativeGroupTreeRows(scene).map(({ node, depth }) => {
-                const Glyph = Object.hasOwn(objectGlyphs, node.kind)
-                  ? objectGlyphs[node.kind as keyof typeof objectGlyphs]
-                  : Square;
-                return (
-                  <button
-                    type="button"
-                    key={node.id}
-                    className={"canvas-tree-row" + (isObjectSelected(node) ? " selected" : "")}
-                    style={{ paddingInlineStart: 8 + Math.min(depth, 8) * 10 }}
-                    aria-pressed={isObjectSelected(node)}
-                    data-studio-tooltip={node.name + " (" + node.kind.replace("_", " ") + ")"}
-                    data-node-id={node.id}
-                    data-parent-id={node.parent_id ?? undefined}
-                    data-tree-depth={depth}
-                    draggable={assistantReferences}
-                    onDragStart={assistantReferences ? event => writeAssistantReferenceDrag(event.dataTransfer, project, { sceneId: scene.id, nodeId: node.id }) : undefined}
-                    onClick={() => chooseObject(node)}
-                  >
-                    <Glyph className="canvas-kind" size={15} aria-hidden="true" />
-                    <span className="canvas-tree-name">{node.name}</span>
-                    {node.property_locks.length > 0 && <LockKeyhole className="canvas-tree-lock" size={12} aria-label="Object has property locks" />}
-                    {selecting && isObjectSelected(node) && <Check className="canvas-tree-check" size={14} aria-hidden="true" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <div className="canvas-camera-summary">
-            <Camera size={14} />
-            <div>
-              <strong>Camera</strong>
-              <span>{scene.camera.zoom.toFixed(2)}×, {Math.round(scene.camera.safe_margin * 100)}% safe margin</span>
-            </div>
-          </div>
-        </aside>
-
         <section className="canvas-stage-shell" aria-label="Semantic canvas">
           {reviewFraming}
           <div className="canvas-stage-header">
@@ -1748,6 +1687,79 @@ export default function CanvasWorkspace({
           </div>
           </div>
         </section>
+
+        <aside ref={objectTree} className="canvas-object-tree" aria-label="Canvas object tree">
+          <div className="canvas-panel-heading">
+            <strong>Objects</strong>
+            {(selecting || scene.nodes.length > 1) && <button type="button" ref={selectionToggle}
+              className="canvas-selection-toggle" aria-pressed={selecting}
+              disabled={!selecting && (busy || addBusy || gesturePending.current)}
+              onClick={() => {
+                cancelDrag("Canvas gesture canceled before selecting objects.");
+                setSelection(selecting ? null : { scope: creationScope, nodeIds: [] });
+              }}>Select objects</button>}
+          </div>
+          {!selecting && <div className="canvas-create-row" aria-label="Create canvas object">
+            {(Object.keys(objectGlyphs) as Array<keyof typeof objectGlyphs>).map((kind) => {
+              const Glyph = objectGlyphs[kind];
+              return <button
+                type="button"
+                className="canvas-create-button"
+                key={kind}
+                data-studio-tooltip={kind === "rectangle" ? "Create a filled rectangle without a stroke"
+                  : kind === "circle" ? "Create a filled circle without a stroke" : undefined}
+                disabled={sceneContentLocked || scenePositionLocked || addBusy}
+                onClick={() => void addNode(kind)}
+              >
+                <Glyph size={14} aria-hidden="true" />
+                <span>{kind.replace("_", " ")}</span>
+              </button>;
+            })}
+            <button type="button" className="canvas-create-button canvas-label-tool" disabled={!selectedNode || sceneContentLocked || scenePositionLocked || addBusy}
+              data-studio-tooltip="Create an editable label linked to the selected object" onClick={() => void addNode("context_label")}>
+              <Tags size={14} aria-hidden="true" /> <span>context label</span>
+            </button>
+          </div>}
+          {scene.nodes.length === 0 ? (
+            <div className="canvas-empty-note">Add an object to start editing this scene.</div>
+          ) : (
+            <div className="canvas-tree-list">
+              {nativeGroupTreeRows(scene).map(({ node, depth }) => {
+                const Glyph = Object.hasOwn(objectGlyphs, node.kind)
+                  ? objectGlyphs[node.kind as keyof typeof objectGlyphs]
+                  : Square;
+                return (
+                  <button
+                    type="button"
+                    key={node.id}
+                    className={"canvas-tree-row" + (isObjectSelected(node) ? " selected" : "")}
+                    style={{ paddingInlineStart: 8 + Math.min(depth, 8) * 10 }}
+                    aria-pressed={isObjectSelected(node)}
+                    data-studio-tooltip={node.name + " (" + node.kind.replace("_", " ") + ")"}
+                    data-node-id={node.id}
+                    data-parent-id={node.parent_id ?? undefined}
+                    data-tree-depth={depth}
+                    draggable={assistantReferences}
+                    onDragStart={assistantReferences ? event => writeAssistantReferenceDrag(event.dataTransfer, project, { sceneId: scene.id, nodeId: node.id }) : undefined}
+                    onClick={() => chooseObject(node)}
+                  >
+                    <Glyph className="canvas-kind" size={15} aria-hidden="true" />
+                    <span className="canvas-tree-name">{node.name}</span>
+                    {node.property_locks.length > 0 && <LockKeyhole className="canvas-tree-lock" size={12} aria-label="Object has property locks" />}
+                    {selecting && isObjectSelected(node) && <Check className="canvas-tree-check" size={14} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="canvas-camera-summary">
+            <Camera size={14} />
+            <div>
+              <strong>Camera</strong>
+              <span>{scene.camera.zoom.toFixed(2)}×, {Math.round(scene.camera.safe_margin * 100)}% safe margin</span>
+            </div>
+          </div>
+        </aside>
 
         <aside className="canvas-properties" aria-label="Canvas properties"
           onChangeCapture={() => { localInteractionVersion.current += 1; }}>

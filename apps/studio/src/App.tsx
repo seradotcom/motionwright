@@ -2761,6 +2761,7 @@ export default function App() {
   });
   const navigationToggleLabel = workspaceNavigationExpanded ? "Collapse workspace navigation" : "Expand workspace navigation";
   const compactRail = useCompactLayout("(max-width: 860px)");
+  const compactCanvas = useCompactLayout("(max-width: 620px)");
   const compactWorkspace = useCompactLayout("(max-width: 1180px)");
   const compactAssistantReview = useCompactLayout("(max-width: 660px)");
   const compactProgramAssistant = useCompactLayout("(max-width: 860px)");
@@ -2789,11 +2790,15 @@ export default function App() {
   const [deliveryTimelineOpen, setDeliveryTimelineOpen] = useState(false);
   const [jobsTimelineOpen, setJobsTimelineOpen] = useState(false);
   const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
+  const [canvasTimelineOpen, setCanvasTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
   const inReview = workspace === "Review";
-  const optionalTimeline = inDelivery || inReview || workspace === "Jobs";
-  const optionalTimelineOpen = inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
-  const setOptionalTimelineOpen = inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
+  const inCompactCanvas = workspace === "Canvas" && compactCanvas;
+  const optionalTimeline = inDelivery || inReview || inCompactCanvas || workspace === "Jobs";
+  const optionalTimelineOpen = inCompactCanvas ? canvasTimelineOpen
+    : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+  const setOptionalTimelineOpen = inCompactCanvas ? setCanvasTimelineOpen
+    : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
@@ -2997,8 +3002,8 @@ export default function App() {
   const [audioTargetsNavigation, setAudioTargetsNavigation] = useState<{
     position: SourceBoardOrigin; profileId: string; playhead: number; returning: boolean;
   } | null>(null);
-  const [filmRepairReturn, setFilmRepairReturn] = useState<{
-    scope: string; profileId: string; opacityKey?: FilmOpacityRepair;
+  const [deliveryCanvasReturn, setDeliveryCanvasReturn] = useState<{
+    scope: string; profileId: string; focusFilmCheck: boolean; opacityKey?: FilmOpacityRepair;
   } | null>(null);
   const pendingEditorFocus = useRef<{
     scope: string;
@@ -3406,7 +3411,7 @@ export default function App() {
     setWorkspaceFocusRequest(request => request + 1);
   };
   const openPortableProject = () => {
-    setFilmRepairReturn(null);
+    setDeliveryCanvasReturn(null);
     setFramingReturn(null);
     setBackupExportScope(deliveryScope);
     setPlaying(false);
@@ -3674,14 +3679,14 @@ export default function App() {
   useEffect(() => {
     if (frameRateOrigin && !activeFrameRateOrigin) setFrameRateOrigin(null);
   }, [frameRateOrigin, activeFrameRateOrigin]);
-  const activeFilmRepairReturn = filmRepairReturn && project
+  const activeDeliveryCanvasReturn = deliveryCanvasReturn && project
     && (workspace === "Canvas" || workspace === "Deliver")
-    && filmRepairReturn.scope === deliveryScope
-    && project.deliverables.some(profile => profile.id === filmRepairReturn.profileId)
-    ? filmRepairReturn : null;
+    && deliveryCanvasReturn.scope === deliveryScope
+    && project.deliverables.some(profile => profile.id === deliveryCanvasReturn.profileId)
+    ? deliveryCanvasReturn : null;
   useEffect(() => {
-    if (filmRepairReturn && !activeFilmRepairReturn) setFilmRepairReturn(null);
-  }, [filmRepairReturn, activeFilmRepairReturn]);
+    if (deliveryCanvasReturn && !activeDeliveryCanvasReturn) setDeliveryCanvasReturn(null);
+  }, [deliveryCanvasReturn, activeDeliveryCanvasReturn]);
 
   useEffect(() => {
     if(audioReviewSession && (!project || audioReviewSession.request.scope!==audioReviewScope(project))) {
@@ -5046,10 +5051,10 @@ export default function App() {
               + Math.min(activeFramingReturn.sceneTime, lastFramingTime(seconds(selectedScene.duration))));
             setWorkspace("Deliver");
           } : undefined}
-          filmOpacityRepair={activeFilmRepairReturn?.opacityKey}
-          onFilmOpacityRepairOpened={request => setFilmRepairReturn(current =>
-            current?.opacityKey === request ? { scope: current.scope, profileId: current.profileId } : current)}
-          onReturnToRender={activeFilmRepairReturn ? () => {
+          filmOpacityRepair={activeDeliveryCanvasReturn?.opacityKey}
+          onFilmOpacityRepairOpened={request => setDeliveryCanvasReturn(current =>
+            current?.opacityKey === request ? { ...current, opacityKey: undefined } : current)}
+          onReturnToRender={activeDeliveryCanvasReturn ? () => {
             setPlaying(false);
             setWorkspace("Deliver");
           } : undefined}
@@ -5251,6 +5256,7 @@ export default function App() {
               const destination = target.kind === "repair" ? project.scenes.find(scene => scene.id === target.sceneId
                 && scene.nodes.some(node => node.id === target.nodeId)) : selectedScene;
               if (destination?.id !== target.sceneId) return;
+              if (target.kind === "setup" && (project.scenes.length !== 1 || destination.renderer !== "motion-canvas" || destination.nodes.length)) return;
               const scope = scopedDraftScope(project, destination);
               const projectScope = timelineSelectionScope(project);
               const nodeId = target.kind === "repair" ? target.nodeId : null;
@@ -5258,15 +5264,15 @@ export default function App() {
               const repairKey = findPartialOpacityKey(destination.nodes.find(node => node.id === nodeId), at);
               const opacityKey = nodeId && repairKey
                 ? { sceneId: destination.id, nodeId, at: repairKey.at, revision: project.revision } : undefined;
-              if (target.kind === "repair") {
+              if (target.kind !== "comparison") {
                 setFramingReturn(null);
-                setFilmRepairReturn({ scope: projectScope, profileId: target.profileId, opacityKey });
+                setDeliveryCanvasReturn({ scope: projectScope, profileId: target.profileId, focusFilmCheck: target.kind === "repair", opacityKey });
                 selectScene(target.sceneId, false);
-                selectAssistantObject(scope, target.nodeId);
+                if (target.kind === "repair") selectAssistantObject(scope, target.nodeId);
               } else {
                 if (destination.renderer !== "motion-canvas" || target.profileId === target.comparisonProfileId
                   || !project.deliverables.some(profile => profile.id === target.comparisonProfileId)) return;
-                setFilmRepairReturn(null);
+                setDeliveryCanvasReturn(null);
                 setFramingReturn({ ...target, scope: projectScope });
               }
               if (target.profileId !== selectedProfile?.id) {
@@ -5333,10 +5339,11 @@ export default function App() {
               profileId: activeRuntimeSetupOrigin.profileId,
               section: activeRuntimeSetupOrigin.section,
               onResumed: () => setRuntimeSetupOrigin(null),
-            } : activeFilmRepairReturn ? {
-              profileId: activeFilmRepairReturn.profileId,
-              focusFilmCheck: true,
-              onResumed: () => setFilmRepairReturn(null),
+            } : activeDeliveryCanvasReturn ? {
+              profileId: activeDeliveryCanvasReturn.profileId,
+              focusFilmCheck: activeDeliveryCanvasReturn.focusFilmCheck,
+              focusRenderHeading: !activeDeliveryCanvasReturn.focusFilmCheck,
+              onResumed: () => setDeliveryCanvasReturn(null),
             } : productionOutputResume ? {
               profileId: productionOutputResume.profileId,
               focusRenderHeading: productionOutputResume.focusHeading,

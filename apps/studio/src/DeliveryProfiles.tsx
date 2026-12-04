@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "./studioIcons";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
-import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
+import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, lastFramingTime, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { createPortal } from "react-dom";
 import { validEditorRate } from "./timecode";
 import { sameProjectRevision, type ProjectRevision } from "./projectMutation";
@@ -54,6 +54,7 @@ import {
   recoverSavedMotionCapture,
   productionRuntimeCompatibility,
 } from "./api";
+import { seconds } from "./types";
 import type {
   Change,
   DeliverableProfile,
@@ -635,6 +636,8 @@ export default function DeliveryProfiles({
   const fontError = savedFont.error;
   const monoFontFamily = "IBM Plex Mono";
   const emptyCut = project.scenes.length === 0;
+  const firstComposition = project.scenes.length === 1 && project.scenes[0].renderer === "motion-canvas"
+    && project.scenes[0].nodes.length === 0 ? project.scenes[0] : null;
   const freshEmptyCut = emptyCut && project.revision === 0;
   const filmDraft = useDeliveryRecipeDraft(project, selected?.id ?? "", "film", commitRecipe);
   const targetsDraft = useDeliveryRecipeDraft(project, selected?.id ?? "", "targets", commitRecipe);
@@ -2472,6 +2475,15 @@ export default function DeliveryProfiles({
                 <p id="delivery-empty-cut">Add the first scene before preparing a render.</p>
                 <button ref={emptyCutAction} type="button" className="button button-primary compact" data-scene-form-launcher
                   aria-describedby="delivery-empty-cut" onClick={onAddScene}>Add a scene</button>
+              </div>}
+
+              {firstComposition && <div className="delivery-scene-setup">
+                <p>Add the first object in Canvas.</p>
+                <button type="button" className="button compact"
+                  disabled={Boolean(busy)}
+                  onClick={() => onOpenCanvas({ kind: "setup", sceneId: firstComposition.id,
+                    sceneTime: Math.max(0, Math.min(lastFramingTime(seconds(firstComposition.duration)), playhead - seconds(firstComposition.start))),
+                    profileId: selected.id })}>Open in Canvas <ArrowUpRight size={14} aria-hidden="true" /></button>
               </div>}
 
               {dissolveDraftBlocked && <div className="delivery-scene-setup">
