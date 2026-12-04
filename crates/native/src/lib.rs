@@ -441,12 +441,47 @@ impl ObservationProvider for MotionwrightObserver {
         context.check_cancelled()?;
         let project_id = project_id_from_resource(&query.resource)?;
         let project = match (&self.mounted_graph_store, query.scope.as_str()) {
-            (Some(identity), "summary" | "graph-authoring") => {
+            (Some(identity), "summary" | "graph-authoring" | "graph-source") => {
                 identity.current_project(&self.service, project_id)?
             }
             _ => self.service.project(project_id).map_err(storage_error)?,
         };
         let version = resource_version(&project)?;
+
+        if query.scope == "graph-source" {
+            if query.limit != 1 || query.cursor.is_some() {
+                return Err(Error::invalid(
+                    "Graph source observation requires one item and no cursor",
+                ));
+            }
+            if context
+                .expected()
+                .is_some_and(|expected| expected != &version)
+            {
+                return Err(Error::new(
+                    ErrorCode::StaleReference,
+                    "Graph source differs from the selected project revision",
+                ));
+            }
+            // Use the Store's authored Project encoding. Only its digest
+            // crosses the observation boundary, even for large private projects.
+            let snapshot = serde_json::value::to_raw_value(&project).map_err(|_| {
+                Error::new(
+                    ErrorCode::Internal,
+                    "Could not encode the saved project for Graph",
+                )
+            })?;
+            let digest =
+                semwright_project_graph::composition::Digest::of_bytes(snapshot.get().as_bytes());
+            context.check_cancelled()?;
+            return paginate_project_observation(query, &version, 1, |_| {
+                json!({
+                    "schema": "motionwright.graph-source/1",
+                    "stable_id": project.id,
+                    "projection_sha256": digest,
+                })
+            });
+        }
 
         if let Some(capsule_id) = native_capsule_source {
             native_capsule_source_expected(context.expected(), &version)?;
@@ -6861,6 +6896,79 @@ mod tests {
         assert_eq!(page.version.generation, project.generation.to_string());
         assert_eq!(page.version.revision.as_str(), "0");
         assert_eq!(page.items[0]["title"], "Native fixture");
+    }
+
+    #[tokio::test]
+    async fn graph_source_observes_the_exact_saved_project_across_reopen() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("graph-source.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        let project = store
+            .create_named_project("Private original title")
+            .unwrap();
+        let service = StudioService::from_store(store);
+        let observer = MotionwrightObserver::new(service.clone());
+        let query = Query {
+            resource: project.resource_key(),
+            scope: "graph-source".into(),
+            limit: 1,
+            cursor: None,
+        };
+        let context = CallContext::application_local("graph-source-test").unwrap();
+        let before = observer.observe(&query, &context).await.unwrap();
+        assert_eq!(before.version, resource_version(&project).unwrap());
+        assert!(before.complete && before.next.is_none());
+        assert_eq!(before.items.len(), 1);
+        assert_eq!(before.items[0]["schema"], "motionwright.graph-source/1");
+        assert_eq!(before.items[0]["stable_id"], project.id.to_string());
+        let original_digest = semwright_project_graph::composition::Digest::of_bytes(
+            &serde_json::to_vec(&project).unwrap(),
+        );
+        assert_eq!(
+            before.items[0]["projection_sha256"],
+            original_digest.as_str()
+        );
+        let encoded = serde_json::to_string(&before).unwrap();
+        assert!(!encoded.contains("Private original title"));
+
+        let outcome = service
+            .apply(
+                project.id,
+                &project.stamp(),
+                "graph-source-rename",
+                &Change::RenameProject {
+                    title: "Revised private title".into(),
+                },
+            )
+            .unwrap();
+        drop(observer);
+        drop(service);
+
+        let reopened = StudioService::from_store(Store::open(&path).unwrap());
+        let observer = MotionwrightObserver::new(reopened.clone());
+        let after = observer.observe(&query, &context).await.unwrap();
+        assert_eq!(after.version, resource_version(&outcome.project).unwrap());
+        assert_eq!(after.items[0]["stable_id"], before.items[0]["stable_id"]);
+        assert_ne!(
+            after.items[0]["projection_sha256"],
+            before.items[0]["projection_sha256"]
+        );
+        assert!(
+            !serde_json::to_string(&after)
+                .unwrap()
+                .contains("Revised private title")
+        );
+
+        let outdated_query = Query {
+            cursor: Some(PageCursor {
+                version: before.version,
+                scope: query.scope.clone(),
+                token: "offset:1".into(),
+            }),
+            ..query
+        };
+        assert!(observer.observe(&outdated_query, &context).await.is_err());
+        assert_eq!(reopened.project(project.id).unwrap(), outcome.project);
     }
 
     #[test]
