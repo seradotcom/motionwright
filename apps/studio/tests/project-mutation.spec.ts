@@ -235,7 +235,8 @@ test("a pending portable restore cannot race source edits or publish into anothe
         }
         return {
           destination: request.path, project_id: current.id, generation: current.generation,
-          revision: current.revision, blob_count: 3, total_blob_bytes: "1024",
+          revision: Reflect.get(window, "__VERIFY_HISTORICAL_BUNDLE__") ? current.revision - 1 : current.revision,
+          blob_count: 3, total_blob_bytes: "1024",
         };
       }
       if (command === "inspect_project_bundle") return {
@@ -310,6 +311,12 @@ test("a pending portable restore cannot race source edits or publish into anothe
   await page.getByRole("button", { name: "Verify existing export", exact: true }).click();
   await expect(page.locator(".portable-project .portable-message"))
     .toContainText("Verified existing bundle against saved r" + initial.project.revision);
+  await page.evaluate(() => Reflect.set(window, "__VERIFY_HISTORICAL_BUNDLE__", true));
+  await page.getByRole("button", { name: "Verify existing export", exact: true }).click();
+  await expect(page.locator(".portable-project .portable-message"))
+    .toContainText("Verified existing bundle against saved r" + (initial.project.revision - 1));
+  await expect(page.locator(".portable-project .portable-message"))
+    .toContainText("Current project r" + initial.project.revision);
   await expect(page.getByLabel("Portable export path")).toHaveValue("E:/Original projects/Edición final.motionwright");
   await page.getByRole("button", { name: "Choose project folder", exact: true }).click();
   await expect(page.getByLabel("Portable import path")).toHaveValue("/synthetic-fixture/portable.motionwright");

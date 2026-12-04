@@ -165,11 +165,11 @@ impl StudioService {
         source: &Path,
         admission: &impl motionwright_storage::BundleAssetAdmission,
     ) -> StorageResult<motionwright_storage::VerifiedProjectBundle> {
-        let prepared = self
-            .store
-            .lock()
-            .prepare_project_bundle_export(id, Some(expected))?;
-        prepared.verify_existing_with_admission(source, admission)
+        motionwright_storage::Store::verify_existing_project_bundle(source, admission, |original| {
+            self.store
+                .lock()
+                .capture_bundle_verification_snapshot(id, expected, original)
+        })
     }
 
     pub fn inspect_project_bundle_with_fingerprint(

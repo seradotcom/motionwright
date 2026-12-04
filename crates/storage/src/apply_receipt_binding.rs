@@ -558,6 +558,20 @@ fn read_original_project_at_revision(
     Ok(Some(checked.outcome.project))
 }
 
+pub(super) fn historical_project_in_snapshot(
+    conn: &Connection,
+    current: &Project,
+    source_revision: u64,
+) -> Result<Option<Project>> {
+    if source_revision >= current.revision {
+        Ok(None)
+    } else if source_revision == 0 {
+        super::project_creation::read_original_project_at_creation(conn, current)
+    } else {
+        read_original_project_at_revision(conn, current, source_revision)
+    }
+}
+
 impl Store {
     /// Inspect an original authored snapshot without activating it.
     ///
@@ -581,13 +595,7 @@ impl Store {
             )
             .into());
         }
-        let historical = if source_revision >= current.revision {
-            None
-        } else if source_revision == 0 {
-            super::project_creation::read_original_project_at_creation(&tx, &current)?
-        } else {
-            read_original_project_at_revision(&tx, &current, source_revision)?
-        };
+        let historical = historical_project_in_snapshot(&tx, &current, source_revision)?;
         tx.commit()?;
         Ok(historical)
     }

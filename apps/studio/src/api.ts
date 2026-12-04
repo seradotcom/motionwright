@@ -1236,7 +1236,8 @@ export async function verifyProjectBundleExport(project: Project, path: string):
   const request = { project_id: project.id, generation: project.generation, revision: project.revision, path };
   const result = await invoke<PortableBundleExport>("verify_project_bundle_export", { request });
   if (!result || result.destination !== request.path || result.project_id !== request.project_id
-    || result.generation !== request.generation || result.revision !== request.revision
+    || result.generation !== request.generation || !Number.isSafeInteger(result.revision)
+    || result.revision < 0 || result.revision > request.revision
     || !Number.isSafeInteger(result.blob_count) || result.blob_count < 0
     || typeof result.total_blob_bytes !== "string" || !/^(0|[1-9][0-9]*)$/.test(result.total_blob_bytes)) {
     throw new Error("The bundle verification belongs to another destination or saved project revision.");
