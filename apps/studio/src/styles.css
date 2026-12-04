@@ -473,7 +473,25 @@ textarea:focus-visible {
 }
 .studio-settings-action .button:hover { background: var(--tool-hover); }
 .studio-settings-check-status:not(:empty) { margin-block-start: 6px; }
-.studio-settings-assistant-help { color: var(--muted); line-height: 1.45; margin: 0; }
+.agent-dock-mount { display: contents; }
+.studio-settings-layout[data-agent-open] {
+  grid-template-columns: minmax(160px, 190px) minmax(230px, 1fr) minmax(300px, 41%);
+}
+.studio-settings-agent {
+  min-inline-size: 0;
+  min-block-size: 0;
+  border-inline-start: 1px solid var(--border-soft);
+}
+.studio-settings-agent .assistant-dock { block-size: 100%; }
+@media (max-width: 880px) {
+  .studio-settings-layout[data-agent-open] {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    align-content: stretch;
+    overflow: hidden;
+  }
+  .studio-settings-layout[data-agent-open] > :not(.studio-settings-agent) { display: none; }
+  .studio-settings-agent { border-inline-start: 0; }
+}
 .studio-settings-position { margin: 0 0 16px; min-inline-size: 0; padding: 0; border: 0; }
 .studio-settings-position legend { margin-block-end: 8px; font-weight: 650; }
 .studio-settings-segment { display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; max-inline-size: 100%; background: var(--surface-1); border-radius: var(--control-radius); }
@@ -9952,21 +9970,24 @@ select:focus {
 .app-shell[data-assistant-placement="right"] .workspace-inspector:not([hidden]) { border-inline-start: 1px solid var(--border-soft); }
 
 .editor-grid[data-agent-workspace] .assistant-dock,
-.app-shell[data-assistant-placement] .assistant-dock {
+.app-shell[data-assistant-placement] .assistant-dock,
+.studio-settings-agent .assistant-dock {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .editor-grid[data-agent-workspace] .assistant-conversation-layout,
-.app-shell[data-assistant-placement] .assistant-conversation-layout {
+.app-shell[data-assistant-placement] .assistant-conversation-layout,
+.studio-settings-agent .assistant-conversation-layout {
   flex: 1 1 auto;
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 0;
 }
 
 .editor-grid[data-agent-workspace] .assistant-fields,
-.app-shell[data-assistant-placement] .assistant-fields {
+.app-shell[data-assistant-placement] .assistant-fields,
+.studio-settings-agent .assistant-fields {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -9975,12 +9996,14 @@ select:focus {
 }
 
 .editor-grid[data-agent-workspace] .assistant-fields > *,
-.app-shell[data-assistant-placement] .assistant-fields > * {
+.app-shell[data-assistant-placement] .assistant-fields > *,
+.studio-settings-agent .assistant-fields > * {
   flex: none;
 }
 
 .editor-grid[data-agent-workspace] .assistant-requests,
-.app-shell[data-assistant-placement] .assistant-requests {
+.app-shell[data-assistant-placement] .assistant-requests,
+.studio-settings-agent .assistant-requests {
   flex: 1 0 76px;
   align-content: start;
   overflow: auto;

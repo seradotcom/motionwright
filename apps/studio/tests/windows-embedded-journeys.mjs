@@ -1078,6 +1078,27 @@ try {
   await check(revision).toHaveText(priorRevision);
   await check(instruction).toHaveValue(initialDraft);
   await check(instruction).toBeFocused();
+  await instruction.press("Escape");
+  await button(page, "Open project library").press("Enter");
+  await button(projectLibrary, "Open Agent for " + priorProject).press("Enter");
+  await check(projectLibrary).toBeHidden();
+  await check(assistant).toBeFocused();
+  await check(instruction).toHaveValue(initialDraft);
+
+  const settingsLauncher = button(page, "Open settings");
+  await settingsLauncher.press("Enter");
+  const agentSettings = page.getByRole("dialog", { name: "Settings", exact: true });
+  await button(agentSettings, "Agent").press("Enter");
+  const settingsAgentLauncher = button(agentSettings, "Open Agent");
+  await settingsAgentLauncher.press("Enter");
+  await check(agentSettings.getByRole("complementary", { name: "Agent", exact: true })).toBeFocused();
+  await check(instruction).toHaveValue(initialDraft);
+  await instruction.press("Escape");
+  await check(settingsAgentLauncher).toBeFocused();
+  await settingsAgentLauncher.press("Escape");
+  await check(settingsLauncher).toBeFocused();
+  await check(instruction).toHaveValue(initialDraft);
+  await check(revision).toHaveText(priorRevision);
   console.log("windows-studio-agent-project-history=PASS");
 } finally {
   await browser.close();
