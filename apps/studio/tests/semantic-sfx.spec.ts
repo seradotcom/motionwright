@@ -15,9 +15,16 @@ test("unselected SFX source keeps submission blocked while raw timing input is p
   const originalRevision=await revision.innerText();
   // The fixture first scene is timing-locked; isolate this source-selection control.
   await editor.getByLabel("SFX source scene",{exact:true}).selectOption("018f0000-0000-7000-8000-000000000012");
+  await expect(editor.getByLabel("SFX Source asset ID",{exact:true})).toBeHidden();
+  const sourceDetails = editor.getByText("File identity",{exact:true});
+  await sourceDetails.focus();
+  await page.keyboard.press("Enter");
+  await expect(editor.getByLabel("SFX Source asset ID",{exact:true})).toBeVisible();
   await expect(editor.getByLabel("SFX Source asset ID",{exact:true})).toHaveValue("");
   await expect(editor.getByLabel("SFX Source SHA-256",{exact:true})).toHaveValue("");
   await expect(sourceError).toBeVisible();
+  await sourceDetails.press("Enter");
+  await expect(editor.getByLabel("SFX Source SHA-256",{exact:true})).toBeHidden();
   await expect(add).toBeDisabled();
   await editor.getByLabel("SFX Original source attestation",{exact:true})
     .fill("Fixture-only source declaration; no WAV is selected.");
@@ -32,6 +39,8 @@ test("unselected SFX source keeps submission blocked while raw timing input is p
   await page.getByRole("button",{name:"Audio",exact:true}).click();
   await expect(editor.getByLabel("SFX Source frames",{exact:true})).toHaveValue("30");
   await expect(editor.getByLabel("SFX Release frames",{exact:true})).toHaveValue("30");
+  await expect(editor.getByLabel("SFX Source asset ID",{exact:true})).toBeHidden();
+  await sourceDetails.press("Enter");
   await expect(editor.getByLabel("SFX Source asset ID",{exact:true})).toHaveValue("");
   await expect(editor.getByLabel("SFX Source SHA-256",{exact:true})).toHaveValue("");
   await expect(sourceError).toBeVisible();

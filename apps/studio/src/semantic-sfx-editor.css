@@ -25,6 +25,10 @@
   align-items: start;
   gap: 20px;
 }
+.sfx-editor-layout:not(:has(.sfx-sidebar)) {
+  display: block;
+  max-inline-size: 720px;
+}
 .sfx-sidebar,
 .sfx-workspace,
 .sfx-draft {
@@ -133,13 +137,13 @@ p.sfx-help {
 }
 .sfx-fieldset {
   min-width: 0;
-  margin: 0 0 16px;
-  padding: 12px;
-  border: 1px solid var(--border, #333a44);
-  border-radius: 6px;
+  margin: 0 0 20px;
+  padding: 12px 0 0;
+  border: 0;
+  border-block-start: 1px solid var(--border-soft);
 }
 .sfx-fieldset legend {
-  padding: 0 6px;
+  padding: 0 10px 0 0;
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -168,16 +172,16 @@ p.sfx-help {
   min-width: 0;
   max-width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--border, #333a44);
-  border-radius: 5px;
-  background: transparent;
+  border: 1px solid var(--field-edge);
+  border-radius: var(--control-radius);
+  background: var(--field-fill);
   color: inherit;
   font: inherit;
   line-height: 1.5;
 }
 .semantic-sfx-editor input,
 .semantic-sfx-editor select {
-  min-height: 40px;
+  min-height: 44px;
 }
 .semantic-sfx-editor input.sfx-mono,
 .semantic-sfx-editor .sfx-raw {
@@ -242,6 +246,19 @@ p.sfx-help {
 .sfx-details[open] > summary {
   margin-bottom: 10px;
 }
+.sfx-file-identity > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-block-size: 44px;
+  color: var(--text);
+  font-weight: 600;
+  list-style: none;
+}
+.sfx-file-identity > summary::-webkit-details-marker { display: none; }
+.sfx-file-identity[open] > summary > svg { transform: rotate(90deg); }
+.sfx-copy-selection { margin-inline-start: 8px; }
 .sfx-comparison-scroll {
   width: 100%;
   max-width: 100%;

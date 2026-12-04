@@ -1,3 +1,4 @@
+import { ChevronRight } from "./studioIcons";
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change, Project, RationalTime } from "./types";
 import { seconds } from "./types";
@@ -263,7 +264,7 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
       <div className="section-title-row sfx-section-heading">
         <div>
           <h3 id={editorId + "-title"} tabIndex={-1} data-craft-audio-target="sound-events">Sound events</h3>
-          <p className="sfx-help">Place an imported WAV at a scene or beat anchor.</p>
+          {targets.length === 0 && <p className="sfx-help">0 saved sound events</p>}
         </div>
         <button className="button" type="button" onClick={() => select("new")}
           aria-pressed={target === "new"} aria-controls={editorId + "-workspace"}>
@@ -271,7 +272,7 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
         </button>
       </div>
       <div className="sfx-editor-layout">
-        <aside className="sfx-sidebar" aria-label="Saved sounds and recovered edits">
+        {targets.length > 0 && <aside className="sfx-sidebar" aria-label="Saved sounds and recovered edits">
           <p className="sfx-list-heading">{savedCues.length} saved sound {savedCues.length === 1 ? "event" : "events"}</p>
           <ul className="sfx-target-list">
             {targets.map((id) => {
@@ -332,7 +333,7 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
             })}
           </ul>
           {seekError && <p className="sfx-error" role="alert">{seekError}</p>}
-        </aside>
+        </aside>}
         <div id={editorId + "-workspace"} className="sfx-workspace">
           {canOpenDraft ? (
             <SfxOpeningBoundary key={sfxScope(project, target)} target={target}
@@ -470,6 +471,8 @@ function SfxDraftEditor({
   const beats = (sourceScene?.beats ?? []).map((beat) => ({ value: beat.id, label: beat.label }));
   const wavs = project.assets.filter((asset) =>
     ["audio/wav", "audio/x-wav", "audio/wave"].includes(asset.media_type) && asset.content_sha256);
+  const wavNameCounts = new Map<string, number>();
+  for (const asset of wavs) wavNameCounts.set(asset.name, (wavNameCounts.get(asset.name) ?? 0) + 1);
   const selectedWav = wavs.find((asset) =>
     asset.id === raw.sourceAssetId && asset.content_sha256 === raw.sourceSha256);
   const isNew = target === "new";
@@ -537,11 +540,6 @@ function SfxDraftEditor({
           : {event:"transition", tailPolicy:"continue_across_cuts"})}>
         {craftPreset === "focus-hit" ? "Apply Focus hit to draft" : "Apply Transition tail to draft"}
       </button>}
-      <dl className="sfx-identity">
-        <div><dt>Sound ID</dt><dd className="sfx-id">{isNew ? "New event draft" : target}</dd></div>
-        <div><dt>Edit base</dt><dd>Revision {draft.baseRevision}</dd></div>
-        <div><dt>Saved project</dt><dd>Revision {project.revision}</dd></div>
-      </dl>
       {missing && (
         <p className="sfx-error" role="alert">
           This sound ID is absent from the current saved project. The raw draft is available below
@@ -552,6 +550,69 @@ function SfxDraftEditor({
       {session.error && <p className="sfx-error" role="alert">{message(session.error)}</p>}
       {actionError && actionError !== session.error && <p className="sfx-error" role="alert">{actionError}</p>}
       {session.notice && <p className="sfx-status" role="status">{message(session.notice)}</p>}
+
+      {soundMove?.start && <section className="sfx-review" aria-labelledby={id + "-timeline-move"}>
+        <h4 id={id + "-timeline-move"}>Sound move from Timeline</h4>
+        <p className="sfx-help">Proposed project start {formatBeatTime(soundMove.start)} s.
+          {proposedOffset !== null && " Offset " + proposedOffset + " frames at 30 fps."}</p>
+        {soundMoveWarning && <p ref={moveWarning} tabIndex={-1} className="sfx-status" role="status">{soundMoveWarning}</p>}
+        <div className="sheet-actions sfx-actions">
+          <button type="button" className="button compact" onClick={() => {
+            onSoundMoveDone(); offsetField.current?.focus();
+          }}>Keep this draft</button>
+          {proposedOffset !== null && <button ref={proposedOffsetButton} type="button" className="button compact button-primary"
+            onClick={() => void act(() => {
+              if (!api.edit({ offsetFrames: String(proposedOffset) })) return;
+              onSoundMoveDone(); offsetField.current?.focus();
+            })}>Use proposed offset</button>}
+        </div>
+      </section>}
+
+      <fieldset className="sfx-fieldset">
+        <legend>Imported source</legend>
+        <div className="sfx-field-grid">
+          <label className="sfx-field sfx-field-wide" htmlFor={id + "-wav"}>
+            <span className="field-label">Imported WAV</span>
+            <select id={id + "-wav"} aria-label="SFX imported WAV" value={selectedWav?.id ?? ""}
+              onChange={(event) => {
+                const asset = wavs.find((item) => item.id === event.currentTarget.value);
+                if (asset) edit({ sourceAssetId: asset.id, sourceSha256: asset.content_sha256 ?? "" });
+              }}>
+              <option value="" disabled>Choose an imported WAV</option>
+              {wavs.map((asset) => (
+                <option key={asset.id} value={asset.id}>
+                  {asset.name}{(wavNameCounts.get(asset.name) ?? 0) > 1 && ` (${asset.content_sha256?.slice(0, 12)})`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {wavs.length === 0 && <p className="sfx-help sfx-field-wide">Import a WAV in Media to use it here.</p>}
+          <label className="sfx-field sfx-field-wide" htmlFor={id + "-attestation"}>
+            <span className="field-label">Original source declaration</span>
+            <textarea id={id + "-attestation"} aria-label="SFX Original source attestation"
+              rows={3} value={raw.attestation}
+              onChange={(event) => edit({ attestation: event.currentTarget.value })} />
+            <span className="sfx-help">Describe the original source of this WAV.</span>
+          </label>
+        </div>
+        <details className="sfx-details sfx-file-identity">
+          <summary><ChevronRight size={14} aria-hidden="true" />File identity</summary>
+          <div className="sfx-field-grid">
+            <label className="sfx-field" htmlFor={id + "-asset"}>
+              <span className="field-label">Source asset ID</span>
+              <input id={id + "-asset"} aria-label="SFX Source asset ID" className="sfx-mono"
+                type="text" autoComplete="off" spellCheck={false} value={raw.sourceAssetId}
+                onChange={(event) => edit({ sourceAssetId: event.currentTarget.value })} />
+            </label>
+            <label className="sfx-field" htmlFor={id + "-sha"}>
+              <span className="field-label">Source SHA-256</span>
+              <input id={id + "-sha"} aria-label="SFX Source SHA-256" className="sfx-mono"
+                type="text" autoComplete="off" spellCheck={false} value={raw.sourceSha256}
+                onChange={(event) => edit({ sourceSha256: event.currentTarget.value })} />
+            </label>
+          </div>
+        </details>
+      </fieldset>
 
       <fieldset className="sfx-fieldset">
         <legend>Placement</legend>
@@ -588,67 +649,6 @@ function SfxDraftEditor({
         </div>
         {!isNew && <p className="sfx-help">An existing sound keeps its source scene.</p>}
       </fieldset>
-
-      <fieldset className="sfx-fieldset">
-        <legend>Imported source</legend>
-        <div className="sfx-field-grid">
-          <label className="sfx-field sfx-field-wide" htmlFor={id + "-wav"}>
-            <span className="field-label">Imported WAV</span>
-            <select id={id + "-wav"} aria-label="SFX imported WAV" value={selectedWav?.id ?? ""}
-              onChange={(event) => {
-                const asset = wavs.find((item) => item.id === event.currentTarget.value);
-                if (asset) edit({ sourceAssetId: asset.id, sourceSha256: asset.content_sha256 ?? "" });
-              }}>
-              <option value="" disabled>Choose an imported WAV</option>
-              {wavs.map((asset) => (
-                <option key={asset.id} value={asset.id}>
-                  {asset.name + " · " + (asset.content_sha256?.slice(0, 12) ?? "")}
-                </option>
-              ))}
-            </select>
-            <span className="sfx-help">
-              Selecting a WAV fills its asset ID and hash. Both exact values remain editable.
-            </span>
-          </label>
-          {wavs.length === 0 && <p className="sfx-help sfx-field-wide">No imported WAV with a content hash is available in this project.</p>}
-          <label className="sfx-field" htmlFor={id + "-asset"}>
-            <span className="field-label">Source asset ID</span>
-            <input id={id + "-asset"} aria-label="SFX Source asset ID" className="sfx-mono"
-              type="text" autoComplete="off" spellCheck={false} value={raw.sourceAssetId}
-              onChange={(event) => edit({ sourceAssetId: event.currentTarget.value })} />
-          </label>
-          <label className="sfx-field" htmlFor={id + "-sha"}>
-            <span className="field-label">Source SHA-256</span>
-            <input id={id + "-sha"} aria-label="SFX Source SHA-256" className="sfx-mono"
-              type="text" autoComplete="off" spellCheck={false} value={raw.sourceSha256}
-              onChange={(event) => edit({ sourceSha256: event.currentTarget.value })} />
-          </label>
-          <label className="sfx-field sfx-field-wide" htmlFor={id + "-attestation"}>
-            <span className="field-label">Original source declaration</span>
-            <textarea id={id + "-attestation"} aria-label="SFX Original source attestation"
-              rows={3} value={raw.attestation}
-              onChange={(event) => edit({ attestation: event.currentTarget.value })} />
-            <span className="sfx-help">Describe the original source of this WAV.</span>
-          </label>
-        </div>
-      </fieldset>
-
-      {soundMove?.start && <section className="sfx-review" aria-labelledby={id + "-timeline-move"}>
-        <h4 id={id + "-timeline-move"}>Sound move from Timeline</h4>
-        <p className="sfx-help">Proposed project start {formatBeatTime(soundMove.start)} s.
-          {proposedOffset !== null && " Offset " + proposedOffset + " frames at 30 fps."}</p>
-        {soundMoveWarning && <p ref={moveWarning} tabIndex={-1} className="sfx-status" role="status">{soundMoveWarning}</p>}
-        <div className="sheet-actions sfx-actions">
-          <button type="button" className="button compact" onClick={() => {
-            onSoundMoveDone(); offsetField.current?.focus();
-          }}>Keep this draft</button>
-          {proposedOffset !== null && <button ref={proposedOffsetButton} type="button" className="button compact button-primary"
-            onClick={() => void act(() => {
-              if (!api.edit({ offsetFrames: String(proposedOffset) })) return;
-              onSoundMoveDone(); offsetField.current?.focus();
-            })}>Use proposed offset</button>}
-        </div>
-      </section>}
 
       <fieldset className="sfx-fieldset">
         <legend>Timing and envelope</legend>
@@ -759,6 +759,17 @@ function SfxDraftEditor({
       {saving && <p className="sfx-status" role="status">Saving the sound change…</p>}
       {!isNew && <p className="sfx-help">Removing the saved event keeps your draft in recovery copies.</p>}
 
+      {!isNew && (
+        <details className="sfx-details sfx-file-identity">
+          <summary><ChevronRight size={14} aria-hidden="true" />Event details</summary>
+          <dl className="sfx-identity">
+            <div><dt>Sound ID</dt><dd className="sfx-id">{target}</dd></div>
+            <div><dt>Edit base</dt><dd>Revision {draft.baseRevision}</dd></div>
+            <div><dt>Saved project</dt><dd>Revision {project.revision}</dd></div>
+          </dl>
+        </details>
+      )}
+
       <section className="sfx-recovery" aria-labelledby={id + "-recovery-heading"}>
         <h4 id={id + "-recovery-heading"}>Sound draft recovery</h4>
         {session.storageError && <p className="sfx-error" role="alert">{message(session.storageError)}</p>}
@@ -789,7 +800,7 @@ function SfxDraftEditor({
                 <li key={copy.key} className="sfx-copy">
                   <p className="sfx-copy-title">
                     {copy.value ? eventLabel(copy.value.draft.raw.event) : "Unreadable sound copy"}
-                    {sameTarget && <span className="sfx-help"> · selected edit</span>}
+                    {sameTarget && <span className="sfx-help sfx-copy-selection">Selected edit</span>}
                   </p>
                   <dl className="sfx-copy-meta">
                     <div><dt>Writer</dt><dd className="sfx-id">{copy.writerId}</dd></div>
