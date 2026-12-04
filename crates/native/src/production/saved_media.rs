@@ -464,6 +464,137 @@ fn is_original_mux_dispatch(receipt: &ProductionReceipt, connection: &str) -> bo
         && receipt.payload.get("mutation").and_then(Value::as_bool) == Some(true)
 }
 
+#[derive(PartialEq)]
+struct SavedMuxPair {
+    dispatch: ProductionReceipt,
+    completed: ProductionReceipt,
+    context: SavedMasterReceiptContext,
+}
+
+fn original_saved_mux_pair(
+    service: &StudioService,
+    head: &Project,
+    receipt_id: Uuid,
+) -> NativeResult<SavedMuxPair> {
+    if receipt_id.is_nil() {
+        return Err(invalid("Saved mux receipt identity is invalid"));
+    }
+    use motionwright_storage::OriginalProductionReceiptLookup;
+    let pair = match service
+        .store()
+        .lock()
+        .original_production_receipt_pair_by_id(head.id, receipt_id)
+        .map_err(storage_error)?
+    {
+        OriginalProductionReceiptLookup::Missing => Vec::new(),
+        OriginalProductionReceiptLookup::Unknown => {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "The original synchronous mux remains UNKNOWN",
+            )
+            .uncertain());
+        }
+        OriginalProductionReceiptLookup::Receipts(pair) => pair,
+    };
+    let [dispatch, completed]: [ProductionReceipt; 2] = pair.try_into().map_err(|_| {
+        Error::new(
+            ErrorCode::NotFound,
+            "Saved mux original custody is unavailable",
+        )
+    })?;
+    if completed.id != receipt_id
+        || completed.project_id != head.id
+        || completed.generation != head.generation
+        || completed.revision > head.revision
+        || completed.command != COMMAND
+        || completed.stage != "completed"
+        || dispatch.project_id != completed.project_id
+        || dispatch.generation != completed.generation
+        || dispatch.revision != completed.revision
+        || dispatch.command != completed.command
+        || dispatch.request_id != completed.request_id
+        || dispatch.request_sha256 != completed.request_sha256
+    {
+        return Err(invalid(
+            "Saved mux does not have its original dispatch and completion",
+        ));
+    }
+    let context = SavedMasterReceiptContext::from_receipt(&completed)?
+        .ok_or_else(|| invalid("This historical mux has no original reopen metadata"))?;
+    if !is_original_mux_dispatch(&dispatch, &context.connection_identity)
+        || SavedMasterReceiptContext::from_receipt(&dispatch)?.as_ref() != Some(&context)
+    {
+        return Err(invalid(
+            "Saved mux source changed between original intent and result",
+        ));
+    }
+    Ok(SavedMuxPair {
+        dispatch,
+        completed,
+        context,
+    })
+}
+
+/// Disclose the exact retained receipt as a candidate for Broker comparison.
+/// These fingerprints carry no Broker or Graph authority on their own.
+pub(crate) fn observe_saved_master_origin(
+    service: &StudioService,
+    head: &Project,
+    receipt_id: Uuid,
+) -> NativeResult<Value> {
+    use semwright_project_graph::composition::canonical_digest;
+
+    let pair = original_saved_mux_pair(service, head, receipt_id)?;
+    let source = if pair.completed.revision == head.revision {
+        head.clone()
+    } else {
+        service
+            .store()
+            .lock()
+            .historical_project(head.id, &head.stamp(), pair.completed.revision)
+            .map_err(storage_error)?
+            .ok_or_else(|| invalid("Saved mux authored revision is unavailable"))?
+    };
+    pair.context.check_source(
+        &source,
+        &source_digest(&source)?,
+        &pair.context.connection_identity,
+    )?;
+    let output = pair.context.original(&pair.completed)?;
+    let broker_request = pair.completed.payload["broker_request_id"]
+        .as_str()
+        .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| invalid("Saved mux Broker request identity is invalid"))?;
+    let bytes = output
+        .pointer("/artifact/sha256")
+        .and_then(Value::as_str)
+        .filter(|value| is_sha256(value))
+        .ok_or_else(|| invalid("Saved mux output identity is invalid"))?;
+    let args_digest = canonical_digest(&pair.context.args)
+        .map_err(|_| invalid("Saved mux arguments cannot be fingerprinted"))?;
+    let result_digest = canonical_digest(output)
+        .map_err(|_| invalid("Saved mux result cannot be fingerprinted"))?;
+    let projection = crate::canonical::project_graph_projection_digest(&source)?;
+    if service.project(head.id).map_err(storage_error)? != *head
+        || original_saved_mux_pair(service, head, receipt_id)? != pair
+    {
+        return Err(Error::new(
+            ErrorCode::StaleReference,
+            "Saved mux source changed while reading its origin",
+        ));
+    }
+    Ok(json!({
+        "schema": "motionwright.graph-master-origin/1",
+        "stable_id": receipt_id,
+        "source_revision": source.revision.to_string(),
+        "source_projection_sha256": projection,
+        "mux_request_id": broker_request,
+        "mux_args_sha256": args_digest,
+        "mux_result_sha256": result_digest,
+        "artifact_sha256": bytes,
+    }))
+}
+
 fn hint(
     receipt: &ProductionReceipt,
     context: &SavedMasterReceiptContext,
@@ -631,16 +762,12 @@ impl ProductionCoordinator {
         let sha256 =
             semwright_project_graph::composition::Digest::parse(expected_sha256.to_owned())
                 .map_err(|_| invalid("Saved master Graph digest is invalid"))?;
-        let inventory = self.saved_master_inventory_at_revision(
-            project.id,
-            &project.stamp(),
-            deliverable_id,
-            source_revision,
-        )?;
-        if !inventory
-            .items
-            .iter()
-            .any(|item| item.mux_receipt_id == receipt_id && item.master_sha256 == expected_sha256)
+        let source = master_source_project(self, project.id, &project.stamp(), source_revision)?;
+        let pair = original_saved_mux_pair(&self.service, project, receipt_id)?;
+        pair.context.check_current(self, &source)?;
+        if pair.completed.revision != source_revision
+            || pair.context.deliverable_id != deliverable_id
+            || hint(&pair.completed, &pair.context)?.master_sha256 != expected_sha256
         {
             return Err(Error::new(
                 ErrorCode::NotFound,
@@ -882,69 +1009,18 @@ impl ProductionCoordinator {
             return Err(invalid("Saved media selector is invalid"));
         }
         let project = master_source_project(self, project_id, expected, source_revision)?;
-        let mut selected = None;
-        audio_analysis::receipt_history::visit_history(
-            &self.service,
-            project_id,
-            false,
-            |receipt| {
-                if receipt.id == mux_receipt_id {
-                    selected = Some(receipt.clone());
-                }
-                Ok(())
-            },
-        )?;
-        let selected = selected.ok_or_else(|| invalid("Saved original mux is unavailable"))?;
-        if selected.project_id != project_id
-            || selected.generation != expected.generation
-            || selected.revision != source_revision
-            || selected.command != COMMAND
-            || selected.stage != "completed"
+        let pair = original_saved_mux_pair(&self.service, &project, mux_receipt_id)?;
+        if pair.completed.revision != source_revision
+            || pair.context.deliverable_id != deliverable_id
         {
-            return Err(invalid("Saved mux belongs to another source or operation"));
+            return Err(invalid(
+                "Saved mux belongs to another source or output profile",
+            ));
         }
-        audio_analysis::receipt_history::verify_selected_atomic_history(&self.service, &selected)?;
-        let context = SavedMasterReceiptContext::from_receipt(&selected)?
-            .ok_or_else(|| invalid("This historical mux has no original reopen metadata"))?;
-        if context.deliverable_id != deliverable_id {
-            return Err(invalid("Saved mux belongs to another output profile"));
-        }
+        let selected = &pair.completed;
+        let context = &pair.context;
         context.check_current(self, &project)?;
-        let mut dispatches = 0;
-        let mut completions = 0;
-        audio_analysis::receipt_history::visit_history(
-            &self.service,
-            project_id,
-            false,
-            |receipt| {
-                if receipt.request_id != selected.request_id {
-                    return Ok(());
-                }
-                if SavedMasterReceiptContext::from_receipt(receipt)?.as_ref() != Some(&context) {
-                    return Err(invalid(
-                        "Saved mux source changed between original intent and result",
-                    ));
-                }
-                match receipt.stage.as_str() {
-                    "dispatching"
-                        if is_original_mux_dispatch(receipt, &context.connection_identity) =>
-                    {
-                        dispatches += 1
-                    }
-                    "completed" if receipt == &selected => completions += 1,
-                    _ => {
-                        return Err(invalid(
-                            "Saved mux history does not contain one original completion",
-                        ));
-                    }
-                }
-                Ok(())
-            },
-        )?;
-        if dispatches != 1 || completions != 1 {
-            return Err(invalid("Saved mux original custody is incomplete"));
-        }
-        let data = context.original(&selected)?;
+        let data = context.original(selected)?;
         let artifact = data
             .get("artifact")
             .ok_or_else(|| backend("Saved original artifact is absent"))?;
@@ -974,10 +1050,14 @@ impl ProductionCoordinator {
         {
             return Err(invalid("Saved original length changed"));
         }
-        let observation = hint(&selected, &context)?;
+        let observation = hint(selected, context)?;
         let latest = master_source_project(self, project_id, expected, source_revision)?;
         context.check_current(self, &latest)?;
-        audio_analysis::receipt_history::verify_selected_atomic_history(&self.service, &selected)?;
+        if original_saved_mux_pair(&self.service, &latest, mux_receipt_id)? != pair {
+            return Err(invalid(
+                "Saved mux original custody changed during readback",
+            ));
+        }
         let source_stamp = project.stamp();
         Ok((
             VerifiedOriginalMasterReview {
@@ -1003,8 +1083,8 @@ impl ProductionCoordinator {
                     bytes,
                 ),
             },
-            selected,
-            context,
+            pair.completed,
+            pair.context,
         ))
     }
 }
