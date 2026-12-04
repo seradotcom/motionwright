@@ -9,6 +9,14 @@ export async function openDeliveryProfilePicker(page: Page) {
   }
 }
 
+export async function openDeliveryProfileCustomization(page: Page) {
+  const customization = page.locator(".delivery-profile-customization");
+  await customization.waitFor({ state: "visible" });
+  if (await customization.getAttribute("open") === null) {
+    await customization.locator(":scope > summary").press("Enter");
+  }
+}
+
 export async function openDeliveryProfileAction(page: Page, action: "create" | "derive") {
   const button = action === "create"
     ? page.getByRole("button", { name: "Create profile", exact: true })

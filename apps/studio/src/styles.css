@@ -6380,10 +6380,24 @@ select:focus {
 }
 .delivery-profile-editor {
   min-inline-size: 0;
-  padding-block: 9px 22px;
+  padding-block-end: 22px;
   display: grid;
   align-content: start;
   gap: 18px;
+}
+.delivery-profile-summary {
+  display: grid;
+  min-inline-size: 0;
+  gap: 13px;
+  padding: clamp(8px, 1.5cqi, 16px);
+  border-radius: var(--panel-radius);
+  background: var(--surface-2);
+}
+.delivery-profile-editor:focus-visible .delivery-profile-editor-head > h3 {
+  inline-size: fit-content;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 .delivery-profile-editor-head h3 {
   font-size: 1.4375rem;
@@ -6397,6 +6411,17 @@ select:focus {
   min-inline-size: 0;
   display: grid;
   gap: 22px;
+}
+.delivery-profile-customization {
+  min-inline-size: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+}
+.delivery-profile-customization > summary { padding-inline: 10px; }
+.delivery-profile-customization-fields {
+  display: grid;
+  gap: 16px;
+  padding: 0 12px 12px;
 }
 .delivery-settings-group {
   display: grid;

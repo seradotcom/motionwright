@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { createHash, randomUUID } from "node:crypto";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -129,6 +129,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await field(page, "Cue time " + cue.id).fill("0.3"); await field(page, "Cue label " + cue.id).fill("Reviewed caption entry");
     await page.locator(".audio-cue-row").filter({ has: field(page, "Cue label " + cue.id) }).getByRole("button", { name: "Save cue", exact: true }).click(); await revision(page, 10);
     await button(page, "Deliver").click();
+    await openDeliveryProfileCustomization(page);
     await field(page, "Language / locale").fill("es-MX"); await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id); await field(page, "Frame rate").selectOption("30/1");
     await button(page, "Save profile").click(); await revision(page, 11);
     project = await source.project(project.id); const originalProfile = structuredClone(project.deliverables[0]);
@@ -279,6 +280,7 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
     await sidecarPanel.getByLabel("Sidecar", { exact: true }).check();
     await sidecarPanel.getByRole("combobox", { name: "Format", exact: true }).selectOption("web_vtt");
     await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id);
+    await openDeliveryProfileCustomization(page);
     await field(page, "Language / locale").fill("es-MX");
     await button(page, "Save profile").click(); await revision(page, 4);
     project = await source.project(project.id);

@@ -1,3 +1,4 @@
+import { openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import type { Change, DeliverableProfile, Project } from "../src/types";
@@ -20,6 +21,7 @@ async function revision(page: Page, value: number) {
 async function openProfile(page: Page, id: string) {
   await button(page, "Deliver").click();
   await page.locator('.delivery-profile-row[data-profile-id="' + id + '"]').click();
+  await openDeliveryProfileCustomization(page);
   await expect(field(page, "Profile name")).toBeVisible();
 }
 interface ApplyArgs extends Record<string, unknown> {
@@ -143,7 +145,7 @@ test("original profile reply confirms exact raw-derived fields in SQLite and aft
     await page.reload();
     await revision(page, withAlternate.revision);
     await button(page, "Deliver").click();
-    await expect(field(page, "Profile name")).toHaveValue(alternate.name);
+    await expect(page.locator(".delivery-profile-editor-head h3")).toHaveText(alternate.name);
     expect(await observe("preferred output restored after closing SQLite")).toEqual(withAlternate);
     expect(applies(service)).toHaveLength(changesBeforeReopen);
     expect(grants(service)).toBe(grantsBeforeReopen);

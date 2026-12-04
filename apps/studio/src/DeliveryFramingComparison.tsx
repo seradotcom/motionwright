@@ -105,7 +105,11 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (resume && previewHost !== null && heading.current && revealDeliverySection(heading.current)) resume.onResumed();
+    if (!resume || previewHost === null) return;
+    const frame = requestAnimationFrame(() => {
+      if (heading.current && revealDeliverySection(heading.current)) resume.onResumed();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [previewHost, resume]);
   const time = Math.min(sceneTime, limit);
   const alternatives = project.deliverables.filter(profile => profile.id !== active.id);

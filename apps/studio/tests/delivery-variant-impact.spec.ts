@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization, openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import { expect, test } from "@playwright/test";
 
 test("Deliver comparison shows exactly the saved profile and never mutates the project",async ({page}, info)=>{
@@ -148,6 +148,20 @@ test("the saved profile preview follows all delivery stages", async ({ browser, 
       await expect(profiles).toBeHidden();
     }
     if (width === 320 || width === 1440) await page.screenshot({ path: info.outputPath("delivery-profile-" + width + ".png") });
+    if (width === 320) {
+      const name = page.getByLabel("Profile name", { exact: true });
+      const customization = page.locator(".delivery-profile-customization > summary");
+      await expect(name).toBeHidden();
+      await openDeliveryProfileCustomization(page);
+      await name.fill("Portrait draft");
+      await customization.press("Enter");
+      await expect(name).toBeHidden();
+      await customization.press("Enter");
+      await expect(name).toHaveValue("Portrait draft");
+      await name.fill("Vertical 9:16");
+      await customization.press("Enter");
+      await expect(name).toBeHidden();
+    }
     for (const stage of ["Profile", "Render", "Master", "Export", "Portable project"]) {
       const link = stages.getByRole("link", { name: stage, exact: true });
       await link.press("Enter");

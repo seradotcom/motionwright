@@ -1,4 +1,4 @@
-import { openDeliveryProfileAction } from "./support/deliveryProfileActions";
+import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { expect,test } from "@playwright/test";
 import { proposalButton as button, readStudioProject } from "./support/scopedPaintMotionJourney";
 
@@ -19,6 +19,7 @@ test("Explicit family propagation changes only the chosen profile in browser Stu
   const second=await readStudioProject(page), grandchild=second.deliverables.find(p=>p.parent_profile_id===child.id)!;
   expect(grandchild).toBeDefined();
   await select(root.id);
+  await openDeliveryProfileCustomization(page);
   await page.getByLabel("Brand profile",{exact:true}).fill("Campaign source 2026");
   await button(page,"Save profile").click();
   await atRevision(second.revision+1);
