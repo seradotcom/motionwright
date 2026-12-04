@@ -16,11 +16,10 @@ use motionwright_storage::{
 use semwright_native_sdk::{
     Error, ErrorCode, Result as NativeResult, Value, json, types::SourceKind,
 };
+use semwright_platform_api::filesystem::{ScopedFilesystem, ScopedRoot};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 use uuid::Uuid;
@@ -70,7 +69,25 @@ struct ObservedAlignmentAdmission {
     capability_version: String,
     source_commit: String,
     admission_binding_sha256: String,
-    native_input_root: PathBuf,
+    native_input: AlignmentInput,
+}
+
+// The mounted path only joins a separate owner-authorized write capability to the
+// provider input. A broker path or instance identifier alone cannot create a writer.
+struct AlignmentInput {
+    mount_path: PathBuf,
+    owner: Box<dyn ScopedRoot>,
+}
+
+impl AlignmentInput {
+    fn observe_mount(&self) -> NativeResult<Box<dyn ScopedRoot>> {
+        semwright_platform_services::filesystem().open_root_with_identity(
+            &self.mount_path,
+            true,
+            false,
+            &self.owner.root_instance_identity()?,
+        )
+    }
 }
 
 struct PreparedAlignment {
@@ -271,7 +288,7 @@ impl ProductionCoordinator {
             !cancelled.load(Ordering::SeqCst),
             "Voice alignment was cancelled before staging",
         )?;
-        stage_source(&admission.native_input_root, &file_name, &wav)?;
+        stage_source(&admission.native_input, &file_name, &wav)?;
         checked(
             !cancelled.load(Ordering::SeqCst),
             "Voice alignment was cancelled before dispatch",
@@ -577,42 +594,7 @@ impl ProductionCoordinator {
     }
 }
 
-fn checked_directory(path: &Path) -> NativeResult<()> {
-    checked(path.is_absolute(), "Alignment input root must be absolute")?;
-    let mut cursor = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::ParentDir | Component::CurDir => {
-                return Err(rejected(
-                    "Alignment input root contains a traversal component",
-                ));
-            }
-            Component::Prefix(_) | Component::RootDir => {
-                cursor.push(component.as_os_str());
-                continue;
-            }
-            Component::Normal(_) => cursor.push(component.as_os_str()),
-        }
-        let metadata = fs::symlink_metadata(&cursor)
-            .map_err(|_| rejected("Alignment input root is unavailable"))?;
-        checked(
-            !metadata.file_type().is_symlink() && metadata.is_dir(),
-            "Alignment input root contains a link or non-directory",
-        )?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            checked(
-                metadata.file_attributes() & 0x400 == 0,
-                "Alignment input root contains a reparse point",
-            )?;
-        }
-    }
-    Ok(())
-}
-
-fn stage_source(root: &Path, file_name: &str, bytes: &[u8]) -> NativeResult<()> {
-    checked_directory(root)?;
+fn stage_source(input: &AlignmentInput, file_name: &str, bytes: &[u8]) -> NativeResult<()> {
     checked(
         !file_name.is_empty()
             && file_name.len() <= 200
@@ -625,19 +607,15 @@ fn stage_source(root: &Path, file_name: &str, bytes: &[u8]) -> NativeResult<()> 
             && bytes.len() <= evidence::MAX_SOURCE_BYTES,
         "Invalid bounded alignment source staging input",
     )?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(root.join(file_name)).map_err(|_| {
-        rejected("Alignment source staging exists or failed; preserve and reconcile the attempt")
-    })?;
-    file.write_all(bytes)
-        .and_then(|()| file.sync_all())
-        .map_err(|_| {
-            rejected("Alignment source staging may be partial; preserve and reconcile the attempt")
-        })
+    let relative = Path::new(file_name);
+    input.observe_mount()?;
+    input.owner.write_new_atomic(relative, bytes)?;
+    let written = input.owner.observe_file(relative, bytes.len())?;
+    let mounted = input.observe_mount()?.observe_file(relative, bytes.len())?;
+    checked(
+        written.bytes == bytes
+            && mounted.bytes == bytes
+            && written.instance_identity == mounted.instance_identity,
+        "Mounted voice input does not match its original staged source",
+    )
 }

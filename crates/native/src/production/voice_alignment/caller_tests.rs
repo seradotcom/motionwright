@@ -3,6 +3,7 @@ use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use motionwright_service::{StudioService, VoiceImportMetadata};
 use motionwright_storage::{ProductionReceipt, ProductionReceiptInput};
+use std::fs;
 use tempfile::TempDir;
 
 struct BackendFixture {
@@ -121,6 +122,14 @@ fn backend_fixture() -> BackendFixture {
   request_sha256:request_digest(COMMAND,&args).unwrap(),command:COMMAND.into(),stage:"completed".into(),
   payload:json!({"result":result,"broker_request_id":"synthetic-cli-fixture","job_ref":null}),
  }).unwrap();
+    let input_path = temp.path().join("alignment-input");
+    fs::create_dir(&input_path).unwrap();
+    let native_input = AlignmentInput {
+        owner: semwright_platform_services::filesystem()
+            .open_root(&input_path, true, true)
+            .unwrap(),
+        mount_path: input_path,
+    };
     let admission = ObservedAlignmentAdmission {
         connection_identity: coordinator.client.connection().identity().unwrap(),
         provider_generation: 17,
@@ -130,7 +139,7 @@ fn backend_fixture() -> BackendFixture {
         capability_version: "test".into(),
         source_commit: "ab".repeat(20),
         admission_binding_sha256: "cd".repeat(32),
-        native_input_root: temp.path().join("unadmitted-alignment-input"),
+        native_input,
     };
     let prepared = PreparedAlignment {
         project_id: project.id,
@@ -397,7 +406,12 @@ async fn missing_runtime_admission_rejects_before_staging_or_dispatch() {
         .await;
     assert!(result.is_err());
     assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
-    assert!(!f.admission.native_input_root.exists());
+    assert!(
+        fs::read_dir(&f.admission.native_input.mount_path)
+            .unwrap()
+            .next()
+            .is_none()
+    );
     assert!(!f.counter.exists());
     assert_eq!(
         f.coordinator.service.project(f.project.id).unwrap(),
@@ -513,8 +527,7 @@ async fn impossible_ctc_target_rejects_before_staging_dispatch_or_receipt() {
     let request_id = Uuid::new_v4();
     assert_ne!(request_id, f.prepared.intent.request_id);
     let request_key = request_id.to_string();
-    let input_root = f.admission.native_input_root.clone();
-    fs::create_dir(&input_root).unwrap();
+    let input_root = f.admission.native_input.mount_path.clone();
     let intent = VoiceAlignmentIntent {
         request_id,
         voice_track_id: f.prepared.intent.voice_track_id,

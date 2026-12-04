@@ -261,3 +261,31 @@ fn carrier_cap_and_closed_descriptor_enforced() {
     carrier["authority"] = json!(true);
     assert!(evidence::decode_runtime_output(&carrier).is_err());
 }
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[test]
+fn alignment_staging_uses_only_the_original_owner_input() {
+    use super::{AlignmentInput, ScopedFilesystem, stage_source};
+    use std::fs;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("analysis-input");
+    let original = temp.path().join("retained-original");
+    fs::create_dir(&path).unwrap();
+    let input = AlignmentInput {
+        owner: semwright_platform_services::filesystem()
+            .open_root(&path, true, true)
+            .unwrap(),
+        mount_path: path.clone(),
+    };
+    let pcm = include_bytes!("fixtures/source.wav");
+    stage_source(&input, "original.wav", pcm).unwrap();
+    assert!(stage_source(&input, "original.wav", b"replacement").is_err());
+    assert_eq!(fs::read(path.join("original.wav")).unwrap(), pcm);
+
+    fs::rename(&path, &original).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(stage_source(&input, "next.wav", pcm).is_err());
+    assert!(fs::read_dir(path).unwrap().next().is_none());
+    assert!(!original.join("next.wav").exists());
+}
