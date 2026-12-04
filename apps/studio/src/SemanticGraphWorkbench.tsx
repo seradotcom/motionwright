@@ -46,6 +46,7 @@ interface GraphContextFailureObservation {
   sceneId: string; profileId: string; sequence: number; token: number;
 }
 const sessions = new Map<string, GraphSession>(), newIds = new Map<string, GraphIdentity>();
+const initialRecoveryFailures = new Map<string, { reason: unknown; observation: GraphRecoveryObservation }>();
 // Only an observed original removal can enter this in-runtime recovery roster.
 const failedRetirements = new Map<string, string>();
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -72,13 +73,32 @@ function backup(session: GraphSession): boolean {
     session.backupError = null; copies(session); return session.backupError === null;
   } catch (reason) { session.backupError = message(reason) + " The current raw input remains in this editor."; return false; }
 }
+function readRecoveryForIdentity(scope: string) {
+  const observation: GraphRecoveryObservation = { pointerObserved: false, pointer: null, rawObserved: false, raw: null };
+  try {
+    return readGraphRecoverySource(window.localStorage, window.sessionStorage, scope, observation);
+  } catch (reason) {
+    // Identity checks may run before the editor has captured its recovery source.
+    if (!sessions.has(scope) && !initialRecoveryFailures.has(scope)) {
+      initialRecoveryFailures.set(scope, { reason, observation });
+    }
+    throw reason;
+  }
+}
+
 function getSession(project: Project, initial: SemanticGraph): GraphSession {
   const scope = graphDraftScope(project, initial.scene_id, initial.id), found = sessions.get(scope); if (found) return found;
+  const firstFailure = initialRecoveryFailures.get(scope);
+  initialRecoveryFailures.delete(scope);
   let draft = createGraphDraft(project, initial), recoveryProblem: string | null = null;
-  const recoveryObservation: GraphRecoveryObservation = { pointerObserved: false, pointer: null, rawObserved: false, raw: null };
-  try {
-    draft = readGraphRecoverySource(window.localStorage, window.sessionStorage, scope, recoveryObservation) ?? draft;
-  } catch (reason) { recoveryProblem = message(reason); }
+  const recoveryObservation: GraphRecoveryObservation = firstFailure?.observation ??
+    { pointerObserved: false, pointer: null, rawObserved: false, raw: null };
+  if (firstFailure) recoveryProblem = message(firstFailure.reason);
+  else {
+    try {
+      draft = readGraphRecoverySource(window.localStorage, window.sessionStorage, scope, recoveryObservation) ?? draft;
+    } catch (reason) { recoveryProblem = message(reason); }
+  }
   const session: GraphSession = { draft, custody: { writerId: crypto.randomUUID(), expectedRaw: null, expectedPointer: recoveryObservation.pointer },
     recoveryObservation, editedWhileRecoveryBlocked: [],
     error: null, backupError: null, recoveryProblem, notice: null, inFlight: false, preparing: false, copies: [], copiesLimited: false, observedAck: null };
@@ -97,8 +117,7 @@ function unavailableSavedGraphIdentity(project: Project, sceneId: string, profil
   const saved = semanticGraphs(project).find(graph => graph.id === id);
   if (saved) return saved.scene_id !== sceneId || saved.variant_profile_ref !== profileId || saved.content.kind !== kind;
   const scope = graphDraftScope(project, sceneId, id);
-  const draft = sessions.get(scope)?.draft ?? readGraphRecoverySource(window.localStorage, window.sessionStorage,
-    scope, { pointerObserved: false, pointer: null, rawObserved: false, raw: null });
+  const draft = sessions.get(scope)?.draft ?? readRecoveryForIdentity(scope);
   return draft?.base?.id === id;
 }
 const graphNextKey = (key: string, id: string) => "motionwright.semantic-graph-next-id.v1:" + JSON.stringify([key, id]);
@@ -140,8 +159,7 @@ function pendingGraphRetirement(project: Project, sceneId: string, key: string, 
   for (let steps = 0; steps < 512; steps++) {
     const scope = graphDraftScope(project, sceneId, id);
     const live = sessions.get(scope)?.draft;
-    const restored = readGraphRecoverySource(window.localStorage, window.sessionStorage, scope,
-      { pointerObserved: false, pointer: null, rawObserved: false, raw: null });
+    const restored = readRecoveryForIdentity(scope);
     const isPendingRemoval = (draft: GraphDraft | null | undefined) =>
       draft?.pending?.submitted.type === "remove_semantic_graph";
     if (!semanticGraphs(project).some(graph => graph.id === id)
@@ -321,7 +339,12 @@ function createIdentity(project: Project, sceneId: string, profileId: string, ki
       window.sessionStorage.setItem(key, result.id);
       if (window.sessionStorage.getItem(key) !== result.id) throw new Error("The new Graph identity could not be retained across reload. Saving is blocked.");
     }
-  } catch (reason) { result = { ...result, problem: message(reason) }; }
+  } catch (reason) {
+    const firstFailure = initialRecoveryFailures.get(graphDraftScope(project, sceneId, result.id));
+    // The editor can retain this scope's input while its recovery is blocked.
+    // A failure reading another identity still blocks the identity itself.
+    if (!firstFailure || firstFailure.reason !== reason) result = { ...result, problem: message(reason) };
+  }
   newIds.set(key, result); return result;
 }
 const optionLabel = (ref: GraphTargetBinding) => ref.kind === "claim" ? "Claim " + ref.claim_id : ref.kind === "canvas_node" ? "Canvas node " + ref.node_id : "Measured " + ref.table_id + " / " + ref.datum_key;
@@ -420,12 +443,14 @@ export default function SemanticGraphWorkbench(props: SemanticGraphWorkbenchProp
           <button className="primary-button" data-graph-save-gate="GRAPH_SAVE_SAVED_IDENTITY_UNAVAILABLE" disabled>Save semantic Graph</button>
         </section>
       : <GraphEditor {...props} initial={initial} identityProblem={identity.problem}
+          onRecoveryVerified={() => redrawIdentity(value => value + 1)}
           onConfirmedRemoval={removedKind => { setSelection("new:" + removedKind); redrawIdentity(value => value + 1); }}
           key={graphDraftScope(props.project, initial.scene_id, initial.id)} />}
   </section>;
 }
 
 function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGraph; identityProblem: string | null;
+  onRecoveryVerified: () => void;
   onConfirmedRemoval: (kind: GraphContent["kind"]) => void }) {
   const [session] = useState(() => getSession(props.project, props.initial));
   const [, redraw] = useState(0), [context, setContext] = useState<GraphAuthoringContext | null>(null), [inspecting, setInspecting] = useState(false);
@@ -766,7 +791,8 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
     // button may lag a preflight/commit that already owns draft custody.
     if (current.current.busy || session.preparing || session.inFlight) return;
     try {
-      if (session.recoveryProblem) {
+      const recovering = Boolean(session.recoveryProblem);
+      if (recovering) {
         const restored = readGraphRecoverySource(window.localStorage, window.sessionStorage, session.draft.scope, session.recoveryObservation);
         const next = restored ? recoverGraphRead(session.draft, restored, session.editedWhileRecoveryBlocked) : session.draft;
         assertGraphRecoverySource(window.localStorage, window.sessionStorage, session.draft.scope, session.recoveryObservation);
@@ -774,7 +800,11 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
         session.draft = next; session.recoveryProblem = null; session.editedWhileRecoveryBlocked = [];
         epoch.current++; setReview(null); setChoices({});
       }
-      if (backup(session)) session.notice = "Verified the exact Graph data and pointer. No Project operation was sent."; notify(session);
+      if (backup(session)) {
+        session.notice = "Verified the exact Graph data and pointer. No Project operation was sent.";
+        if (recovering) current.current.onRecoveryVerified();
+      }
+      notify(session);
     } catch (reason) { session.backupError = message(reason); notify(session); }
   }
   function download(raw = graphDownload(session.draft), filename = "motionwright-graph-author-input.json") {
