@@ -2756,10 +2756,12 @@ export default function App() {
   const [deliveryInspectorOpen, setDeliveryInspectorOpen] = useState(false);
   const [deliveryTimelineOpen, setDeliveryTimelineOpen] = useState(false);
   const [jobsTimelineOpen, setJobsTimelineOpen] = useState(false);
+  const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
-  const optionalTimeline = inDelivery || workspace === "Jobs";
-  const optionalTimelineOpen = inDelivery ? deliveryTimelineOpen : jobsTimelineOpen;
-  const setOptionalTimelineOpen = inDelivery ? setDeliveryTimelineOpen : setJobsTimelineOpen;
+  const inReview = workspace === "Review";
+  const optionalTimeline = inDelivery || inReview || workspace === "Jobs";
+  const optionalTimelineOpen = inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+  const setOptionalTimelineOpen = inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
@@ -4341,6 +4343,7 @@ export default function App() {
   const seekToReviewAnchor = (review: CreativeReview) => {
     if (!deliveryScope || !sameProjectRevision(bootRef.current?.project ?? null, project)
       || review.anchor.branch_id !== project.active_branch || !review.anchor.start) return;
+    setReviewTimelineOpen(true);
     setReviewTimelineSeek({ scope: deliveryScope, request: { at: review.anchor.start } });
   };
 
@@ -4356,6 +4359,7 @@ export default function App() {
     });
     setPlaying(false);
     if (selection.kind === "review") {
+      setReviewTimelineOpen(true);
       setReviewNavigation({ owner: reviewOwner(project), reviewId: selection.id, destination: "Review" });
       setTimelineEditorRequest(null);
       setWorkspace("Review");

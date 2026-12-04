@@ -3451,6 +3451,22 @@ select:focus {
 .review-view .review-delivery-launcher, .deliver-view .delivery-review-return { min-block-size: 44px; }
 .caption-export-panel > .delivery-review-return { justify-self: start; }
 
+.review-heading-actions { margin-inline-start: auto; }
+.review-view .review-comment-field textarea { min-block-size: 96px; }
+.review-history-heading, .review-history-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.review-history-heading { margin-block-end: 12px; }
+.review-history-heading h3 { margin: 0; font-size: 1rem; font-weight: 650; }
+.review-history-tools .button { min-block-size: 44px; }
+@media (max-width: 620px) {
+  .review-view > .workspace-heading { gap: 8px; margin-block-end: 14px; }
+  .review-view .review-comment-field textarea { min-block-size: 84px; }
+}
+
 .workspace-scroll:is(.review-view, .narrative-view) {
   background: var(--surface-1);
 }
