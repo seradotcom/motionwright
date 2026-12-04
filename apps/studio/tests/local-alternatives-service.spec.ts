@@ -89,20 +89,43 @@ test("saves one bounded local story round and reopens an exact selected strategy
       has: page.getByRole("heading", { name: set.proposals[1].title, exact: true }),
     });
     await expect(candidate).toContainText("Owned context → Decision point → Owned demonstration");
-    await candidate.getByRole("button", { name: "Select for review", exact: true }).click();
+    const reason = page.getByRole("region", { name: "Private story decision" });
+    const privateRationale = "Show the reasoned finding only after the context introduces its question.";
+    const privateRejection = "The finding first would hide the original context.";
+    await reason.getByText("Select with a private reason", { exact: true }).click();
+    await reason.getByLabel("Story strategy", { exact: true }).selectOption(set.proposals[1].id);
+    await reason.getByLabel("Decision author", { exact: true }).fill("Fixture editor");
+    await reason.getByLabel("Reason for the choice", { exact: true }).fill(privateRationale);
+    await reason.getByLabel("Reason to reject " + set.proposals[0].title, { exact: true }).fill(privateRejection);
+    await reason.getByRole("button", { name: "Save reason and select", exact: true }).click();
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (before.revision + 2));
     saved = await service.project(before.id);
     expect(saved.proposal_sets.at(-1)?.selected).toBe(set.proposals[1].id);
+    expect(JSON.stringify(saved.proposal_sets)).not.toContain(privateRationale);
+    expect(JSON.stringify(saved.proposal_sets)).not.toContain(privateRejection);
+    const choiceMarkers = await page.evaluate(() => Object.keys(sessionStorage)
+      .filter(key => key.startsWith("motionwright.story-choice/1/"))
+      .map(key => sessionStorage.getItem(key)));
+    expect(choiceMarkers).toHaveLength(1);
+    expect(JSON.stringify(choiceMarkers)).not.toContain(privateRationale);
+    expect(JSON.stringify(choiceMarkers)).not.toContain(privateRejection);
+    expect(saved.production_design?.project_decisions?.at(-1)).toMatchObject({
+      scene_id: focus.id, author: "Fixture editor", rationale: privateRationale,
+      story_order_choice: { proposal_set_id: set.id, proposal_id: set.proposals[1].id,
+        source_revision: before.revision + 1, rejected: [{ proposal_id: set.proposals[0].id, rationale: privateRejection }] },
+    });
     expect(saved.scenes).toEqual(before.scenes);
     expect(saved.audio).toEqual(before.audio);
     expect((await service.history(before.id, before.revision)).map(event => event.change.type))
-      .toEqual(["add_proposal_set", "select_proposal"]);
+      .toEqual(["add_proposal_set", "select_story_order_with_reason"]);
 
     await service.close();
     await service.start();
     await page.reload();
     await page.getByRole("button", { name: "Alternatives", exact: true }).click();
     await expect(candidate).toContainText("Selected");
+    await expect(reason).toContainText(privateRationale);
+    await expect(reason).toContainText(privateRejection);
     await expect(generate).toHaveCount(0);
     expect(await service.project(before.id)).toEqual(saved);
     const selected = saved;

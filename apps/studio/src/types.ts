@@ -3,7 +3,7 @@ import type { ProductionDesign, HeroConfig, ProductionPlan, NativeCapsule, Creat
 import type { DeliveryRecipe } from "./deliveryRecipe";
 import type { MeasuredTable, MeasuredView } from "./measuredData";
 import type { ProceduralConfig } from "./proceduralField";
-import type { BrandProfile, BrandException, TasteProfile, CreativeDecision } from "./brandGovernance";
+import type { BrandProfile, BrandException, TasteProfile, CreativeDecision, StoryOrderRejection } from "./brandGovernance";
 import type { SemanticSfxCue } from "./semanticSfx";
 import type { ComponentDistillationInput, DistillationReview, DistilledComponentInstance } from "./componentDistillation";
 import type { ProductStageConfig } from "./productStage";
@@ -1004,6 +1004,7 @@ export type Change =
   | { type: "combine_creative_branches"; input: BranchCombination }
   | { type: "add_proposal_set"; proposal_set: ProposalSet }
   | { type: "select_proposal"; proposal_set_id: string; proposal_id: string }
+  | { type: "select_story_order_with_reason"; proposal_set_id: string; proposal_id: string; decision_id: string; author: string; rationale: string; rejected: StoryOrderRejection[] }
   | { type: "materialize_story_order"; proposal_set_id: string; proposal_id: string; candidate_branch_id: string; candidate_name: string }
   | { type: "upsert_extension"; extension: ExtensionProfile }
   | { type: "remove_extension"; extension_id: string }

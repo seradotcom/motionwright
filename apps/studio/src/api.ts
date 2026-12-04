@@ -2172,6 +2172,8 @@ async function simulateChange(project: Project, change: Change, requestId: strin
   switch (change.type) {
     case "combine_creative_branches":
       throw new Error("Combining editable branches requires the actual StudioService and canonical source preview.");
+    case "select_story_order_with_reason":
+      throw new Error("Saving a private choice requires the actual StudioService.");
     case "materialize_story_order":
       throw new Error("Creating a story branch requires the actual StudioService and a current saved choice.");
     case "upsert_scene_boundary":

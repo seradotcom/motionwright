@@ -279,6 +279,7 @@ impl Project {
                         proposal.brand_sha256
                     ),
                     rationale: proposal.rationale.clone(),
+                    story_order_choice: None,
                 });
         }
         candidate.validate()?;
