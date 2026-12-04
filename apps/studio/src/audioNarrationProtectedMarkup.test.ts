@@ -34,7 +34,7 @@ function render(protectedSource:boolean):string{
     }:null
   };
   return renderToStaticMarkup(createElement(AudioWorkspace,{
-    project,commit:async()=>{},commitRequired:async()=>{},desktopMode:true,
+    project,commit:async()=>{},commitRequired:async()=>{},desktopMode:true,refreshProject:async()=>project,
     commitRecipe:async()=>{throw new Error("Recipe mutations are unavailable in this markup fixture.");},
     importVoice:async()=>{},playhead:0,onSeek:()=>{}
   }));

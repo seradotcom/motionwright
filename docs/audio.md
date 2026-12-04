@@ -19,6 +19,8 @@ Supported decode formats are determined by the pinned Symphonia dependency confi
 
 Transcript intervals use rational time and stable IDs. A manual edit records manual alignment evidence. Measured alignment may be stored only when its engine/source digest/confidence is supplied by a qualified alignment path. Saved alignment results retain the approved wording, original take, receipt, and either an observed interval or UNKNOWN for each word. Partial results stay available in Audio for review. The editable transcript and its captions change only when the alignment covers every word.
 
+In Desktop, use **Inspect voice alignment** to check the active original take, the exact approved script, and the selected runtime admission. **Measure and save alignment** appears after inspection confirms that combination. If the result is unconfirmed, use **Refresh alignment result** to read the saved project for the original request.
+
 Cues also use stable IDs, rational timestamps and explicit evidence. A transcript segment cannot be removed while a cue references it.
 
 ## Mix and metering

@@ -1,6 +1,7 @@
 import {test,expect} from "@playwright/test";
 import { fixtureBootstrap } from "../src/fixture";
 import { emptyProductionDesign } from "../src/creativeProduction";
+import { emptyNarrativeEditing } from "../src/narrativeEditing";
 import type { Change } from "../src/types";
 import { seedSyntheticProjectSelection } from "./support/selectedSyntheticProject";
 
@@ -176,4 +177,122 @@ test("reopens narration impact and confirms source protection changes", async ({
   await expect(review.getByRole("region",{name:"Recorded and protected narration source"})).toHaveCount(0);
   await expect(review.getByText("Narration source released at revision 13.",{exact:true})).toBeVisible();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r13");
+});
+
+test("Audio checks alignment admission before offering a measurement", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const project = boot.project;
+  const asset = project.assets.find(entry => entry.media_type === "audio/wav")!;
+  const trackId = "00000000-0000-4000-8000-000000000618";
+  project.audio.voice_tracks = [{
+    id: trackId, asset_id: asset.id, label: "Synthetic approved-script take", source_sha256: asset.content_sha256!,
+    sample_rate_hz: 16000, channels: 1, measured_duration: { num: "3", den: "1" },
+    loudness_lufs: null, true_peak_dbfs: null,
+  }];
+  project.audio.active_voice_track_id = trackId;
+  project.audio.transcript = [];
+  const calls: string[] = [];
+  await page.exposeFunction("recordAlignmentCommand", (command: string) => calls.push(command));
+  await seedSyntheticProjectSelection(page, project.id);
+  await page.addInitScript(boot => {
+    const runtime = window as unknown as {
+      recordAlignmentCommand: (command: string) => void;
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    runtime.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (["bootstrap", "project_projection_head", "open_project"].includes(command))
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(boot));
+      if (["voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment"].includes(command))
+        await runtime.recordAlignmentCommand(command);
+      if (command === "voice_alignment_preflight") {
+        throw new Error("The authenticated native alignment runtime profile has not been admitted.");
+      }
+      throw new Error("Unavailable in this fixture.");
+    } };
+  }, boot);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Audio", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Measure approved script" });
+  await panel.getByRole("button", { name: "Inspect voice alignment" }).click();
+  await expect(panel.getByRole("status")).toContainText("has not been admitted");
+  await expect(panel.getByRole("button", { name: "Measure and save alignment" })).toHaveCount(0);
+  expect(calls).toEqual(["voice_alignment_preflight"]);
+});
+
+test("an admitted alignment binds both grants and keeps a lost acknowledgement fenced", async ({ page }) => {
+  const boot = structuredClone(fixtureBootstrap);
+  boot.native_sdk.mode = "tauri";
+  const project = boot.project;
+  const asset = project.assets.find(entry => entry.media_type === "audio/wav")!;
+  const take = {
+    id: "00000000-0000-4000-8000-000000000618", asset_id: asset.id, label: "Synthetic approved-script take",
+    source_sha256: asset.content_sha256!, sample_rate_hz: 16000, channels: 1,
+    measured_duration: { num: "3", den: "1" }, loudness_lufs: null, true_peak_dbfs: null,
+  };
+  const script = {
+    id: "00000000-0000-4000-8000-000000000619", version: 1, text: "Approved words", sha256: "a".repeat(64),
+    approval: {
+      id: "00000000-0000-4000-8000-000000000620",
+      script_id: "00000000-0000-4000-8000-000000000619", script_version: 1, script_sha256: "a".repeat(64),
+      source: { project_id: project.id, generation: project.generation, base_revision: project.revision, branch_id: project.active_branch },
+      reviewer: "Fixture reviewer", reason: "Synthetic approval",
+    },
+    last_release: null,
+  };
+  project.narrative.editing = { ...emptyNarrativeEditing(), script };
+  project.audio.voice_tracks = [take];
+  project.audio.active_voice_track_id = take.id;
+  project.audio.transcript = [];
+  const measurementGrant = "00000000-0000-4000-8000-000000000621";
+  const saveGrant = "00000000-0000-4000-8000-000000000622";
+  const calls: { command: string; request: Record<string, unknown> }[] = [];
+  await page.exposeFunction("recordAlignmentDispatch", (command: string, request: Record<string, unknown>) => calls.push({ command, request }));
+  await seedSyntheticProjectSelection(page, project.id);
+  await page.addInitScript(({ boot, take, script, measurementGrant, saveGrant }) => {
+    const runtime = window as unknown as {
+      recordAlignmentDispatch: (command: string, request: Record<string, unknown>) => void;
+      __TAURI_INTERNALS__: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    runtime.__TAURI_INTERNALS__ = { invoke: async (command, args) => {
+      if (["bootstrap", "project_projection_head", "open_project"].includes(command))
+        return window.__SYNTHETIC_PROJECT_READ__(command, args, structuredClone(boot));
+      const request = args?.request as Record<string, unknown>;
+      if (["voice_alignment_preflight", "issue_effect_grant", "run_voice_alignment"].includes(command))
+        await runtime.recordAlignmentDispatch(command, request);
+      if (command === "voice_alignment_preflight") return {
+        selection: request, voice_track_id: take.id, source_sha256: take.source_sha256,
+        script_id: script.id, approval_id: script.approval.id, script_sha256: script.sha256,
+        connection_identity: "b".repeat(64), admission_sha256: "c".repeat(64),
+      };
+      if (command === "issue_effect_grant") return { token: request.effect === "render_local" ? measurementGrant : saveGrant };
+      if (command === "run_voice_alignment") throw new Error("Synthetic lost acknowledgement");
+      throw new Error("Unavailable in this fixture.");
+    } };
+  }, { boot, take, script, measurementGrant, saveGrant });
+  await page.goto("/");
+  const audio = () => page.getByRole("button", { name: "Audio", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Measure approved script" });
+  await audio();
+  await panel.getByRole("button", { name: "Inspect voice alignment" }).click();
+  await panel.getByRole("button", { name: "Measure and save alignment" }).click();
+  await expect(panel.getByRole("status")).toContainText("could not be confirmed");
+  const source = calls[0].request;
+  const subject = ["voice-alignment/1", source.request_id, take.id, take.source_sha256,
+    script.id, script.approval.id, script.sha256, "b".repeat(64), "c".repeat(64)].join("|");
+  expect(calls.map(call => call.command)).toEqual([
+    "voice_alignment_preflight", "issue_effect_grant", "issue_effect_grant", "run_voice_alignment",
+  ]);
+  expect(calls[1].request).toMatchObject({ subject, effect: "render_local", project_id: project.id, revision: project.revision });
+  expect(calls[2].request).toMatchObject({ subject, effect: "project_edit", project_id: project.id, revision: project.revision });
+  expect(calls[3].request).toMatchObject({
+    expected: { selection: source, voice_track_id: take.id, approval_id: script.approval.id },
+    measurement_grant: measurementGrant, save_grant: saveGrant,
+  });
+  await page.reload();
+  await audio();
+  await expect(panel.getByRole("button", { name: "Measure and save alignment" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Refresh alignment result" }).click();
+  await expect(panel).toContainText("awaiting confirmation");
+  expect(calls).toHaveLength(4);
 });
