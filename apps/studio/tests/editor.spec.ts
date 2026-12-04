@@ -114,25 +114,46 @@ test("Storyboard reports reordered transitions and retains the declared shared a
     },
   ];
   const initial = structuredClone(fixtureBootstrap.project);
+  // The vertical keeps both mapped shots consecutive even when the storyboard
+  // moves another scene between them. The square already includes that scene.
+  initial.deliverables[1].included_scene_ids = [previous.id, selected.id];
+  initial.deliverables[2].included_scene_ids = [previous.id, later.id, selected.id];
+  const declaredBoundaries = initial.deliverables.flatMap((profile, index) => {
+    const pairId = index === 0 ? predecessorId : randomUUID();
+    return declarations.map((declaration, endpoint) => ({
+      ...declaration,
+      id: endpoint === 0 ? pairId : index === 0 ? boundaryId : randomUUID(),
+      input: endpoint === 0 ? declaration.input : { ...declaration.input, boundary_id: pairId },
+      definition: { ...declaration.definition, source: { ...source, deliverable_profile_id: profile.id } },
+    }));
+  });
   initial.locks = [];
   initial.schema_version = 2;
   await page.route("**/src/fixture.ts*", async route => {
     const response = await route.fetch(), body = await response.text();
     await route.fulfill({ response, body: body + "\nfixtureBootstrap.project = " + JSON.stringify({
       ...initial,
-      production_design: { plan: null, heroes: [], capsules: [], scene_boundaries: declarations },
+      production_design: { plan: null, heroes: [], capsules: [], scene_boundaries: declaredBoundaries },
     }) + ";\n" });
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Storyboard", exact: true }).click();
   const card = page.locator(".story-card").filter({ hasText: selected.name });
   await card.click();
-  await expect(page.getByRole("region", { name: "Scene order impact" })).toHaveCount(0);
+  const impact = page.getByRole("region", { name: "Scene order impact" });
+  const profileFinding = (index: number) => impact.getByText(selected.name + " · " + deliverables[index].name, { exact: true });
+  await expect(profileFinding(2)).toBeVisible();
+  await expect(profileFinding(0)).toHaveCount(0);
+  await expect(profileFinding(1)).toHaveCount(0);
+  await expect(impact.getByText("Changed incoming transitions", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Move selected scene later" }).click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (revision + 1));
-  const impact = page.getByRole("region", { name: "Scene order impact" });
   await expect(impact).toContainText(selected.name + " · " + previous.name + " → " + later.name);
   await expect(impact).toContainText("Continuity needs review");
+  await expect(profileFinding(0)).toBeVisible();
+  await expect(profileFinding(1)).toHaveCount(0);
+  await expect(profileFinding(2)).toBeVisible();
+  await expect(impact).toContainText("Preceding scene in saved cut: " + later.name);
   await expect(impact).toContainText(previous.nodes[0].name + " → " + selected.nodes[0].name);
   await page.setViewportSize({ width: 860, height: 900 });
   expect(await impact.evaluate(region => region.scrollWidth <= region.clientWidth)).toBe(true);
@@ -141,7 +162,8 @@ test("Storyboard reports reordered transitions and retains the declared shared a
     const path = "/src/api.ts";
     return (await (await import(path)).bootstrap()).project as import("../src/types").Project;
   });
-  expect(saved.production_design?.scene_boundaries).toEqual(declarations);
+  expect(saved.production_design?.scene_boundaries).toEqual(declaredBoundaries);
+  expect(saved.deliverables.map(profile=>profile.included_scene_ids)).toEqual(initial.deliverables.map(profile=>profile.included_scene_ids));
   expect(saved.reviews.map(review => review.id)).toEqual(initial.reviews.map(review => review.id));
   expect(saved.scenes.map(scene => scene.id)).toEqual([previous.id, later.id, selected.id, ...scenes.slice(3).map(scene => scene.id)]);
 
@@ -154,11 +176,16 @@ test("Storyboard reports reordered transitions and retains the declared shared a
   await page.getByRole("button", { name: "Storyboard", exact: true }).click();
   await expect(page.getByRole("region", { name: "Scene order impact" })).toContainText("Continuity needs review");
   await expect(page.getByRole("region", { name: "Scene order impact" })).toContainText(previous.nodes[0].name + " → " + selected.nodes[0].name);
+  await expect(profileFinding(0)).toBeVisible();
+  await expect(profileFinding(1)).toHaveCount(0);
+  await expect(profileFinding(2)).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 940 });
   await card.click();
   await page.getByRole("button", { name: "Move selected scene earlier" }).click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (revision + 2));
-  await expect(impact.getByText("Continuity needs review", { exact: true })).toHaveCount(0);
+  await expect(profileFinding(0)).toHaveCount(0);
+  await expect(profileFinding(1)).toHaveCount(0);
+  await expect(profileFinding(2)).toBeVisible();
   await expect(impact.getByText("Changed incoming transitions", { exact: true })).toBeVisible();
 });
 

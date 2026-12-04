@@ -26,6 +26,17 @@ function cutPose(project: Project, scene: Scene, node: CanvasNode, profile: Deli
   };
 }
 
+/** Undefined marks a scene outside this delivery. Null is the start of the cut. */
+export function deliveryCutPredecessor(project: Pick<Project, "scenes">, profile: DeliverableProfile,
+  sceneId: string): string | null | undefined {
+  if (profile.included_scene_ids.length) {
+    const index = profile.included_scene_ids.indexOf(sceneId);
+    return index < 0 ? undefined : profile.included_scene_ids[index - 1] ?? null;
+  }
+  const index = project.scenes.findIndex(scene => scene.id === sceneId);
+  return index < 0 ? undefined : project.scenes[index - 1]?.id ?? null;
+}
+
 export function reviewBoundaryAppearance(project: Project, scene: Scene, profile: DeliverableProfile,
   predecessor: SceneBoundary, entry: SceneBoundaryEndpoint, appearance: SceneBoundaryAppearance): AppearanceReview {
   const loss = (detail: string): AppearanceReview => ({ status: "loss", detail });
@@ -36,8 +47,8 @@ export function reviewBoundaryAppearance(project: Project, scene: Scene, profile
   const from = previous?.nodes.find(node => node.id === appearance.predecessor_node_id);
   const to = scene.nodes.find(node => node.id === appearance.successor_node_id);
   if (!previous || !from || !to) return loss("A mapped saved object is missing.");
-  const ids = profile.included_scene_ids.length ? profile.included_scene_ids : project.scenes.map(item => item.id);
-  if (!ids.some((id, index) => id === previous.id && ids[index + 1] === scene.id)) return loss("The mapped shots are not adjacent in this delivery.");
+  if (deliveryCutPredecessor(project, profile, scene.id) !== previous.id)
+    return loss("The mapped shots are not adjacent in this delivery.");
   const exit = predecessor.definition.exit;
   if (!sameValue(exit.nodes.find(node => node.id === from.id), from) ||
       !sameValue(entry.nodes.find(node => node.id === to.id), to) ||

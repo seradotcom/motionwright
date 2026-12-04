@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { deliveryCutPredecessor } from "./boundaryAppearanceReview";
 import type { Project } from "./types";
 
 type SceneOrder = readonly { id: string }[];
@@ -26,17 +27,19 @@ export function sceneOrderChanges(before: SceneOrder, after: SceneOrder): SceneO
 
 export function StoryboardOrderImpact({ project, changes }: { project: Project; changes: readonly SceneOrderChange[] }) {
   const headingId = useId();
-  const preceding = precedingScenes(project.scenes);
   const scenesById = new Map(project.scenes.map(scene => [scene.id, scene]));
-  const profilesById = new Map(project.deliverables.map(profile => [profile.id, profile.name]));
+  const profilesById = new Map(project.deliverables.map(profile => [profile.id, profile]));
   const conflicts = (project.production_design?.scene_boundaries ?? []).flatMap(boundary => {
     const { input, definition } = boundary;
     if (definition.kind !== "explicit" || input.kind !== "predecessor" || !input.scene_id || !input.boundary_id
-        || input.scene_id === boundary.scene_id || !preceding.has(boundary.scene_id)
-        || preceding.get(boundary.scene_id) === input.scene_id) return [];
+        || input.scene_id === boundary.scene_id || !scenesById.has(boundary.scene_id)) return [];
+    const profile = profilesById.get(definition.source.deliverable_profile_id);
+    const before = profile ? deliveryCutPredecessor(project, profile, boundary.scene_id) : undefined;
+    if (profile && (before === undefined || before === input.scene_id)) return [];
     return [{
       id: boundary.id,
-      profile: profilesById.get(definition.source.deliverable_profile_id) ?? "Unavailable profile",
+      profile: profile?.name ?? "Unavailable profile",
+      before,
       previous: input.scene_id,
       scene: boundary.scene_id,
       appearances: input.appearances,
@@ -56,9 +59,10 @@ export function StoryboardOrderImpact({ project, changes }: { project: Project; 
     </div>}
     {conflicts.length > 0 && <div>
       <h4>Continuity needs review</h4>
-      <ul>{conflicts.map(({ id, profile, previous, scene, appearances }) => <li key={id}>
+      <ul>{conflicts.map(({ id, profile, before, previous, scene, appearances }) => <li key={id}>
         <strong>{name(scene)} · {profile}</strong>
-        <p>Declared source: {name(previous)}. Preceding scene in storyboard: {name(preceding.get(scene) ?? null)}.</p>
+        <p>Declared source: {name(previous)}. {before === undefined ? "Saved delivery cut is unavailable."
+          : "Preceding scene in saved cut: " + (before === null ? "Start of delivery cut" : name(before)) + "."}</p>
         {appearances.map(({ predecessor_node_id, successor_node_id }) =>
           <p key={predecessor_node_id + ":" + successor_node_id}>
             {objectName(previous, predecessor_node_id)} → {objectName(scene, successor_node_id)}
