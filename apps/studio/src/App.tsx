@@ -1003,7 +1003,7 @@ function formatByteCount(value: string) {
 function DeliverView({
   project,
   commit,
-  commitRecipe,
+  commitAcknowledged,
   desktopMode,
   onImportBundle,
   retainedImportPending,
@@ -1021,7 +1021,7 @@ function DeliverView({
 }: {
   project: Project;
   commit: (change: Change) => Promise<void>;
-  commitRecipe: (change: Change) => Promise<Project>;
+  commitAcknowledged: (change: Change) => Promise<Project>;
   desktopMode: boolean;
   onImportBundle: (path: string, plan: PortableBundlePlan) => Promise<{ id: string; title: string; revision: string }>;
   retainedImportPending: boolean;
@@ -1200,7 +1200,7 @@ function DeliverView({
         <span className="count-label">{project.deliverables.length} profiles</span>
       </header>
 
-      <DeliveryProfiles project={project} commit={commit} commitRecipe={commitRecipe} desktopMode={desktopMode}
+      <DeliveryProfiles project={project} commit={commit} commitRecipe={commitAcknowledged} desktopMode={desktopMode}
         onOpenAudio={onOpenAudio} currentProjectState={currentProjectState}
         renderEvidence={renderEvidence} onRenderEvidence={onRenderEvidence}
         avEvidence={avEvidence} onAvEvidence={onAvEvidence}
@@ -1208,7 +1208,7 @@ function DeliverView({
         exportEvidence={exportEvidence} onExportEvidence={onExportEvidence} />
 
       <OtioCutReviewWorkbench key={[project.id, project.generation, project.active_branch].join(":")}
-        project={project} commit={commit} desktopMode={desktopMode} busy={portableBusy !== null}/>
+        project={project} commit={commitAcknowledged} desktopMode={desktopMode} busy={portableBusy !== null}/>
 
       <HyperframesSourceWorkbench key={[project.id, project.generation, project.active_branch].join(":")}
         project={project} desktopMode={desktopMode}/>
@@ -1222,7 +1222,7 @@ function DeliverView({
           <span className="status-pill status-current">PROJECT STATE + CAS</span>
         </header>
 
-        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}/>
+        <FontPortableCopyEditor project={project} commit={commitAcknowledged} busy={portableBusy !== null} desktopMode={desktopMode}/>
 
         <div className="portable-plan" aria-label="Portable original source coverage">
           <div><span>Source revision</span><strong className="mono">r{portableReport.revision}</strong></div>
@@ -2516,7 +2516,7 @@ export default function App() {
           <DeliverView
             project={project}
             commit={commitRequired}
-            commitRecipe={commitCamera}
+            commitAcknowledged={commitCamera}
             onOpenAudio={() => setWorkspace("Audio")}
             currentProjectState={currentProjectState}
             desktopMode={boot.native_sdk.mode === "tauri"}
