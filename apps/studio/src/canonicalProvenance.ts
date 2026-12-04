@@ -28,6 +28,7 @@ interface SourceRevision {
 }
 export interface CanonicalProvenance {
   schema: "semwright.native-graph-provenance/1";
+  subject_generation?: string | null;
   view: {
     snapshot: number;
     asset: {
@@ -67,8 +68,12 @@ export async function readCanonicalProvenance(project: Project, subject: string)
   const report = response?.provenance;
   const view = report?.view;
   const locator = view?.asset?.asset?.locator;
+  const observedGeneration = report?.subject_generation;
+  const exactGeneration = observedGeneration === project.generation
+    || (observedGeneration == null && view?.asset?.latest_revision === null
+      && view.asset.knowledge?.freshness === "unknown" && report?.inputs?.length === 0);
   if (response?.project_id !== project.id || response.generation !== project.generation
-    || response.revision !== project.revision || response.subject !== subject
+    || response.revision !== project.revision || response.subject !== subject || !exactGeneration
     || typeof response.graph_project !== "string" || !/^prj_[a-f0-9]{32}$/.test(response.graph_project)
     || report?.schema !== "semwright.native-graph-provenance/1" || !view
     || locator?.kind !== "native" || locator.resource?.provider !== "driver:motionwright"
