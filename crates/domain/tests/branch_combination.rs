@@ -114,7 +114,41 @@ fn setup() -> (Project, BranchCombination) {
 
 #[test]
 fn combination_is_inactive_editable_distinct_and_preserves_both_sources() {
-    let (mut p, input) = setup();
+    let (mut p, mut input) = setup();
+    let original = ProductionPlan {
+        objective: "Explain how the source propagates".into(),
+        audience: "Readers of the study".into(),
+        audience_preferences: None,
+        concept: "An editable signal moves through the scene".into(),
+        reference_constraints: vec![],
+        reference_analyses: vec![],
+        exclusions: vec![],
+        shots: vec![PlannedShot {
+            scene_id: input.scene_id,
+            purpose: "Show the source and its movement".into(),
+            claim_ids: vec![],
+            asset_ids: vec![],
+            evidence_kind: NarrativeEvidenceKind::GraphicStudy,
+        }],
+        clock: ProductionClock::Timeline,
+        approval: None,
+    };
+    let approved = ProductionPlan {
+        approval: Some(PlanApproval {
+            reviewer: "Fixture editor".into(),
+            note: "Approve the original concept only".into(),
+            content_sha256: original.content_digest().unwrap(),
+        }),
+        ..original.clone()
+    };
+    commit(
+        &mut p,
+        Change::SetProductionPlan {
+            plan: Some(approved.clone()),
+        },
+    );
+    input.source = p.stamp();
+    input.base_head_revision = p.revision;
     let before = p.clone();
     let preview = p.preview_branch_combination(&input).unwrap();
     assert_eq!(p, before, "preview must be read only");
@@ -151,6 +185,15 @@ fn combination_is_inactive_editable_distinct_and_preserves_both_sources() {
     assert_eq!(saved.current_state.scenes[0].nodes[0].keyframes.len(), 1);
     assert_eq!(saved.current_state.scenes[0].status, SceneStatus::Draft);
     assert_eq!(saved.current_state.production_design.patches.len(), 1);
+    assert_eq!(p.production_design.plan.as_ref(), Some(&approved));
+    assert_eq!(
+        saved.base_state.production_design.plan.as_ref(),
+        Some(&approved)
+    );
+    assert_eq!(
+        saved.current_state.production_design.plan.as_ref(),
+        Some(&original)
+    );
     assert!(
         !p.reviews
             .iter()

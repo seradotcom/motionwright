@@ -334,6 +334,9 @@ impl Project {
         // Start the candidate with the existing bounded, reversible creative
         // patch record. This also marks the changed scene Draft.
         derived.commit_creative_preview(preview, input.rationale.clone(), None)?;
+        if let Some(plan) = &mut derived.production_design.plan {
+            plan.approval = None;
+        }
         // A legacy branch can omit its head revision while retaining an editable workspace.
         // Keep that donor usable without claiming its original revision was recorded.
         let donor_origin = (input.donor_head_revision != 0

@@ -145,6 +145,7 @@ export function acknowledgeCombinedBranchDraft(draft: BranchDraft, project: Proj
   const scene=expected.scenes.find(s=>s.id===input.scene_id)!;
   for(const node of prepared.preview.after){const index=scene.nodes.findIndex(n=>n.id===node.id);scene.nodes[index]=clone(node);}
   scene.status="draft";
+  if (expected.production_design?.plan) expected.production_design.plan.approval = null;
   const record=workspace?.current_state.production_design?.patches?.at(-1);
   const previous=base.production_design?.patches??[];
   if (!record || !object(record)

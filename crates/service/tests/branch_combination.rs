@@ -75,17 +75,6 @@ fn setup(service: &StudioService, scene_timing_lock: bool) -> (Project, BranchCo
             },
         },
     );
-    if scene_timing_lock {
-        commit(
-            service,
-            &mut p,
-            Change::SetLock {
-                resource: format!("scene:{scene_id}"),
-                kind: LockKind::Timing,
-                note: "Keep the authored scene timing protected".into(),
-            },
-        );
-    }
     let main = p.active_branch;
     commit(
         service,
@@ -126,14 +115,64 @@ fn setup(service: &StudioService, scene_timing_lock: bool) -> (Project, BranchCo
             },
         },
     );
-    commit(service, &mut p, Change::CheckoutBranch { branch_id: main });
+    let (base, field) = if scene_timing_lock {
+        commit(
+            service,
+            &mut p,
+            Change::SetLock {
+                resource: format!("scene:{scene_id}"),
+                kind: LockKind::Timing,
+                note: "Keep the authored scene timing protected".into(),
+            },
+        );
+        commit(
+            service,
+            &mut p,
+            Change::CreateBranch {
+                name: "Locked composition source".into(),
+            },
+        );
+        let base = p.branches.last().unwrap().id;
+        commit(service, &mut p, Change::CheckoutBranch { branch_id: base });
+        commit(
+            service,
+            &mut p,
+            Change::TransformCanvasNode {
+                scene_id,
+                node_id,
+                transform: CanvasTransform {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 80.0,
+                    height: 60.0,
+                    rotation_deg: 0.0,
+                    opacity: 1.0,
+                },
+            },
+        );
+        let mut style = p.scenes[0].nodes[0].style.clone();
+        style.fill = Some("#336699".into());
+        commit(
+            service,
+            &mut p,
+            Change::UpdateCanvasStyle {
+                scene_id,
+                node_id,
+                style,
+            },
+        );
+        (base, BranchCombinationField::Transform)
+    } else {
+        commit(service, &mut p, Change::CheckoutBranch { branch_id: main });
+        (main, BranchCombinationField::Motion)
+    };
     let input = BranchCombination {
         source: p.stamp(),
-        base_branch_id: main,
+        base_branch_id: base,
         base_head_revision: p
             .branches
             .iter()
-            .find(|b| b.id == main)
+            .find(|b| b.id == base)
             .unwrap()
             .head_revision,
         donor_branch_id: donor,
@@ -146,10 +185,7 @@ fn setup(service: &StudioService, scene_timing_lock: bool) -> (Project, BranchCo
         candidate_branch_id: Uuid::now_v7(),
         candidate_name: "Composition plus movement".into(),
         scene_id,
-        picks: vec![BranchCombinationPick {
-            node_id,
-            field: BranchCombinationField::Motion,
-        }],
+        picks: vec![BranchCombinationPick { node_id, field }],
         rationale: "Keep the current composition and use the other authored motion.".into(),
     };
     (p, input)
