@@ -103,7 +103,7 @@ import {
   forgetProjectSelection, listProjectLibrary,
   readProjectSelection, rememberOpenedProject, type ProjectSelectionRead,
   createProjectWithRetainedIntent, discardProjectCreationCopy, readProjectCreations,
-  recoverRetainedProjectCreation, PROJECT_CREATION_PREFIX, type InitialProjectBrief, type ProjectCreationCopy,
+  recoverRetainedProjectCreation, PROJECT_CREATION_PREFIX, type InitialProjectBrief, type ProjectCreationCopy, type ProjectLibrarySummary,
 } from "./projectLibrary";
 import {
   applyChange,
@@ -3040,6 +3040,7 @@ export default function App() {
 
   const [bootReady, setBootReady] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const pendingLibraryAgentFocus = useRef<string | null>(null);
   const projectTitleRef = useRef<HTMLHeadingElement>(null);
   const createdProjectFocus = useRef<string | null>(null);
   const [focusRetainedImports, setFocusRetainedImports] = useState(false);
@@ -3136,7 +3137,8 @@ export default function App() {
   }, []);
 
   const admitSavedView = useCallback(async (
-    id: string, mode: ProjectOpenMode = "auto", expectedBranch?: Pick<Project, "id" | "generation" | "active_branch">,
+    id: string, mode: ProjectOpenMode = "auto",
+    expectedProject?: Pick<Project, "id" | "generation"> & Partial<Pick<Project, "active_branch">>,
     savedTarget?: { identity: ProjectionIdentity; scene: ProjectionSceneRef },
     editorOrigin?: SavedPagesEditorOrigin,
   ): Promise<StudioProjectView> => {
@@ -3159,9 +3161,15 @@ export default function App() {
           }
           savedScene = scene;
         }
-        if (expectedBranch && (next.kind !== "full" ||
-            timelineSelectionScope(next.boot.project) !== timelineSelectionScope(expectedBranch))) {
-          throw new Error("Open the original saved project and branch to finish recovery.");
+        if (expectedProject) {
+          const current = next.kind === "full" ? next.boot.project : null;
+          if (!current || current.id.toLowerCase() !== expectedProject.id.toLowerCase() ||
+              current.generation.toLowerCase() !== expectedProject.generation.toLowerCase()) {
+            throw new Error("The saved project identity changed. Refresh the project list before opening it.");
+          }
+          if (expectedProject.active_branch && current.active_branch !== expectedProject.active_branch) {
+            throw new Error("Open the original saved project and branch to finish recovery.");
+          }
         }
         return next;
       },
@@ -3265,6 +3273,18 @@ export default function App() {
     rememberSelection(identity, saved);
     return identity;
   }, [admitSavedView, rememberSelection]);
+
+  const openAgentFromLibrary = async (item: ProjectLibrarySummary): Promise<Pick<Project, "id">> => {
+    const saved = readProjectSelection();
+    const opened = await admitSavedView(item.id, "editor", item);
+    const current = opened.kind === "full" ? opened.boot.project : null;
+    if (!current || bootRef.current?.project !== current) throw new ProjectReadSupersededError();
+    rememberSelection(current, saved);
+    pendingLibraryAgentFocus.current = timelineSelectionScope(current);
+    setAssistantOpen(true);
+    setLibraryOpen(false);
+    return current;
+  };
 
   const openAgentRecentProject = useCallback(async (projectId: string) => {
     const opened = await openLibraryProject(projectId);
@@ -3410,6 +3430,12 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  useEffect(() => {
+    if (libraryOpen || !assistantOpen || !project || !pendingLibraryAgentFocus.current) return;
+    const focusScope = pendingLibraryAgentFocus.current;
+    pendingLibraryAgentFocus.current = null;
+    if (focusScope === timelineSelectionScope(project)) assistantPanel.current?.focus();
+  }, [libraryOpen, assistantOpen, project]);
   useEffect(() => {
     if (libraryOpen || !createdProjectFocus.current) return;
     const createdId = createdProjectFocus.current;
@@ -4336,7 +4362,7 @@ export default function App() {
         setLibraryOpen(false);
         setFocusRetainedImports(false);
       }}
-      onList={listProjectLibrary} onOpen={openLibraryProject}
+      onList={listProjectLibrary} onOpen={openLibraryProject} onOpenAgent={openAgentFromLibrary}
       onBrowse={id => openLibraryProject(id, "pages")}
       onCreate={createLibraryProject} creationCopies={creationCopies}
       creationLimited={creationLimited} creationError={creationError}

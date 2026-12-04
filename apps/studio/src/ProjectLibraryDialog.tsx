@@ -1,4 +1,4 @@
-import { ChevronDown, Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "./studioIcons";
+import { AssistantAI, ChevronDown, Folder, FolderOpen, MoveRight, Play, Plus, Search, X } from "./studioIcons";
 import { checkedBundlePlan, type BundleImportCopy } from "./projectBundleImport";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -27,6 +27,7 @@ export interface ProjectLibraryDialogProps {
   /** Resolve only after the existing App coordinator has admitted this identity. */
   onOpen: (projectId: string) => Promise<Pick<Project, "id">>;
   onBrowse?: (projectId: string) => Promise<Pick<Project, "id">>;
+  onOpenAgent?: (item: ProjectLibrarySummary) => Promise<Pick<Project, "id">>;
   /** Omit until creation is supported by the reviewed desktop authority. */
   onCreate?: (title: string, template?: ProjectTemplate, brief?: InitialProjectBrief) => Promise<Project>;
   creationCopies?: ProjectCreationCopy[];
@@ -49,7 +50,7 @@ export interface ProjectLibraryDialogProps {
 }
 
 type BundleAction = "inspect" | "import" | "recover" | PortableProjectSourceKind;
-type SavedOpenMode = "auto" | "pages";
+type SavedOpenMode = "auto" | "pages" | "agent";
 type SavedOpenFailure = { projectId: string; mode: SavedOpenMode; title: string; message: string };
 type Opening = { kind: "open"; projectId: string; mode: SavedOpenMode } | { kind: "create" } | { kind: "recover"; title: string }
   | { kind: "bundle"; action: BundleAction; title: string; recoveryKey?: string };
@@ -87,7 +88,7 @@ function updatedLabel(value: string): string {
  * whose response arrives after the parent has unmounted this dialog.
  */
 export function ProjectLibraryDialog({
-  open, currentProjectId, currentProject, onClose, onList, onOpen, onBrowse, onCreate, notice,
+  open, currentProjectId, currentProject, onClose, onList, onOpen, onBrowse, onOpenAgent, onCreate, notice,
   creationCopies = [], creationLimited = false, creationError = null,
   onRecoverCreation, onDiscardCreation, onRefreshCreations,
   onChooseBundleSource, onInspectBundle, onImportBundle, bundleCopies = [], bundleLimited = false, bundleError = null,
@@ -114,9 +115,9 @@ export function ProjectLibraryDialog({
   const retainedImportsRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const visibleRef = useRef(open);
-  const callbacks = useRef({ onClose, onList, onOpen, onBrowse, onCreate });
+  const callbacks = useRef({ onClose, onList, onOpen, onBrowse, onOpenAgent, onCreate });
   visibleRef.current = open;
-  callbacks.current = { onClose, onList, onOpen, onBrowse, onCreate };
+  callbacks.current = { onClose, onList, onOpen, onBrowse, onOpenAgent, onCreate };
 
   const session = useRef(0);
   const pageRequest = useRef(0);
@@ -282,7 +283,9 @@ export function ProjectLibraryDialog({
   }, [savedOpenFailure]);
 
   async function openSaved(item: ProjectLibrarySummary, mode: SavedOpenMode, origin: HTMLButtonElement) {
-    const open = mode === "pages" ? callbacks.current.onBrowse : callbacks.current.onOpen;
+    const { onOpen, onBrowse, onOpenAgent } = callbacks.current;
+    const open = mode === "pages" ? onBrowse?.bind(null, item.id)
+      : mode === "agent" ? onOpenAgent?.bind(null, item) : onOpen.bind(null, item.id);
     if (!open || operationRef.current) return;
     const startedSession = session.current;
     const request = ++operationRequest.current;
@@ -297,7 +300,7 @@ export function ProjectLibraryDialog({
       && operationRequest.current === request;
     let accepted = false;
     try {
-      const project = await open(item.id);
+      const project = await open();
       if (!current()) return;
       if (project.id.toLowerCase() !== item.id.toLowerCase()) {
         throw new Error("The accepted project does not match the requested identity. Refresh the library to reconcile the result.");
@@ -642,11 +645,20 @@ export function ProjectLibraryDialog({
                       onClick={event => void openSaved(item, "pages", event.currentTarget)}>
                       {pending === "pages" ? "Opening pages…" : "Browse pages"}
                     </button>}
+                    {onOpenAgent && <button type="button" className="project-library-button"
+                      disabled={busy && pending !== "agent"} aria-disabled={pending === "agent" || undefined}
+                      aria-label={"Open Agent for " + item.title}
+                      aria-describedby={failure?.mode === "agent" ? savedOpenErrorId : undefined}
+                      onClick={event => void openSaved(item, "agent", event.currentTarget)}>
+                      <AssistantAI size={15} aria-hidden="true" />{pending === "agent" ? "Opening…" : "Agent"}
+                    </button>}
                     <span className="sr-only" role="status">
-                      {pending === "pages" ? "Opening saved pages…" : pending === "auto" ? "Opening project…" : ""}
+                      {pending === "pages" ? "Opening saved pages…" : pending === "agent" ? "Opening Agent…"
+                        : pending === "auto" ? "Opening project…" : ""}
                     </span>
                     {failure && <p id={savedOpenErrorId} ref={savedOpenError} className="project-library-error project-library-open-error" role="alert">
-                      {failure.mode === "pages" ? "Couldn’t open saved pages. " : "Couldn’t open the project. "}{failure.message}
+                      {failure.mode === "pages" ? "Couldn’t open saved pages. "
+                        : failure.mode === "agent" ? "Couldn’t open Agent. " : "Couldn’t open the project. "}{failure.message}
                     </p>}
                   </div>
                 </li>
