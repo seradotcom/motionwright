@@ -47,6 +47,35 @@ describe("creative undo is a reviewed forward edit",()=>{
     changed=await applyChange(changed,mode==="conflict"?{type:"update_canvas_text",scene_id:changed.scenes[0].id,node_id:nodeId,text:"Later human decision"}:mode==="lock"?{type:"set_node_property_lock",scene_id:changed.scenes[0].id,node_id:nodeId,property:"text",locked:true}:{type:"remove_canvas_node",scene_id:changed.scenes[0].id,node_id:nodeId});
     const before=await bootstrap();await expect(applyChange(changed,{type:"undo_creative_patch",patch_id:id})).rejects.toThrow();expect(await bootstrap()).toEqual(before);
   });
+  it("can undo and redo the latest move when history reaches its byte budget", async () => {
+    const { project, nodeId } = await seed();
+    const sceneId = project.scenes[0].id;
+    let current = await applyChange(project, {
+      type: "update_canvas_text", scene_id: sceneId, node_id: nodeId, text: "a".repeat(98_000),
+    });
+    const node = current.scenes[0].nodes.find(item => item.id === nodeId)!;
+    const { x, y, width, height, rotation_deg, opacity } = node;
+    for (let offset = 1; offset <= 21; offset++) {
+      current = await applyChange(current, {
+        type: "transform_canvas_node", scene_id: sceneId, node_id: nodeId,
+        transform: { x: x + offset, y, width, height, rotation_deg, opacity },
+      });
+    }
+    const records = current.production_design!.patches!;
+    const latest = records.at(-1)!;
+    expect(records).toHaveLength(21);
+    expect(previewCreativePatchUndo(current, latest.id).after[0].x).toBe(x + 20);
+
+    const undone = await applyChange(current, { type: "undo_creative_patch", patch_id: latest.id });
+    const retained = undone.production_design!.patches!;
+    expect(retained).toHaveLength(records.length);
+    expect(retained[0].id).toBe(records[1].id);
+    expect(retained.at(-1)!.reverts).toBe(latest.id);
+    const redone = await applyChange(undone, { type: "undo_creative_patch", patch_id: retained.at(-1)!.id });
+    expect(redone.scenes[0].nodes).toEqual(current.scenes[0].nodes);
+    expect(redone.revision).toBe(current.revision + 2);
+  });
+
   it("keeps a bounded reversible window and rejects forged structural preimages",async()=>{
     const {project,nodeId}=await seed();let current=await patch(project,nodeId,"Revision 0");const first=current.production_design!.patches![0].id;
     for(let index=1;index<=66;index++) current=await patch(current,nodeId,"Revision "+index);

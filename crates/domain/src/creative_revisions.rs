@@ -74,6 +74,22 @@ fn creative_record_bytes(value: &impl Serialize) -> Result<usize> {
         .map_err(|error| DomainError::Invalid(error.to_string()))
 }
 
+fn append_bounded_creative_record(
+    records: &mut Vec<CreativePatchRecord>,
+    record: CreativePatchRecord,
+    size: usize,
+) -> Result<()> {
+    let mut total = creative_record_bytes(records)? + size + usize::from(!records.is_empty());
+    let mut remove = 0;
+    while records.len() - remove >= MAX_CREATIVE_PATCH_RECORDS || total > MAX_PATCH_HISTORY_BYTES {
+        total -= creative_record_bytes(&records[remove])? + 1;
+        remove += 1;
+    }
+    records.drain(..remove);
+    records.push(record);
+    Ok(())
+}
+
 pub(crate) fn validate_creative_patch_records(records: &[CreativePatchRecord]) -> Result<()> {
     if records.len() > MAX_CREATIVE_PATCH_RECORDS {
         return Err(DomainError::Invalid(
@@ -162,18 +178,7 @@ impl Project {
             return Ok(());
         }
         record.validate()?;
-        let records = &mut self.production_design.patches;
-        let mut total = creative_record_bytes(records)? + size + usize::from(!records.is_empty());
-        let mut remove = 0;
-        while records.len() - remove >= MAX_CREATIVE_PATCH_RECORDS
-            || total > MAX_PATCH_HISTORY_BYTES
-        {
-            total -= creative_record_bytes(&records[remove])? + 1;
-            remove += 1;
-        }
-        records.drain(..remove);
-        records.push(record);
-        Ok(())
+        append_bounded_creative_record(&mut self.production_design.patches, record, size)
     }
 
     pub fn preview_creative_patch_undo(&self, patch_id: Uuid) -> Result<CreativePatchPreview> {
@@ -315,10 +320,8 @@ impl Project {
         record.validate()?;
         let mut candidate = self.clone();
         candidate.replace_creative_preview(&preview)?;
-        candidate.production_design.patches.push(record);
-        if candidate.production_design.patches.len() > MAX_CREATIVE_PATCH_RECORDS {
-            candidate.production_design.patches.remove(0);
-        }
+        let size = creative_record_bytes(&record)?;
+        append_bounded_creative_record(&mut candidate.production_design.patches, record, size)?;
         candidate.validate()?;
         *self = candidate;
         Ok(())

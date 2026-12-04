@@ -225,6 +225,89 @@ fn undo_rejects_later_conflicting_copy_locks_missing_nodes_and_stale_authority()
 }
 
 #[test]
+fn full_history_can_reverse_a_saved_canvas_move() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("undo.sqlite3");
+    let service = StudioService::open(&path).unwrap();
+    let (initial, node_id) = seed(&service);
+    let scene_id = initial.scenes[0].id;
+    let mut project = apply(
+        &service,
+        &initial,
+        Change::UpdateCanvasText {
+            scene_id,
+            node_id,
+            text: Some("a".repeat(98_000)),
+        },
+    );
+    let node = project.scenes[0]
+        .nodes
+        .iter()
+        .find(|node| node.id == node_id)
+        .unwrap();
+    let start_x = node.x;
+    let transform = CanvasTransform {
+        x: start_x,
+        y: node.y,
+        width: node.width,
+        height: node.height,
+        rotation_deg: node.rotation_deg,
+        opacity: node.opacity,
+    };
+    for offset in 1..=21 {
+        project = apply(
+            &service,
+            &project,
+            Change::TransformCanvasNode {
+                scene_id,
+                node_id,
+                transform: CanvasTransform {
+                    x: start_x + f64::from(offset),
+                    ..transform
+                },
+            },
+        );
+    }
+    let records = &project.production_design.patches;
+    assert_eq!(records.len(), 21);
+    let latest = records.last().unwrap().id;
+    let preview = project.preview_creative_patch_undo(latest).unwrap();
+    assert_eq!(preview.after[0].x, start_x + 20.0);
+    assert_eq!(
+        service.project(project.id).unwrap().stamp(),
+        project.stamp()
+    );
+
+    let undone = apply(
+        &service,
+        &project,
+        Change::UndoCreativePatch { patch_id: latest },
+    );
+    let retained = &undone.production_design.patches;
+    assert_eq!(retained.len(), records.len());
+    assert_eq!(retained[0].id, records[1].id);
+    let inverse = retained.last().unwrap();
+    assert_eq!(inverse.reverts, Some(latest));
+    let redone = apply(
+        &service,
+        &undone,
+        Change::UndoCreativePatch {
+            patch_id: inverse.id,
+        },
+    );
+    assert_eq!(redone.revision, project.revision + 2);
+    assert_eq!(redone.scenes[0].nodes, project.scenes[0].nodes);
+    drop(service);
+    assert_eq!(
+        StudioService::open(&path)
+            .unwrap()
+            .project(redone.id)
+            .unwrap(),
+        redone
+    );
+}
+
+#[test]
 fn reversible_window_is_bounded_and_noop_or_forged_records_are_not_admitted() {
     let temp = tempfile::tempdir().unwrap();
     let service = StudioService::open(temp.path().join("undo.sqlite3")).unwrap();
