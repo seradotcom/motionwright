@@ -442,7 +442,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       <span>Draft files</span>
       <div className="narrative-file-actions">
         <button type="button" className="button compact" aria-label={"Download " + label + " draft"} onClick={downloadCurrent}>Download</button>
-        <label className="button compact narrative-file-import" title="JSON, up to 8 MiB">
+        <label className="button compact narrative-file-import" data-studio-tooltip="JSON, up to 8 MiB">
           <span>Import</span>
           <input type="file" accept="application/json,.json" aria-label={"Import " + label + " recovery file"}
             onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void readFile(file); }} />

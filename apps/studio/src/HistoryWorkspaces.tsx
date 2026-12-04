@@ -195,7 +195,7 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
                         className="button compact"
                         type="button"
                         disabled={!mergeable}
-                        title={mergeable ? "Three-way merge into the active parent branch" : "First-party merge currently requires a direct child of the active branch"}
+                        data-studio-tooltip={mergeable ? "Three-way merge into the active parent branch" : "First-party merge currently requires a direct child of the active branch"}
                         onClick={() => commit({ type: "merge_branch", source_branch_id: branch.id })}
                       >
                         Merge

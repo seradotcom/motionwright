@@ -85,7 +85,7 @@ export default function SceneOrderTimelinePreview({
           </>)}
           {track("Scenes", planned.map(({ scene, start }) => <button key={scene.id} type="button" className="scene-order-clip scene"
             aria-pressed={selectedSceneId === scene.id} onClick={() => onSelectScene(scene.id)}
-            style={position(seconds(start), seconds(scene.duration))} title={scene.name}>{scene.name}</button>))}
+            style={position(seconds(start), seconds(scene.duration))} data-studio-tooltip={scene.name}>{scene.name}</button>))}
           {track("Objects", planned.map(({ scene, start }) => scene.nodes.length > 0 && <span key={scene.id}
             className="scene-order-clip object" style={position(seconds(start), seconds(scene.duration))}>
             {scene.nodes.length} {scene.nodes.length === 1 ? "object" : "objects"}
@@ -94,9 +94,9 @@ export default function SceneOrderTimelinePreview({
             {activeVoice.label}
           </span> : <span className="scene-order-track-empty">No active voice track</span>)}
           {track("Transcript", transcript.map(segment => <span key={segment.id} className="scene-order-clip transcript"
-            style={position(seconds(segment.start), seconds(segment.end) - seconds(segment.start))} title={segment.text}>{segment.text}</span>))}
+            style={position(seconds(segment.start), seconds(segment.end) - seconds(segment.start))} data-studio-tooltip={segment.text}>{segment.text}</span>))}
           {cues.length > 0 && track("Cues", cues.map(cue => <span key={cue.id} className="scene-order-cue"
-            style={position(seconds(cue.at))} title={cue.label}><span className="sr-only">{cue.label} at {clock(seconds(cue.at), cue.at)}</span></span>))}
+            style={position(seconds(cue.at))} data-studio-tooltip={cue.label}><span className="sr-only">{cue.label} at {clock(seconds(cue.at), cue.at)}</span></span>))}
         </div>
       </div>
       {(activeVoice || transcript.length > 0 || cues.length > 0) &&

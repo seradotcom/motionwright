@@ -241,7 +241,7 @@ test("all three bus automation envelopes save together, reopen and continue on t
     await page.setViewportSize({ width: 390, height: 844 });
     await attach(page, service, project, "film", base.profile);
     await open(page, "mix", profile);
-    const clock = page.getByTitle("Go to timecode", { exact: true });
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     await clock.click();
     const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill(tailTime + "s");

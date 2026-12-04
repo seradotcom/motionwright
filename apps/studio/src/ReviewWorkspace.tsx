@@ -158,7 +158,7 @@ export default function ReviewWorkspace({
                   {externalGraph && <option value="graph">Saved Graph identity and profile</option>}
                   {externalObject && <option value="object">Selected object</option>}
                 </select>
-                <span className="review-resource-name" title={resource}>{anchorNode?.name ?? anchorScene?.name ?? project.title}</span>
+                <span className="review-resource-name" data-studio-tooltip={resource}>{anchorNode?.name ?? anchorScene?.name ?? project.title}</span>
               </label>
             </div>
             {graphUnavailable && <p role="alert">This saved Graph identity or profile is unavailable. Your review input is retained.</p>}
@@ -355,7 +355,7 @@ export default function ReviewWorkspace({
                         type="button"
                         aria-label={"Jump to time: " + review.body.slice(0, 60)}
                         disabled={!sameBranch}
-                        title={sameBranch
+                        data-studio-tooltip={sameBranch
                           ? "Seek to stored project timestamp. This does not revalidate the historical content."
                           : "Select the review's original branch before seeking."}
                         onClick={() => onSeekAnchor(review)}

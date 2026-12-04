@@ -27,7 +27,7 @@ test("caption word selection follows editing, shared playback and explicit forma
   const row = page.locator(".audio-transcript-row").filter({ has: input });
   await expect(row).toHaveCount(1);
   const editor = row.getByRole("group", { name: "Caption emphasis audio-transcript-" + segmentId + "-emphasis", exact: true });
-  const save = row.getByTitle("Save transcript segment as explicit manual alignment", { exact: true });
+  const save = row.getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true });
   const word = editor.getByRole("button", { name: "Emphasis word 2: decisión", exact: true });
   const revision = page.locator(".command-bar .revision-chip");
   const initialRevision = Number((await revision.innerText()).replace("r", ""));
@@ -37,7 +37,7 @@ test("caption word selection follows editing, shared playback and explicit forma
   await page.getByRole("button", { name: "Audio", exact: true }).click();
   await expect(word).toHaveAttribute("aria-pressed", "true"); await expect(save).toBeEnabled();
   await save.click(); await expect(revision).toHaveText("r" + (initialRevision + 1));
-  await row.getByTitle("Seek project timeline to transcript start", { exact: true }).click();
+  await row.getByRole("button", { name: /^Seek to transcript at / }).click();
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   const program = page.getByLabel("Program caption source study", { exact: true });
   await expect(program).toHaveAttribute("data-caption-id", segmentId);

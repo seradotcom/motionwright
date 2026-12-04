@@ -122,12 +122,12 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     const row = page.locator(".audio-transcript-row").filter({ has: field(page, "Transcript " + first.id) });
     for (const [index, text] of ["Segunda revisión de la primera frase", "Tercera revisión — todavía editable", "Corrección revisada — capítulo A"].entries()) {
       await field(page, "Transcript " + first.id).fill(text);
-      await row.getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click(); await revision(page, 6 + index);
+      await row.getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click(); await revision(page, 6 + index);
     }
     await field(page, "End " + first.id).fill("0.9");
-    await row.getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click(); await revision(page, 9);
+    await row.getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click(); await revision(page, 9);
     await field(page, "Cue time " + cue.id).fill("0.3"); await field(page, "Cue label " + cue.id).fill("Reviewed caption entry");
-    await page.locator(".audio-cue-row").filter({ has: field(page, "Cue label " + cue.id) }).getByTitle("Save cue", { exact: true }).click(); await revision(page, 10);
+    await page.locator(".audio-cue-row").filter({ has: field(page, "Cue label " + cue.id) }).getByRole("button", { name: "Save cue", exact: true }).click(); await revision(page, 10);
     await button(page, "Deliver").click();
     await field(page, "Language / locale").fill("es-MX"); await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id); await field(page, "Frame rate").selectOption("30/1");
     await button(page, "Save profile").click(); await revision(page, 11);
@@ -194,7 +194,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
       sidecar_sha256: hash(Buffer.from(srt)), source_current: true, cue_count: 2 });
     const restoredPage = await context.newPage(); pages.push(restoredPage); await target.attachPage(restoredPage, imported.id); await restoredPage.goto("/");
     await button(restoredPage, "Audio").click(); await field(restoredPage, "Transcript " + first.id).fill("Nueva edición después de importar");
-    await restoredPage.locator(".audio-transcript-row").filter({ has: field(restoredPage, "Transcript " + first.id) }).getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click();
+    await restoredPage.locator(".audio-transcript-row").filter({ has: field(restoredPage, "Transcript " + first.id) }).getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click();
     await revision(restoredPage, 15);
     const final = await target.project(imported.id); expect(final.audio.transcript.find(item => item.id === first.id)?.text).toBe("Nueva edición después de importar");
     expect(await target.reopen(final.id)).toEqual(final); expect(await source.project(project.id)).toEqual(project);
@@ -305,7 +305,7 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
     const editor = row.getByRole("group", { name: "Caption emphasis audio-transcript-" + segment.id + "-emphasis", exact: true });
     await expect(editor.getByRole("button", { name: "Emphasis word 2: decisión", exact: true })).toHaveAttribute("aria-pressed", "true");
     await editor.getByRole("button", { name: "Emphasize entire cue", exact: true }).click();
-    await row.getByTitle("Save transcript segment as explicit manual alignment", { exact: true }).click();
+    await row.getByRole("button", { name: "Save transcript segment as explicit manual alignment", exact: true }).click();
     await revision(restoredPage, imported.revision + 1);
     let edited = await target.project(imported.id);
     expect(edited.audio.transcript[0]).toEqual({ ...segment, emphasis: [{ start: 0, end: Array.from(text).length, text }] });

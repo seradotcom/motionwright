@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import { installStudioTooltips } from "./studioControlTooltips";
 
 let backdropPress: { dialog: HTMLDialogElement; pointer: number; released: boolean } | null = null;
 
@@ -41,6 +42,9 @@ document.addEventListener("click", event => {
   if (typeof dialog.requestClose === "function") dialog.requestClose();
   else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
 }, true);
+
+const removeStudioTooltips = installStudioTooltips();
+import.meta.hot?.dispose(removeStudioTooltips);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode><App /></StrictMode>,

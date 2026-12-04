@@ -265,7 +265,7 @@ test("a real peer revision returns typed stale-page failure and preserves the vi
     const program = page.getByRole("region", { name: "Program preview", exact: true });
     await expect(program).toBeFocused();
     await expect(program.getByRole("heading", { name: "Paged scene 65", exact: true })).toBeVisible();
-    await expect(page.getByTitle("Go to timecode", { exact: true })).toHaveText("04:16:00");
+    await expect(page.getByRole("button", { name: "Go to timecode", exact: true })).toHaveText("04:16:00");
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value.expected.revision);
     expect(fullReads(requests(service, beforeOpen)).map(entry => entry.command)).toEqual(["open_project"]);
     expect(requests(service, beforeOpen).some(entry => entry.command === "apply_change")).toBe(false);
@@ -334,7 +334,7 @@ test("bounded observations retain an original committed Review UNKNOWN and later
     const timebase = timeline.getByLabel("Editor preview timebase");
     const previewProfile = baseline.deliverables[1].id;
     await timebase.selectOption(previewProfile);
-    const clock = timeline.getByTitle("Go to timecode", { exact: true });
+    const clock = timeline.getByRole("button", { name: "Go to timecode", exact: true });
     await clock.press("Enter");
     const seek = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
     await seek.fill("2.5s");

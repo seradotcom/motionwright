@@ -104,7 +104,7 @@ test("native inspection never substitutes editorial thumbnails for missing nativ
   const profile = (await timebase.locator("option:checked").innerText()).split(" (")[0];
   const workingScene = page.getByLabel("Production working scene",{exact:true});
   const sceneId = await workingScene.inputValue();
-  const clock = page.getByTitle("Go to timecode");
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const timecode = await clock.innerText();
   const revision = page.locator(".command-bar .revision-chip");
   const currentRevision = await revision.innerText();
@@ -230,7 +230,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   expect((await coldInstruction.boundingBox())!.height).toBeLessThanOrEqual(141);
   expect(await coldInstruction.evaluate(field => field.scrollHeight > field.clientHeight)).toBe(true);
   const seek = async (time: number) => {
-    await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
+    await page.getByRole("button", { name: "Go to timecode", exact: true }).press("Enter");
     const field = page.getByRole("textbox", { name: "Go to timecode", exact: true });
     await field.fill(time + "s");
     await field.press("Enter");
@@ -560,7 +560,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const noteIsVisible = () => surface.evaluate((element, time) =>
     Number(element.getAttribute("data-view-start")) <= time && Number(element.getAttribute("data-view-end")) >= time, anchorTime);
   const seekAway = async () => {
-    await timeline.getByTitle("Go to timecode", { exact: true }).press("Enter");
+    await timeline.getByRole("button", { name: "Go to timecode", exact: true }).press("Enter");
     const address = timeline.getByRole("textbox", { name: "Go to timecode", exact: true });
     await address.fill("8.5s");
     await address.press("Enter");
@@ -706,7 +706,7 @@ test("dragging a scene or layer adds a reference without editing the cut", async
   await tree.locator('button[data-node-id="' + layer.id + '"]').dragTo(composer, {targetPosition: {x: 24, y: 22}});
   await expect(references).toContainText(layer.name);
   await button("Timeline").press("Enter");
-  const clock = page.getByTitle("Go to timecode", {exact: true});
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const time = await clock.innerText();
   const clip = page.locator('.timeline-clip[data-scene-id="' + next.id + '"]');
   await clip.dragTo(composer, {targetPosition: {x: 24, y: 22}});

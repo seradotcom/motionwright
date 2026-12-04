@@ -375,7 +375,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             event.currentTarget.open = false;
             event.currentTarget.querySelector("summary")?.focus();
           }}>
-            <summary title={scopeLabel}>
+            <summary data-studio-tooltip={scopeLabel}>
               <span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={15} aria-hidden="true" />
             </summary>
             <div className="assistant-edit-scope-options">{scopePicker}</div>
@@ -410,7 +410,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions">
             <button type="button" className="button compact" ref={addReferenceButton}
-              aria-label={assistantPrepareCopy.attachSelection} title={assistantPrepareCopy.attachSelection}
+              aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
               aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
               <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
             </button>

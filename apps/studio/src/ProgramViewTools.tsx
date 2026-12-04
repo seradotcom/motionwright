@@ -74,7 +74,7 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
     trigger.current?.focus({ preventScroll: true });
   }}>
     <button type="button" className="button compact icon-button" ref={trigger}
-      aria-label="Program view options" title="Program view options" aria-expanded={open} aria-controls={menuId}
+      aria-label="Program view options" data-studio-tooltip="Program view options" aria-expanded={open} aria-controls={menuId}
       onClick={() => setOpen(value => !value)}>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
@@ -166,7 +166,7 @@ export function ProgramFullscreen({ surface, available, exitRequest }: {
   return <>
     {(active || available && document.fullscreenEnabled) && <button ref={button} type="button"
       className="button compact icon-button program-fullscreen-button"
-      aria-label={label} title={label} onClick={() => void toggle()}>
+      aria-label={label} data-studio-tooltip={label} onClick={() => void toggle()}>
       {active ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
     </button>}
     {error && <span className="sr-only" role="status">{error}</span>}

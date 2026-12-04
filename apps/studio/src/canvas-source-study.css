@@ -74,9 +74,36 @@
   justify-self: start;
 }
 
-@media (max-width: 700px) {
-  .scene-end-return.button.compact {
+@media (max-width: 800px), (any-pointer: coarse) {
+  .scene-end-return.button.compact,
+  .motion-editor:has(> .scene-end-return) > .button.full {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 800px) {
+  .motion-editor:has(> .scene-end-return) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 6px;
+  }
+
+  .motion-editor:has(> .scene-end-return) > :not(.button.full, .scene-end-return) {
+    grid-column: 1 / -1;
+  }
+
+  .motion-editor:has(> .scene-end-return) > .button.full {
+    min-width: 0;
+    white-space: normal;
+  }
+  .motion-editor:has(> .scene-end-return) > :is(.button.full, .scene-end-return) {
+    scroll-margin-block-end: 6px;
+  }
+}
+
+@media (max-width: 800px) and (max-height: 700px) {
+  .app-shell > .editor-grid:has(.canvas-workspace .scene-end-return) {
+    min-height: calc(var(--workspace-navigation-height) + 244px);
   }
 }
 

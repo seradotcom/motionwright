@@ -164,7 +164,7 @@ export default function StudioOptions({
       }
     }}>
     <h1 className="studio-project-heading" ref={headingRef} tabIndex={-1} aria-label={projectTitle}>
-      <button type="button" className="studio-options-trigger" ref={trigger} title={projectTitle} aria-label="Options"
+      <button type="button" className="studio-options-trigger" ref={trigger} data-studio-tooltip={projectTitle} aria-label="Options"
         aria-controls={optionsId} aria-expanded={open} onClick={() => setOpen(value => !value)}>
         <span className="brand-copy">
           <strong>Motionwright</strong>
@@ -218,7 +218,7 @@ export default function StudioOptions({
       }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
-        <button type="button" className="icon-button studio-settings-close" aria-label="Close settings" title="Close settings"
+        <button type="button" className="icon-button studio-settings-close" aria-label="Close settings" data-studio-tooltip="Close settings"
           onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
       </header>
       <div className="studio-settings-layout">

@@ -161,7 +161,7 @@ test("settings stays over the current workspace while checking access and changi
   await page.goto("/");
   const revision = page.locator(".command-bar .revision-chip");
   const savedRevision = await revision.innerText();
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await address.fill("2.5s");
@@ -365,7 +365,7 @@ test("scene selection and timeline seeking share one playhead context", async ({
   await expect(timelineTimecode).toHaveText("00:00:00");
   await expect(timelineSurface).toHaveAttribute("data-view-start", "0");
 
-  await page.getByTitle("Go to timecode", { exact: true }).click();
+  await page.getByRole("button", { name: "Go to timecode", exact: true }).click();
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await address.fill("36s");
   await address.press("Enter");
@@ -422,7 +422,7 @@ test("scene selection and timeline seeking share one playhead context", async ({
   const rail = page.locator(".project-rail");
   const scene = rail.getByRole("button", { name: "Pixels are brittle", exact: true });
   await scene.press("Enter");
-  await page.getByTitle("Go to timecode", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Go to timecode", exact: true }).press("Enter");
   await address.fill("226f");
   await address.press("Enter");
   await scene.press("ArrowDown");

@@ -809,6 +809,37 @@ textarea:focus-visible {
   min-block-size: 44px;
 }
 
+.studio-control-tooltip {
+  position: fixed;
+  z-index: 1000;
+  max-inline-size: min(230px, calc(100vw - 16px));
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 3px 11px #0004;
+  font: 500 .75rem/1.35 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+.studio-control-tooltip::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  block-size: 6px;
+}
+.studio-control-tooltip[data-placement="below"]::before { inset-block-end: 100%; }
+.studio-control-tooltip[data-placement="above"]::before { inset-block-start: 100%; }
+
+@media (forced-colors: active) {
+  .studio-control-tooltip {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+
 .workspace-tool-label { display: none; }
 
 @media (min-width: 621px) {
@@ -1883,6 +1914,16 @@ kbd {
   [data-editor-desk] :is(.project-rail, .workspace-inspector.scene-inspector-panel, .preview-wrap, .timeline-panel) {
     outline: 1px solid ButtonText;
     outline-offset: -1px;
+  }
+}
+
+/* Keep the stage and transport together while the expanded Timeline uses the available height. */
+[data-editor-desk]:has(> .timeline-expanded) > .editor-grid:has(> .center-stack > .workspace-stage > .preview-wrap[data-compact-program]) {
+  min-height: calc(var(--workspace-navigation-height) + 2 * var(--editor-gutter) + 185px);
+}
+@media (min-width: 861px) and (min-height: 760px) {
+  [data-editor-desk]:has(> .timeline-expanded) .preview-wrap:has(.safe-frame:not(.no-picture)):not(:has(> .review-framing)) {
+    --program-picture-min: 144px;
   }
 }
 

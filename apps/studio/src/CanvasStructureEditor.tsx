@@ -121,7 +121,7 @@ export default function CanvasStructureEditor({
         </p>}
         <button type="button" className="button full"
           disabled={!hierarchyDirty || pending || parentLocked || orderLocked || hierarchyIssue !== null}
-          title={hierarchyIssue ?? undefined} onClick={() => saveHierarchy()}>Commit hierarchy</button>
+          data-studio-tooltip={hierarchyIssue ?? undefined} onClick={() => saveHierarchy()}>Commit hierarchy</button>
         {hierarchyDirty && hierarchyIssue && <p className="semantic-footnote" role="status">{hierarchyIssue}</p>}
         <span className="semantic-footnote">
           Coordinate space: <strong>{node.coordinate_space.replaceAll("_", " ")}</strong>
@@ -179,7 +179,7 @@ export default function CanvasStructureEditor({
         </div>}
         <button type="button" className="button full"
           disabled={!styleDirty || styleLocked || pending || styleIssue !== null}
-          title={styleIssue ?? undefined} onClick={() => saveStyle()}>Commit style</button>
+          data-studio-tooltip={styleIssue ?? undefined} onClick={() => saveStyle()}>Commit style</button>
         {styleDirty && styleIssue && <p className="semantic-footnote" role="status">{styleIssue}</p>}
       </div>
 
@@ -234,7 +234,7 @@ export default function CanvasStructureEditor({
           className="button destructive"
           aria-describedby={conceptIssue ? conceptIssueId : removalErrorId}
           aria-disabled={removalDisabled}
-          title={conceptIssue ?? (hasDraft ? "Commit or preserve the current object draft before removing it." : undefined)}
+          data-studio-tooltip={conceptIssue ?? (hasDraft ? "Commit or preserve the current object draft before removing it." : undefined)}
           onClick={() => { if (!removalDisabled) remove(); }}
         >
           <Trash2 size={12} />

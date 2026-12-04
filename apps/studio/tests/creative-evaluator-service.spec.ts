@@ -301,7 +301,7 @@ test("Evaluator actual author, immutable import and source-bound evaluation surv
     const motion = styleReport.style_advisories!.find(advisory => advisory.kind === "motion_purpose")!;
     const inspect = visible.getByRole("listitem").filter({ hasText: "motion purpose" })
       .getByRole("button", { name: "Inspect source object" });
-    const clock = page.getByTitle("Go to timecode");
+    const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
     const originTime = await clock.innerText();
     await inspect.click();
     const object = page.locator(".canvas-tree-row").filter({ hasText: "Author motion purpose" });

@@ -99,6 +99,33 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(guides).toHaveAttribute("data-grid", "true");
 });
 
+test("expanding Timeline keeps the complete Program frame and transport visible", async ({ page }) => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 480 },
+    { width: 320, height: 720 }, { width: 1440, height: 900 }]) {
+    await test.step(viewport.width + " × " + viewport.height, async () => {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      const program = page.getByRole("region", { name: "Program preview", exact: true });
+      const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+      const revision = await page.locator(".revision-chip").first().innerText();
+      const clock = await timeline.locator(".timeline-header .timecode").innerText();
+      await timeline.getByRole("button", { name: "Expand timeline", exact: true }).press("Enter");
+
+      // Return to the top of the editor without scrolling any individual Program element.
+      await page.locator(".app-shell").evaluate(shell => { shell.scrollTop = 0; });
+      const frame = program.locator(".safe-frame");
+      await expect(frame).toBeInViewport({ ratio: 1 });
+      expect((await frame.boundingBox())!.height).toBeGreaterThan(80);
+      await expect(program.getByRole("button", { name: "Play design preview", exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(program.getByRole("slider", { name: "Seek in Program", exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(program.getByRole("button", { name: "Full screen Program", exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(timeline.locator(".timeline-header .timecode")).toHaveText(clock);
+      await expect(page.locator(".revision-chip").first()).toHaveText(revision);
+      await timeline.getByRole("button", { name: "Compact timeline", exact: true }).press("Enter");
+    });
+  }
+});
+
 test("the design preview follows elapsed time when a playback update is delayed", async ({ page }) => {
   const epoch = Date.UTC(2025, 0, 1);
   await page.clock.install({ time: new Date(epoch) });
@@ -145,7 +172,7 @@ test("stepping from a cue rounded onto a scene boundary visits the exact cut", a
       + ";\nfixtureBootstrap.project = structuredClone(fixtureProject);\n" });
   });
   await page.goto("/");
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   const activeScene = page.locator(".tree-row.selected .tree-name");
   const revision = page.locator(".command-bar .revision-chip");
   const originalRevision = await revision.innerText();
@@ -496,7 +523,7 @@ test("folded Timeline retains the editor clock across an output format visit", a
   const fold = timeline.getByRole("button", { name: "Hide timeline", exact: true });
   const show = timeline.getByRole("button", { name: "Show timeline", exact: true });
   const ruler = timeline.getByRole("group", { name: "Timeline navigation surface" });
-  const clock = timeline.getByTitle("Go to timecode", { exact: true });
+  const clock = timeline.getByRole("button", { name: "Go to timecode", exact: true });
   const revision = page.locator(".command-bar .revision-chip");
   const saved = await revision.innerText();
   await ruler.press("+");

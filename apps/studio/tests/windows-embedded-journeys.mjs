@@ -234,7 +234,7 @@ async function checkNarrationComparison(page, check) {
   await check(start).toHaveValue("0.5");
   console.log("windows-studio-narration-comparison=PASS");
 
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await address.fill("7.5s");
@@ -358,7 +358,7 @@ try {
   await check(timeline.locator(".timeline-music-track")).toHaveCount(1);
   await hideEmptyTracks.press("Enter");
   await timelineOptions.press("Enter");
-  const savedClock = timeline.getByTitle("Go to timecode", { exact: true });
+  const savedClock = timeline.getByRole("button", { name: "Go to timecode", exact: true });
   const timelineTracks = timeline.getByRole("group", { name: "Timeline navigation surface" });
   const originalTimelineTime = await savedClock.innerText();
   const foldTimeline = button(timeline, "Hide timeline");
@@ -384,6 +384,15 @@ try {
   await check(editingActions).toBeFocused();
   await check(editingActions).toHaveAttribute("aria-expanded", "false");
   await check(savedClock).toHaveText(originalTimelineTime);
+  const compactProgram = page.getByRole("region", { name: "Program preview", exact: true });
+  await button(timeline, "Expand timeline").press("Enter");
+  await page.locator(".app-shell").evaluate(shell => { shell.scrollTop = 0; });
+  await check(compactProgram.locator(".safe-frame")).toBeInViewport({ ratio: 1 });
+  await check(button(compactProgram, "Play design preview")).toBeInViewport({ ratio: 1 });
+  await check(compactProgram.getByRole("slider", { name: "Seek in Program", exact: true })).toBeInViewport({ ratio: 1 });
+  await check(button(compactProgram, "Full screen Program")).toBeInViewport({ ratio: 1 });
+  await check(savedClock).toHaveText(originalTimelineTime);
+  await button(timeline, "Compact timeline").press("Enter");
   await viewport(390, 844);
   console.log("windows-studio-timeline-view=PASS");
 
@@ -474,7 +483,10 @@ try {
     await fullScreen.click();
     const annotationMenu = button(deck, "Frame annotation tools");
     if (await annotationMenu.isVisible()) await annotationMenu.click();
-    await button(deck, "Comment on frame").press("Enter");
+    const commentOnFrame = button(deck, "Comment on frame");
+    await commentOnFrame.hover();
+    await check(deck.locator(".studio-control-tooltip")).toHaveText("Comment on frame");
+    await commentOnFrame.press("Enter");
     const annotationLayer = deck.getByRole("application", { name: "Annotate displayed frame" });
     await check(annotationLayer).toBeFocused();
     await annotationLayer.press("Enter");

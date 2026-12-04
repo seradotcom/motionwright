@@ -38,7 +38,7 @@ test("the actual mix editor compares exact saved and draft source windows", asyn
   await page.getByLabel("Editor preview timebase", { exact: true }).selectOption(profile.id);
   const music = page.getByRole("button", { name: "Music in " + project.scenes[1].name + ": Retained music", exact: true });
   const editAudio = page.getByRole("button", { name: "Open audio editor", exact: true });
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await music.press("Enter");
   const musicTime = await clock.innerText();
   await editAudio.press("Enter");

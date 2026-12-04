@@ -20,7 +20,7 @@ async function moveCanvasNode(
 test("explicit Auto-key drag commits X/Y atomically without altering base pose", async ({ page }) => {
   await page.goto("/");
   const at = { num: "8", den: "15" };
-  const clock = page.getByTitle("Go to timecode", { exact: true });
+  const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
   await address.fill("16f");

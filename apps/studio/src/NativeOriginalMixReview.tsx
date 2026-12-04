@@ -532,7 +532,7 @@ function OriginalMixDependencyReview({ project, profileId, saved, draft }: {
   try {
     const { source, before, after } = originalMixDependencyComparison(project, profileId, saved, draft);
     type Side = typeof before;
-    const assetLabel = (asset: NonNullable<Side["sfxBase"]>) => <>{asset.name} <code title={asset.id} style={{ overflowWrap: "anywhere" }}>{asset.sha256 ?? "Digest unavailable"}</code></>;
+    const assetLabel = (asset: NonNullable<Side["sfxBase"]>) => <>{asset.name} <code data-studio-tooltip={asset.id} style={{ overflowWrap: "anywhere" }}>{asset.sha256 ?? "Digest unavailable"}</code></>;
     const rows = [
       { label: "Audio route", value: (side: Side) => ({ disabled: "Disabled", voice_only: "Original narration cut", mix: "Original three-bus mix" })[side.mode] },
       { label: "Original voice", value: (side: Side) => side.voice && <>{side.voice.asset ? assetLabel(side.voice.asset) : "Asset unavailable"}

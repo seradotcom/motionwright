@@ -273,7 +273,7 @@ export default function ModelContextInspector({
           </div>
 
           <footer>
-            <span className="mono" title={plan.fingerprint_sha256}>
+            <span className="mono" data-studio-tooltip={plan.fingerprint_sha256}>
               plan {plan.fingerprint_sha256.slice(0, 12)}…
             </span>
             <span>fallback: {plan.fallback_provider ?? "none"}</span>

@@ -370,7 +370,7 @@ function IconButton({
       id={id}
       className="icon-button"
       aria-label={label}
-      title={label}
+      data-studio-tooltip={label}
       onClick={onClick}
       disabled={disabled}
       type="button"
@@ -560,7 +560,7 @@ export function PreviewSurface({
     rememberProgramGuides(next);
   };
   const previewPane = useRef<HTMLElement>(null);
-  const shortViewport = useCompactLayout("(max-width: 430px) and (max-height: 650px)");
+  const shortViewport = useCompactLayout("(max-width: 430px) and (max-height: 740px)");
   const metadataId = useId();
   const sourceActionsId = useId();
   const qualityHintId = useId();
@@ -859,13 +859,13 @@ export function PreviewSurface({
           <h2 className="preview-title">Program</h2>
           <span className="preview-source" role="status" aria-label="Program source">
             {compactProgram ? <>
-              <span aria-hidden="true" title={sourceLabel}>{showingWindow ? "Window preview" : showingNative ? "Native frame" : "Design preview"}</span>
+              <span aria-hidden="true" data-studio-tooltip={sourceLabel}>{showingWindow ? "Window preview" : showingNative ? "Native frame" : "Design preview"}</span>
               <span className="sr-only">{sourceLabel}</span>
             </> : <span>{sourceLabel}</span>}
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
           </span>
           {onOpenChangeFiles && <div className="program-file-actions">
-            <button type="button" className="button compact program-change-files" aria-label="Change files" title="Change files"
+            <button type="button" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
               aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
               {compactProgram ? <FileText size={16} aria-hidden="true" /> : "Change files"}
             </button>
@@ -874,7 +874,7 @@ export function PreviewSurface({
             quality={desktopMode && onWindowEditors && scene && profile && selectedQuality
               ? { summary: selectedQuality.dimensions ?? selectedQuality.label, open: openWindowQuality } : undefined} />}
           {compactProgram && <button type="button" className="button compact program-details-toggle" ref={detailsButton}
-            aria-label="Program details" title="Program details" aria-expanded={detailsOpen}
+            aria-label="Program details" data-studio-tooltip="Program details" aria-expanded={detailsOpen}
             aria-controls={metadataId + " " + sourceActionsId} onClick={() => setDetailsOpen(open => !open)}>
             <Info size={16} aria-hidden="true" />
           </button>}
@@ -910,7 +910,7 @@ export function PreviewSurface({
         {receipt?.kind === "current" && (
           <button type="button" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
             disabled={!showingNative && nativeFrame === null}
-            title={nativeFrame === null
+            data-studio-tooltip={nativeFrame === null
               ? "No verified local frame grant was returned with this native render."
               : "Read-only sampled PNG preview. Does not alter project or certify live AV playback."}
             onClick={() => selectPreviewSource(showingNative ? "design" : "frames")}>
@@ -923,7 +923,7 @@ export function PreviewSurface({
         </button>}
         {nativeAv && (
           <button type="button" className={"button compact native-frame-toggle " + (showingAv ? "selected" : "")}
-            title="Review the exact source-bound native H.264/AAC master. This is not a general media import."
+            data-studio-tooltip="Review the exact source-bound native H.264/AAC master. This is not a general media import."
             onClick={() => {
               onPauseEditorial();
               selectPreviewSource(showingAv ? "design" : "av");
@@ -933,7 +933,7 @@ export function PreviewSurface({
         )}
         {currentWindowReceipt && <button type="button" className={"button compact native-frame-toggle " + (showingWindow ? "selected" : "")}
           disabled={!showingWindow && windowFrame === null}
-          title={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
+          data-studio-tooltip={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
             : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master."}
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
@@ -2128,7 +2128,7 @@ function PanelResizeHandle({ width, onPreview, onResize, min = PROJECT_RAIL_MIN_
   return <div ref={grip} role="separator" tabIndex={0} aria-label={label}
     aria-controls={controls} aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max}
     aria-valuenow={width} aria-valuetext={width + " pixels"} className={className}
-    title="Drag or use Left and Right to resize. Enter or double-click to reset."
+    data-studio-tooltip="Drag or use Left and Right to resize. Enter or double-click to reset."
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0 || drag.current) return;
       event.preventDefault();
@@ -2460,7 +2460,7 @@ function ProjectRail({
                 background={thumbnailBackground} ink={thumbnailInk}
                 cameraReframes={project.production_design?.camera_reframes} />
               <span className="tree-row-copy">
-                <span className="tree-name" title={scene.name}>{scene.name}</span>
+                <span className="tree-name" data-studio-tooltip={scene.name}>{scene.name}</span>
                 <time className="tree-start mono" aria-hidden="true">{rulerTime(seconds(scene.start))}</time>
               </span>
               <span className={"scene-state-dot state-" + scene.status} />
@@ -2487,7 +2487,7 @@ function ProjectRail({
               aria-label="Import local asset"
               aria-expanded={addingAsset}
               disabled={!desktopMode}
-              title={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
+              data-studio-tooltip={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
               onClick={() => setAssetImport(addingAsset ? null : { scope: railScope })}
             >
               {addingAsset ? <X size={14} /> : <Plus size={14} />}
@@ -2518,8 +2518,8 @@ function ProjectRail({
                 aria-label={"Open " + displayName + " in Media"} onClick={() => onInspectAsset(asset.id)}>
                 <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
                 <span className="asset-row-copy">
-                  <span title={displayName}>{asset.name}</span>
-                  <small title={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
+                  <span data-studio-tooltip={displayName}>{asset.name}</span>
+                  <small data-studio-tooltip={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
                     {qualifier || format}
                   </small>
                 </span>
@@ -2531,7 +2531,7 @@ function ProjectRail({
                   type="button"
                   className="plain-icon asset-remove"
                   aria-label={"Remove asset " + displayName}
-                  title="Remove project reference"
+                  data-studio-tooltip="Remove project reference"
                   onClick={() => void commit({ type: "remove_asset", asset_id: asset.id })}
                 >
                   <X size={14} aria-hidden="true" />
@@ -5510,7 +5510,7 @@ export default function App() {
           <div className="brand">
             <div className="brand-mark" aria-hidden="true">MW</div>
             <button type="button" className="icon-button workspace-navigation-toggle" aria-label={navigationToggleLabel}
-              title={navigationToggleLabel} aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
+              data-studio-tooltip={navigationToggleLabel} aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
               onClick={() => {
                 const expanded = !workspaceNavigationExpanded;
                 setWorkspaceNavigationExpanded(expanded);
@@ -5542,21 +5542,21 @@ export default function App() {
             <span className="branch-chip"><GitBranch size={14} aria-hidden="true" /> {project.branches.find((branch) => branch.id === project.active_branch)?.name ?? "main"}</span>
             <output className="revision-chip">r{project.revision}</output>
             <span className={"status-pill status-" + project.state}>{stateLabel(project.state)}</span>
-            {busy && <span className="saving-state" role="status" aria-live="polite" title="Committing project changes">
+            {busy && <span className="saving-state" role="status" aria-live="polite" data-studio-tooltip="Committing project changes">
               <RefreshCw size={13} className="spin" aria-hidden="true" /><span>Committing</span>
             </span>}
-            {!online && <span className="offline-chip" title="Network unavailable. Local project editing remains available.">
+            {!online && <span className="offline-chip" data-studio-tooltip="Network unavailable. Local project editing remains available.">
               <WifiOff size={13} aria-hidden="true" /><span>Offline</span>
             </span>}
           </div>
           {(desktopBridge || optionalTimeline) && <div className="command-project-tools">
             {desktopBridge && <button type="button" className="button compact command-library"
-              aria-label="Open project library" title="Open project library"
+              aria-label="Open project library" data-studio-tooltip="Open project library"
               disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
             {optionalTimeline && <button type="button" className="icon-button command-timeline-toggle"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
               aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              title={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              data-studio-tooltip={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
               onClick={() => setOptionalTimelineOpen(open => !open)}>
               <PanelBottom size={16} aria-hidden="true" />
             </button>}
@@ -5564,7 +5564,7 @@ export default function App() {
         </div>
         <div className="command-navigation">
           <button type="button" className="quick-command-trigger" aria-label="Open command palette"
-            title={desktopBridge ? "Search projects, workspaces and actions" : "Search workspaces and actions"}
+            data-studio-tooltip={desktopBridge ? "Search projects, workspaces and actions" : "Search workspaces and actions"}
             onClick={() => setPaletteOpen(true)}>
             <Search size={15} aria-hidden="true" />
             <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
@@ -5580,7 +5580,7 @@ export default function App() {
             <button type="button" className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
               aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
-              title={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              data-studio-tooltip={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
               onClick={() => {
                 const opening = assistantOpen || !inspectorOpen;
                 if (opening) requestedPanelFocus.current = "inspector";
@@ -5593,7 +5593,7 @@ export default function App() {
           {!assistantOpen && !activeProposalReview && <button type="button"
             className="button compact assistant-toggle" ref={assistantToggle}
             aria-controls="studio-assistant-panel" aria-expanded={false}
-            aria-label="Assistant" title="Assistant" onClick={openAssistantPanel}>
+            aria-label="Assistant" data-studio-tooltip="Assistant" onClick={openAssistantPanel}>
             <AssistantEntryIcon />
             <span className="assistant-label">Assistant</span>
           </button>}
@@ -5659,7 +5659,7 @@ export default function App() {
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
           {toolWorkspaces.map(({ name, icon: Icon }) => (
-            <button type="button" key={name} title={name} className={workspace === name ? "active" : ""}
+            <button type="button" key={name} data-studio-tooltip={name} className={workspace === name ? "active" : ""}
               aria-label={name} aria-current={workspace === name ? "page" : undefined}
               onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : setWorkspace(name)}>
               <Icon size={18} aria-hidden="true" />
