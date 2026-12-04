@@ -26,7 +26,12 @@ test("one native source retains bytes across a complete property review and late
   await panel.getByRole("button", { name: "Save property review", exact: true }).click();
   await expect(header).toHaveText("r" + (prior + 1));
   const capsule = page.locator(".production-capsule-list article").filter({ hasText: beforeDigest });
+  const limitations = capsule.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Fidelity limitations" }) });
+  const showLosses = async () => {
+    if (await limitations.getAttribute("open") === null) await limitations.locator("summary").press("Enter");
+  };
   const losses = capsule.getByRole("list", { name: "Declared property losses" });
+  await showLosses();
   await expect(losses.getByRole("listitem")).toHaveCount(1);
   await expect(losses).toContainText("camera.focal_length");
   await expect(losses).toContainText("baked");
@@ -42,6 +47,7 @@ test("one native source retains bytes across a complete property review and late
   await openProductionTool(page, "Production plan");
   await openProductionTool(page, "Native sources");
   await expect(records).toContainText("Removed in draft");
+  await showLosses();
   await expect(losses).toContainText("The original GLB camera focal length remains in its source editor.");
   await panel.getByRole("button", { name: "Save property review", exact: true }).click();
   await expect(header).toHaveText("r" + (prior + 2));

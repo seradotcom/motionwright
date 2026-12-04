@@ -45,9 +45,9 @@ test("Studio converts an existing opacity entrance to a saved native-compatible 
     await expect(revision).toHaveText("r" + source.revision);
     await expect(editor.locator(".motion-keyframe-row")).toHaveCount(2);
 
-    const edit = async (at: string, value: string, expectedRevision: number) => {
+    const edit = async (at: string, timecode: string, value: string, expectedRevision: number) => {
       await editor.locator(".motion-keyframe-jump").filter({ hasText: at }).click();
-      await expect(editor.locator(".motion-editor-heading")).toContainText(at);
+      await expect(editor.locator(".motion-editor-heading")).toContainText(timecode);
       await page.getByLabel("Motion property", { exact: true }).selectOption("opacity");
       await page.getByLabel("Motion keyframe value", { exact: true }).fill(value);
       await page.getByLabel("Motion interpolation", { exact: true }).selectOption("linear");
@@ -56,8 +56,8 @@ test("Studio converts an existing opacity entrance to a saved native-compatible 
       }).click();
       await expect(revision).toHaveText("r" + expectedRevision);
     };
-    await edit("0.000s", "1", source.revision + 1);
-    await edit("1.000s", "0", source.revision + 2);
+    await edit("0.000s", "00:00:00", "1", source.revision + 1);
+    await edit("1.000s", "00:01:00", "0", source.revision + 2);
 
     const final = await service.project(source.id);
     expect(final.revision).toBe(source.revision + 2);

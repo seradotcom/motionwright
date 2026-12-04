@@ -145,7 +145,10 @@ test("a scene split keeps its exact saved cut and recovers a lost reply without 
     expect(observedId).toBe(originalId);
     expect(sent).toBe(1);
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
-    await page.getByRole("button", { name: name + " Motion Canvas", exact: true }).click({ timeout: 5_000 });
+    const openRail = page.getByRole("button", { name: "Open project rail", exact: true });
+    if (await openRail.isVisible()) await openRail.press("Enter");
+    await page.locator('button[data-project-scene-id="' + scene.id + '"]').click({ timeout: 5_000 });
+    await page.getByRole("button", { name: "Collapse project rail", exact: true }).press("Enter");
     await page.locator(".canvas-tree-row").filter({ hasText: "Fading label" }).click({ timeout: 5_000 });
     const motion = page.getByRole("region", { name: "Typed motion keyframes" });
     await motion.locator('[data-studio-tooltip="Select scene-end keyframe"]').click({ timeout: 5_000 });

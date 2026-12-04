@@ -216,7 +216,8 @@ test("Experiment actual comparison and original registration preserve the visibl
     await scenes.getByRole("checkbox", { name: baseline.scenes[1].name, exact: true }).check();
     const reason = "  I reviewed these exact original technical differences and the human abstentions.  ";
     const candidate = await prepareCandidate(page, reason), raw = await candidateField(page).inputValue();
-    await expect(comparison(page)).toContainText("2 source scene(s)");
+    const comparedScenes = comparison(page).locator("article").getByRole("heading");
+    await expect(comparedScenes).toHaveText(baseline.scenes.slice(0, 2).map(scene => scene.name));
     await expect(comparison(page)).toContainText("Human questions always remain not assessed");
     expect(mutationCounts(service)).toEqual(initialCounts); expect(await observe("disposable comparison makes no Project write")).toEqual(baseline);
     await expect(registerButton(page)).toBeEnabled(); await registerButton(page).click(); await revision(page, baseline.revision + 1);
