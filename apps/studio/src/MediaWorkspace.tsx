@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "./studioIcons";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Play, Plus, Search, Shapes, X } from "./studioIcons";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPosterSupported, assetPreviewSupported } from "./assetPreview";
 import MediaPoster from "./MediaPoster";
@@ -36,6 +36,13 @@ export function assetKind(mediaType: string): keyof typeof assetKinds {
   if (format === "model") return "Model";
   if (format === "text" || mediaType === "application/json" || mediaType === "application/pdf") return "Document";
   return "File";
+}
+
+export function assetDisplayFormat(name: string, mediaType: string) {
+  const extension = /\.([a-z0-9]+)$/i.exec(name)?.[1];
+  const subtype = mediaType.split(";", 1)[0].split("/")[1];
+  return extension?.toUpperCase()
+    ?? (!subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase());
 }
 
 const fileNameSegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
@@ -272,6 +279,8 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                 {items.map(({ asset, context, qualifier }) => {
                   const { head, tail } = mediaFileNameParts(asset.name);
                   const identity = qualifier || context || kind;
+                  const format = assetDisplayFormat(asset.name, asset.media_type);
+                  const caption = qualifier || (!visual && context !== kind ? context : "");
                   return <li key={asset.id}>
                     <button type="button" className={"media-asset-row" + (visual ? " media-asset-tile" : "")} aria-pressed={selected?.asset.id === asset.id}
                       aria-label={asset.name + " " + identity}
@@ -282,15 +291,19 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                         else revealDetail.current = Boolean(stacked);
                         setSelectedId(asset.id);
                       }}>
-                      {visual ? <MediaPoster className="media-asset-thumbnail"
-                        asset={asset} project={project} enabled={desktopMode}>
-                        <Glyph size={20} />
-                      </MediaPoster> : <span className="media-asset-icon" aria-hidden="true"><Glyph size={17} /></span>}
+                      {visual ? <span className="media-asset-cover" aria-hidden="true">
+                        <MediaPoster className="media-asset-thumbnail" asset={asset} project={project} enabled={desktopMode}>
+                          <Glyph size={20} />
+                        </MediaPoster>
+                        {kind === "Video" && <span className="media-video-indicator"><Play size={13} /></span>}
+                      </span> : <span className="media-asset-icon" aria-hidden="true"><Glyph size={17} /></span>}
                       <span className="media-asset-label">
                         <strong className="media-asset-filename" dir="auto" data-studio-tooltip={asset.name}>
                           <span className="media-file-head">{head}</span>{tail && <span className="media-file-tail">{tail}</span>}
                         </strong>
-                        <span>{identity}</span>
+                        <span className="media-asset-meta">
+                          <span>{format}</span>{caption && <bdi>{caption}</bdi>}
+                        </span>
                       </span>
                     </button>
                   </li>;

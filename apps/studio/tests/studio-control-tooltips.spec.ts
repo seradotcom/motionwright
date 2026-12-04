@@ -80,5 +80,13 @@ test("Studio tooltip fits compact Program without bringing back native control h
   const tip = page.locator(".studio-control-tooltip");
   await expect(tip).toHaveText("Frame annotation tools");
   await expect(tip).toBeInViewport({ ratio: 1 });
+  const navigation = page.getByRole("navigation", { name: "Workspace tools", exact: true });
+  const media = navigation.getByRole("button", { name: "Media", exact: true });
+  const bounds = (await media.boundingBox())!;
+  const pointerX = bounds.x + bounds.width - 8;
+  await page.mouse.move(pointerX, bounds.y + bounds.height / 2);
+  await expect(tip).toHaveText("Media");
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  expect((await tip.boundingBox())!.x).toBeGreaterThan(pointerX);
   await expect(page.locator("button[title], input[title], select[title], summary[title], [role=separator][title]")).toHaveCount(0);
 });

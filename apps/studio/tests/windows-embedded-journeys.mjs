@@ -645,6 +645,7 @@ try {
   await check(importedAsset).toBeFocused();
   await check(importedAsset).toBeInViewport();
   const mediaTile = media.getByRole("button", { name: /^studio-smoke-portrait\.png / });
+  await check(mediaTile.getByText("PNG", { exact: true })).toBeVisible();
   const tileImage = mediaTile.locator("img");
   await check.poll(() => tileImage.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([80, 160]);
   const findAssets = media.getByRole("searchbox", { name: "Find assets", exact: true });
@@ -710,11 +711,15 @@ try {
   await mediaSearch.press("Escape");
   await check(attachmentPicker).toBeHidden();
   await check(attachmentTrigger).toBeFocused();
-  await attachmentTrigger.press("Enter");
+  const mediaDraft = await instruction.inputValue();
+  await instruction.press("Control+Home");
+  await page.keyboard.insertText("@");
+  await check(mediaSearch).toBeFocused();
   await mediaSearch.fill("studio-smoke");
-  await button(attachmentPicker, "studio-smoke-portrait.png").press("Enter");
+  await mediaSearch.press("Enter");
   await check(attachmentPicker).toBeHidden();
   await check(instruction).toBeFocused();
+  await check(instruction).toHaveValue(mediaDraft);
   await check(assistant.getByRole("list", { name: "Media references", exact: true })).toContainText("studio-smoke-portrait.png");
   await button(assistant, "Remove media reference studio-smoke-portrait.png").press("Enter");
   await check(revision).toHaveText("r1");

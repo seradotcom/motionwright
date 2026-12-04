@@ -130,6 +130,8 @@ test("Assets decodes original PNG and JPEG from reopened CAS with exact bytes an
       await filter.fill(item.name);
       const assets = media.getByRole("list", { name: "Saved assets" });
       const asset = assets.getByRole("button").filter({ hasText: item.name });
+      const format = item.name.slice(item.name.lastIndexOf(".") + 1).toUpperCase();
+      await expect(asset.getByText(format, { exact: true })).toBeVisible();
       await asset.press("Enter");
       await expect(asset).toHaveAttribute("aria-pressed", "true");
       const detail = media.getByRole("heading", { name: item.name, exact: true });

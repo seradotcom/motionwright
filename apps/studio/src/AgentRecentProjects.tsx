@@ -57,6 +57,7 @@ function RecentConversations({ project, disabled, onResume }: {
       {selected.requests.map((request, index) => <li key={index}>
         <p dir="auto">{request.text}</p>
         <small className="assistant-saved-source"><span>{request.scene}</span><span>{request.scope}</span><span>r{request.revision}</span></small>
+        <small className="assistant-request-state">Prepared locally</small>
       </li>)}
     </ol>}
     {selected.proposals.length > 0 && <ul aria-label="Saved proposals">{selected.proposals.map((label, index) =>

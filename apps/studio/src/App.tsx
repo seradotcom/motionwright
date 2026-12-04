@@ -5,7 +5,7 @@ import {
 import CommandPalette, { type EditorCommand } from "./CommandPalette";
 import AudioReviewTransport from "./AudioReviewTransport";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
-import MediaWorkspace, { type AssetDescription, type ImportedMedia } from "./MediaWorkspace";
+import MediaWorkspace, { assetDisplayFormat, type AssetDescription, type ImportedMedia } from "./MediaWorkspace";
 import type { MediaAssetSelection, MediaBrowseState, MediaDependencySelection } from "./MediaWorkspace";
 import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type AudioReviewRequest } from "./audioReviewClock";
 import type { NarrationReviewBaseline } from "./narrationReviewTypes";
@@ -2596,9 +2596,7 @@ function ProjectRail({
             const AssetIcon = category === "image" ? Image
               : category === "audio" ? AudioLines : category === "video" ? Film
                 : category === "text" || subtype === "json" ? FileText : File;
-            const extension = /\.([a-z0-9]+)$/i.exec(asset.name)?.[1];
-            const format = extension?.toUpperCase()
-              ?? (!subtype || subtype === "octet-stream" ? "File" : subtype.replace(/^x-/, "").toUpperCase());
+            const format = assetDisplayFormat(asset.name, asset.media_type);
             const displayName = qualifier ? asset.name + " (" + qualifier + ")" : asset.name;
             return <li className="project-asset-row" key={asset.id}>
               <button type="button" className="project-asset-open" data-project-asset-id={asset.id}
