@@ -24,6 +24,7 @@ pub enum EffectKind {
     DeliverLocal,
     PromotePrivateDelivery,
     WorkflowMutation,
+    ReconcileGraph,
     CloseMltProject,
     RemoteEgress,
     UploadExternal,
@@ -42,6 +43,7 @@ impl EffectKind {
                 | Self::DeliverLocal
                 | Self::PromotePrivateDelivery
                 | Self::WorkflowMutation
+                | Self::ReconcileGraph
                 | Self::InstallRuntime
                 | Self::CloseMltProject
         )
@@ -55,6 +57,7 @@ impl EffectKind {
                 | Self::DeliverLocal
                 | Self::PromotePrivateDelivery
                 | Self::WorkflowMutation
+                | Self::ReconcileGraph
                 | Self::InstallRuntime
                 | Self::CloseMltProject
         )

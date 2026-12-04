@@ -25,6 +25,7 @@
     "allow-project-history-recent",
     "allow-asset-integrity-page",
     "allow-native-dependency-provenance",
+    "allow-reconcile-native-project-graph",
     "allow-model-request-preflight",
     "allow-production-runtime-status",
     "allow-creative-runtime-doctor",
