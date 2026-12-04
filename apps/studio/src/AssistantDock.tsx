@@ -3,7 +3,8 @@ import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, AssistantAI, PanelLeft, PanelRight, PanelsTopLeft, Plus, X } from "./studioIcons";
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES,
-  readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
+  readAssistantObjectiveProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference,
+  type AssistantObjectiveProposal, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
@@ -28,9 +29,10 @@ interface Props {
   onCloseFiles: () => void;
   onReview: (input: { nodeId: string | null; launcher: HTMLButtonElement; draft?: ScopedChangeDraft; fromFiles?: boolean }) => void;
   onOpenReview: (nodeId: string | null) => void;
+  onUseObjective?: (proposal: AssistantObjectiveProposal) => void;
 }
 
-type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null };
+type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null; objective: boolean };
 type ComposerReference = AssistantReference & { label: string };
 type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
 export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[] };
@@ -58,8 +60,11 @@ function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HT
   }
 }
 
-export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
-  const [scope, setScope] = useState<{ nodeId: string | null }>();
+export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective }: Props) {
+  const [scope, setScope] = useState<"objective" | "selection" | { nodeId: string | null }>();
+  const [objectiveReview, setObjectiveReview] = useState<AssistantObjectiveProposal | null>(null);
+  const [objectiveError, setObjectiveError] = useState<string | null>(null);
+  const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
@@ -163,18 +168,26 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     observer.observe(container);
     return () => observer.disconnect();
   }, [intention, open, scene]);
-  const nodeId = scope ? scope.nodeId : selectedNodeId;
+  const objectiveEditing = Boolean(onUseObjective && (!scene?.nodes.length || scope === undefined || scope === "objective"));
+  const nodeId = objectiveEditing ? null : typeof scope === "object" ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
-  const scopeAvailable = !!scene?.nodes.length && (nodeId === null || scene.nodes.some(node => node.id === nodeId));
+  const scopeAvailable = Boolean(scene && (objectiveEditing || (scene.nodes.length > 0
+    && (nodeId === null || scene.nodes.some(node => node.id === nodeId)))));
   const currentFile = proposalFile && proposalFile.revision === project.revision && proposalFile.nodeId === nodeId
+    && proposalFile.objective === objectiveEditing
     ? proposalFile : null;
   useLayoutEffect(() => {
     setReadingFile(null);
     return () => { fileRead.current = null; };
-  }, [filesVisible, project.revision, nodeId]);
+  }, [filesVisible, project.revision, nodeId, objectiveEditing]);
   useLayoutEffect(() => {
     setProposalFileError(null);
-  }, [project.revision, nodeId]);
+    setObjectiveReview(null);
+    setObjectiveError(null);
+  }, [filesVisible, project.revision, nodeId, objectiveEditing]);
+  useLayoutEffect(() => {
+    if (objectiveReview && filesVisible) objectiveHeading.current?.focus();
+  }, [objectiveReview, filesVisible]);
   useLayoutEffect(() => {
     if (!focusAcceptedFile.current) return;
     focusAcceptedFile.current = false;
@@ -185,10 +198,11 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     }
   }, [filesVisible, proposalFile]);
   const changeScope = (value: string) => {
-    setScope(value === "selection" ? undefined : { nodeId: value === "scene" ? null : value.slice(7) });
+    setScope(value === "selection" || value === "objective" ? value : { nodeId: value === "scene" ? null : value.slice(7) });
     setError(null);
   };
-  const scopeLabel = nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
+  const scopeLabel = objectiveEditing ? "Scene objective"
+    : nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
   const resolvedReferences = references.map(reference => {
     const resolved = resolveAssistantReference(project, reference);
     return { reference, available: Boolean(resolved), label: reference.frameAnnotation
@@ -259,7 +273,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     if (!open || !scene || !scopeAvailable || !intention.trim()) return;
     setError(null);
     try {
-      const raw = createAssistantRequest(project, scene, nodeId, playhead, intention, references);
+      const raw = createAssistantRequest(project, scene, nodeId, playhead, intention, references, objectiveEditing ? "objective" : "objects");
       const request = { text: intention, raw, scene: scene.name, scope: scopeLabel, playhead,
         revision: project.revision, references: resolvedReferences.map(item => item.label) };
       updateComposer({ intention: "", requests: [...requests, request], references: [] });
@@ -285,6 +299,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     setProposalFile(null);
     setReadingFile(file.name);
     setProposalFileError(null);
+    setObjectiveReview(null);
+    setObjectiveError(null);
     try {
       if (file.size > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
       let raw: string;
@@ -294,9 +310,10 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         throw new Error("Choose a readable UTF-8 proposal file.");
       }
       if (fileRead.current !== read) return;
-      readAssistantProposal(raw, project, scene, nodeId);
+      if (objectiveEditing) readAssistantObjectiveProposal(raw, project, scene);
+      else readAssistantProposal(raw, project, scene, nodeId);
       focusAcceptedFile.current = document.activeElement === proposalFileButton.current;
-      setProposalFile({ name: file.name, raw, revision: project.revision, nodeId });
+      setProposalFile({ name: file.name, raw, revision: project.revision, nodeId, objective: objectiveEditing });
     } catch (reason) {
       if (fileRead.current === read) {
         const detail = reason instanceof Error ? reason.message : "Check the file and try again.";
@@ -318,6 +335,11 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     if (fromFile) setProposalFileError(null);
     else setError(null);
     try {
+      if (objectiveEditing) {
+        setObjectiveError(null);
+        setObjectiveReview(readAssistantObjectiveProposal(raw, project, scene));
+        return;
+      }
       const draft = readAssistantProposal(raw, project, scene, nodeId);
       returnToFileAction.current = launcher;
       onReview({ nodeId, launcher, draft, fromFiles: true });
@@ -329,10 +351,14 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   };
 
   const scopePicker = scene && <label className="production-field"><span>Editing scope</span>
-          <select value={!scope ? "selection" : scope.nodeId === null ? "scene" : "object:" + scope.nodeId} onChange={event => changeScope(event.target.value)}>
+          <select value={objectiveEditing ? "objective" : typeof scope === "object"
+            ? scope.nodeId === null ? "scene" : "object:" + scope.nodeId : "selection"}
+            onChange={event => changeScope(event.target.value)}>
+            {onUseObjective && <option value="objective">Scene objective</option>}
             <option value="selection">Follow editor selection</option>
             <option value="scene">All scene objects</option>
-            {scope?.nodeId && !scopeAvailable && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
+            {typeof scope === "object" && scope.nodeId && !scopeAvailable
+              && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
           </select>
         </label>;
@@ -348,8 +374,9 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         <span>{sceneTime.toFixed(3)} s <span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>
       <>
-        {scene.nodes.length === 0 &&
-          <p className="production-help assistant-request-help">Add an object in Canvas to prepare a request for this scene.</p>}
+        {scene.nodes.length === 0 && <p className="production-help assistant-request-help">{objectiveEditing
+          ? "Editing the scene objective"
+          : "Add an object in Canvas to prepare a request for this scene."}</p>}
         <div className="sr-only" role="status">{preparedNotice}</div>
         <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests">
           {requests.map((request, index) => <li key={index}>
@@ -444,10 +471,10 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         </form>
       </>
       <div className="production-button-row assistant-context-actions">
-        {scene.nodes.length > 0 && <button type="button" className="button compact" aria-haspopup="dialog"
+        {(scene.nodes.length > 0 || onUseObjective) && <button type="button" className="button compact" aria-haspopup="dialog"
           onClick={event => onOpenFiles(event.currentTarget)}>Change files</button>}
-        <button type="button" className="button compact" disabled={busy || reviewing}
-          onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>
+        {!objectiveEditing && <button type="button" className="button compact" disabled={busy || reviewing}
+          onClick={event => onReview({ nodeId, launcher: event.currentTarget })}>Open scoped changes</button>}
         <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
           onClick={() => onOpenReview(nodeId)}>Review comments</button>
       </div>
@@ -467,9 +494,25 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         </div>
           : <p className="production-help">Select a scene to review its changes.</p>}
         <p className="production-help">Review changes before applying them.</p>
-        {scene?.nodes.length ? <details className="assistant-paste-exchange">
+        {scene && scene.nodes.length > 0 ? <details className="assistant-paste-exchange">
           <summary>Change editing scope</summary>{scopePicker}
         </details> : null}
+        {scene && objectiveReview && objectiveEditing && onUseObjective && (
+          <section className="assistant-exchange-step" aria-label="Scene objective comparison">
+            <h3 ref={objectiveHeading} tabIndex={-1}>Review scene objective</h3>
+            <dl className="editor-compare-values">
+              <div><dt>Saved objective</dt><dd>{scene.objective || "No saved objective"}</dd></div>
+              <div><dt>Proposed objective</dt><dd>{objectiveReview.objective}</dd></div>
+              <div><dt>Reason</dt><dd>{objectiveReview.rationale}</dd></div>
+            </dl>
+            {objectiveError && <p className="production-error" role="alert">{objectiveError}</p>}
+            <button type="button" className="button button-primary" disabled={busy}
+              onClick={() => {
+                try { onUseObjective(objectiveReview); }
+                catch (reason) { setObjectiveError(reason instanceof Error ? reason.message : String(reason)); }
+              }}>Use as objective draft</button>
+          </section>
+        )}
         <section className="assistant-exchange-step assistant-proposal" aria-label="Review changes">
           <div className="assistant-file-exchange" role="group" aria-label="Change file">
             <input ref={proposalFileInput} type="file" accept=".json,application/json" hidden
@@ -508,6 +551,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
                 <textarea id={pastedContentsId} ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal}
                   onChange={event => {
                     setRawProposal(event.target.value);
+                    setObjectiveReview(null);
+                    setObjectiveError(null);
                     if (error?.field === "proposal") setError(null);
                   }} aria-invalid={error?.field === "proposal" || undefined}
                   aria-describedby={error?.field === "proposal" ? errorId : undefined}

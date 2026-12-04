@@ -1,4 +1,5 @@
 import NarrativeEditingPanel from "./NarrativeEditingPanel";
+import { assistantObjectiveMatches, type AssistantObjectiveProposal } from "./assistantExchange";
 import type { CanvasConceptEntry } from "./ConceptContinuityEditor";
 import { Type } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import type { Change, Project, Scene } from "./types";
 // App supplies the existing original-response coordinator (the same callback
 // used by Camera). A swallowed error or a Project observation is not a receipt.
 type Props = { project: Project; scene: Scene | null; commit: (change: Change) => Promise<Project>; canvasConcept?: CanvasConceptEntry };
+type WorkspaceProps = Props & { onAddScene: () => void; onOpenStoryboard: () => void };
 type Session = {
   draft: NarrativeDraft;
   custody: NarrativeCustody;
@@ -126,37 +128,55 @@ function replace(session: Session, draft: NarrativeDraft, persist = true) {
   return confirmed;
 }
 
-export default function NarrativeWorkspace({ project, scene, commit, canvasConcept }: Props) {
+export function stageAssistantObjective(project: Project, proposal: AssistantObjectiveProposal) {
+  const scene = project.scenes.find(candidate => candidate.id === proposal.source.scene_id);
+  if (!scene || !assistantObjectiveMatches(project, scene, proposal))
+    throw new Error("The saved scene changed. Prepare a request for its current revision.");
+
+  const target: NarrativeTarget = { kind: "objective", sceneId: scene.id };
+  const session = getSession(project, target);
+  if (projectBusy(project) || narrativeUnconfirmed(session.draft))
+    throw new Error("Resolve the earlier Narrative save before using this proposal.");
+  if (session.recoveryProblem) throw new Error("Read the earlier Narrative recovery copy before replacing its input.");
+
+  const hadWork = narrativeHasWork(session.draft);
+  if (hadWork) {
+    if (!backup(session)) throw new Error(session.backupError ?? "Preserve the current objective draft before replacing its input.");
+    forkWriter(session);
+  }
+  session.error = null;
+  session.notice = hadWork ? "Proposal staged. Your earlier objective is available in recovery."
+    : "Proposal staged. Commit the objective to save it to the project.";
+  replace(session, editNarrativeDraft(createNarrativeDraft(project, target), proposal.objective));
+}
+
+export default function NarrativeWorkspace({ project, scene, commit, canvasConcept, onAddScene, onOpenStoryboard }: WorkspaceProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const openingFromCanvas = useRef(Boolean(canvasConcept)).current;
   useEffect(() => { if (!openingFromCanvas) heading.current?.focus(); }, [openingFromCanvas]);
   const selected = scene && project.scenes.find(candidate => candidate.id === scene.id);
-  if (!selected) return <div className="workspace-scroll narrative-view">
-    <header className="workspace-section-heading">
-      <h2 ref={heading} tabIndex={-1}>
-        <span className="workspace-heading-icon" aria-hidden="true"><Type size={18} /></span>{"Narrative"}
-      </h2>
-    </header>
-    <NarrativeEditingPanel project={project} commit={commit} canvasConcept={canvasConcept} />
-    <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>
-  </div>;
   const premise: NarrativeTarget = { kind: "premise" };
-  const objective: NarrativeTarget = { kind: "objective", sceneId: selected.id };
+  const objective: NarrativeTarget | null = selected ? { kind: "objective", sceneId: selected.id } : null;
   return <div className="workspace-scroll narrative-view">
     <header className="workspace-section-heading">
-      <h2 ref={heading} tabIndex={-1}>
+      <h2 ref={heading} tabIndex={-1} data-scene-form-saved>
         <span className="workspace-heading-icon" aria-hidden="true"><Type size={18} /></span>{"Narrative"}
       </h2>
-      <div className="narrative-scene-context">
+      {selected && <div className="narrative-scene-context">
         <span>{selected.name}</span>
         <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
+      </div>}
+      <div className="storyboard-actions">
+        <button type="button" className="button compact" onClick={onOpenStoryboard}>Open storyboard</button>
+        <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</button>
       </div>
     </header>
-    <div className="narrative-columns">
+    {objective && <div className="narrative-columns">
       <NarrativeEditor key={narrativeScope(project, premise)} project={project} target={premise} commit={commit} />
       <NarrativeEditor key={narrativeScope(project, objective)} project={project} target={objective} commit={commit} />
-    </div>
+    </div>}
     <NarrativeEditingPanel project={project} commit={commit} canvasConcept={canvasConcept} />
+    {!selected && <div className="empty-workspace"><Type size={24} /><strong>Select a scene for its objective</strong></div>}
   </div>;
 }
 
@@ -431,6 +451,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       {target.kind === "objective" && <p>Scene objective</p>}
     </header>
     <textarea ref={editorInput} aria-label={label} rows={8} value={draft.raw} aria-invalid={conflict && !unconfirmed}
+      data-scene-objective={target.kind === "objective" || undefined}
       onChange={event => { session.error = null; session.notice = null; setReview(null);
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
     <div className="sheet-actions"><span>{target.kind === "premise" ? project.narrative.beats.length + " narrative beats"

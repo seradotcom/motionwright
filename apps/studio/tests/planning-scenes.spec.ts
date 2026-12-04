@@ -1,0 +1,176 @@
+import { readFile } from "node:fs/promises";
+import {expect,test,type Page,type Locator} from "@playwright/test";
+import type {Change} from "../src/types";
+import {ScopedChangeService} from "./support/scopedChangeService";
+
+test("a populated Script and Storyboard share real blank scene authoring", async ({page},info)=>{
+  test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,"A source-built StudioService is required.");
+  test.setTimeout(90000);
+  await page.setViewportSize({width:390,height:700});
+  const service=await ScopedChangeService.create({databasePath:info.outputPath("store","studio.sqlite3"),desktopInvokeFixture:true});
+  const revision=(value:number)=>expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+value);
+  const button=(root:Page|Locator,name:string)=>root.getByRole("button",{name,exact:true});
+  try {
+    const initial=(await service.fixtureBootstrap()).project;
+    const base=await service.apply(initial,{type:"add_scene",name:"Existing authored opening",objective:"This scene stays intact",duration_seconds:5});
+    await service.attachFixturePage(page,base.id);
+    await page.goto("/");
+    await revision(base.revision);
+    await button(page,"Narrative").press("Enter");
+    const narrative=page.locator(".narrative-view");
+    const title=narrative.getByRole("heading",{name:"Narrative",exact:true});
+    const make=button(narrative,"Add blank scene");
+    await expect(make).toBeVisible();
+    const add=async(launcher:Locator,name:string)=>{
+      await launcher.press("Enter");
+      const input=page.getByLabel("New scene name",{exact:true});
+      await expect(input).toBeFocused();
+      await input.fill(name);
+      await button(page.locator(".add-scene-form"),"Add").press("Enter");
+    };
+    await make.press("Enter");
+    await page.getByLabel("New scene name",{exact:true}).press("Escape");
+    await expect(make).toBeFocused();
+    await revision(base.revision);
+    await add(make,"Blank from Script");
+    await revision(base.revision+1);
+    await expect(title).toBeFocused();
+    await expect(narrative.locator(".narrative-scene-context")).toContainText("Blank from Script");
+    const storyEntry=button(narrative,"Open storyboard");
+    await storyEntry.press("Enter");
+    const storyboard=page.locator(".storyboard-view");
+    const card=(name:string)=>storyboard.getByRole("button",{name:new RegExp(name)});
+    await expect(card("Blank from Script")).toHaveAttribute("aria-pressed","true");
+    await add(button(storyboard,"Add blank scene"),"Blank from Storyboard");
+    await revision(base.revision+2);
+    await expect(storyboard.getByRole("heading",{name:"Storyboard",exact:true})).toBeFocused();
+    await expect(card("Blank from Storyboard")).toHaveAttribute("aria-pressed","true");
+    const created=await service.project(base.id);
+    expect(created.scenes.slice(0,base.scenes.length)).toEqual(base.scenes);
+    expect(created.scenes.slice(-2).map(scene=>({name:scene.name,objective:scene.objective,nodes:scene.nodes}))).toEqual([
+      {name:"Blank from Script",objective:"",nodes:[]},{name:"Blank from Storyboard",objective:"",nodes:[]}
+    ]);
+    const writes = service.transcript.filter(entry=>entry.direction==="request"&&"command" in entry.payload&&entry.payload.command==="apply_change")
+      .map(entry=>("args" in entry.payload ? entry.payload.args : undefined) as {request:{change:Change}});
+    expect(writes.filter(entry=>entry.request.change.type==="add_scene")).toHaveLength(3);
+
+    await button(storyboard, "Edit objective").press("Enter");
+    await expect(title).toBeFocused();
+    await expect(narrative.locator(".narrative-scene-context")).toContainText("Blank from Storyboard");
+    await narrative.getByRole("textbox", { name: "Scene objective", exact: true }).fill("Reveal the title at the end of the scene.");
+    await button(narrative, "Commit objective").press("Enter");
+    await revision(base.revision + 3);
+    const stored = await service.project(base.id);
+    expect(stored.scenes.at(-1)).toMatchObject({
+      id: created.scenes.at(-1)?.id, objective: "Reveal the title at the end of the scene.", nodes: [],
+    });
+    expect(stored.scenes.slice(0, -1)).toEqual(created.scenes.slice(0, -1));
+
+    await service.close();
+    await service.start();
+    await page.reload();
+    await revision(stored.revision);
+    expect(await service.project(base.id)).toEqual(stored);
+  }finally{await service.close();}
+});
+
+test("Agent reviews a blank scene objective and stages it for an explicit save", async ({ page }, info) => {
+  test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN, "A source-built StudioService is required.");
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const service = await ScopedChangeService.create({ databasePath: info.outputPath("store", "studio.sqlite3"), desktopInvokeFixture: true });
+  const button = (root: Page | Locator, name: string) => root.getByRole("button", { name, exact: true });
+  const revision = (value: number) => expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value);
+  const savedObjective = "Introduce the speaker.";
+  const proposedObjective = "Introduce the speaker after the logo fades.";
+  const instruction = "  Give the opening more time.  ";
+
+  try {
+    const initial = (await service.fixtureBootstrap()).project;
+    const base = await service.apply(initial, {
+      type: "add_scene", name: "Blank opening", objective: savedObjective, duration_seconds: 5,
+    });
+    const scene = base.scenes.at(-1)!;
+    expect(scene.nodes).toEqual([]);
+    await service.attachFixturePage(page, base.id);
+    await page.goto("/");
+    await revision(base.revision);
+    await button(page, "Narrative").press("Enter");
+    const narrative = page.locator(".narrative-view");
+    await button(narrative, "Open storyboard").press("Enter");
+    const storyboard = page.locator(".storyboard-view");
+    await storyboard.getByRole("button", { name: /Blank opening/ }).press("Enter");
+    await button(storyboard, "Edit objective").press("Enter");
+    await expect(narrative.locator(".narrative-scene-context")).toContainText(scene.name);
+    const objective = narrative.getByRole("textbox", { name: "Scene objective", exact: true });
+    await objective.fill("A separate local draft.");
+    await button(page.locator(".command-bar"), "Agent").press("Enter");
+    const agent = page.getByRole("complementary", { name: "Agent", exact: true });
+    const composer = agent.getByLabel("Editing instruction", { exact: true });
+    await composer.fill(instruction);
+    await button(narrative, "Open storyboard").press("Enter");
+    await expect(page.locator(".storyboard-view")).toBeVisible();
+    await expect(composer).toHaveValue(instruction);
+    await button(page, "Narrative").press("Enter");
+    await expect(composer).toHaveValue(instruction);
+    await button(agent, "Prepare request").click();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      button(agent, "Download request 1 for Blank opening").click(),
+    ]);
+    const request = JSON.parse(await readFile(await download.path(), "utf8"));
+    expect(request).toMatchObject({
+      schema: "motionwright.assistant-objective-request/1",
+      source: { project_id: base.id, revision: base.revision, scene_id: scene.id },
+      intention: instruction,
+      scene: { objective: savedObjective },
+    });
+    const proposal = {
+      schema: request.response_contract.schema,
+      source: request.source,
+      objective: proposedObjective,
+      rationale: "This separates the logo from the introduction.",
+    };
+    await button(agent, "Change files").click();
+    const files = page.getByRole("dialog", { name: "Change files", exact: true });
+    await files.getByText("Paste change text", { exact: true }).click();
+    const paste = files.getByLabel("Change file contents", { exact: true });
+    const review = button(files, "Review pasted changes");
+    await paste.fill(JSON.stringify({ ...proposal, source: { ...proposal.source, revision: base.revision - 1 } }));
+    await review.click();
+    await expect(files.getByRole("alert")).toContainText("different project, branch, scene or revision");
+    await expect(button(files, "Use as objective draft")).toHaveCount(0);
+    await paste.fill(JSON.stringify(proposal));
+    await review.click();
+    const comparison = files.getByRole("region", { name: "Scene objective comparison" });
+    await expect(comparison.getByRole("heading")).toBeFocused();
+    await expect(comparison).toContainText(savedObjective);
+    await expect(comparison).toContainText(proposedObjective);
+    await expect(comparison).toContainText(proposal.rationale);
+    expect(await service.project(base.id)).toEqual(base);
+
+    await button(comparison, "Use as objective draft").click();
+    await expect(files).toBeHidden();
+    await expect(objective).toBeFocused();
+    await expect(objective).toHaveValue(proposedObjective);
+    await expect(narrative.getByText("Proposal staged. Your earlier objective is available in recovery.")).toBeVisible();
+    const recovery = narrative.getByRole("region", { name: "Scene objective recovery", exact: true });
+    await recovery.getByText("Local objective recovery copies", { exact: true }).click();
+    await expect(recovery.getByText("A separate local draft.", { exact: true })).toBeVisible();
+    expect(await service.project(base.id)).toEqual(base);
+    await button(narrative, "Commit objective").click();
+    await revision(base.revision + 1);
+    const stored = await service.project(base.id);
+    expect(stored.scenes.at(-1)).toMatchObject({ id: scene.id, objective: proposedObjective, nodes: [] });
+    expect(stored.scenes.slice(0, -1)).toEqual(base.scenes.slice(0, -1));
+
+    await service.close();
+    await service.start();
+    await page.reload();
+    await revision(stored.revision);
+    expect(await service.project(base.id)).toEqual(stored);
+  } finally {
+    await service.close();
+  }
+});

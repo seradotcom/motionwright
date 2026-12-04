@@ -64,9 +64,10 @@ function byteLength(value: string) {
 }
 
 export function createAssistantRequest(project: Project, scene: Scene, nodeId: string | null, playhead: number, intention: string,
-  references: readonly AssistantReference[] = []) {
-  const scope = scene.nodes.filter(node => nodeId === null || node.id === nodeId);
-  if (!scope.length) throw new Error("Choose a scope with at least one scene object.");
+  references: readonly AssistantReference[] = [], target: "objects" | "objective" = "objects") {
+  const objective = target === "objective";
+  const scope = objective ? [] : scene.nodes.filter(node => nodeId === null || node.id === nodeId);
+  if (!objective && !scope.length) throw new Error("Choose a scope with at least one scene object.");
   if (references.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
   const frameAnnotations: FrameAnnotation[] = [];
   const resolved = references.flatMap(reference => {
@@ -77,7 +78,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     return [];
   });
   const context = {
-    schema: "motionwright.assistant-request/1",
+    schema: objective ? "motionwright.assistant-objective-request/1" : "motionwright.assistant-request/1",
     source: sourceFor(project, scene),
     intention,
     playhead_seconds: playhead,
@@ -88,7 +89,12 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     })),
     ...(resolved.length ? { references: resolved } : {}),
     ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
-    response_contract: {
+    response_contract: objective ? {
+      schema: "motionwright.assistant-objective-proposal/1",
+      source: "Copy the source object exactly.",
+      rationale: "Describe why the objective should change.",
+      objective: "Provide the replacement objective for this scene in 1–4000 UTF-8 bytes.",
+    } : {
       schema: "motionwright.assistant-proposal/1",
       source: "Copy the source object exactly.",
       rationale: "Describe the visible reason for these edits.",
@@ -98,6 +104,37 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     },
   };
   return JSON.stringify(context, null, 2);
+}
+
+export type AssistantObjectiveProposal = {
+  source: ReturnType<typeof sourceFor>;
+  rationale: string;
+  objective: string;
+};
+
+export function assistantObjectiveMatches(project: Project, scene: Scene, proposal: AssistantObjectiveProposal) {
+  const expected = sourceFor(project, scene);
+  return Object.entries(expected).every(([key, value]) => proposal.source[key as keyof typeof expected] === value);
+}
+
+export function readAssistantObjectiveProposal(raw: string, project: Project, scene: Scene): AssistantObjectiveProposal {
+  if (byteLength(raw) > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+  let decoded: unknown;
+  try { decoded = JSON.parse(raw); }
+  catch { throw new Error("Use a complete proposal in valid JSON."); }
+  const proposal = record(decoded, ["schema", "source", "rationale", "objective"], "Proposal");
+  if (proposal.schema !== "motionwright.assistant-objective-proposal/1") throw new Error("Use a scene objective proposal.");
+  const expected = sourceFor(project, scene);
+  const source = record(proposal.source, Object.keys(expected), "Source");
+  if (Object.entries(expected).some(([key, value]) => source[key] !== value))
+    throw new Error("This proposal belongs to a different project, branch, scene or revision. Prepare a new request.");
+  const { rationale, objective } = proposal;
+  if (typeof rationale !== "string" || !rationale.trim() || byteLength(rationale) > 4000)
+    throw new Error("Enter a proposal reason of 1–4000 UTF-8 bytes.");
+  if (typeof objective !== "string" || !objective.trim() || byteLength(objective) > 4000)
+    throw new Error("Enter a scene objective of 1–4000 UTF-8 bytes.");
+  if (objective.trim() === scene.objective) throw new Error("The objective already matches the saved scene.");
+  return { source: expected, rationale: rationale.trim(), objective };
 }
 
 function readTransform(raw: unknown): CanvasTransform {

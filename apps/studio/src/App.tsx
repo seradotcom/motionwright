@@ -166,6 +166,7 @@ import {
 import { editorialTimeForMasterMedia, programMasterAtPlayhead, type ProgramAvEvidence } from "./programMaster";
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import { RichAlternativesView, RichBriefView, RichNarrativeView } from "./CreativeWorkspaces";
+import { stageAssistantObjective } from "./NarrativeWorkspace";
 import { ChangesWorkspace, ReviewWorkspace } from "./HistoryWorkspaces";
 import type { ReviewAnchorScope } from "./ReviewWorkspace";
 import type {
@@ -1160,6 +1161,7 @@ function StoryboardView({
   mode,
   onEditTiming,
   onOpenCanvas,
+  onEditObjective,
   onAddScene,
 }: {
   project: Project;
@@ -1169,6 +1171,7 @@ function StoryboardView({
   mode: TimecodeMode;
   onEditTiming: () => void;
   onOpenCanvas: () => void;
+  onEditObjective: () => void;
   onAddScene: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -1190,10 +1193,14 @@ function StoryboardView({
     <div className="workspace-scroll storyboard-view" ref={viewport}>
       <header className="workspace-heading">
         <h2 ref={heading} tabIndex={-1} data-scene-form-saved>Storyboard</h2>
-        {selectedSceneId && <div className="storyboard-actions">
-          <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
-          <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>
-        </div>}
+        <div className="storyboard-actions">
+          {selectedSceneId && <>
+            <button type="button" className="button" onClick={onEditObjective}>Edit objective</button>
+            <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
+            <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>
+          </>}
+          {rows.length > 0 && <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</button>}
+        </div>
       </header>
       {!rows.length ? (
         <div className="storyboard-empty">
@@ -2459,11 +2466,11 @@ function ProjectRail({
               try {
                 const saved = await mutateScene({ type: "add_scene", name: newName.trim(), objective: "", duration_seconds: 6 });
                 let addedId = null;
-                if (!contextualSceneForm && formOwnsFocus(form)) {
+                if (formOwnsFocus(form)) {
                   const earlierIds = new Set(project.scenes.map(scene => scene.id));
                   const additions = saved.scenes.filter(scene => !earlierIds.has(scene.id));
                   addedId = additions.length === 1 ? additions[0].id : null;
-                  sceneFocus.current = { scope: railScope, sceneId: addedId };
+                  if (!contextualSceneForm) sceneFocus.current = { scope: railScope, sceneId: addedId };
                 }
                 onSceneCreated(addedId);
                 setNewName("New scene");
@@ -2771,7 +2778,7 @@ export default function App() {
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
-  const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | null>(null);
+  const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | "narrative-objective" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const changeFilesLauncher = useRef<HTMLElement | null>(null);
   const [changeFilesRequest, setChangeFilesRequest] = useState<{ scope: string; workspace: Workspace } | null>(null);
@@ -2811,6 +2818,9 @@ export default function App() {
     if (target === "inspector" && inspectorOpen && !assistantOpen) inspectorPanel.current?.focus({ preventScroll: true });
     if (target === "assistant-entry" && !assistantOpen) {
       assistantToggle.current?.focus({ preventScroll: true });
+    }
+    if (target === "narrative-objective" && workspace === "Narrative") {
+      editorShellRef.current?.querySelector<HTMLTextAreaElement>(".narrative-view textarea[data-scene-objective]")?.focus();
     }
     if (target === "change-files-launcher") {
       const launcher = changeFilesLauncher.current;
@@ -3791,12 +3801,13 @@ export default function App() {
     if (assistantComposerScope) assistantComposers.current.set(assistantComposerScope, next);
   };
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
+  const changeFilesAvailable = Boolean(selectedScene && (workspace === "Narrative" || selectedScene.nodes.length));
   const changeFilesOpen = changeFilesRequest?.scope === proposalScope && changeFilesRequest.workspace === workspace;
   useEffect(() => {
     if (changeFilesRequest && !changeFilesOpen) setChangeFilesRequest(null);
   }, [changeFilesOpen, changeFilesRequest]);
   const openChangeFiles = (launcher: HTMLElement | null) => {
-    if (!proposalScope || !selectedScene?.nodes.length) return;
+    if (!proposalScope || !changeFilesAvailable) return;
     changeFilesLauncher.current = launcher;
     setChangeFilesRequest({ scope: proposalScope, workspace });
   };
@@ -4658,6 +4669,7 @@ export default function App() {
             } : undefined} />;
       case "Narrative":
         return <RichNarrativeView project={project} scene={selectedScene} commit={commitCamera}
+          onAddScene={() => openSceneForm("Narrative")} onOpenStoryboard={() => openWorkspaceWithHeading("Storyboard")}
           canvasConcept={activeCanvasConcept ? {
             appearanceId: activeCanvasConcept.appearanceId,
             onReturn: () => {
@@ -4723,6 +4735,7 @@ export default function App() {
           : <StoryboardView project={project} selectedSceneId={selectedSceneId} onSelect={selectScene}
             rate={timebaseRate} mode={displayMode} onEditTiming={() => setBeatTimelineOpen(true)}
             onAddScene={() => openSceneForm("Storyboard")}
+            onEditObjective={() => openWorkspaceWithHeading("Narrative")}
             onOpenCanvas={() => {
               if (!selectedScene) return;
               pendingEditorFocus.current = { scope: scopedDraftScope(project, selectedScene), workspace: "Canvas", nodeId: null };
@@ -5473,9 +5486,10 @@ export default function App() {
     },
     {
       id: "change-files", group: "Navigate", label: "Change files",
-      description: selectedScene?.nodes.length ? "Open the change file dialog for the selection" : "Select a scene with objects to open change files",
+      description: changeFilesAvailable ? "Open the change file dialog for the selection"
+        : workspace === "Narrative" ? "Select a scene to open objective changes" : "Select a scene with objects to open change files",
       keywords: "proposal open paste import json",
-      icon: FileDiff, movesFocus: true, disabled: !selectedScene?.nodes.length,
+      icon: FileDiff, movesFocus: true, disabled: !changeFilesAvailable,
       run: origin => openChangeFiles(origin ?? editorShellRef.current?.querySelector<HTMLElement>(".quick-command-trigger") ?? null),
     },
     {
@@ -5898,6 +5912,15 @@ export default function App() {
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
+              onUseObjective={workspace === "Narrative" ? proposal => {
+                const current = bootRef.current?.project;
+                if (!current || !selectedScene || selectedScene.id !== proposal.source.scene_id)
+                  throw new Error("Select the scene from the proposal before using it.");
+                stageAssistantObjective(current, proposal);
+                requestedPanelFocus.current = "narrative-objective";
+                setChangeFilesRequest(null);
+                setAssistantOpen(false);
+              } : undefined}
               onClose={closeAssistantPanel}
               filesOpen={changeFilesOpen} onOpenFiles={openChangeFiles} onCloseFiles={returnToChangeFilesLauncher}
               onReview={({ draft, nodeId, launcher, fromFiles = false }) => {
