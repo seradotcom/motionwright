@@ -11,7 +11,7 @@ import { localizedVoiceConflict } from "./localizedVoice";
 import { requiresRendererFidelityReview } from "./rendererFidelityReview";
 import type { NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse } from "./types";
 import { validateTranscriptEmphasis } from "./transcriptEmphasis";
-import type { OtioEditPreview } from "./otioCutReview";
+import { verifyOtioCutAcknowledgement, type OtioEditPreview } from "./otioCutReview";
 import { savedOriginalMixAuditionRequest } from "./audioRecipeContract";
 import { ORIGINAL_MIX_WINDOW_FRAMES, validateOriginalMixAuditionWindow, type OriginalMixAuditionWindow } from "./nativeMixTypes";
 import { requireCurrentVoiceCut } from "./voiceCut";
@@ -2300,7 +2300,7 @@ async function dispatchProjectChange(
   if (isTauri()) {
     const grant = await issueEffectGrant("project_edit", project, requestId);
     if (beforeDispatch) await beforeDispatch();
-    return invoke<Project>("apply_change", {
+    const saved = await invoke<Project>("apply_change", {
       request: {
         project_id: project.id,
         generation: project.generation,
@@ -2310,6 +2310,10 @@ async function dispatchProjectChange(
         change
       }
     });
+    if (change.type === "apply_otio_owner_cut_review") {
+      verifyOtioCutAcknowledgement(project, change.review.preview, saved);
+    }
+    return saved;
   }
 
   if (change.type === "combine_creative_branches")

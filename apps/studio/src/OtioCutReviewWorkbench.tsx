@@ -289,10 +289,6 @@ export default function OtioCutReviewWorkbench({
     };
     try{
       const saved = await commit({type:"apply_otio_owner_cut_review",review});
-      if (saved.id !== project.id || saved.generation !== project.generation ||
-          saved.active_branch !== project.active_branch || saved.revision !== project.revision + 1) {
-        throw new Error("The saved project did not confirm this OTIO cut at the expected revision.");
-      }
       const savedScope = [saved.id, saved.generation, saved.revision].join(":");
       if (latest.current === scope || latest.current === savedScope) {
         setConfirmedCut({ scope: savedScope, revision: saved.revision });
