@@ -75,6 +75,11 @@ test("Evaluator raw invalid import and numeric input survive navigation, remount
 });
 
 test("Evaluator original import ACK preserves later JSON, confirmation and a deliberately blank selection", async ({ page }) => {
+  await importInput(page, bundle());
+  const initial = await send(page, "Import original evaluator JSON");
+  await page.evaluate(id => window.__CREATIVE_AUTHORITY__.resolve(id), initial.id);
+  await expect(savedNotice(page)).toBeVisible();
+  await field(page, "Evaluator source version").selectOption("");
   const value = bundle(); await importInput(page, value);
   const sent = await send(page, "Import original evaluator JSON"), armed = await ownCopy(page);
   const later = "  {\"later\":\"unfinished input\",\n";

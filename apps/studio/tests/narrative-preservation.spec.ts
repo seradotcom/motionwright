@@ -296,7 +296,7 @@ for (const field of ["premise", "objective"] as const) {
     const savedB = await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project());
     const recovery = page.getByRole("region", { name: label + " recovery", exact: true });
     await recovery.locator("summary").first().click();
-    const cleanGroup = recovery.getByRole("group").filter({ hasText: a }).filter({ hasText: "· Local input" });
+    const cleanGroup = recovery.getByRole("group").filter({ hasText: a }).filter({ hasText: "Local input" });
     await expect(cleanGroup).toHaveCount(1);
     await cleanGroup.getByRole("button", { name: new RegExp("^Restore " + label + " copy ") }).click();
     await expect(input).toHaveValue(a); // RED: old code silently replaces the selected A with saved B.
@@ -324,7 +324,7 @@ for (const field of ["premise", "objective"] as const) {
       }
       throw new Error("The earlier armed B comparison was not retained");
     }, { field, b });
-    const unknownGroup = recovery.getByRole("group").filter({ hasText: b }).filter({ hasText: "· Unconfirmed earlier save" });
+    const unknownGroup = recovery.getByRole("group").filter({ hasText: b }).filter({ hasText: "Unconfirmed earlier save" });
     await expect(unknownGroup).toHaveCount(1);
     await unknownGroup.getByRole("button", { name: new RegExp("^Restore " + label + " copy ") }).click();
     await expect(input).toHaveValue(b);
