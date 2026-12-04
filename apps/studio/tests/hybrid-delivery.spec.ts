@@ -1,3 +1,4 @@
+import { openDeliveryProfilePicker } from "./support/deliveryProfileActions";
 import {expect,test,type Page} from "./support/selectedSyntheticProject";
 import type {} from "./fixtures/hybrid-delivery";
 
@@ -120,6 +121,7 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
   const checksBefore = (await commands(page)).filter(call=>call.command==="production_runtime_status").length;
+  await page.locator(".delivery-runtime-checks > summary").press("Enter");
   await page.getByRole("button",{name:"Recheck Semwright CLI",exact:true}).click();
   await expect.poll(async()=> (await commands(page)).filter(call=>call.command==="production_runtime_status").length).toBeGreaterThan(checksBefore);
   await expect(page.getByRole("button",{name:"Configure Semwright runtime",exact:true})).toHaveCount(0);
@@ -186,8 +188,9 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await page.getByRole("button",{name:"Deliver",exact:true}).waitFor();
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
   await page.getByRole("button",{name:"Deliver",exact:true}).press("Enter");
-  await expect(page.getByRole("button",{name:/^Vertical 9:16/})).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".delivery-profile-index button[aria-pressed=true]")).toContainText("Vertical 9:16");
   await expect(panel(page).getByRole("alert")).toHaveCount(0);
+  await openDeliveryProfilePicker(page);
   await page.getByRole("button",{name:/^Master 16:9/}).click();
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");
   await expect(panel(page).getByRole("button",{name:"Open production jobs",exact:true})).toBeVisible();

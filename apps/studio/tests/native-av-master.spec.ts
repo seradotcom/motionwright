@@ -202,6 +202,9 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   const assemble = masterPanel.getByRole("button", { name: "Assemble native AV master" });
   await expect(assemble).toBeDisabled();
   await expect(masterPanel).toContainText("Render the saved Motion Canvas cut");
+  const renderStage = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  await masterPanel.getByRole("link", { name: "Back to Render", exact: true }).press("Enter");
+  await expect(renderStage).toBeFocused();
 
   await page.getByLabel(first.name + " narrative role").selectOption("hook");
   await page.getByLabel(first.name + " motion archetype").selectOption("statement");
@@ -216,6 +219,8 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Render native segments again", exact: true })).toBeEnabled();
   await expect(assemble).toBeEnabled();
+  await renderStage.getByRole("link", { name: "Open Master", exact: true }).press("Enter");
+  await expect(masterPanel).toBeFocused();
   const revision = await page.locator(".revision-chip").first().innerText();
 
   await assemble.click();
@@ -281,7 +286,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await expect(exportReceipt).toContainText("Verified for this revision");
   await expect(exportReceipt).toContainText("8192");
   await expect(exportReceipt).toContainText("motionwright-delivered-master.mp4.motionwright-integrity.json");
-  await expect(delivery).toContainText("It is unsigned");
+  await expect(delivery).toContainText("The unsigned receipt");
   const afterExport = await page.evaluate(() => (
     window as unknown as { __SYNTHETIC_AV__: { exports: Array<Record<string, unknown>>; effects: number } }
   ).__SYNTHETIC_AV__);

@@ -1119,7 +1119,10 @@ export default function DeliveryProfiles({
     const section = renderSection.current;
     const dissolveAction = dissolveBlockerAction.current;
     const check = filmCheckButton.current;
+    const recovery = originalRender ? openOriginalRender.current ?? recheckOriginal.current
+      : savedBlocker ? openOriginalRender.current ?? savedAttemptRetry.current : null;
     if (dissolveAction && section) revealDeliverySection(section, dissolveAction);
+    else if (recovery && recovery.getAttribute("aria-disabled") !== "true") revealDeliverySection(recovery);
     else if (check && !check.disabled && check.getAttribute("aria-disabled") !== "true") revealDeliverySection(check);
     else if (reviewingFilmProfile && section) revealDeliverySection(section, section.querySelector("h2") ?? section);
     if (reviewingFilmProfile) setFilmProfileReviewScope(null);
@@ -1232,6 +1235,11 @@ export default function DeliveryProfiles({
   const showHybridReadiness = desktopMode && mixedRendererCut;
   const firstRenderReady = !mixedRendererCut && firstRenderGate.may_request_native_render;
   const projectionBlocked = currentPreflight !== null && currentPreflight.verdict !== "projection_ready";
+  const nextRenderIsFilmCheck = renderReady && !currentPreflight && !currentMotion && !mixedRendererCut
+    && admissionReady && !originalRender && !runtimeProbeBusy && !runtimeIssue;
+  const nextRenderIsCapture = renderReady && firstRenderReady && admissionReady && !originalRender && !currentMotion;
+  const canOpenMaster = Boolean(currentMotion && !mltObservationBlocked && !profileDraftBlocked && !recipeDraftBlocked
+    && (currentMotion.segments.length <= 1 || currentMultiSource));
   const projectionDetail = mltObservationBlocked ? mltLimitMessage
     : currentMotion ? null : "Render the cut to verify actual frames.";
   const useProjectionReason = !showHybridReadiness && projectionBlocked
@@ -2450,45 +2458,6 @@ export default function DeliveryProfiles({
                 </button>
               </div>}
               <div className="delivery-render-controls">
-                <div className="delivery-editor-actions delivery-render-actions">
-                  <button
-                    ref={filmCheckButton}
-                    type="button"
-                    className="button"
-                    disabled={!renderReady}
-                    aria-disabled={busy !== null}
-                    onClick={inspectNativeProjection}
-                  >
-                    <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    ref={nativeRenderButton}
-                    disabled={busy !== "render" && (!renderReady || !firstRenderReady || !admissionReady
-                      || busy !== null || runtimeProbeBusy || Boolean(originalRender))}
-                    aria-disabled={busy === "render"}
-                    aria-busy={busy === "render"}
-                    onClick={() => startNativeRender()}
-                    aria-describedby={[useProjectionReason ? projectionDetailId : null,
-                      checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
-                      .filter(Boolean).join(" ") || undefined}
-                    data-studio-tooltip={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
-                  >
-                    <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
-                  </button>
-                  {onConfigureRuntime && selected && renderReady && !mixedRendererCut && runtimeIssue && !runtimeProbeBusy && (
-                    <button type="button" className="button" disabled={busy !== null}
-                      onClick={() => onConfigureRuntime(selected.id)}>
-                      Configure Semwright runtime
-                    </button>
-                  )}
-                  <button type="button" className="button secondary"
-                    disabled={!desktopMode || runtimeProbeBusy || busy !== null}
-                    onClick={() => setRuntimeProbeSerial((previous) => previous + 1)}>
-                    {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
-                  </button>
-                </div>
                 <div className="delivery-render-status" role="status" aria-atomic="true">
                   {!(dissolveDraftBlocked && (showHybridReadiness || firstRenderGate.code === "FILM_PREFLIGHT_REQUIRED"))
                     && !useProjectionReason && !(missingSavedSceneIntents > 0 && firstRenderGate.code === "SCENE_INTENT_INCOMPLETE")
@@ -2621,6 +2590,49 @@ export default function DeliveryProfiles({
                     <div><strong>Render could not continue</strong><p>{renderError}</p></div>
                   </div>
                 )}
+                <div className="delivery-editor-actions delivery-render-actions">
+                  <button
+                    ref={filmCheckButton}
+                    type="button"
+                    className={nextRenderIsFilmCheck ? "button button-primary" : "button"}
+                    disabled={!renderReady}
+                    aria-disabled={busy !== null}
+                    onClick={inspectNativeProjection}
+                  >
+                    <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
+                  </button>
+                  <button
+                    type="button"
+                    className={nextRenderIsCapture || busy === "render" ? "button button-primary" : "button"}
+                    ref={nativeRenderButton}
+                    disabled={busy !== "render" && (!renderReady || !firstRenderReady || !admissionReady
+                      || busy !== null || runtimeProbeBusy || Boolean(originalRender))}
+                    aria-disabled={busy === "render"}
+                    aria-busy={busy === "render"}
+                    onClick={() => startNativeRender()}
+                    aria-describedby={[useProjectionReason ? projectionDetailId : null,
+                      checkSavedAttempt && !originalRender && !admissionReady ? "delivery-saved-attempt" : null]
+                      .filter(Boolean).join(" ") || undefined}
+                    data-studio-tooltip={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
+                  >
+                    <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
+                  </button>
+                  {onConfigureRuntime && selected && renderReady && !mixedRendererCut && runtimeIssue && !runtimeProbeBusy && (
+                    <button type="button" className="button" disabled={busy !== null}
+                      onClick={() => onConfigureRuntime(selected.id)}>
+                      Configure Semwright runtime
+                    </button>
+                  )}
+                  {canOpenMaster && <a className="button button-primary" href="#delivery-master"
+                    onClick={jumpToDeliverySection}>Open Master</a>}
+                </div>
+                {desktopMode && <details className="delivery-runtime-checks detail-disclosure">
+                  <summary><ChevronRight size={14} aria-hidden="true" />Runtime checks</summary>
+                  <button type="button" className="button compact" disabled={runtimeProbeBusy || busy !== null}
+                    onClick={() => setRuntimeProbeSerial(previous => previous + 1)}>
+                    {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
+                  </button>
+                </details>}
               </div>
               {filmDraftBlocked && <p className="delivery-truth-note warning" role="status">
                 Save or resolve pending scene intent before checking Film, rendering, assembling or exporting a native master. These operations use only the saved recipe at the current revision.
@@ -2648,7 +2660,8 @@ export default function DeliveryProfiles({
                     <strong>Rendered sources</strong>
                     <span>Verify the rendered segments before assembling the MP4.</span>
                   </div>
-                  <button id="delivery-check-native-sources" ref={multiSourceCheck} type="button" className="button compact"
+                  <button id="delivery-check-native-sources" ref={multiSourceCheck} type="button"
+                    className={currentMultiSource ? "button compact" : "button button-primary compact"}
                     aria-label="Check native multi-segment sources"
                     disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || (busy !== null && busy !== "multi-source")}
                     aria-disabled={busy === "multi-source"} aria-busy={busy === "multi-source"}
@@ -2865,8 +2878,18 @@ export default function DeliveryProfiles({
                 </div>
               </header>
               <div className="delivery-editor-actions">
+                <button className={reviewAvailable ? "button button-primary" : "button"} type="button"
+                  disabled={!reviewAvailable || busy !== null}
+                  onClick={() => setShowNativeAvReview((visible) => !visible)}>
+                  <Play size={14} aria-hidden="true" />
+                  {showNativeAvReview && reviewAvailable ? "Close native review" : "Review native MP4"}
+                </button>
+                {!mixedRendererCut && !currentMotion && !reviewAvailable && <a className="button button-primary"
+                  href="#delivery-render" onClick={goToFilmCheck}>Back to Render</a>}
+              </div>
+              <div className="delivery-editor-actions">
                 {!mixedRendererCut && (!currentMotion || currentMotion.segments.length <= 1) && (
-                  <button className="button button-primary" type="button"
+                  <button className={masterReady && !reviewAvailable ? "button button-primary" : "button"} type="button"
                     disabled={!masterReady || busy !== null}
                     onClick={assembleMaster}>
                     <Play size={14} />
@@ -2874,7 +2897,7 @@ export default function DeliveryProfiles({
                   </button>
                 )}
                 {!mixedRendererCut && currentMotion && currentMotion.segments.length > 1 && (
-                  <button className="button button-primary" type="button"
+                  <button className={multiMasterReady && !reviewAvailable ? "button button-primary" : "button"} type="button"
                     disabled={!multiMasterReady || busy !== null}
                     onClick={assembleMultiMaster}>
                     <Play size={14} />
@@ -2962,14 +2985,6 @@ export default function DeliveryProfiles({
                   </strong></div>
                 </div>
               )}
-              <div className="delivery-editor-actions">
-                <button className="button" type="button"
-                  disabled={!reviewAvailable || busy !== null}
-                  onClick={() => setShowNativeAvReview((visible) => !visible)}>
-                  <Play size={14} aria-hidden="true" />
-                  {showNativeAvReview && reviewAvailable ? "Close native review" : "Review native MP4"}
-                </button>
-              </div>
               {showNativeAvReview && reviewAvailable && reviewToken && (
                 <NativeAvReview
                   key={JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id, reviewToken])}
@@ -3007,7 +3022,7 @@ export default function DeliveryProfiles({
               <header>
                 <div>
                   <strong>Export MP4</strong>
-                  <span>Copy the completed native H.264/AAC master with SHA-256 verification. Existing files are never overwritten.</span>
+                  <span>Save the verified H.264 video and AAC audio to a new file.</span>
                 </div>
                 <div className="delivery-verify-shortcut">
                   <a className="button compact" href="#delivery-verify-mp4" onClick={jumpToDeliverySection}
@@ -3018,6 +3033,14 @@ export default function DeliveryProfiles({
                 </div>
               </header>
               {reviewReturn}
+              {!activeExportToken && !mixedRendererCut && (
+                <div className="delivery-truth-note">
+                  <CircleDashed size={14} aria-hidden="true" />
+                  <span>Open a verified master to export it.{" "}
+                    <a className="delivery-cut-link" href="#delivery-master" onClick={jumpToDeliverySection}>Open Master</a>
+                  </span>
+                </div>
+              )}
               <div className="caption-controls delivery-mp4-controls">
                 <label className="caption-path">
                   <span className="field-label">MP4 destination</span>
@@ -3043,15 +3066,16 @@ export default function DeliveryProfiles({
                   disabled={!desktopMode}
                   onChange={(event) => { noteNativeInput(); setIncludeMediaIntegrity(event.target.checked); }}
                 />
-                Write portable SHA-256 verification receipt (.json) next to the MP4
+                Include an integrity receipt (.json)
               </label>
-              <div className="delivery-truth-note">
-                <CircleDashed size={14} /> Optional receipt checks file bytes and source revision offline.
-                It is unsigned: it does not prove publisher identity, codec quality or human approval.
-              </div>
-              {!activeExportToken && (
+              {includeMediaIntegrity && <p className="production-help">
+                The unsigned receipt records the file's SHA-256 and source revision for offline comparison.
+              </p>}
+              {!activeExportToken && mixedRendererCut && (
                 <div className="delivery-truth-note">
-                  <CircleDashed size={14} /> Complete an owner-authorized MLT AV master, or find a saved original above and use its delivery controls.
+                  <CircleDashed size={14} aria-hidden="true" />
+                  <span>Export the verified file from <a className="delivery-cut-link" href={"#" + hybridMasterSectionId}
+                    onClick={jumpToDeliverySection}>Native hybrid master</a>.</span>
                 </div>
               )}
               {currentAv && currentAv.revision !== project.revision && (
@@ -3071,9 +3095,6 @@ export default function DeliveryProfiles({
                     && currentExport.revision === project.revision ? "Verified for this revision" : "Verified for an earlier revision"}</strong></div>
                 </div>
               )}
-              <div className="delivery-truth-note">
-                <CircleDashed size={14} /> The MP4 copy is local and SHA-256 verified. No upload, external publication, human review or media signing is performed.
-              </div>
             </section>
 
             <section className="caption-export-panel" aria-label="Verify portable MP4 integrity">
