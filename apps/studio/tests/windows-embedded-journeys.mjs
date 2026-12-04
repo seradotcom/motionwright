@@ -470,6 +470,25 @@ try {
     await check(programClock).toHaveText("00:00:02");
     await exitFullScreen.click();
     await check(fullScreen).toBeFocused();
+
+    await fullScreen.click();
+    const annotationMenu = button(deck, "Frame annotation tools");
+    if (await annotationMenu.isVisible()) await annotationMenu.click();
+    await button(deck, "Comment on frame").press("Enter");
+    const annotationLayer = deck.getByRole("application", { name: "Annotate displayed frame" });
+    await check(annotationLayer).toBeFocused();
+    await annotationLayer.press("Enter");
+    const annotationNote = deck.getByRole("textbox", { name: "Annotation note" });
+    await check(annotationNote).toBeFocused();
+    await annotationNote.fill("Hold this frame.");
+    await button(deck, "Attach to Assistant").click();
+    await check(deck).toHaveCount(0);
+    const editor = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });
+    await check(editor).toBeFocused();
+    await check(editor).toHaveValue("Hold this frame.");
+    await check(savedClock).toHaveText("00:00:02");
+    await button(assistant, "Remove reference Comment at 00:00:02").press("Enter");
+    await editor.fill("");
   }
   await seekEditorialTime("1.5s");
   const instruction = assistant.getByRole("textbox", { name: "Editing instruction", exact: true });

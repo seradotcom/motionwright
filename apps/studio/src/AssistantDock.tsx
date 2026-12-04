@@ -5,6 +5,7 @@ import { ArrowUp, Check, ChevronDown, Download, FileText, FileUp, Film, Layers, 
 import { assistantReferenceTransferType, createAssistantRequest, MAX_ASSISTANT_EXCHANGE_BYTES, MAX_ASSISTANT_REFERENCES,
   readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
+import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
   panelRef?: Ref<HTMLElement>;
   placementControl?: ReactNode;
   sceneReferenceReceiver?: RefObject<((reference: AssistantReference) => void) | null>;
+  frameAnnotationReceiver?: RefObject<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -42,7 +44,7 @@ const assistantPrepareCopy = {
   guidance: "Enter prepares a local request. Shift + Enter adds a line.",
 };
 
-export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
+export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview }: Props) {
   const [scope, setScope] = useState<{ nodeId: string | null }>();
   const [{ intention, requests, references }, setComposer] = useState(initialComposer);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
@@ -92,6 +94,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const fileErrorId = useId();
   const errorId = useId();
   const instructionInput = useRef<HTMLTextAreaElement>(null);
+  const annotationFocus = useRef(false);
   const proposalInput = useRef<HTMLTextAreaElement>(null);
   const filesTitleId = useId();
   const instructionId = useId();
@@ -169,7 +172,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const scopeLabel = nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
   const resolvedReferences = references.map(reference => {
     const resolved = resolveAssistantReference(project, reference);
-    return { reference, available: Boolean(resolved), label: resolved?.object?.name ?? resolved?.scene.name ?? reference.label };
+    return { reference, available: Boolean(resolved), label: reference.frameAnnotation
+      ? frameAnnotationLabel(reference.frameAnnotation) : resolved?.object?.name ?? resolved?.scene.name ?? reference.label };
   });
   const selectedObject = scene?.nodes.find(item => item.id === selectedNodeId);
   const addReference = (reference: AssistantReference | null) => {
@@ -179,7 +183,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
       return;
     }
     const target = { ...reference, label: resolved.object?.name ?? resolved.scene.name };
-    if (references.some(reference => reference.sceneId === target.sceneId && reference.nodeId === target.nodeId)) {
+    if (references.some(reference => !reference.frameAnnotation && reference.sceneId === target.sceneId && reference.nodeId === target.nodeId)) {
       setReferenceNotice({ text: "Selection is already attached." });
     } else if (references.length >= MAX_ASSISTANT_REFERENCES) {
       setReferenceNotice({ text: "Remove a reference to attach another. You can use up to eight.", visible: true });
@@ -193,6 +197,38 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     sceneReferenceReceiver.current = addReference;
     return () => { sceneReferenceReceiver.current = null; };
   });
+  useLayoutEffect(() => {
+    if (!frameAnnotationReceiver || reviewing) return;
+    frameAnnotationReceiver.current = (annotation, action) => {
+      if (action === "remove") {
+        updateComposer({ intention, requests, references: references.filter(item => item.frameAnnotation?.id !== annotation.id) });
+        return null;
+      }
+      if (!action && !scene?.nodes.length) return "Choose an editable scene before attaching this mark.";
+      const reference = { sceneId: annotation.source.scene_id, nodeId: null, frameAnnotation: annotation, label: frameAnnotationLabel(annotation) };
+      if (!resolveAssistantReference(project, reference)) return "The source frame changed. Annotate the current frame again.";
+      const existing = references.findIndex(item => item.frameAnnotation?.id === annotation.id);
+      if (action === "update") {
+        if (existing >= 0) updateComposer({ intention, requests, references: references.map((item,index) => index === existing ? reference : item) });
+        return null;
+      }
+      if (existing < 0 && references.length >= MAX_ASSISTANT_REFERENCES) {
+        return "Remove a reference from the Assistant draft to make room.";
+      }
+      annotationFocus.current = true;
+      updateComposer({ intention: intention.trim() ? intention : annotation.note, requests, references: existing < 0
+        ? [...references, reference] : references.map((item, index) => index === existing ? reference : item) });
+      setReferenceNotice({ text: "Attached " + reference.label + "." });
+      return null;
+    };
+    return () => { frameAnnotationReceiver.current = null; };
+  });
+  useLayoutEffect(() => {
+    if (!open || !annotationFocus.current) return;
+    annotationFocus.current = false;
+    const focus = requestAnimationFrame(() => instructionInput.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(focus);
+  }, [open, references]);
   const removeReference = (index: number) => {
     const { label } = resolvedReferences[index];
     referenceFocusIndex.current = index;
@@ -348,7 +384,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             Choose an available editing scope to prepare a request.
           </p>}
           {resolvedReferences.length > 0 && <ul ref={referenceList} className="assistant-project-references" aria-label="Project references">
-            {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.sceneId + ":" + reference.nodeId}>
+            {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.frameAnnotation?.id ?? reference.sceneId + ":" + reference.nodeId}>
               {reference.nodeId ? <Layers size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
               <span><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</span>
               <button type="button" className="button compact" aria-label={"Remove reference " + label} onClick={() => removeReference(index)}>

@@ -105,20 +105,23 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
   </div>;
 }
 
-export function ProgramFullscreen({ surface, available }: {
+export function ProgramFullscreen({ surface, available, exitRequest }: {
   surface: RefObject<HTMLDivElement | null>;
   available: boolean;
+  exitRequest?: RefObject<(() => Promise<boolean>) | null>;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState(false);
   const [error, setError] = useState("");
   const restoreFocus = useRef(false);
+  const handoff = useRef(false);
 
   useEffect(() => {
     const update = () => {
       const next = surface.current !== null && document.fullscreenElement === surface.current;
       if (next === active) return;
-      restoreFocus.current = true;
+      restoreFocus.current = !handoff.current;
+      handoff.current = false;
       setActive(next);
     };
     document.addEventListener("fullscreenchange", update);
@@ -144,6 +147,21 @@ export function ProgramFullscreen({ surface, available }: {
     }
   }
 
+  useLayoutEffect(() => {
+    if (!exitRequest) return;
+    exitRequest.current = async () => {
+      if (!surface.current || document.fullscreenElement !== surface.current) return true;
+      handoff.current = true;
+      try {
+        await document.exitFullscreen();
+        return true;
+      } catch {
+        handoff.current = false;
+        return false;
+      }
+    };
+    return () => { exitRequest.current = null; };
+  }, [exitRequest, surface]);
   const label = active ? "Exit full screen" : "Full screen Program";
   return <>
     {(active || available && document.fullscreenEnabled) && <button ref={button} type="button"
@@ -164,16 +182,14 @@ function pictureSize(element: Element) {
 
 const rulerMarks = [0, 25, 50, 75, 100];
 
-export function ProgramPictureGuides({ picture, stage, guide }: {
-  picture: RefObject<HTMLDivElement | null>;
-  stage: RefObject<HTMLDivElement | null>;
-  guide: ProgramGuides;
-}) {
-  const overlay = useRef<HTMLDivElement>(null);
-
+export function useProgramPictureOverlay(
+  picture: RefObject<HTMLDivElement | null>, stage: RefObject<HTMLDivElement | null>,
+  overlay: RefObject<HTMLDivElement | null>, enabled: boolean, layoutKey?: boolean,
+) {
   useLayoutEffect(() => {
     const frame = picture.current, desk = stage.current, element = overlay.current;
     if (!frame || !desk || !element) return;
+    if (!enabled) { element.hidden = true; return; }
     let image: Element | null = null;
     let animation = 0;
     const update = () => {
@@ -220,7 +236,17 @@ export function ProgramPictureGuides({ picture, stage, guide }: {
       image?.removeEventListener("resize", queue);
       image?.removeEventListener("loadedmetadata", queue);
     };
-  }, [picture, stage, guide.rulers]);
+  }, [picture, stage, overlay, enabled, layoutKey]);
+}
+
+export function ProgramPictureGuides({ picture, stage, guide }: {
+  picture: RefObject<HTMLDivElement | null>;
+  stage: RefObject<HTMLDivElement | null>;
+  guide: ProgramGuides;
+}) {
+  const overlay = useRef<HTMLDivElement>(null);
+
+  useProgramPictureOverlay(picture, stage, overlay, true, guide.rulers);
 
   return <div ref={overlay} className="program-picture-guides" aria-hidden="true"
     data-grid={guide.grid || undefined} data-safe-zone={guide.safeZone} hidden>

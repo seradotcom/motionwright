@@ -28,6 +28,8 @@ import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnail
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantReference } from "./assistantExchange";
+import { ProgramAnnotations } from "./ProgramAnnotations";
+import { frameAnnotationAnchor, type FrameAnnotation } from "./programFrameAnnotation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
   Activity,
@@ -502,6 +504,9 @@ export function PreviewSurface({
   requestedFrameToken,
   onFrameRequestUsed,
   onOpenChangeFiles,
+  onAttachFrameAnnotation,
+  annotationMarks,
+  onAnnotationMarks,
 }: {
   scene: Scene | null;
   project: Project;
@@ -538,10 +543,16 @@ export function PreviewSurface({
   requestedFrameToken?: string;
   onFrameRequestUsed?: () => void;
   onOpenChangeFiles?: (launcher: HTMLButtonElement) => void;
+  onAttachFrameAnnotation?: (annotation: FrameAnnotation, action?: "remove" | "update") => string | null;
+  annotationMarks?: readonly FrameAnnotation[];
+  onAnnotationMarks?: (update: (marks: FrameAnnotation[]) => FrameAnnotation[]) => void;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const programPicture = useRef<HTMLDivElement>(null);
   const programStage = useRef<HTMLDivElement>(null);
+  const [annotationControls, setAnnotationControls] = useState<HTMLDivElement | null>(null);
+  const compactAnnotations = useCompactLayout("(max-width: 1060px)");
+  const programExitRequest = useRef<(() => Promise<boolean>) | null>(null);
   const programFullscreenSurface = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState(readProgramGuides);
   const changeGuides = (next: ProgramGuides) => {
@@ -739,6 +750,13 @@ export function PreviewSurface({
   const hasProgramDesign = hasEditableProgramDesign(displayScene);
   const hasPicture = hasProgramDesign || showingNative || showingWindow || showingAv || showingHistorical;
   const noScene = displayScene === null && !showingHistorical;
+  const annotationAnchor = onAttachFrameAnnotation && hasPicture && !showingHistorical
+    && displayScene && displayScene.id === pictureScene?.id
+    ? frameAnnotationAnchor(project, displayScene, profile?.id ?? null, playhead, exactPlayhead, rate, mode) : null;
+  const attachAnnotation = async (annotation: FrameAnnotation) => {
+    if (programExitRequest.current && !await programExitRequest.current()) return "Leave full screen to attach this mark.";
+    return onAttachFrameAnnotation?.(annotation) ?? null;
+  };
   const canEditCanvas = displayScene?.renderer === "motion-canvas";
   const emptyCanvas = canEditCanvas && displayScene.nodes.length === 0;
   const nextSceneAt = noScene ? project.scenes.reduce((next, candidate) => {
@@ -1088,6 +1106,13 @@ export function PreviewSurface({
         </div>
         {programSeek && hasPicture && (guides.grid || guides.rulers || guides.safeZone !== "off") &&
           <ProgramPictureGuides picture={programPicture} stage={programStage} guide={guides} />}
+        {onAttachFrameAnnotation && onAnnotationMarks && <ProgramAnnotations picture={programPicture} stage={programStage}
+          controls={annotationControls} anchor={annotationAnchor} saved={annotationMarks ?? []}
+          onSaveMarks={onAnnotationMarks} onRemove={annotation => onAttachFrameAnnotation(annotation, "remove")} onUpdate={annotation => onAttachFrameAnnotation(annotation, "update")} onPause={() => {
+            onPauseEditorial();
+            programPicture.current?.querySelector("video")?.pause();
+          }} onAttach={attachAnnotation} />}
+        {onAttachFrameAnnotation && compactAnnotations && <div className="program-annotation-controls-slot compact" ref={setAnnotationControls} />}
       </div>
       <footer className="preview-footer">
         {editorialPlayback && <div className="program-playback" data-program-scrub={Boolean(programSeek) || undefined}>
@@ -1095,7 +1120,8 @@ export function PreviewSurface({
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
           {programSeek && <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
             end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />}
-          {programSeek && <ProgramFullscreen surface={programFullscreenSurface} available={hasPicture} />}
+          {onAttachFrameAnnotation && !compactAnnotations && <div className="program-annotation-controls-slot" ref={setAnnotationControls} />}
+          {programSeek && <ProgramFullscreen surface={programFullscreenSurface} available={hasPicture} exitRequest={programExitRequest} />}
         </div>}
         {!compactProgram && programContext}
       </footer>
@@ -2694,6 +2720,8 @@ export default function App() {
   const inspectorPanel = useRef<HTMLElement>(null);
   const assistantPanel = useRef<HTMLElement>(null);
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
+  const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
+  const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
   const changeFilesLauncher = useRef<HTMLElement | null>(null);
@@ -4977,6 +5005,14 @@ export default function App() {
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
+          annotationMarks={programAnnotationMarks} onAnnotationMarks={setProgramAnnotationMarks}
+          onAttachFrameAnnotation={(annotation, action) => {
+            const receiver = frameAnnotationReceiver.current;
+            if (!receiver || !sameProjectRevision(bootRef.current?.project ?? null, project)) return "The project changed. Annotate the current frame again.";
+            const error = receiver(annotation, action);
+            if (!error && !action) setAssistantOpen(true);
+            return error;
+          }}
           onOpenChangeFiles={selectedScene?.nodes.length ? openChangeFiles : undefined} />;
       case "Jobs":
         return (
@@ -5787,7 +5823,7 @@ export default function App() {
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
-              placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver}
+              placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onClose={closeAssistantPanel}

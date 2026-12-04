@@ -1,10 +1,11 @@
 import { createScopedDraft, encodeScopedDraft, nodeTransform, queueDraftEdit, selectDraftNode } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { CanvasTransform, Project, Scene } from "./types";
+import { isCurrentFrameAnnotation, type FrameAnnotation } from "./programFrameAnnotation";
 
 export const MAX_ASSISTANT_EXCHANGE_BYTES = 128 * 1024;
 export const MAX_ASSISTANT_REFERENCES = 8;
-export type AssistantReference = { sceneId: string; nodeId: string | null };
+export type AssistantReference = { sceneId: string; nodeId: string | null; frameAnnotation?: FrameAnnotation };
 export const assistantReferenceTransferType = "application/x-motionwright-reference";
 type ReferenceOwner = Pick<Project, "id" | "generation" | "active_branch" | "revision">;
 
@@ -13,7 +14,7 @@ function referenceOwner(project: ReferenceOwner) {
 }
 
 export function writeAssistantReferenceDrag(transfer: DataTransfer, project: ReferenceOwner, reference: AssistantReference) {
-  transfer.setData(assistantReferenceTransferType, JSON.stringify({ owner: referenceOwner(project), ...reference }));
+  transfer.setData(assistantReferenceTransferType, JSON.stringify({ owner: referenceOwner(project), sceneId: reference.sceneId, nodeId: reference.nodeId }));
   transfer.effectAllowed = "copy";
 }
 
@@ -31,6 +32,8 @@ export function readAssistantReferenceDrag(transfer: DataTransfer, project: Refe
 }
 
 export function resolveAssistantReference(project: Project, reference: AssistantReference) {
+  if (reference.frameAnnotation && (reference.nodeId !== null || reference.sceneId !== reference.frameAnnotation.source.scene_id ||
+      !isCurrentFrameAnnotation(project, reference.frameAnnotation))) return null;
   const scene = project.scenes.find(item => item.id === reference.sceneId);
   if (!scene) return null;
   const node = reference.nodeId ? scene.nodes.find(item => item.id === reference.nodeId) : null;
@@ -65,10 +68,13 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
   const scope = scene.nodes.filter(node => nodeId === null || node.id === nodeId);
   if (!scope.length) throw new Error("Choose a scope with at least one scene object.");
   if (references.length > MAX_ASSISTANT_REFERENCES) throw new Error("Use up to eight project references.");
-  const resolved = references.map(reference => {
+  const frameAnnotations: FrameAnnotation[] = [];
+  const resolved = references.flatMap(reference => {
     const item = resolveAssistantReference(project, reference);
     if (!item) throw new Error("Remove unavailable references before preparing the request.");
-    return item;
+    if (!reference.frameAnnotation) return [item];
+    frameAnnotations.push(reference.frameAnnotation);
+    return [];
   });
   const context = {
     schema: "motionwright.assistant-request/1",
@@ -81,17 +87,19 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
       transform: nodeTransform(node), property_locks: node.property_locks,
     })),
     ...(resolved.length ? { references: resolved } : {}),
+    ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
     response_contract: {
       schema: "motionwright.assistant-proposal/1",
       source: "Copy the source object exactly.",
       rationale: "Describe the visible reason for these edits.",
       edits: "Use {kind: text, node_id, text} or {kind: transform, node_id, transform} with all six transform fields. Edit only objects in scope.",
       ...(resolved.length ? { references: "Use references for context. Edit only objects listed in scope." } : {}),
+      ...(frameAnnotations.length ? { frame_annotations: "Points use normalized [x, y] from the source frame’s upper left. Use marks as context. Edit only objects in scope." } : {}),
     },
   };
   if (byteLength(intention) > 4000) throw new Error("Keep the editing instruction within 4000 UTF-8 bytes.");
   const raw = JSON.stringify(context, null, 2);
-  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error(resolved.length
+  if (byteLength(raw) > MAX_ASSISTANT_EXCHANGE_BYTES) throw new Error(references.length
     ? "The request exceeds 128 KiB. Remove a reference or narrow the editing scope."
     : "The request exceeds 128 KiB. Choose an individual object.");
   return raw;
