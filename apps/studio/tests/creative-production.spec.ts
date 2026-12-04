@@ -731,3 +731,99 @@ test("dragging a scene or layer adds a reference without editing the cut", async
   await expect(draft).toHaveValue("Preserve this draft.");
   await expect(revision).toHaveText(saved);
 });
+
+test("Program annotations prepare exact frame context while keeping the Assistant draft", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const project = await readStudioProject(page);
+  const scene = project.scenes[0];
+  const program = page.getByRole("region", { name: "Program preview" });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const dock = page.getByRole("complementary", { name: "Assistant", exact: true });
+  const instruction = dock.getByLabel("Editing instruction", { exact: true });
+  const playhead = program.getByRole("slider", { name: "Seek in Program" });
+  await playhead.press("Home");
+  await playhead.press("ArrowRight");
+  await playhead.press("ArrowRight");
+  await expect(playhead).toHaveAttribute("aria-valuetext", "00:00:02");
+  await button("Assistant").press("Enter");
+  await instruction.fill("Keep the current instruction.");
+  await button("Close assistant").press("Enter");
+  await expect(program.getByRole("group", { name: "Frame annotations" })).toBeVisible();
+
+  await program.getByRole("button", { name: "Full screen Program" }).click();
+  await expect(page.locator(":fullscreen")).toHaveCount(1);
+  await button("Comment on frame").press("Enter");
+  const drawing = program.getByRole("application", { name: "Annotate displayed frame" });
+  await expect(drawing).toBeFocused();
+  await drawing.press("ArrowRight");
+  await drawing.press("Enter");
+  const note = program.getByLabel("Annotation note", { exact: true });
+  await expect(note).toBeFocused();
+  await button("Attach to Assistant").click();
+  await expect(program.getByRole("alert")).toContainText("Write a comment");
+  await expect(note).toBeFocused();
+  await note.fill("Keep this edge visible.");
+  await button("Attach to Assistant").click();
+  await expect(page.locator(":fullscreen")).toHaveCount(0);
+  await expect(instruction).toBeFocused();
+  await expect(instruction).toHaveValue("Keep the current instruction.");
+  await expect(dock.getByRole("list", { name: "Project references" })).toContainText("Comment at 00:00:02");
+
+  await button("Prepare request").press("Enter");
+  const downloaded = page.waitForEvent("download");
+  await dock.getByRole("button", { name: /^Download request 1 for / }).click();
+  const file = await (await downloaded).path();
+  const request = JSON.parse(await readFile(file, "utf8"));
+  expect(request.frame_annotations).toEqual([expect.objectContaining({
+    frame: 2, at: { num: "1", den: "15" },
+    source: expect.objectContaining({
+      project_id: project.id, generation: project.generation, branch_id: project.active_branch,
+      revision: project.revision, scene_id: scene.id,
+    }),
+    kind: "comment", note: "Keep this edge visible.", points: [[0.525, 0.5]],
+  })]);
+  expect(request.scope.map((entry: { id: string }) => entry.id)).toEqual(scene.nodes.map(node => node.id));
+  const revision = page.locator(".command-bar .revision-chip");
+  await expect(revision).toHaveText("r" + project.revision);
+
+  await button("Close assistant").press("Enter");
+  await button("Open Comment at 00:00:02").click();
+  await expect(note).toHaveValue("Keep this edge visible.");
+  await button("Attach to Assistant").click();
+  await expect(instruction).toBeFocused();
+  await button("Close assistant").press("Enter");
+  await button("Open Comment at 00:00:02").click();
+  await note.fill("Use this revised note.");
+  await button("Save changes").click();
+  await expect(button("Comment on frame")).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Frame annotation tools").press("Enter");
+  await button("Draw on frame").press("Enter");
+  await drawing.press("Enter");
+  await drawing.press("ArrowRight");
+  await drawing.press("ArrowDown");
+  await drawing.press("Enter");
+  await note.fill("Check the line.");
+  await button("Attach to Assistant").click();
+  await expect(instruction).toBeFocused();
+  await expect(dock.getByRole("list", { name: "Project references", exact: true })).toContainText("Drawing at 00:00:02");
+  await button("Prepare request").press("Enter");
+  const editedDownload = page.waitForEvent("download");
+  await dock.getByRole("button", { name: /^Download request 2 for / }).click();
+  const edited = JSON.parse(await readFile(await (await editedDownload).path(), "utf8"));
+  expect(edited.frame_annotations.map((mark: { note: string }) => mark.note)).toEqual(["Use this revised note.", "Check the line."]);
+  await expect(revision).toHaveText("r" + project.revision);
+
+  await button("Close assistant").press("Enter");
+  await button("Open Comment at 00:00:02").press("Enter");
+  await button("Attach to Assistant").click();
+  await expect(instruction).toBeFocused();
+  await button("Close assistant").press("Enter");
+  await button("Marker").click();
+  await expect(revision).toHaveText("r" + (project.revision + 1));
+  await button("Assistant").press("Enter");
+  await button("Prepare request").press("Enter");
+  await expect(dock.getByRole("alert")).toContainText("Remove unavailable references");
+  await expect(dock.getByRole("button", { name: /^Download request 3 for / })).toHaveCount(0);
+});
