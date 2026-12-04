@@ -284,7 +284,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const planningTarget = onUsePlanning && (!scene || scope === "new-scene") ? "new-scene"
     : onUsePlanning && scope === "scene-order" && project.scenes.length > 1 ? "scene-order" : null;
   const planningReview = reviewedPlan?.kind === planningTarget ? reviewedPlan : null;
-  const objectiveEditing = Boolean(!planningTarget && onUseObjective && (!scene?.nodes.length || scope === undefined || scope === "objective"));
+  const objectiveEditing = Boolean(!planningTarget && onUseObjective && typeof scope !== "object"
+    && (!scene?.nodes.length || scope === undefined || scope === "objective"));
   const exchangeTarget: ExchangeTarget = planningTarget ?? (objectiveEditing ? "objective" : "objects");
   const nodeId = exchangeTarget !== "objects" ? null : typeof scope === "object" ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
@@ -553,10 +554,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             {onUseObjective && <option value="objective">Scene objective</option>}
             {onUsePlanning && <option value="new-scene">New blank scene</option>}
             {onUsePlanning && project.scenes.length > 1 && <option value="scene-order">Scene order</option>}
-            {scene.nodes.length > 0 && <>
-              <option value="selection">Follow editor selection</option>
-              <option value="scene">All scene objects</option>
-            </>}
+            {scene.nodes.length > 0 && <option value="selection">Follow editor selection</option>}
+            {(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)) &&
+              <option value="scene" disabled={!scene.nodes.length}>All scene objects</option>}
             {typeof scope === "object" && scope.nodeId && !scopeAvailable
               && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
