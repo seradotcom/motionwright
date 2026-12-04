@@ -37,6 +37,7 @@ fn main() {
             "registered_capture_png",
             "asset_preview_open",
             "asset_preview_playback_bytes",
+            "open_asset_preview_playback",
             "asset_preview_close",
             "production_jobs",
             "mlt_cleanup_inventory",

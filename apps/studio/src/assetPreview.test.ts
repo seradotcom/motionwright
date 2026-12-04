@@ -61,6 +61,16 @@ describe("imported original media descriptor",()=>{
     expect(()=>parseAssetPreview({...wire,size_bytes:16*1024*1024+1},saved,original)).toThrow();
     expect(()=>parseAssetPreview({...wire,playback_transport:"file"},saved,original)).toThrow();
   });
+  it("admits the local native player only for large audio and video",()=>{
+    const wire={...source(),url:"motionwright-asset://localhost/"+token,playback_transport:"native_window"};
+    expect(parseAssetPreview(wire,project,asset).playback_transport).toBe("native_window");
+    expect(()=>parseAssetPreview({...wire,size_bytes:16*1024*1024},project,asset)).toThrow();
+    expect(()=>parseAssetPreview({...wire,url:source().url},project,asset)).toThrow();
+    const wav={...asset,media_type:"audio/wav"};
+    expect(parseAssetPreview({...wire,media_type:"audio/wav"},{...project,assets:[wav]},wav).playback_transport).toBe("native_window");
+    const image={...asset,media_type:"image/png"};
+    expect(()=>parseAssetPreview({...wire,media_type:"image/png",size_bytes:16*1024*1024},{...project,assets:[image]},image)).toThrow();
+  });
   it("preserves byte, range and supported-type bounds",()=>{
     for(const patch of [{size_bytes:0},{size_bytes:2**30+1},{size_bytes:12.5},
       {max_range_bytes:2**30},{stream_token:"../private"},{stream_token:"00000000-0000-0000-0000-000000000000"}])

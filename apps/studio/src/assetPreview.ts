@@ -5,7 +5,7 @@ export interface AssetPreviewDescriptor {
   schema:"motionwright.original-asset-preview/1";
   project_id:string;generation:string;revision:number;asset_id:string;stream_token:string;
   url:string;sha256:string;size_bytes:number;max_range_bytes:number;media_type:"video/mp4"|"audio/wav"|"image/png"|"image/jpeg";
-  playback_transport?:"verified_blob";
+  playback_transport?:"verified_blob"|"native_window";
 }
 const FIELDS=["schema","project_id","generation","revision","asset_id","stream_token","url","sha256","size_bytes","max_range_bytes","media_type"];
 const MAX_BROWSER_PLAYBACK_BYTES=16*1024*1024;
@@ -20,6 +20,7 @@ export function parseAssetPreview(raw:unknown,project:Project,asset:Asset):Asset
   const image=mime==="image/png"||mime==="image/jpeg";
   const hasPlaybackTransport=Object.hasOwn(value,"playback_transport");
   const fields=hasPlaybackTransport?[...FIELDS,"playback_transport"]:FIELDS;
+  const expectedTransport=value.size_bytes<=MAX_BROWSER_PLAYBACK_BYTES?"verified_blob":"native_window";
   if(Object.keys(value).sort().join("|")!==[...fields].sort().join("|")||
     !assetPreviewSupported(asset)||!project.assets.some(item=>item.id===asset.id&&
       item.content_sha256===asset.content_sha256&&item.media_type===asset.media_type)||
@@ -30,8 +31,8 @@ export function parseAssetPreview(raw:unknown,project:Project,asset:Asset):Asset
     !Number.isSafeInteger(value.size_bytes)||value.size_bytes<12||value.size_bytes>(image?16*1024*1024:1024**3)||
     value.max_range_bytes!==4*1024*1024||
     !["http://motionwright-asset.localhost/"+value.stream_token,"motionwright-asset://localhost/"+value.stream_token].includes(value.url)||
-    (hasPlaybackTransport&&(image||value.playback_transport!=="verified_blob"||
-      value.size_bytes>MAX_BROWSER_PLAYBACK_BYTES||!value.url.startsWith("motionwright-asset://"))))
+    (hasPlaybackTransport&&(image||value.playback_transport!==expectedTransport||
+      !value.url.startsWith("motionwright-asset://"))))
     throw new Error("Original media does not match the selected saved asset.");
   return value;
 }
@@ -64,6 +65,16 @@ export async function readAssetPlaybackBlob(descriptor:AssetPreviewDescriptor):P
     request:{project_id,generation,revision,asset_id,sha256,stream_token},
   });
   return verifyAssetPlaybackBytes(result,descriptor);
+}
+
+export async function openAssetPlaybackWindow(descriptor:AssetPreviewDescriptor):Promise<void> {
+  if(descriptor.playback_transport!=="native_window"||descriptor.size_bytes<=MAX_BROWSER_PLAYBACK_BYTES||
+    (descriptor.media_type!=="audio/wav"&&descriptor.media_type!=="video/mp4"))
+    throw new Error("This original does not use a native playback window.");
+  const {project_id,generation,revision,asset_id,sha256,stream_token}=descriptor;
+  await invoke("open_asset_preview_playback",{
+    request:{project_id,generation,revision,asset_id,sha256,stream_token},
+  });
 }
 
 export async function closeAssetPreview(streamToken:string):Promise<void> {
