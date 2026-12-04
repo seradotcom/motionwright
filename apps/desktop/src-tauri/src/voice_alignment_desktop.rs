@@ -3,7 +3,9 @@ use super::{
     desktop_owner::OwnerInvocation, runtime_doctor, selected_connection_path,
 };
 use motionwright_domain::Project;
-use motionwright_native::production::{AdmittedVoiceAlignment, VoiceAlignmentIntent};
+use motionwright_native::production::{
+    AdmittedVoiceAlignment, QualifiedVoiceAlignment, VoiceAlignmentIntent,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
 use uuid::Uuid;
@@ -27,13 +29,23 @@ pub(super) struct Plan {
     approval_id: Uuid,
     script_sha256: String,
     connection_identity: String,
-    admission_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    admission_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery_receipt: Option<RecoveryReceipt>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecoveryReceipt {
+    id: Uuid,
+    sha256: String,
 }
 
 impl Plan {
     fn subject(&self) -> String {
-        format!(
-            "voice-alignment/1|{}|{}|{}|{}|{}|{}|{}|{}",
+        let source = format!(
+            "{}|{}|{}|{}|{}|{}|{}",
             self.selection.request_id,
             self.voice_track_id,
             self.source_sha256,
@@ -41,8 +53,17 @@ impl Plan {
             self.approval_id,
             self.script_sha256,
             self.connection_identity,
-            self.admission_sha256
-        )
+        );
+        match &self.recovery_receipt {
+            Some(receipt) => format!(
+                "voice-alignment-save/1|{source}|{}|{}",
+                receipt.id, receipt.sha256
+            ),
+            None => format!(
+                "voice-alignment/1|{source}|{}",
+                self.admission_sha256.as_deref().unwrap_or_default(),
+            ),
+        }
     }
 }
 
@@ -50,7 +71,7 @@ impl Plan {
 #[serde(deny_unknown_fields)]
 pub(super) struct RunRequest {
     expected: Plan,
-    measurement_grant: Uuid,
+    measurement_grant: Option<Uuid>,
     save_grant: Uuid,
 }
 
@@ -78,15 +99,10 @@ struct AlignmentContext {
     connection: ProductionConnection,
     coordinator: ProductionCoordinator,
     intent: VoiceAlignmentIntent,
-    admission: AdmittedVoiceAlignment,
     plan: Plan,
 }
 
-async fn context(
-    owner: &mut OwnerInvocation,
-    state: &AppState,
-    selection: Selection,
-) -> Result<AlignmentContext, String> {
+fn context(state: &AppState, selection: Selection) -> Result<AlignmentContext, String> {
     let project = current_project(state, selection)?;
     let intent = VoiceAlignmentIntent::from_saved_project(&project, selection.request_id)
         .map_err(|error| error.message)?;
@@ -113,15 +129,10 @@ async fn context(
         &state.production_receipt_custody,
     )
     .map_err(|_| "The selected Semwright connection could not be admitted.".to_owned())?;
-    owner.finish_phase();
-    let admission = coordinator.admit_voice_alignment().await;
-    owner.begin_phase()?;
-    let current = current_project(state, selection)?;
-    runtime_doctor::require_cli_connection(&state.runtime_connections, &current, &connection)?;
-    let admission = admission.map_err(|error| error.message)?;
     let plan = Plan {
         selection,
-        admission_sha256: admission.identity().into(),
+        admission_sha256: None,
+        recovery_receipt: None,
         voice_track_id: intent.voice_track_id,
         source_sha256: track.source_sha256.clone(),
         script_id: approval.script_id,
@@ -136,19 +147,70 @@ async fn context(
         connection,
         coordinator,
         intent,
-        admission,
         plan,
     })
+}
+
+async fn admitted_context(
+    owner: &mut OwnerInvocation,
+    state: &AppState,
+    selection: Selection,
+) -> Result<(AlignmentContext, AdmittedVoiceAlignment), String> {
+    let mut original = context(state, selection)?;
+    owner.finish_phase();
+    let admission = original.coordinator.admit_voice_alignment().await;
+    owner.begin_phase()?;
+    let current = current_project(state, selection)?;
+    runtime_doctor::require_cli_connection(
+        &state.runtime_connections,
+        &current,
+        &original.connection,
+    )?;
+    let admission = admission.map_err(|error| error.message)?;
+    original.plan.admission_sha256 = Some(admission.identity().into());
+    Ok((original, admission))
+}
+
+fn recovery_context(
+    state: &AppState,
+    selection: Selection,
+) -> Result<(AlignmentContext, QualifiedVoiceAlignment), String> {
+    let mut original = context(state, selection)?;
+    runtime_doctor::require_cli_connection(
+        &state.runtime_connections,
+        &original.project,
+        &original.connection,
+    )?;
+    let result = original
+        .coordinator
+        .recover_voice_alignment(
+            original.project.id,
+            &original.project.stamp(),
+            original.intent.clone(),
+        )
+        .map_err(|error| error.message)?;
+    let receipt = result
+        .receipt_ref()
+        .ok_or_else(|| "The original alignment receipt is unavailable.".to_owned())?;
+    original.plan.recovery_receipt = Some(RecoveryReceipt {
+        id: receipt.id,
+        sha256: receipt.receipt_sha256.clone(),
+    });
+    Ok((original, result))
 }
 
 pub(super) async fn preflight(
     mut owner: OwnerInvocation,
     state: &AppState,
     selection: Selection,
+    recover: bool,
 ) -> Result<Plan, String> {
-    context(&mut owner, state, selection)
+    if recover {
+        return recovery_context(state, selection).map(|(original, _)| original.plan);
+    }
+    admitted_context(&mut owner, state, selection)
         .await
-        .map(|ready| ready.plan)
+        .map(|(ready, _)| ready.plan)
 }
 
 pub(super) async fn run(
@@ -171,16 +233,48 @@ pub(super) async fn run(
             "Voice alignment could not be confirmed. Refresh and inspect the original request."
                 .into(),
     };
+    if request.expected.recovery_receipt.is_some() {
+        if request.measurement_grant.is_some() {
+            return Err(not_started(
+                "Saving an original alignment accepts only an edit grant.".into(),
+            ));
+        }
+        let (original, mut result) = recovery_context(state, selection).map_err(not_started)?;
+        if request.expected != original.plan {
+            return Err(not_started(
+                "The original alignment or saved voice changed after inspection.".into(),
+            ));
+        }
+        let project = &original.project;
+        state
+            .effect_grants
+            .consume(
+                request.save_grant,
+                EffectKind::ProjectEdit,
+                EffectScope::project(project.id, project.generation, project.revision),
+                &original.plan.subject(),
+            )
+            .map_err(not_started)?;
+        original
+            .coordinator
+            .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
+            .map_err(|_| unconfirmed())?;
+        return Ok(());
+    }
+
+    let measurement_grant = request
+        .measurement_grant
+        .ok_or_else(|| not_started("Measuring voice requires a measurement grant.".into()))?;
+    let (original, admission) = admitted_context(&mut owner, state, selection)
+        .await
+        .map_err(not_started)?;
     let AlignmentContext {
         project,
         connection,
         coordinator,
         intent,
-        admission,
         plan,
-    } = context(&mut owner, state, selection)
-        .await
-        .map_err(not_started)?;
+    } = original;
     if request.expected != plan {
         return Err(not_started(
             "The voice, approval or runtime changed after inspection.".into(),
@@ -192,12 +286,7 @@ pub(super) async fn run(
     let subject = plan.subject();
     state
         .effect_grants
-        .consume(
-            request.measurement_grant,
-            EffectKind::RenderLocal,
-            scope,
-            &subject,
-        )
+        .consume(measurement_grant, EffectKind::RenderLocal, scope, &subject)
         .map_err(not_started)?;
     state
         .effect_grants
@@ -220,7 +309,9 @@ pub(super) async fn run(
     let current = current_project(state, selection).map_err(|_| unconfirmed())?;
     runtime_doctor::require_cli_connection(&state.runtime_connections, &current, &connection)
         .map_err(|_| unconfirmed())?;
-    if current_admission.map_err(|_| unconfirmed())?.identity() != plan.admission_sha256 {
+    if Some(current_admission.map_err(|_| unconfirmed())?.identity())
+        != plan.admission_sha256.as_deref()
+    {
         return Err(unconfirmed());
     }
     coordinator

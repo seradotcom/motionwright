@@ -2,8 +2,8 @@
 //! A mount observation is not a local write grant or a runtime-profile admission.
 use super::{
     BrokerResult, Error, ErrorCode, ExpectedAuthority, NativeResult, ProductionClient,
-    ProductionCoordinator, ReceiptDispatchContext, RevisionStamp, SourceKind, Value, backend,
-    invalid, is_sha256, json, safe_metadata,
+    ProductionConnection, ProductionCoordinator, ReceiptDispatchContext, RevisionStamp, SourceKind,
+    Value, backend, invalid, is_sha256, json, safe_metadata,
 };
 use semwright_native_sdk::types::{Envelope, Execution};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,7 @@ const AUDIO_DERIVE: &str = "driver.mlt-video.audio.derive";
 pub(super) const MLT_CLOSE: &str = "driver.mlt-video.project.close";
 pub(super) const MOTION_CANCEL: &str = "driver.motion-canvas.render.cancel";
 pub(super) const MANIM_CANCEL: &str = "driver.manim-community.render.cancel";
+pub(super) const VOICE_RECEIPT_CONTEXT: &str = "provider_bound_voice_alignment";
 
 // Fixed internal specializations. No Deserialize, provider string, extension
 // trait or caller-supplied command set can construct a different profile.
@@ -94,7 +95,7 @@ impl BindingProfile {
             Self::MltRenderCancel => "provider_bound_mlt_render_cancel",
             Self::MotionCancel => "provider_bound_motion_cancel",
             Self::ManimCancel => "provider_bound_manim_cancel",
-            Self::VoiceAlignment => "provider_bound_voice_alignment",
+            Self::VoiceAlignment => VOICE_RECEIPT_CONTEXT,
         }
     }
 
@@ -283,8 +284,8 @@ fn decode_observed_mount(
     Ok((mount, pair, voice))
 }
 
-// Only this module constructs the binding from an authenticated live response.
-// Stored JSON, Doctor output and caller configuration cannot construct it.
+// This module constructs dispatch bindings from authenticated live Broker responses.
+// The retained voice verifier confines reconstructed bindings to local evidence checks.
 pub(super) struct BoundMediaContext {
     profile: BindingProfile,
     connection_identity: String,
@@ -422,6 +423,49 @@ fn validate_core(value: &Value, request_id: &str, command: &str) -> NativeResult
 #[cfg(test)]
 fn mutation_for(command: &str) -> NativeResult<bool> {
     BindingProfile::Fonts.mutation_for(command)
+}
+
+// Only the checked local receipt path calls this readback. The reconstructed
+// binding remains inside this function and cannot supply transport authority.
+pub(super) fn qualify_retained_voice_result(
+    connection: &ProductionConnection,
+    context: &Value,
+    payload: &Value,
+) -> NativeResult<Value> {
+    let input = &connection
+        .voice_alignment
+        .as_ref()
+        .ok_or_else(|| invalid("The owner voice alignment workspace is not configured"))?
+        .input_root;
+    let observed = BrokerResult {
+        request_id: context["observation_request_id"]
+            .as_str()
+            .ok_or_else(|| invalid("The original voice observation identifier is absent"))?
+            .to_owned(),
+        value: context["observation"].clone(),
+    };
+    let binding = BoundMediaContext::from_observation(
+        BindingProfile::VoiceAlignment,
+        connection.identity()?,
+        input,
+        observed,
+    )?;
+    if binding.receipt_context() != *context {
+        return Err(invalid(
+            "The retained voice binding differs from its original observation",
+        ));
+    }
+    binding.qualify_result(
+        &BrokerResult {
+            request_id: payload["broker_request_id"]
+                .as_str()
+                .ok_or_else(|| invalid("The original voice execution identifier is absent"))?
+                .to_owned(),
+            value: payload["result"].clone(),
+        },
+        super::voice_alignment::COMMAND,
+        true,
+    )
 }
 
 impl BoundMediaContext {

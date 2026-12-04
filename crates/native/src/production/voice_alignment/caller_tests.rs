@@ -34,6 +34,10 @@ fn backend_fixture() -> BackendFixture {
 }
 
 fn backend_fixture_with_envelope(envelope: &[u8]) -> BackendFixture {
+    create_backend_fixture(envelope, true)
+}
+
+fn create_backend_fixture(envelope: &[u8], retain_direct_receipt: bool) -> BackendFixture {
     let temp = tempfile::tempdir().unwrap();
     let service = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
     let project = service
@@ -151,11 +155,35 @@ fn backend_fixture_with_envelope(envelope: &[u8]) -> BackendFixture {
   "provenance":{"provider":PROVIDER,"source":SourceKind::Driver,"provider_version":"test","capability_version":"test",
    "descriptor_sha256":"ab".repeat(32),"untrusted_metadata":true,"catalog_revision":1,"execution_provider":PROVIDER,"provider_generation":17}}});
     let args = json!({"file_name":format!("{request_id}.wav"),"request":request});
-    let receipt=coordinator.service.append_production_receipt(ProductionReceiptInput{
-  project_id:project.id,generation:project.generation,revision:project.revision,request_id:request_id.to_string(),
-  request_sha256:request_digest(COMMAND,&args).unwrap(),command:COMMAND.into(),stage:"completed".into(),
-  payload:json!({"result":result,"broker_request_id":"synthetic-cli-fixture","job_ref":null}),
- }).unwrap();
+    let input = ProductionReceiptInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: request_id.to_string(),
+        request_sha256: request_digest(COMMAND, &args).unwrap(),
+        command: COMMAND.into(),
+        stage: "completed".into(),
+        payload: json!({"result":result,"broker_request_id":"synthetic-cli-fixture","job_ref":null}),
+    };
+    let receipt = if retain_direct_receipt {
+        coordinator
+            .service
+            .append_production_receipt(input)
+            .unwrap()
+    } else {
+        ProductionReceipt {
+            id: Uuid::nil(),
+            project_id: input.project_id,
+            generation: input.generation,
+            revision: input.revision,
+            request_id: input.request_id,
+            request_sha256: input.request_sha256,
+            command: input.command,
+            stage: input.stage,
+            payload: input.payload,
+            created_at: String::new(),
+        }
+    };
     let input_path = temp.path().join("alignment-input");
     fs::create_dir(&input_path).unwrap();
     let native_input = AlignmentInput {
@@ -718,4 +746,132 @@ fn invalid_runtime_job_identifiers_never_qualify() {
         assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
         assert!(!f.counter.exists());
     }
+}
+
+#[test]
+fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
+    const OBSERVATION: &str = "33333333333333333333333333333333";
+    const EXECUTION: &str = "11111111111111111111111111111111";
+    const CHILD: &str = "22222222222222222222222222222222";
+    let f = create_backend_fixture(include_bytes!("fixtures/low.envelope.json"), false);
+    let mut connection = f.coordinator.client.connection().clone();
+    let root = f.admission.native_input.mount_path.clone();
+    connection.voice_alignment = Some(VoiceAlignmentWorkspace {
+        input_root: root.clone(),
+        source_commit: f.admission.source_commit.clone(),
+    });
+    let identity = connection.identity().unwrap();
+    let core = |request_id, command, data| {
+        let execution = json!({
+            "backend":"core","duration_ms":1,"policy_decision":"allow",
+            "fallbacks_attempted":[],"dry_run":false,
+            "provenance":{
+                "provider":"semwright-core","source":SourceKind::Builtin,
+                "provider_version":"1","capability_version":"1","descriptor_sha256":"a".repeat(64),
+                "untrusted_metadata":false,"catalog_revision":1,
+                "execution_provider":null,"provider_generation":null,
+            },
+        });
+        json!({
+            "original_envelope":{"ok":true,"request_id":request_id,"command":command,
+                "data":data,"execution":execution,"warnings":[]},
+            "data":data,"execution":execution,"warnings":[],"provenance_checked":true,
+        })
+    };
+    let observation = core(
+        OBSERVATION,
+        "providers.mount.observe",
+        json!({
+            "binding_ref":"fixture-reference","provider":PROVIDER,"provider_generation":17,
+            "connection":"fixture-provider-connection","admission_ttl_ms":30000,
+            "mount":{"root":"analysis-input","path":root,"read":true,"write":false,"execute":false},
+            "voice_execution":{"command":COMMAND,"capsule_sha256":"d".repeat(64),
+                "descriptor_sha256":"ab".repeat(32),"provider_version":"test",
+                "capability_version":"test","catalog_revision":1},
+        }),
+    );
+    let context = json!({
+        "schema":"motionwright.provider-bound-voice-alignment/1","connection_identity":identity,
+        "binding_ref":"fixture-reference","provider":PROVIDER,"provider_generation":17,
+        "provider_connection":"fixture-provider-connection","media_root":root,
+        "observation_request_id":OBSERVATION,"observation":observation,
+    });
+    let nested = &f.receipt.payload["result"];
+    let result = core(
+        EXECUTION,
+        "providers.execute_bound",
+        json!({
+            "binding_ref":"fixture-reference","admission_current":false,"admission_state":"expired",
+            "result":{"ok":true,"request_id":CHILD,"command":COMMAND,
+                "data":nested["data"],"warnings":[],"execution":nested["execution"]},
+        }),
+    );
+    let args = &f.prepared.args;
+    let digest = request_digest(COMMAND, &json!({"args":args,(RECEIPT_CONTEXT):context})).unwrap();
+    let request_id = f.prepared.intent.request_id.to_string();
+    let append = |stage: &str, payload: Value| {
+        f.coordinator
+            .service
+            .append_production_receipt(ProductionReceiptInput {
+                project_id: f.project.id,
+                generation: f.project.generation,
+                revision: f.project.revision,
+                request_id: request_id.clone(),
+                request_sha256: digest.clone(),
+                command: COMMAND.into(),
+                stage: stage.into(),
+                payload,
+            })
+            .unwrap()
+    };
+    append(
+        "dispatching",
+        json!({"mutation":true,"connection":identity,"job_ref":null,(RECEIPT_CONTEXT):context}),
+    );
+    let terminal = append(
+        "completed",
+        json!({
+            "mutation":true,"result":result,"broker_request_id":EXECUTION,"job_ref":null,
+            "voice_alignment_qualification":"historical","native_completion":"confirmed",
+            (RECEIPT_CONTEXT):context,
+        }),
+    );
+    let db = f.temp.path().join("motionwright.sqlite3");
+    let project = f.project;
+    let intent = f.prepared.intent;
+    drop(f.coordinator);
+    let service = StudioService::open(&db).unwrap();
+    let before = service.production_receipt_watermark(project.id).unwrap();
+    let recovered = ProductionCoordinator::new(service.clone(), connection).unwrap();
+    let mut result = recovered
+        .recover_voice_alignment(project.id, &project.stamp(), intent.clone())
+        .unwrap();
+    assert_eq!(result.receipt_ref().unwrap().id, terminal.id);
+    assert_eq!(service.project(project.id).unwrap(), project);
+    assert_eq!(
+        service.production_receipt_watermark(project.id).unwrap(),
+        before
+    );
+    recovered
+        .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(
+        service.production_receipt_watermark(project.id).unwrap(),
+        before
+    );
+    assert_eq!(recovered.client.execute_calls.load(Ordering::SeqCst), 0);
+    assert!(fs::read_dir(root).unwrap().next().is_none());
+    assert!(!f.counter.exists());
+    drop(recovered);
+    drop(service);
+    let saved = StudioService::open(&db)
+        .unwrap()
+        .project(project.id)
+        .unwrap();
+    assert_eq!(saved.revision, project.revision + 1);
+    let alignment = &saved.audio.voice_alignment_results[0];
+    assert_eq!(alignment.receipt.id, terminal.id);
+    assert_eq!(alignment.unresolved_word_indices, [1]);
+    assert_eq!(alignment.segments.len(), 1);
+    assert!(saved.audio.transcript.is_empty());
 }

@@ -7,7 +7,11 @@ mod tests;
 
 use super::{
     AuthenticatedSdkResult, BrokerResult, ProductionCoordinator, ReceiptDispatchContext,
-    bound_request_digest, provider_binding::BoundMediaContext, request_digest, storage_error,
+    bound_request_digest,
+    provider_binding::{
+        BoundMediaContext, VOICE_RECEIPT_CONTEXT as RECEIPT_CONTEXT, qualify_retained_voice_result,
+    },
+    request_digest, storage_error,
 };
 use motionwright_domain::{
     AlignmentEvidence, Change, MAX_RETAINED_VOICE_ALIGNMENT_RESULTS, Project, RationalTime,
@@ -15,7 +19,8 @@ use motionwright_domain::{
     VoiceAlignmentScriptRef,
 };
 use motionwright_storage::{
-    APPLY_REQUEST_ENCODING_V1, ApplyReceiptObservation, voice_alignment_receipt_sha256_v1,
+    APPLY_REQUEST_ENCODING_V1, ApplyReceiptObservation, ProductionReceipt,
+    voice_alignment_receipt_sha256_v1,
 };
 use semwright_native_sdk::{
     Error, ErrorCode, Result as NativeResult, Value, json, types::SourceKind,
@@ -111,7 +116,7 @@ impl VoiceAlignmentIntent {
     }
 }
 
-/// A fresh qualified result retained in native memory. Stored JSON cannot mint it.
+/// A qualified result backed by the original local receipt. Caller JSON cannot mint it.
 pub struct QualifiedVoiceAlignment {
     project_id: Uuid,
     expected: RevisionStamp,
@@ -124,7 +129,17 @@ pub struct QualifiedVoiceAlignment {
     execution_sha256: String,
     runtime_stdout_sha256: String,
     runtime_stdout_bytes: usize,
-    admission_binding_sha256: String,
+    admission_binding_sha256: Option<String>,
+}
+
+impl QualifiedVoiceAlignment {
+    /// Returns the identity of the completed receipt this result would adopt.
+    pub fn receipt_ref(&self) -> Option<&VoiceAlignmentReceiptRef> {
+        match &self.change {
+            Change::ApplyVoiceAlignment { application } => Some(&application.receipt),
+            _ => None,
+        }
+    }
 }
 
 /// The owner-configured writer for the same input root the Broker admits read-only.
@@ -362,6 +377,58 @@ impl ProductionCoordinator {
             !cancelled.load(Ordering::SeqCst),
             "Voice alignment was cancelled before dispatch",
         )?;
+        admission.check_connection(self)?;
+        let (prepared, wav) =
+            self.prepare_voice_source(project_id, expected, intent, &admission.source_commit)?;
+        let production_request = prepared.intent.request_id.to_string();
+        checked(
+            self.service
+                .latest_production_receipt(project_id, &production_request)
+                .map_err(storage_error)?
+                .is_none(),
+            "Existing production attempt requires observation; it cannot be dispatched again",
+        )?;
+        checked(
+            !cancelled.load(Ordering::SeqCst),
+            "Voice alignment was cancelled before staging",
+        )?;
+        let staging = VoiceAlignmentStaging {
+            input: &admission.native_input,
+            file_name: token(&prepared.args["file_name"])?,
+            wav: &wav,
+            cancelled,
+        };
+        // Creating a retained runtime job is an external mutation. Preserve
+        // uncertainty and receipt custody even though the Project is unchanged.
+        let outcome = self
+            .execute_with_receipt_origin_context(
+                project_id,
+                expected,
+                &production_request,
+                (COMMAND, true),
+                prepared.args.clone(),
+                Some(ReceiptDispatchContext::VoiceAlignment {
+                    staging,
+                    binding: admission.binding.as_ref(),
+                }),
+            )
+            .await?;
+        let observed = outcome.into_authenticated_result().ok_or_else(|| {
+            rejected("A completed receipt replay cannot qualify a fresh alignment")
+        })?;
+        checked(
+            !cancelled.load(Ordering::SeqCst),
+            "Voice alignment completed after cancellation; evidence is retained but not applied",
+        )?;
+        self.qualify_voice_alignment(*observed, prepared, &admission)
+    }
+    fn prepare_voice_source(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        intent: VoiceAlignmentIntent,
+        source_commit: &str,
+    ) -> NativeResult<(PreparedAlignment, Vec<u8>)> {
         checked(
             !intent.request_id.is_nil()
                 && !intent.voice_track_id.is_nil()
@@ -369,7 +436,6 @@ impl ProductionCoordinator {
                 && evidence::transcript_is_supported(&intent.transcript_text),
             "Voice alignment intent is outside the admitted bounded profile",
         )?;
-        admission.check_connection(self)?;
         let (project, wav) = {
             let handle = self.service.store();
             let store = handle.lock();
@@ -432,7 +498,7 @@ impl ProductionCoordinator {
             "schema":"motionwright.alignment-request/1","request_id":intent.request_id,
             "project_id":project.id,"project_generation":project.generation,
             "project_revision":project.revision,"voice_track_id":track.id,"asset_id":track.asset_id,
-            "source_commit":admission.source_commit,"language":"en",
+            "source_commit":source_commit,"language":"en",
             "transcript":{"version":intent.transcript_version,"text":intent.transcript_text,
                 "sha256":evidence::digest(intent.transcript_text.as_bytes())},
             "source":{"sha256":source.sha256,"size_bytes":source.size_bytes,
@@ -455,48 +521,98 @@ impl ProductionCoordinator {
             args,
             source,
         };
-        let production_request = prepared.intent.request_id.to_string();
-        checked(
-            self.service
-                .latest_production_receipt(project_id, &production_request)
-                .map_err(storage_error)?
-                .is_none(),
-            "Existing production attempt requires observation; it cannot be dispatched again",
-        )?;
-        checked(
-            !cancelled.load(Ordering::SeqCst),
-            "Voice alignment was cancelled before staging",
-        )?;
-        let staging = VoiceAlignmentStaging {
-            input: &admission.native_input,
-            file_name: &file_name,
-            wav: &wav,
-            cancelled,
-        };
-        // Creating a retained runtime job is an external mutation. Preserve
-        // uncertainty and receipt custody even though the Project is unchanged.
-        let outcome = self
-            .execute_with_receipt_origin_context(
-                project_id,
-                expected,
-                &production_request,
-                (COMMAND, true),
-                prepared.args.clone(),
-                Some(ReceiptDispatchContext::VoiceAlignment {
-                    staging,
-                    binding: admission.binding.as_ref(),
-                }),
-            )
-            .await?;
-        let observed = outcome.into_authenticated_result().ok_or_else(|| {
-            rejected("A completed receipt replay cannot qualify a fresh alignment")
-        })?;
-        checked(
-            !cancelled.load(Ordering::SeqCst),
-            "Voice alignment completed after cancellation; evidence is retained but not applied",
-        )?;
-        self.qualify_voice_alignment(*observed, prepared, &admission)
+        Ok((prepared, wav))
     }
+
+    /// Reconstruct and validate an original successful observation from SQLite.
+    /// This path only reads the original source and never stages or executes it.
+    pub fn recover_voice_alignment(
+        &self,
+        project_id: Uuid,
+        expected: &RevisionStamp,
+        intent: VoiceAlignmentIntent,
+    ) -> NativeResult<QualifiedVoiceAlignment> {
+        let connection = self.client.connection();
+        let source_commit = &connection
+            .voice_alignment
+            .as_ref()
+            .ok_or_else(|| rejected("The owner voice alignment workspace is not configured"))?
+            .source_commit;
+        let request = intent.request_id.to_string();
+        let receipts = self
+            .service
+            .original_production_receipt_pair(project_id, &request)
+            .map_err(storage_error)?;
+        let (context, terminal) = recovery_context(
+            &receipts,
+            project_id,
+            expected.generation,
+            expected.revision,
+            &request,
+            &connection.identity()?,
+        )?;
+        let mut result = qualify_retained_voice_result(connection, context, &terminal.payload)?;
+        if let Some(result) = result.as_object_mut() {
+            result.remove("provider_bound");
+        }
+        check_policy_and_shape(&result)?;
+        let (prepared, _) =
+            self.prepare_voice_source(project_id, expected, intent, source_commit)?;
+        self.qualify_voice_receipt(
+            terminal,
+            prepared,
+            &result,
+            Some((RECEIPT_CONTEXT, context)),
+            None,
+        )
+    }
+}
+
+fn recovery_context<'a>(
+    rows: &'a [ProductionReceipt],
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    request_id: &str,
+    connection_identity: &str,
+) -> NativeResult<(&'a Value, &'a ProductionReceipt)> {
+    let [dispatch, terminal] = rows else {
+        return Err(rejected(
+            "The original alignment does not have a confirmed dispatch and terminal",
+        ));
+    };
+    checked(
+        dispatch.stage == "dispatching"
+            && terminal.stage == "completed"
+            && !dispatch.id.is_nil()
+            && !terminal.id.is_nil()
+            && dispatch.id != terminal.id
+            && dispatch.request_sha256 == terminal.request_sha256
+            && dispatch.payload["connection"] == connection_identity
+            && matches!(
+                terminal.payload["voice_alignment_qualification"].as_str(),
+                Some("admitted" | "historical")
+            )
+            && rows.iter().all(|receipt| {
+                receipt.project_id == project_id
+                    && receipt.generation == generation
+                    && receipt.revision == revision
+                    && receipt.request_id == request_id
+                    && receipt.command == COMMAND
+                    && receipt.payload["mutation"] == true
+            }),
+        "The original alignment is uncertain or differs from this project revision and connection",
+    )?;
+    let context = dispatch
+        .payload
+        .get(RECEIPT_CONTEXT)
+        .filter(|context| context.is_object())
+        .ok_or_else(|| rejected("The original alignment binding is missing"))?;
+    checked(
+        terminal.payload.get(RECEIPT_CONTEXT) == Some(context),
+        "The terminal differs from the original alignment binding",
+    )?;
+    Ok((context, terminal))
 }
 
 impl ObservedAlignmentAdmission {
@@ -517,52 +633,59 @@ impl ObservedAlignmentAdmission {
     }
 
     fn check_result(&self, result: &Value) -> NativeResult<()> {
-        closed(
-            result,
-            &["data", "execution", "warnings", "provenance_checked"],
-        )?;
-        checked(
-            result["provenance_checked"] == json!(true) && result["warnings"] == json!([]),
-            "Native result has unchecked provenance or warnings",
-        )?;
-        let execution = &result["execution"];
-        checked(
-            execution["backend"] == json!(PROVIDER)
-                && execution["dry_run"] == json!(false)
-                && execution["policy_decision"] == json!("allow")
-                && execution["fallbacks_attempted"] == json!([]),
-            "Alignment did not execute through the admitted provider policy",
-        )?;
-        let provenance = &execution["provenance"];
-        closed(
-            provenance,
-            &[
-                "provider",
-                "source",
-                "provider_version",
-                "capability_version",
-                "descriptor_sha256",
-                "untrusted_metadata",
-                "catalog_revision",
-                "execution_provider",
-                "provider_generation",
-            ],
-        )?;
+        check_policy_and_shape(result)?;
+        let provenance = &result["execution"]["provenance"];
         checked(
             provenance["provider"] == json!(PROVIDER)
                 && provenance["source"] == json!(SourceKind::Driver)
                 && provenance["provider_version"] == json!(self.provider_version)
                 && provenance["capability_version"] == json!(self.capability_version)
                 && provenance["descriptor_sha256"] == json!(self.descriptor_sha256)
-                // Semwright marks external Driver metadata untrusted. Native
-                // execution authority is authenticated independently.
-                && provenance["untrusted_metadata"] == json!(true)
                 && provenance["catalog_revision"] == json!(self.catalog_revision)
                 && provenance["execution_provider"] == json!(PROVIDER)
                 && provenance["provider_generation"] == json!(self.provider_generation),
             "Result is not from the authenticated current alignment registration",
         )
     }
+}
+
+fn check_policy_and_shape(result: &Value) -> NativeResult<()> {
+    closed(
+        result,
+        &["data", "execution", "warnings", "provenance_checked"],
+    )?;
+    checked(
+        result["provenance_checked"] == json!(true) && result["warnings"] == json!([]),
+        "Native result has unchecked provenance or warnings",
+    )?;
+    let execution = &result["execution"];
+    checked(
+        execution["backend"] == json!(PROVIDER)
+            && execution["dry_run"] == json!(false)
+            && execution["policy_decision"] == json!("allow")
+            && execution["fallbacks_attempted"] == json!([]),
+        "Alignment did not execute through the admitted provider policy",
+    )?;
+    let provenance = &execution["provenance"];
+    closed(
+        provenance,
+        &[
+            "provider",
+            "source",
+            "provider_version",
+            "capability_version",
+            "descriptor_sha256",
+            "untrusted_metadata",
+            "catalog_revision",
+            "execution_provider",
+            "provider_generation",
+        ],
+    )?;
+    // Descriptor metadata is untrusted even when the transport authenticates its producer.
+    checked(
+        provenance["untrusted_metadata"] == true,
+        "Voice result has no authenticated external-driver provenance",
+    )
 }
 
 fn check_request_receipt(
@@ -574,7 +697,7 @@ fn check_request_receipt(
     let expected = if let Some((key, context)) = binding {
         checked(
             payload.get(key) == Some(context),
-            "Fresh native receipt is bound to a different provider observation",
+            "Original native receipt is bound to a different provider observation",
         )?;
         bound_request_digest(COMMAND, args, |mut request| {
             request[key] = context.clone();
@@ -585,7 +708,7 @@ fn check_request_receipt(
     };
     checked(
         observed_digest == expected,
-        "Fresh native receipt is bound to different alignment input",
+        "Original native receipt is bound to different alignment input",
     )
 }
 
@@ -599,25 +722,8 @@ impl ProductionCoordinator {
         admission.check_connection(self)?;
         let receipt = &observed.completed_receipt;
         checked(
-            observed.mutation
-                && receipt.stage == "completed"
-                && !receipt.id.is_nil()
-                && receipt.project_id == prepared.project_id
-                && receipt.generation == prepared.expected.generation
-                && receipt.revision == prepared.expected.revision
-                && receipt.request_id == prepared.intent.request_id.to_string()
-                && receipt.command == COMMAND,
-            "Fresh native receipt is bound to different alignment input",
-        )?;
-        let context = admission
-            .binding
-            .as_ref()
-            .map(|binding| (binding.receipt_key(), binding.receipt_context()));
-        check_request_receipt(
-            &receipt.request_sha256,
-            &receipt.payload,
-            &prepared.args,
-            context.as_ref().map(|(key, value)| (*key, value)),
+            observed.mutation,
+            "The original alignment dispatch was not a mutation",
         )?;
         let broker_request_id = token(&receipt.payload["broker_request_id"])?;
         let result = match &admission.binding {
@@ -639,6 +745,43 @@ impl ProductionCoordinator {
             None => return Err(rejected("The original voice execution binding is absent")),
         };
         admission.check_result(&result)?;
+        let context = admission
+            .binding
+            .as_ref()
+            .map(|binding| (binding.receipt_key(), binding.receipt_context()));
+        self.qualify_voice_receipt(
+            receipt,
+            prepared,
+            &result,
+            context.as_ref().map(|(key, value)| (*key, value)),
+            Some(&admission.admission_binding_sha256),
+        )
+    }
+
+    fn qualify_voice_receipt(
+        &self,
+        receipt: &ProductionReceipt,
+        prepared: PreparedAlignment,
+        result: &Value,
+        context: Option<(&str, &Value)>,
+        admission_sha256: Option<&str>,
+    ) -> NativeResult<QualifiedVoiceAlignment> {
+        checked(
+            receipt.stage == "completed"
+                && !receipt.id.is_nil()
+                && receipt.project_id == prepared.project_id
+                && receipt.generation == prepared.expected.generation
+                && receipt.revision == prepared.expected.revision
+                && receipt.request_id == prepared.intent.request_id.to_string()
+                && receipt.command == COMMAND,
+            "Original native receipt is bound to different alignment input",
+        )?;
+        check_request_receipt(
+            &receipt.request_sha256,
+            &receipt.payload,
+            &prepared.args,
+            context,
+        )?;
         let data = &result["data"];
         closed(data, &["runtime_output", "runtime_job"])?;
         let output = evidence::decode_runtime_output(&data["runtime_output"]).map_err(rejected)?;
@@ -755,7 +898,7 @@ impl ProductionCoordinator {
             execution_sha256: checked_evidence.execution_sha256,
             runtime_stdout_sha256: output.sha256,
             runtime_stdout_bytes: output.size_bytes,
-            admission_binding_sha256: admission.admission_binding_sha256.clone(),
+            admission_binding_sha256: admission_sha256.map(str::to_owned),
         })
     }
 

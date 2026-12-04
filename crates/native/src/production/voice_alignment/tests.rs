@@ -317,3 +317,96 @@ fn bound_voice_receipt_requires_the_original_request_and_binding() {
     );
     check_request_receipt(&bare, &json!({}), &args, None).unwrap();
 }
+
+#[test]
+fn recovery_requires_an_ordered_original_bound_voice_terminal() {
+    use super::{COMMAND, recovery_context};
+    use motionwright_storage::ProductionReceipt;
+    use uuid::Uuid;
+
+    let project = Uuid::now_v7();
+    let generation = Uuid::now_v7();
+    let request = Uuid::now_v7().to_string();
+    let connection = "c".repeat(64);
+    let context = json!({"binding_ref":"retained"});
+    let dispatch = ProductionReceipt {
+        id: Uuid::now_v7(),
+        project_id: project,
+        generation,
+        revision: 12,
+        request_id: request,
+        request_sha256: "d".repeat(64),
+        command: COMMAND.into(),
+        stage: "dispatching".into(),
+        payload: json!({
+            "mutation":true,"connection":connection,
+            "provider_bound_voice_alignment":context,
+        }),
+        created_at: "fixture".into(),
+    };
+    let terminal = ProductionReceipt {
+        id: Uuid::now_v7(),
+        stage: "completed".into(),
+        payload: json!({
+            "mutation":true,"voice_alignment_qualification":"historical",
+            "provider_bound_voice_alignment":context,
+        }),
+        ..dispatch.clone()
+    };
+    let pair = [dispatch.clone(), terminal.clone()];
+    assert_eq!(
+        recovery_context(
+            &pair,
+            project,
+            generation,
+            12,
+            &dispatch.request_id,
+            &connection
+        )
+        .unwrap()
+        .0,
+        &context
+    );
+    let rejects = |rows: &[ProductionReceipt]| {
+        assert!(
+            recovery_context(
+                rows,
+                project,
+                generation,
+                12,
+                &dispatch.request_id,
+                &connection
+            )
+            .is_err()
+        );
+    };
+    rejects(std::slice::from_ref(&terminal));
+    rejects(&[terminal.clone(), dispatch.clone()]);
+    let unknown = ProductionReceipt {
+        stage: "outcome_unknown".into(),
+        ..terminal.clone()
+    };
+    rejects(&[dispatch.clone(), unknown.clone()]);
+    rejects(&[dispatch.clone(), unknown, terminal.clone()]);
+    let foreign = ProductionReceipt {
+        generation: Uuid::now_v7(),
+        ..terminal.clone()
+    };
+    rejects(&[dispatch.clone(), foreign]);
+    let mut foreign = terminal.clone();
+    foreign.payload["provider_bound_voice_alignment"]["binding_ref"] = json!("different");
+    rejects(&[dispatch.clone(), foreign]);
+    let mut foreign = dispatch;
+    foreign.payload["connection"] = json!("e".repeat(64));
+    assert!(
+        recovery_context(
+            &[foreign, terminal],
+            project,
+            generation,
+            12,
+            &pair[0].request_id,
+            &connection
+        )
+        .is_err()
+    );
+}
