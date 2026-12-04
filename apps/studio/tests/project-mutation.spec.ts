@@ -1663,6 +1663,8 @@ test.describe("real service imports and portable restore", () => {
       await back.press("Enter");
       await expect(review).toBeFocused();
       await expect(section).toHaveCount(0);
+      await expect(editor).toBeHidden();
+      await page.getByText("Font permissions", { exact: true }).press("Enter");
       await review.press("Enter");
       await section.getByRole("button", { name: "Edit declaration for " + name, exact: true }).press("Enter");
       await expect(original).toBeFocused();
@@ -1678,6 +1680,7 @@ test.describe("real service imports and portable restore", () => {
       await note.fill("Draft note for the original");
       await back.press("Enter");
       await expect(review).toBeFocused();
+      await expect(editor).toBeVisible();
       await review.press("Enter");
       await section.getByRole("button", { name: "Edit declaration for " + name, exact: true }).press("Enter");
       await expect(original).toBeFocused();
@@ -1872,8 +1875,9 @@ test.describe("real service imports and portable restore", () => {
       );
       await expect(originalInventory).toContainText("r" + donor.revision);
       const omitted = page.getByLabel("Portable references not included");
-      await expect(omitted.locator("summary")).toContainText("external dependencies");
-      await omitted.locator("summary").click();
+      await expect(omitted).toBeHidden();
+      await page.getByText("Bundle details", { exact: true }).press("Enter");
+      await expect(omitted.getByRole("heading", { name: "External dependencies", exact: true })).toBeVisible();
       await expect(omitted).toContainText("motion-canvas");
       await field(page, "Portable export path").fill(bundlePath);
       await expect(button(page, "Export bundle")).toBeEnabled();

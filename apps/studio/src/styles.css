@@ -6062,6 +6062,14 @@ select:focus {
 }
 .portable-scope-details > summary { min-block-size: 44px; }
 .portable-scope-details[open] > :not(summary) { margin-block-start: 10px; }
+.portable-dependencies h3 { margin-block: 0 8px; font-size: .875rem; }
+.portable-dependencies ul {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 18px;
+  margin-block: 0;
+}
+.portable-dependencies p { margin-block: 3px 0; color: var(--muted); overflow-wrap: anywhere; }
 .portable-inspection-review h3 { margin: 0; font-size: 14px; }
 .portable-inspection-review h3:focus-visible,
 .portable-inspection-recovery [role="alert"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
