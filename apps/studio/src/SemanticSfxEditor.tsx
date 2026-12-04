@@ -1,7 +1,8 @@
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change, Project, RationalTime } from "./types";
-import { formatBeatTime } from "./sceneBeatTiming";
-import { formatFrameTimecode, type TimecodeMode } from "./timecode";
+import { seconds } from "./types";
+import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
+import { exactFramePosition, formatFrameTimecode, type TimecodeMode } from "./timecode";
 import { validateSemanticSfx } from "./semanticSfx";
 import {
   readSfxCatalogue,
@@ -17,7 +18,7 @@ import "./semantic-sfx-editor.css";
 type Props = {
   project: Project;
   commit: (change: Change) => Promise<Project>;
-  onSeek: (seconds: number) => void;
+  onSeek: (seconds: number, at: RationalTime) => void;
   timingRate: RationalTime;
   timingMode: TimecodeMode;
   craftPreset?: CraftSoundPreset;
@@ -193,13 +194,9 @@ const savedSoundCopy = {
   goToSoundStart: (name: string, time: string) => `Go to start of ${name} at ${time}`,
 };
 
-function displaySoundStart(frame: number, rate: RationalTime, mode: TimecodeMode): string {
-  const numerator = BigInt(frame) * BigInt(rate.num);
-  const unit = 30n * BigInt(rate.den);
-  if (unit > 0n && numerator % unit === 0n) {
-    return formatFrameTimecode(Number(numerator / unit), rate, mode);
-  }
-  return formatBeatTime({ num: String(frame), den: "30" }) + " s";
+function displaySoundStart(at: RationalTime, rate: RationalTime, mode: TimecodeMode): string {
+  const { index, partial } = exactFramePosition(at, rate);
+  return partial ? formatBeatTime(at) + " s" : formatFrameTimecode(Number(index), rate, mode);
 }
 
 function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craftPreset, focusCueId, onCueFocused }: Props) {
@@ -280,17 +277,17 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
               const label = cue ? eventLabel(cue.event) : "Retained sound edit";
               const sourceName = cue && project.assets.find(asset => asset.id === cue.source_asset_id
                 && asset.content_sha256 === cue.source_sha256)?.name;
-              let startFrame: number | null = null;
+              let start: RationalTime | null = null;
               let placementError: string | null = null;
               if (cue) {
                 try {
-                  startFrame = validateSemanticSfx(project, cue).absolute_start_frame;
+                  const { absolute_start_frame } = validateSemanticSfx(project, cue);
+                  start = parseBeatTime(absolute_start_frame + "/30");
                 } catch (error) {
                   placementError = message(error);
                 }
               }
-              const sourceFrame = startFrame;
-              const startLabel = sourceFrame === null ? null : displaySoundStart(sourceFrame, timingRate, timingMode);
+              const startLabel = start ? displaySoundStart(start, timingRate, timingMode) : null;
               return (
                 <li key={id} className="sfx-target">
                   <button className="button sfx-target-button" type="button" data-sfx-target={id}
@@ -310,11 +307,11 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
                       </span>}
                       <button className="button compact" type="button"
                         aria-label={startLabel ? savedSoundCopy.goToSoundStart(sourceName || label, startLabel) : undefined}
-                        disabled={sourceFrame === null}
+                        disabled={start === null}
                         onClick={() => {
-                          if (sourceFrame === null) return;
+                          if (!start) return;
                           try {
-                            onSeek(sourceFrame / 30);
+                            onSeek(seconds(start), start);
                             setSeekError(null);
                           } catch (error) {
                             setSeekError(message(error));

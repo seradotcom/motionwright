@@ -4627,7 +4627,7 @@ export default function App() {
             }}
             commitTranscriptCreation={activeCaption?.captureFirstCue ? saveFirstCaptionCue : undefined}
             playhead={playhead}
-            onSeek={seekTo}
+            onSeek={seekOnCanvas}
             timingRate={timebaseRate}
             timingMode={timecodeMode}
           />

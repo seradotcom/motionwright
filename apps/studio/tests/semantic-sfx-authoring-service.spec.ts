@@ -201,7 +201,7 @@ interface SfxCase {
   observe(label: string): Promise<Project>;
   restart(expected: Project, target?: string): Promise<Locator>;
 }
-async function withSfx(page: Page, info: TestInfo, run: (value: SfxCase) => Promise<void>) {
+async function withSfx(page: Page, info: TestInfo, run: (value: SfxCase) => Promise<void>, alternateTimebase = false) {
   const service = await ScopedChangeService.create({
     databasePath: info.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true,
   });
@@ -251,6 +251,13 @@ async function withSfx(page: Page, info: TestInfo, run: (value: SfxCase) => Prom
     const profile = project.deliverables[0] ?? fallbackProfile();
     if (!project.deliverables.length) {
       project = await service.apply(project, { type: "upsert_deliverable", profile }); final = project;
+    }
+    if (alternateTimebase) {
+      project = await service.apply(project, {
+        type: "upsert_deliverable",
+        profile: { ...fallbackProfile(), name: "24 fps sound preview", frame_rate: { num: "24", den: "1" } },
+      });
+      final = project;
     }
     const recipe: DeliveryRecipe = {
       schema: "motionwright.delivery-recipe/1", original_mix: defaultOriginalMix(),
@@ -381,6 +388,25 @@ test("SFX edits preserve the stable ID, other cues, imported asset order and a n
       await expect(target).not.toContainText(id);
       await button(workspace(page), "Go to start of " + sourceName + " at " + time).press("Enter");
       await expect(page.locator(".timeline-seek-trigger")).toHaveText(time);
+      if (id === other.id) {
+        const previewTimebase = page.getByLabel("Editor preview timebase", { exact: true });
+        await previewTimebase.selectOption(baseline.deliverables.find(item => item.name === "24 fps sound preview")!.id);
+        const clock = page.locator(".timeline-seek-trigger");
+        await clock.press("Enter");
+        const address = field(page, "Go to timecode");
+        await address.fill("0s");
+        await address.press("Enter");
+        await expect(clock).toHaveText("00:00:00");
+        const exactStart = button(workspace(page), "Go to start of " + sourceName + " at 0.8 s");
+        await expect(exactStart).toBeVisible();
+        await exactStart.press("Enter");
+        await expect(clock).toHaveText("00:00:19");
+        const scope = JSON.stringify([baseline.id, baseline.generation, baseline.active_branch]);
+        await expect.poll(() => page.evaluate(key =>
+          JSON.parse(localStorage.getItem(key) ?? "null")?.exactTime, "motionwright.editorial-position.v1:" + scope,
+        )).toEqual({ num: "4", den: "5" });
+        await previewTimebase.selectOption(baseline.deliverables[0].id);
+      }
       await revision(page, baseline.revision);
     }
     expect(mutationCounts(service)).toEqual(initialCounts);
@@ -419,7 +445,7 @@ test("SFX edits preserve the stable ID, other cues, imported asset order and a n
     const reopened = await restart(saved);
     await expect(field(reopened, "SFX Release frames")).toHaveValue("9");
     expect(applies(service)).toHaveLength(initialCounts.apply + 2);
-  });
+  }, true);
 });
 
 test("an explicit cross-cut SFX tail survives UI save, reload and editing with the real project service", async ({ page }, info) => {
