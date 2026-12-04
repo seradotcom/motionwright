@@ -234,6 +234,22 @@ export function observeCriterion(scene:Scene,criterion:CreativeCriterion):Criter
   return {criterion_id:criterion.id,outcome,explanation};
 }
 
+function compareUnicodeScalars(left: string, right: string): number {
+  // Rust orders normalized wording in UTF-8, which preserves scalar order.
+  for (let offset = 0; offset < Math.min(left.length, right.length);) {
+    const a = left.codePointAt(offset)!, b = right.codePointAt(offset)!;
+    if (a !== b) return a - b;
+    offset += a > 0xffff ? 2 : 1;
+  }
+  return left.length - right.length;
+}
+function formatOverdraw(index: number): string {
+  // An exact half-cent is representable as a binary float only at odd eighths.
+  // Match Rust's ties-to-even at the ties where toFixed would round upward.
+  const eighths = index * 8;
+  return (eighths % 4 === 1 ? Math.floor(index * 100) / 100 : index).toFixed(2);
+}
+
 /** Conservative authored-geometry/source checks, not rendered pixels or an
  * automatic verdict about artistic quality. They mirror the Rust evaluator.
  * Scene-relative rational intervals never use rounded UI timecodes.
@@ -249,11 +265,11 @@ export function observeStyleAdvisories(scene:Scene):CreativeStyleAdvisory[]{
   for(const node of scene.nodes){
     if(node.kind!=="text"||node.opacity<=0.01||!node.text||
       new TextEncoder().encode(node.text).length>512)continue;
-    const value=node.text.trim().split(/\s+/u).join(" ").toLowerCase();
+    const value=node.text.split(/\p{White_Space}+/u).filter(Boolean).join(" ").toLowerCase();
     if(value&&new TextEncoder().encode(value).length<=240)
       repeated.set(value,[...(repeated.get(value)??[]),node.id]);
   }
-  for(const [,ids] of [...repeated.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0)
+  for(const [,ids] of [...repeated.entries()].sort(([a],[b])=>compareUnicodeScalars(a,b))
     .filter(([,ids])=>ids.length>=3).slice(0,12)){
     result.push(make("repetition",ids,
       ids.length+" visible editable text nodes repeat identical normalized wording; this is a candidate pattern, not an aesthetic verdict.",
@@ -271,7 +287,7 @@ export function observeStyleAdvisories(scene:Scene):CreativeStyleAdvisory[]{
   const index=area/(1920*1080);
   if(visible.length>=4&&(index>=1.2||(visible.length>=12&&index>=0.5)))
     result.push(make("density",visible,
-      visible.length+" visible project-pixel bounds have baseline overdraw index "+index.toFixed(2)+
+      visible.length+" visible project-pixel bounds have baseline overdraw index "+formatOverdraw(index)+
         "; animation and rendered pixels were not measured.",
       "Inspect hierarchy and overlaps; simplify competing visible objects where appropriate."));
   for(const node of scene.nodes){
@@ -400,6 +416,20 @@ export async function validateEvaluatorState(project:Project):Promise<void>{
     }
   }
 }
+export async function observeCreativeEvaluation(
+  source: Pick<Project, "generation" | "revision">, scene: Scene, bundle: CreativeEvaluatorBundle, reportId: string,
+): Promise<CreativeEvaluationReport> {
+  const observations = bundle.criteria.map(criterion => observeCriterion(scene, criterion));
+  const advisories = observeStyleAdvisories(scene);
+  return {
+    schema: REPORT_SCHEMA, id: reportId,
+    evaluator_id: bundle.id, evaluator_version: bundle.version,
+    evaluator_sha256: await evaluatorDigest(bundle),
+    scene_id: scene.id, source_generation: source.generation, source_revision: source.revision,
+    observations, ...(advisories.length ? { style_advisories: advisories } : {}),
+    conclusion: summarize(observations, advisories), creative_approval: "not_assessed",
+  };
+}
 export async function applyEvaluatorChange(project:Project,change:EvaluatorChange):Promise<void>{
   if(project.locks.some(lock=>lock.resource==="project:"+project.id&&lock.kind==="content"))
     deny("Project content locked: cannot update creative evaluator.");
@@ -421,17 +451,7 @@ export async function applyEvaluatorChange(project:Project,change:EvaluatorChang
     const bundle=bundles.find(b=>b.id===change.evaluator_id && b.version===change.evaluator_version);
     const scene=project.scenes.find(s=>s.id===change.scene_id);
     if(!bundle || !scene)deny("Creative evaluator/scene not found.");
-    const observations=bundle!.criteria.map(criterion=>observeCriterion(scene!,criterion));
-    const advisories=observeStyleAdvisories(scene!);
-    const report:CreativeEvaluationReport={
-      schema:REPORT_SCHEMA,id:crypto.randomUUID(),
-      evaluator_id:bundle!.id,evaluator_version:bundle!.version,
-      evaluator_sha256:await evaluatorDigest(bundle!),
-      scene_id:change.scene_id,source_generation:project.generation,
-      source_revision:project.revision,observations,
-      ...(advisories.length?{style_advisories:advisories}:{}),
-      conclusion:summarize(observations,advisories),creative_approval:"not_assessed",
-    };
+    const report=await observeCreativeEvaluation(project,scene!,bundle!,crypto.randomUUID());
     design.evaluation_reports=[...reports,report];
   }
   project.production_design=design;

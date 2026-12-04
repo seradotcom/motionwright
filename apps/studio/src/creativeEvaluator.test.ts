@@ -178,6 +178,16 @@ describe("source-bound style advisory acceptance without aesthetic automation",(
     forged.production_design!.evaluation_reports!.at(-1)!.style_advisories![0].human_review_required=false;
     await expect(validateEvaluatorState(forged)).rejects.toThrow(/advisory|reviewer/i);
   });
+  it.each([[438.75, "1.62"], [371.25, "1.38"]] as const)("uses native half-even display for overdraw with height %s", (height, index) => {
+    const scene=project().scenes[0];
+    const original=scene.nodes[0];
+    scene.nodes=Array.from({length:4}, () => ({
+      ...structuredClone(original), id:crypto.randomUUID(), opacity:1, coordinate_space:"project_pixels",
+      x:0, y:0, width:1920, height, keyframes:[],
+    }));
+    expect(observeStyleAdvisories(scene).find(item=>item.kind==="density")?.rationale)
+      .toContain("overdraw index "+index+";");
+  });
   it("keeps quiet on sparse distinct static content and accepts historical report JSON",async()=>{
     let p=project();expect(observeStyleAdvisories(p.scenes[0])).toEqual([]);
     p=await applyChange(p,{type:"register_creative_evaluator",bundle:bundle()});
