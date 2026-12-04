@@ -204,6 +204,23 @@ describe("source-bound OTIO cut review is a non-executable proposal",()=>{
     project.locks.push({id:"test-lock",resource:"scene:"+project.scenes[2].id,kind:"timing",note:"source lock"});
     expect(()=>inspectOtioCutPreview(project,JSON.stringify(data))).toThrow(/locked/i);
   });
+  it("blocks an indirectly retimed scene while preserving unrelated locks and the source",()=> {
+    const project=reviewableOtioProject();
+    const proposal=sampleOtioPreview(project);
+    const shifted=project.scenes[0].id;
+    const scope="scene:"+shifted;
+    expect(proposal.native_change_proposals.some(edit=>edit.scene_id===shifted)).toBe(false);
+    project.locks.push({id:"ripple-lock",resource:scope,kind:"timing",note:"Keep the first scene's start"});
+    const before=structuredClone(project);
+    expect(()=>inspectOtioCutPreview(project,JSON.stringify(proposal))).toThrow(new RegExp("locked: "+scope));
+    expect(project).toEqual(before);
+
+    project.locks[0].kind="style";
+    const revised=structuredClone(project);
+    expect(inspectOtioCutPreview(project,JSON.stringify(proposal))).toEqual(proposal);
+    expect(project).toEqual(revised);
+  });
+
   it("refuses invalid pasted JSON and over-budget input",()=>{
     const project=reviewableOtioProject();
     expect(()=>inspectOtioCutPreview(project,"not json")).toThrow();
