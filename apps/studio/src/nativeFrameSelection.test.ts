@@ -72,6 +72,25 @@ describe("native frame selection follows authored scene timing", () => {
     expect(nativeFrameAtPlayhead(project, scene, profile, evidence, Number.NaN)).toBeNull();
   });
 
+  it("distinguishes paused rational seeks that have the same floating point value", () => {
+    const beforeFirstFrame = { num: "3333333333333333", den: "100000000000000000" };
+    expect(Number(beforeFirstFrame.num) / Number(beforeFirstFrame.den)).toBe(1 / 30);
+    expect(nativeFrameAtPlayhead(project, scene, profile, evidence, 1 / 30, beforeFirstFrame)?.frameIndex).toBe(0);
+    expect(nativeFrameAtPlayhead(project, scene, profile, evidence, 1 / 30, { num: "1", den: "30" })?.frameIndex).toBe(1);
+
+    const beforeSceneEnd = { num: "69999999999999999", den: "10000000000000000" };
+    expect(Number(beforeSceneEnd.num) / Number(beforeSceneEnd.den)).toBe(7);
+    expect(nativeFrameAtPlayhead(project, scene, profile, evidence, 7, beforeSceneEnd)?.frameIndex).toBe(209);
+    expect(nativeFrameAtPlayhead(project, project.scenes[1], profile, evidence, 7, beforeSceneEnd)).toBeNull();
+
+    const atNtscFrame = { num: "1001", den: "30000" };
+    const beforeNtscFrame = { num: "10009999999999", den: "300000000000000" };
+    const ntsc = { ...evidence, frame_rate: { num: 30000, den: 1001 } };
+    expect(nativeFrameAtPlayhead(project, scene, profile, ntsc, 1001 / 30000, atNtscFrame)?.frameIndex).toBe(1);
+    expect(nativeFrameAtPlayhead(project, scene, profile, ntsc,
+      Number(beforeNtscFrame.num) / Number(beforeNtscFrame.den), beforeNtscFrame)?.frameIndex).toBe(0);
+  });
+
   it("keeps the selected scene half-open even when the next scene shares its grant", () => {
     expect(nativeFrameAtPlayhead(project, scene, profile, evidence, 7 - 1 / 30)?.frameIndex).toBe(209);
     expect(nativeFrameAtPlayhead(project, scene, profile, evidence, 7)).toBeNull();

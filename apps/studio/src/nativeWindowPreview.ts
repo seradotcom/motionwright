@@ -1,4 +1,5 @@
-import type { NativeFrameSelection } from "./nativeFrameSelection";
+import { nativeFrameIndexAtExactTime, type NativeFrameSelection } from "./nativeFrameSelection";
+import { seconds } from "./types";
 import type {
   DeliverableProfile, MotionCanvasFilmOptions, NativeWindowRenderResponse,
   Project, RationalTime, Scene, SourceFrameWindow, NativeWindowScale, NativeWindowRaster,
@@ -272,14 +273,17 @@ export function nativeWindowReuseToken(intent: NativeWindowIntent, receipt: Nati
   } catch { return null; }
 }
 export function nativeWindowFrameAtPlayhead(project: Project, scene: Scene | null, profile: DeliverableProfile | null,
-  receipt: NativeWindowReceipt | null, playhead: number): NativeWindowFrameSelection | null {
+  receipt: NativeWindowReceipt | null, playhead: number, exactPlayhead: RationalTime | null = null,
+): NativeWindowFrameSelection | null {
   try {
     if (!scene || !profile || !receipt || receipt.kind !== "window" || !Number.isFinite(playhead) || playhead < 0) return null;
     const { intent } = receipt;
     if (!nativeWindowIntentMatches(intent, project, scene, profile, intent.window.source_window, intent.window.options)) return null;
     const accepted = acceptNativeWindowReceipt(intent, receipt.response);
     const { source_window: source, segment_window: segment, frame_rate: fps } = accepted.response.window;
-    const sourceFrame = Math.floor(playhead * fps.num / fps.den + 1e-7);
+    const sourceFrame = exactPlayhead && seconds(exactPlayhead) === playhead
+      ? nativeFrameIndexAtExactTime(exactPlayhead, fps)
+      : Math.floor(playhead * fps.num / fps.den + 1e-7);
     if (!integer(sourceFrame) || sourceFrame < source.start || sourceFrame >= source.end) return null;
     const frameIndex = sourceFrame - source.start;
     const cut = nativeWindowCutRange(project, scene, profile, { start: sourceFrame, end: sourceFrame + 1 }, fps);

@@ -1,6 +1,6 @@
 import { resolveSceneRenderReceipt } from "./renderReceipt";
 import { graphAddTime, graphFraction } from "./semanticGraph";
-import { timelineSceneEnd } from "./timelineNavigation";
+import { scenePreviewClock, timelineSceneEnd } from "./timelineNavigation";
 import type { MotionCanvasRenderEvidence, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 
@@ -21,11 +21,23 @@ interface NativeSceneFrameCoverage extends Omit<NativeFrameSelection, "frameInde
   startInSegment: RationalTime;
 }
 
-function firstFrameAtOrAfter(time: RationalTime, rate: { num: number; den: number }): bigint {
+type NativeFrameRate = MotionCanvasRenderEvidence["frame_rate"];
+
+function exactFrameFraction(time: RationalTime, rate: NativeFrameRate) {
   const { num, den } = graphFraction(time);
-  const units = num * BigInt(rate.num);
-  const period = den * BigInt(rate.den);
+  return { units: num * BigInt(rate.num), period: den * BigInt(rate.den) };
+}
+
+function firstFrameAtOrAfter(time: RationalTime, rate: NativeFrameRate): bigint {
+  const { units, period } = exactFrameFraction(time, rate);
   return (units + period - 1n) / period;
+}
+
+/** A paused authored seek selects the latest sample at or before the exact instant. */
+export function nativeFrameIndexAtExactTime(time: RationalTime, rate: NativeFrameRate): number {
+  const { units, period } = exactFrameFraction(time, rate);
+  if (units < 0n || period <= 0n) throw new Error("Native frame selection requires a positive clock.");
+  return Number(units / period);
 }
 
 export function nativeSceneFrameCoverage(
@@ -79,16 +91,29 @@ export function nativeFrameAtPlayhead(
   displayProfile: Project["deliverables"][number] | null,
   evidence: MotionCanvasRenderEvidence | null,
   playhead: number,
+  exactPlayhead: RationalTime | null = null,
 ): NativeFrameSelection | null {
   if (!scene || !evidence || !Number.isFinite(playhead)) return null;
   const coverage = nativeSceneFrameCoverage(project, scene, displayProfile, evidence);
   if (!coverage) return null;
-  const { num, den } = evidence.frame_rate;
-  const sceneStart = seconds(scene.start);
-  const sceneEnd = timelineSceneEnd(scene);
-  if (!Number.isFinite(sceneStart) || !Number.isFinite(sceneEnd) || playhead < sceneStart || playhead >= sceneEnd) return null;
-  const localTime = playhead - sceneStart;
-  const frameIndex = Math.floor((seconds(coverage.startInSegment) + localTime) * (num / den) + 1e-7);
+  let frameIndex: number;
+  if (exactPlayhead && seconds(exactPlayhead) === playhead) {
+    const { at } = scenePreviewClock(scene, playhead, exactPlayhead);
+    if (!at) return null;
+    try {
+      const segmentTime = graphAddTime(coverage.startInSegment, at);
+      frameIndex = nativeFrameIndexAtExactTime(segmentTime, evidence.frame_rate);
+    } catch {
+      return null;
+    }
+  } else {
+    const { num, den } = evidence.frame_rate;
+    const sceneStart = seconds(scene.start);
+    const sceneEnd = timelineSceneEnd(scene);
+    if (!Number.isFinite(sceneStart) || !Number.isFinite(sceneEnd) || playhead < sceneStart || playhead >= sceneEnd) return null;
+    const localTime = playhead - sceneStart;
+    frameIndex = Math.floor((seconds(coverage.startInSegment) + localTime) * (num / den) + 1e-7);
+  }
   if (frameIndex < coverage.startFrame || frameIndex >= coverage.endFrame) return null;
   return { token: coverage.token, segmentId: coverage.segmentId, frameIndex, frameCount: coverage.frameCount };
 }

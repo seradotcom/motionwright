@@ -42,6 +42,10 @@ test("sampled native PNG readback uses only a session grant and follows the edit
   const second = boot.project.scenes[1];
   const master = boot.project.deliverables[0];
   master.included_scene_ids = [first.id, second.id];
+  boot.project.markers.push({
+    id: "00000000-0000-4000-8000-000000000524", label: "Before native frame one",
+    at: { num: "3333333333333333", den: "100000000000000000" },
+  });
   const rendered = {
     project_resource: "project:" + boot.project.id,
     generation: boot.project.generation,
@@ -175,6 +179,10 @@ test("sampled native PNG readback uses only a session grant and follows the edit
     && request.token === "mock-read-token"
     && !("path" in request)
     && !("sha256" in request))).toBe(true);
+  await expect(image).toHaveAttribute("alt", "Verified native rendered PNG · Frame 2 / 480");
+  await page.getByRole("button", { name: "Marker: Before native frame one", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(image).toHaveAttribute("alt", "Verified native rendered PNG · Frame 1 / 480");
   await expect(page.locator(".revision-chip").first()).toHaveText(revision);
 
   await page.getByRole("button", { name: "Show design" }).click();
