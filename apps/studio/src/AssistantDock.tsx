@@ -5,9 +5,11 @@ import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, FolderOpen
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
-  type AssistantBrandReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
+  type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import AgentRecentProjects from "./AgentRecentProjects";
+import { useAgentConversations, type AgentConversations, type AssistantComposer } from "./agentConversations";
+import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
 
@@ -24,7 +26,9 @@ interface Props {
   busy: boolean;
   reviewing: boolean;
   filesOpen: boolean;
+  composerId: string | null;
   initialComposer: AssistantComposer;
+  conversations?: AgentConversations;
   onComposerChange: (next: AssistantComposer) => void;
   onClose: () => void;
   onOpenFiles: (launcher: HTMLButtonElement) => void;
@@ -39,14 +43,6 @@ interface Props {
 type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null; target: ExchangeTarget };
 type ObjectiveReview = { proposal: AssistantObjectiveProposal; saved: string };
-type ComposerReference = AssistantReference & { label: string };
-type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
-export type AssistantComposer = {
-  intention: string; requests: PreparedRequest[]; references: ComposerReference[];
-  historyOpen?: boolean; brand?: AssistantBrandReference;
-};
-export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [], references: [] };
-
 const assistantPrepareCopy = {
   short: "Prepare",
   action: "Prepare request",
@@ -69,7 +65,20 @@ function revealCompactInstruction(input: HTMLTextAreaElement | null, actions: HT
   }
 }
 
-export default function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene, selectedNodeId, playhead, busy, reviewing, filesOpen, initialComposer, onComposerChange, onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject }: Props) {
+type AgentDockProps = Omit<Props, "composerId" | "initialComposer" | "onComposerChange" | "conversations"> & {
+  proposalScope: string | null;
+  persistent: boolean;
+};
+
+export default function AgentDock({ proposalScope, persistent, ...props }: AgentDockProps) {
+  const conversations = useAgentConversations(timelineSelectionScope(props.project), props.open, persistent);
+  return <AssistantDock key={proposalScope} {...props} composerId={conversations.id} initialComposer={conversations.composer}
+    onComposerChange={conversations.update} conversations={persistent ? conversations : undefined} />;
+}
+
+function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
+  selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
+  onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject }: Props) {
   const [scope, setScope] = useState<AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null }>();
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const [planningError, setPlanningError] = useState<string | null>(null);
@@ -79,6 +88,21 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [composer, setComposer] = useState(initialComposer);
   const { intention, requests, references, brand, historyOpen = false } = composer;
+  const conversationFocus = useRef(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const activeComposerId = useRef(composerId);
+  useLayoutEffect(() => {
+    if (activeComposerId.current === composerId) return;
+    activeComposerId.current = composerId;
+    setComposer(initialComposer);
+    setPreparedNotice("");
+    if (conversationFocus.current) {
+      conversationFocus.current = false;
+      const field = instructionInput.current;
+      if (field) field.focus();
+      else historyButton.current?.focus();
+    }
+  }, [composerId, initialComposer]);
   const savedBrand = project.production_design?.brand_profile;
   const attachedBrand = brand ? resolveAssistantBrand(project, brand) : null;
   const requestHistoryId = useId();
@@ -300,7 +324,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     setReferenceNotice({ text: "Removed " + label + "." });
   };
   const prepare = () => {
-    if (!open || !scopeAvailable || !intention.trim()) return;
+    if (!open || conversations?.loading || !scopeAvailable || !intention.trim()) return;
     setError(null);
     try {
       const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, intention, references, planningTarget, brand)
@@ -427,7 +451,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           </select>
         </label>;
 
-  return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Agent">
+  return <><aside ref={panelRef} tabIndex={-1} className="inspector assistant-dock" aria-label="Agent"
+    data-conversation-save={conversations?.writeStatus ?? undefined}>
     <header className="inspector-heading">
       {placementControl ?? <h2><AssistantAI size={14} aria-hidden="true" /> Agent</h2>}
       <div className="assistant-header-actions">
@@ -438,8 +463,9 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             if (!recentProjectsOpen && historyOpen) updateComposer({ historyOpen: false });
             setRecentProjectsOpen(!recentProjectsOpen);
           }}><FolderOpen size={16} aria-hidden="true" /></button>}
-        {requests.length > 0 && <button type="button" className="icon-button assistant-history-toggle"
+        {(conversations || requests.length > 0) && <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
           aria-label="Request history" aria-expanded={historyOpen} aria-controls={requestHistoryId}
+          disabled={conversations?.loading}
           data-studio-tooltip={historyOpen ? "Hide request history" : "Show request history"}
           onClick={() => {
             setRecentProjectsOpen(false);
@@ -457,8 +483,38 @@ export default function AssistantDock({ project, open, panelRef, placementContro
         {open && recentProjectsOpen && <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} />}
       </div>}
       <div className="sr-only" role="status">{preparedNotice}</div>
-      <ol id={requestHistoryId} ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests"
-        hidden={!historyOpen || requests.length === 0}>
+      {conversations?.loadFailed && <p className="assistant-conversation-notice" role="status">Saved conversations could not be opened.</p>}
+      {(conversations?.writeStatus === "unavailable" || conversations?.writeStatus === "conflict") &&
+        <div className="assistant-conversation-notice" role="status">
+          {conversations.writeStatus === "conflict" ? <>
+            <span>This conversation changed in another window.</span>
+            <button type="button" className="button compact" onClick={() => {
+              conversationFocus.current = true;
+              conversations.start(true);
+            }}>Keep as new conversation</button>
+          </> : <>
+            <span>This conversation could not be saved.</span>
+            <button type="button" className="button compact" onClick={conversations.retry}>Retry save</button>
+          </>}
+        </div>}
+      <div id={requestHistoryId} className="assistant-history" hidden={!historyOpen}>
+        {conversations && <div className="assistant-conversation-index">
+          <button type="button" className="button compact assistant-new-conversation" onClick={() => {
+            conversationFocus.current = true;
+            conversations.start();
+          }}><Plus size={14} aria-hidden="true" />New conversation</button>
+          {conversations.index.length > 1 && <ul aria-label="Conversations">
+            {conversations.index.map(item => <li key={item.id}>
+              <button type="button" className="button compact" aria-current={item.id === composerId ? "true" : undefined}
+                dir="auto" onClick={() => {
+                  if (item.id === composerId) return;
+                  conversationFocus.current = true;
+                  conversations.select(item.id);
+                }}>{item.title}</button>
+            </li>)}
+          </ul>}
+        </div>}
+        <ol ref={preparedRequests} className="assistant-requests" aria-label="Prepared requests" hidden={requests.length === 0}>
         {requests.map((request, index) => <li key={index}>
           <div className="assistant-request-summary">
             <div className="assistant-request-scope">
@@ -479,7 +535,8 @@ export default function AssistantDock({ project, open, panelRef, placementContro
             {request.references.map((label, index) => <li key={index}><bdi>{label}</bdi></li>)}
           </ul>}
         </li>)}
-      </ol>
+        </ol>
+      </div>
       {!hasEditingContext && !recentProjectsOpen && <p className="inspector-empty">Select a scene to define the editing context.</p>}
       {hasEditingContext && <>
         {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
@@ -533,6 +590,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
             <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
+              disabled={conversations?.loading}
               onFocus={event => revealCompactInstruction(event.currentTarget, instructionActions.current)} onChange={event => {
               const next = event.target.value;
               updateComposer({ intention: next, requests, references });
@@ -561,7 +619,7 @@ export default function AssistantDock({ project, open, panelRef, placementContro
               <Palette size={15} aria-hidden="true" /><span>Brand</span>
             </button>}
             <button type="submit" className="button button-primary assistant-prepare-request"
-              aria-label={assistantPrepareCopy.action} disabled={!scopeAvailable || !intention.trim() || Boolean(brand && !attachedBrand)}>
+              aria-label={assistantPrepareCopy.action} disabled={conversations?.loading || !scopeAvailable || !intention.trim() || Boolean(brand && !attachedBrand)}>
               <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
             </button>
           </div>

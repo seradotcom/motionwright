@@ -138,7 +138,7 @@ import type { SourceBoardOrigin } from "./CaptureBoardWorkbench";
 import type { CombinationCanvasTarget, CombinationNavigation } from "./BranchCombinationEditor";
 import { unavailableBranchCombination, type BranchCombinationCapability } from "./branchCombinationDraft";
 import CanvasWorkspace from "./CanvasWorkspace";
-import AssistantDock, { AssistantPlacementControl, assistantWidthKey, assistantWidthMin, emptyAssistantComposer, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantComposer, type AssistantPosition } from "./AssistantDock";
+import AssistantDock, { AssistantPlacementControl, assistantWidthKey, assistantWidthMin, readAssistantPosition, readAssistantWidth, rememberAssistantPosition, useAssistantBounds, type AssistantPosition } from "./AssistantDock";
 import CreativePatchWorkbench from "./CreativePatchWorkbench";
 import { scopedDraftScope } from "./scopedChangeDraft";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
@@ -2812,7 +2812,6 @@ export default function App() {
   };
   const proposalReviewHeading = useRef<HTMLHeadingElement>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const assistantComposers = useRef(new Map<string, AssistantComposer>());
   const [canvasSelection, setCanvasSelection] = useState<{ scope: string; nodeId: string | null } | null>(null);
   const [proposalReview, setProposalReview] = useState<{
     scope: string; workspace: Workspace; draft?: ScopedChangeDraft;
@@ -3831,11 +3830,6 @@ export default function App() {
     saved={project?.deliverables.find(profile => profile.id === activeReviewNote.anchor.profile_id)}
     current={selectedProfile} canvas={activeReviewNavigation?.destination === "Canvas"} />;
 
-  const assistantComposerScope = project ? timelineSelectionScope(project) : null;
-  const assistantComposer = (assistantComposerScope ? assistantComposers.current.get(assistantComposerScope) : undefined) ?? emptyAssistantComposer;
-  const rememberAssistantComposer = (next: AssistantComposer) => {
-    if (assistantComposerScope) assistantComposers.current.set(assistantComposerScope, next);
-  };
   const proposalScope = project ? scopedDraftScope(project, selectedScene) : null;
   const planningExchangeAvailable = workspace === "Narrative" || workspace === "Storyboard";
   const changeFilesAvailable = planningExchangeAvailable || Boolean(selectedScene?.nodes.length);
@@ -5954,8 +5948,8 @@ export default function App() {
               label="Resize Agent" controls="studio-assistant-panel" className="assistant-width-resize"
               side={assistantPosition.placement === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
-            <AssistantDock key={proposalScope} panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
-              initialComposer={assistantComposer} onComposerChange={rememberAssistantComposer}
+            <AssistantDock proposalScope={proposalScope} persistent={desktopBridge}
+              panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen}
               placementControl={placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
