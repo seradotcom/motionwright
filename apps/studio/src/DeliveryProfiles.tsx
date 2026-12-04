@@ -634,6 +634,8 @@ export default function DeliveryProfiles({
   const fontFamily = savedFont.family;
   const fontError = savedFont.error;
   const monoFontFamily = "IBM Plex Mono";
+  const emptyCut = project.scenes.length === 0;
+  const freshEmptyCut = emptyCut && project.revision === 0;
   const filmDraft = useDeliveryRecipeDraft(project, selected?.id ?? "", "film", commitRecipe);
   const targetsDraft = useDeliveryRecipeDraft(project, selected?.id ?? "", "targets", commitRecipe);
   const dissolveDraft = useDeliveryRecipeDraft(project, selected?.id ?? "", "dissolve", commitRecipe);
@@ -669,7 +671,7 @@ export default function DeliveryProfiles({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<{ action: NonNullable<typeof busy>; key: string; message: string } | null>(null);
   const [runtimeObservation, setRuntimeObservation] = useState<ScopedRuntimeObservation | null>(null);
-  const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(desktopMode);
+  const [runtimeProbeBusy, setRuntimeProbeBusy] = useState(desktopMode && !freshEmptyCut);
   const [runtimeProbeSerial, setRuntimeProbeSerial] = useState(0);
   const [hybridSource,setHybridSource]=useState<{key:string;report:HybridSourcePreflight}|null>(null);
 
@@ -679,15 +681,15 @@ export default function DeliveryProfiles({
     let active = true;
     const scope = firstRenderRuntimeScope(project);
     setRuntimeObservation(null);
-    setRuntimeProbeBusy(desktopMode);
-    if (desktopMode) {
+    setRuntimeProbeBusy(desktopMode && !freshEmptyCut);
+    if (desktopMode && !freshEmptyCut) {
       void productionRuntimeCompatibility(project)
         .then((value) => { if (active) setRuntimeObservation({ scope, value }); })
         .catch(() => { if (active) setRuntimeObservation(null); })
         .finally(() => { if (active) setRuntimeProbeBusy(false); });
     }
     return () => { active = false; };
-  }, [project.id, project.generation, project.active_branch, project.revision, desktopMode, runtimeProbeSerial]);
+  }, [project.id, project.generation, project.active_branch, project.revision, desktopMode, freshEmptyCut, runtimeProbeSerial]);
 
   useEffect(() => {
     if (selected && selected.id !== selectedId && busy !== "new") setSelectedId(selected.id);
@@ -795,7 +797,6 @@ export default function DeliveryProfiles({
     return (names.has("text") || names.has("ink")) &&
       (names.has("background") || names.has("surface"));
   }, [project.visual_language.palette]);
-  const emptyCut = project.scenes.length === 0;
   const renderReady = Boolean(
     desktopMode &&
     selected &&
@@ -947,7 +948,7 @@ export default function DeliveryProfiles({
   const motionWaitKey = desktopMode && selected
     ? JSON.stringify([project.id, project.generation, project.active_branch, project.revision, selected.id]) : "";
   const originalRender = useSyncExternalStore(motionRenderWaits.subscribe, () => motionRenderWaits.read(motionWaitKey));
-  const checkSavedAttempt = desktopMode && !mixedRendererCut;
+  const checkSavedAttempt = desktopMode && !mixedRendererCut && !freshEmptyCut;
   const [attemptSerial, setAttemptSerial] = useState(0);
   const attemptKey = JSON.stringify([project.id, project.generation, project.active_branch, project.revision, attemptSerial]);
   const [attemptRead, setAttemptRead] = useState<{ key: string; report: NativeProductionAdmission | null } | null>(null);
@@ -2661,7 +2662,7 @@ export default function DeliveryProfiles({
                   {canOpenMaster && <a className="button button-primary" href="#delivery-master"
                     onClick={jumpToDeliverySection}>Open Master</a>}
                 </div>}
-                {desktopMode && <details className="delivery-runtime-checks detail-disclosure">
+                {desktopMode && !freshEmptyCut && <details className="delivery-runtime-checks detail-disclosure">
                   <summary><ChevronRight size={14} aria-hidden="true" />Runtime checks</summary>
                   <button type="button" className="button compact" disabled={runtimeProbeBusy || busy !== null}
                     onClick={() => setRuntimeProbeSerial(previous => previous + 1)}>
@@ -2681,7 +2682,7 @@ export default function DeliveryProfiles({
               {motionScenes.length === 0 && (!emptyCut || !onAddScene) && (
                 <div className="delivery-truth-note warning"><CircleDashed size={14} /> This revision has no scenes assigned to Motion Canvas.</div>
               )}
-              {desktopMode && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
+              {desktopMode && !freshEmptyCut && <SavedMotionCapturePanel project={project} deliverableId={selected.id}
                 blocked={!renderReady} busy={busy !== null}
                 continuing={busy === "continue-capture"} admissionReady={admissionReady}
                 waitingRequestId={originalRender?.requestId} blockingRender={inspectSavedRenderBlocker}
@@ -2768,7 +2769,7 @@ export default function DeliveryProfiles({
               {fontError && <p id={"film-font-error-" + selected.id}
                 className="delivery-truth-note warning" role="alert">{fontError}</p>}
 
-              <div className="portable-project">
+              {!freshEmptyCut && <div className="portable-project">
                 <header className="portable-heading">
                   <div>
                     <h3 ref={sceneSetupHeading} className="delivery-scene-setup-heading" tabIndex={-1}>Scene intent</h3>
@@ -2827,7 +2828,7 @@ export default function DeliveryProfiles({
                   hasSavedGroup={Object.values(filmDraft.savedValues).some(Boolean)}
                   blockedReason={profileDraftBlocked ? "Save or resolve the output profile settings before saving scene intent. Your recipe inputs remain pending."
                     : busy !== null ? "Wait for the current delivery operation before saving a recipe change." : null} />
-              </div>
+              </div>}
 
             </section>
 

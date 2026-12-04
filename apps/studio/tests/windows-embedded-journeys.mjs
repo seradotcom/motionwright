@@ -998,6 +998,20 @@ try {
   await button(page, "Brief").press("Enter");
   await check(objectiveInput).toHaveValue(briefObjective);
   await check(page.getByLabel("Audience", { exact: true })).toHaveValue(briefAudience);
+
+  await button(page, "Deliver").press("Enter");
+  await page.getByRole("link", { name: "Prepare render", exact: true }).press("Enter");
+  const firstRenderSection = page.getByRole("region", { name: "Native Motion Canvas production", exact: true });
+  const firstScene = button(firstRenderSection, "Add a scene");
+  await check(firstScene).toBeFocused();
+  await check(button(firstRenderSection, "Check Film projection")).toHaveCount(0);
+  await firstScene.press("Enter");
+  const firstSceneName = page.getByLabel("New scene name", { exact: true });
+  await check(firstSceneName).toBeFocused();
+  await firstSceneName.fill("Opening shot");
+  await button(page.locator(".add-scene-form"), "Add").press("Enter");
+  await check(revision).toHaveText("r1");
+  await check(firstRenderSection.getByRole("heading", { name: "Render the cut", exact: true })).toBeFocused();
   console.log("windows-studio-create-with-brief=PASS");
 } finally {
   await browser.close();

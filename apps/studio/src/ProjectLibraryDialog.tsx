@@ -760,13 +760,15 @@ export function ProjectLibraryDialog({
               onClick={() => setBriefOpen(value => !value)}>
               <ChevronDown size={15} aria-hidden="true" /> {hasBrief ? "Initial brief" : "Start with a brief"}
             </button>
-            <div id={createBriefId} className="project-library-brief" hidden={!briefOpen}>
-              <label htmlFor={createBriefId + "-objective"}>Objective</label>
-              <textarea id={createBriefId + "-objective"} rows={3} value={creationBrief.objective}
-                onChange={event => editCreationBrief("objective", event.target.value)} />
-              <label htmlFor={createBriefId + "-audience"}>Audience</label>
-              <input id={createBriefId + "-audience"} value={creationBrief.audience}
-                onChange={event => editCreationBrief("audience", event.target.value)} />
+            <div id={createBriefId} className="project-library-brief" hidden={!open || !briefOpen}>
+              {open && briefOpen && <>
+                <label htmlFor={createBriefId + "-objective"}>Objective</label>
+                <textarea id={createBriefId + "-objective"} rows={3} value={creationBrief.objective}
+                  onChange={event => editCreationBrief("objective", event.target.value)} />
+                <label htmlFor={createBriefId + "-audience"}>Audience</label>
+                <input id={createBriefId + "-audience"} value={creationBrief.audience}
+                  onChange={event => editCreationBrief("audience", event.target.value)} />
+              </>}
             </div>
             <button type="submit" className="project-library-button project-library-primary"
               disabled={busy || unresolvedCreation || !newTitle.trim()}>{opening?.kind === "create" ? "Creating…" : "Create project"}</button>
