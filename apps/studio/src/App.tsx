@@ -79,6 +79,7 @@ import {
 } from "./projectLibrary";
 import {
   applyChange,
+  applyLocalProposalRound,
   bootstrap,
   projectHistory,
   exportNativeCapsuleSource,
@@ -2115,6 +2116,12 @@ export default function App() {
     transactProject(source => applyChange(source, change),
       change.type === "checkout_branch" ? change.branch_id : undefined), [transactProject]);
 
+  const commitLocalProposalRound = useCallback((
+    change: Extract<Change, { type: "add_proposal_set" }>, beforeDispatch: () => Promise<void>,
+  ): Promise<Project> => transactProject(
+    source => applyLocalProposalRound(source, change, beforeDispatch),
+  ), [transactProject]);
+
   // Deliver must observe a rejected CAS before selecting authored profiles.
   // Other editor controls retain their globally reported, nonthrowing contract.
   const commitRequired = useCallback(async (change: Change): Promise<void> => {
@@ -2502,7 +2509,8 @@ export default function App() {
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera} />;
       case "Alternatives":
-        return <RichAlternativesView project={project} scene={selectedScene} commit={commit} offer={commitCamera} />;
+        return <RichAlternativesView project={project} scene={selectedScene} commit={commit}
+          offer={commitCamera} offerRound={commitLocalProposalRound} />;
       case "Changes":
         return <ChangesWorkspace key={[project.id, project.generation, project.active_branch].join(":")}
           project={project} commit={commit} commitBranch={commitCamera} busy={busy} />;

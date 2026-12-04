@@ -4,6 +4,7 @@ import ModelContextInspector from "./ModelContextInspector";
 import LocalStoryExploration from "./LocalStoryExploration";
 import LocalCanvasExploration, { VisualProposalPreview } from "./LocalCanvasExploration";
 import { proposalCanvasLayout } from "./canvasLayout";
+import type { OfferLocalProposalRound } from "./localProposalRound";
 import StoryOrderBranchDraft from "./StoryOrderBranchDraft";
 import StoryOrderDecision, { localChoiceIntentPending, localChoiceSource } from "./StoryOrderDecision";
 import type { Change, Project, ProposalSet, Scene } from "./types";
@@ -35,9 +36,10 @@ export function visibleProposalSets(sets: ProposalSet[], scene: Scene | null) {
   });
 }
 
-export function RichAlternativesView({ project, scene, commit, offer }: {
+export function RichAlternativesView({ project, scene, commit, offer, offerRound }: {
   project: Project; scene: Scene | null; commit: Commit;
   offer?: (change: Change) => Promise<Project>;
+  offerRound?: OfferLocalProposalRound;
 }) {
   const scope = JSON.stringify([project.id, project.generation, project.active_branch, scene?.id]);
   const [choice, setChoice] = useState<{ scope: string; setId: string } | null>(null);
@@ -72,9 +74,9 @@ export function RichAlternativesView({ project, scene, commit, offer }: {
           {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
         </span>}
       </header>
-      {scene && offer && <LocalStoryExploration key={scope} project={project} scene={scene} offer={offer}
+      {scene && offerRound && <LocalStoryExploration key={scope} project={project} scene={scene} offer={offerRound}
         onSaved={setId => setChoice({ scope, setId })} />}
-      {scene && offer && <LocalCanvasExploration key={scope} project={project} scene={scene} offer={offer}
+      {scene && offerRound && <LocalCanvasExploration key={scope} project={project} scene={scene} offer={offerRound}
         onSaved={setId => setChoice({ scope, setId })} />}
       {scene && <ModelContextInspector project={project} scene={scene} />}
       {!proposalSet ? <div className="alternatives-empty-inline">

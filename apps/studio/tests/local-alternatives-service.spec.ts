@@ -82,12 +82,51 @@ test("saves one bounded local story round and reopens an exact selected strategy
     await page.reload();
     await prepare();
     expect(await service.project(before.id)).toEqual(before);
-    await generate.click();
-    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (before.revision + 1));
-    await expect(generate).toHaveCount(0);
-    await expect(round).toContainText("2 of 2 candidate slots used");
-    await expect(round.getByRole("button", { name: "Prepare a local round", exact: true })).toBeVisible();
+    const readRoundMarkers = () => page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith("motionwright.local-proposal-round/1/"))
+      .map(key => JSON.parse(localStorage.getItem(key)!)));
+    const beforeOffer = writes();
+    const offerInvoke = service.invoke.bind(service);
+    let originalOffers = 0;
+    service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}) => {
+      const reply = await offerInvoke<T>(command, args);
+      if (command === "apply_change" &&
+        (args.request as { change?: { type?: string } } | undefined)?.change?.type === "add_proposal_set") {
+        originalOffers++;
+        throw new Error("Synthetic lost offer acknowledgement");
+      }
+      return reply;
+    };
+    try {
+      await generate.click();
+      await expect(round.getByRole("alert")).toContainText("Synthetic lost offer acknowledgement");
+      expect(originalOffers).toBe(1);
+    } finally {
+      service.invoke = offerInvoke;
+    }
     saved = await service.project(before.id);
+    expect(saved.revision).toBe(before.revision + 1);
+    expect(writes()).toBe(beforeOffer + 2);
+    await expect(round.getByRole("button", { name: "Prepare a local round", exact: true })).toHaveCount(0);
+    await expect(round).toContainText("Original round outcome is unconfirmed");
+    expect(await readRoundMarkers()).toEqual([{
+      baseRevision: before.revision,
+      setId: saved.proposal_sets.at(-1)!.id,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    }]);
+    await service.close();
+    await service.start();
+    await page.reload();
+    await page.locator(".tree-row").filter({ has: page.getByText(focus.name, { exact: true }) }).click();
+    await page.getByRole("button", { name: "Alternatives", exact: true }).click();
+    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + saved.revision);
+    await expect(round).toContainText("Recovered the original saved round");
+    await expect(round).toContainText("2 of 2 candidate slots used");
+    expect(await readRoundMarkers()).toEqual([]);
+    await expect(generate).toHaveCount(0);
+    await expect(round.getByRole("button", { name: "Prepare a local round", exact: true })).toBeVisible();
+    expect(await service.project(before.id)).toEqual(saved);
+    expect(writes()).toBe(beforeOffer + 2);
     const set = saved.proposal_sets.at(-1)!;
     expect(set.selected).toBeNull();
     expect(set.base_revision).toBe(before.revision);

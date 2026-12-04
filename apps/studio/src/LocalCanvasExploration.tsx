@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { sameValue } from "./creativeProduction";
 import { previewCreativePatch } from "./api";
+import { useLocalProposalRound, type OfferLocalProposalRound } from "./localProposalRound";
 import { canvasLayoutObjects, layoutTemplates, previewCanvasLayout, visualRoundSummary } from "./canvasLayout";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { inheritedTextInk } from "./canvasInheritedInk";
 import { seconds } from "./types";
-import type { CanvasLayout, CanvasLayoutTemplate, Change, Project, Proposal, ProposalSet, Scene } from "./types";
+import type { CanvasLayout, CanvasLayoutTemplate, Project, Proposal, ProposalSet, Scene } from "./types";
 
 const emptyRoles: CanvasLayout["node_ids"] = ["", "", ""];
 const templates = Object.keys(layoutTemplates) as CanvasLayoutTemplate[];
@@ -39,12 +40,13 @@ export function VisualProposalPreview({ project, scene, layout, title }: {
 type Round = { revision: number; beatId: string; nodeIds: CanvasLayout["node_ids"]; limit: 2 | 3 };
 
 export default function LocalCanvasExploration({ project, scene, offer, onSaved }: {
-  project: Project; scene: Scene; offer: (change: Change) => Promise<Project>; onSaved: (setId: string) => void;
+  project: Project; scene: Scene; offer: OfferLocalProposalRound; onSaved: (setId: string) => void;
 }) {
   const [round, setRound] = useState<Round | null>(null);
   const [status, setStatus] = useState<{ message: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  const { save, pending, recovery } = useLocalProposalRound(project, scene.id, "visual", saving, offer, onSaved);
   const nodes = useMemo(() => canvasLayoutObjects(scene), [scene]);
   const canPrepare = scene.renderer === "motion-canvas" && scene.beats.length > 0 && nodes.length >= 3;
   const beat = scene.beats.find(item => item.id === round?.beatId);
@@ -52,7 +54,7 @@ export default function LocalCanvasExploration({ project, scene, offer, onSaved 
     && round.nodeIds.every(id => nodes.some(node => node.id === id));
 
   async function generate() {
-    if (!round || !ready || !beat || inFlight.current) return;
+    if (!round || !ready || !beat || pending || inFlight.current) return;
     inFlight.current = true;
     setRound(null);
     setSaving(true);
@@ -89,11 +91,7 @@ export default function LocalCanvasExploration({ project, scene, offer, onSaved 
         id: crypto.randomUUID(), base_revision: project.revision, scope: { kind: "scene", scene_id: scene.id },
         search_budget: { candidates: round.limit, model_calls: 0, max_tokens: 0 }, proposals, selected: null,
       };
-      const saved = await offer({ type: "add_proposal_set", proposal_set: set });
-      if (saved.id !== project.id || saved.generation !== project.generation || saved.active_branch !== project.active_branch
-        || saved.revision !== project.revision + 1 || !sameValue(saved.proposal_sets.find(item => item.id === set.id), set))
-        throw new Error("The saved visual proposals could not be confirmed.");
-      onSaved(set.id);
+      await save(set);
       setStatus({ error: false, message: visualRoundSummary(round.limit, set.proposals.length, inspected) });
     } catch (reason) {
       setStatus({ error: true, message: reason instanceof Error ? reason.message : String(reason) });
@@ -103,11 +101,13 @@ export default function LocalCanvasExploration({ project, scene, offer, onSaved 
     }
   }
 
-  if (!canPrepare && !round && !status) return null;
+  if (!canPrepare && !round && !status && !pending && !recovery) return null;
   return <section className="production-plan" aria-label="Local visual exploration">
     <h3>Explore visual composition</h3>
-    {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
-    {saving ? <p role="status">Saving these compositions…</p> : round ? <>
+    {status && !recovery && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+    {recovery && <p role="status">{recovery}</p>}
+    {saving ? <p role="status">Saving these compositions…</p> : pending ?
+      <p role="status">Original round outcome is unconfirmed. Reopen the project to check saved proposals.</p> : round ? <>
       <p>Place three existing static objects in different compositions for the same saved beat.</p>
       <div className="production-plan-grid">
         <label className="production-field">Visual beat
