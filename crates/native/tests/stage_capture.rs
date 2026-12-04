@@ -389,21 +389,26 @@ fn registered_reference_board_and_ordered_flow_keep_exact_sources_in_film() {
     for profile in &p.deliverables {
         let segments = build_motion_canvas_segments(&p, profile.id, &options).unwrap();
         let film = &segments[0].film;
-        let shot = &film.sequences[0].beats[0].shots[0];
-        let id = format!(
-            "node-{}",
-            capture_board_node_id(board.id, "image-2").simple()
-        );
-        assert!(
-            !shot
-                .subjects
-                .iter()
-                .find(|s| s.id == id)
-                .unwrap()
-                .initially_visible
+        let shots = &film.sequences[0].beats[0].shots;
+        assert_eq!(
+            shots.len(),
+            3,
+            "the board separates its reveal and foreground"
         );
         for role in ["label-2", "image-2"] {
             let target = format!("node-{}", capture_board_node_id(board.id, role).simple());
+            let mut matches = shots
+                .iter()
+                .flat_map(|shot| shot.subjects.iter().map(move |subject| (shot, subject)))
+                .filter(|(_, subject)| subject.id == target);
+            let (shot, subject) = matches
+                .next()
+                .expect("the exact board subject is projected");
+            assert!(
+                matches.next().is_none(),
+                "the board subject is projected once"
+            );
+            assert!(!subject.initially_visible);
             let fade = shot
                 .motion
                 .iter()
