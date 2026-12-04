@@ -566,6 +566,21 @@ export default function DeliveryProfiles({
       profileSelectorRef.current?.querySelector<HTMLElement>('button[data-profile-id][aria-pressed="true"]')?.focus();
     }
   }, [compactProfilePicker, showProfilePicker]);
+  useEffect(() => {
+    if (!showProfilePicker || !previewHost) return;
+    const document = previewHost.ownerDocument;
+    const dismiss = (event: Event) => {
+      if (!(event.target instanceof Node) || previewHost.contains(event.target)) return;
+      setShowProfilePicker(false);
+      setShowProfileActions(false);
+    };
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [previewHost, showProfilePicker]);
   const [profileCreationFocus, setProfileCreationFocus] = useState<{
     profileId: string; launcher: HTMLButtonElement; allowBody: boolean;
   } | null>(null);
