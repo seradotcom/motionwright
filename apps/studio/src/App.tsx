@@ -41,6 +41,7 @@ import {
   Box,
   Boxes,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   CircleCheck,
   CircleDashed,
@@ -1509,6 +1510,7 @@ function DeliverView({
     setFontReview(current => current?.scope === portableScope ? current : null);
   }, [portableScope]);
   const portableSection = useRef<HTMLElement>(null);
+  const portableFontOptions = useRef<HTMLDetailsElement>(null);
   const deliveryView = useRef<HTMLDivElement>(null);
   const [deliveryNavigationHost, setDeliveryNavigationHost] = useState<HTMLDivElement | null>(null);
   const [deliveryPreviewHost, setDeliveryPreviewHost] = useState<HTMLDivElement | null>(null);
@@ -1755,7 +1757,7 @@ function DeliverView({
         <header className="portable-heading">
           <div>
             <h2 id="portable-project-title">Portable project</h2>
-            <span>Back up your saved project, revision history and original assets.</span>
+            <span>Back up this project with its history and original assets.</span>
           </div>
         </header>
         {!desktopMode && <p className="portable-runtime-note">
@@ -1765,7 +1767,7 @@ function DeliverView({
         {portableReport.blocking.length > 0 && (
           <div className="portable-message error" role="alert" aria-label="Portable export blocked by missing originals">
             <strong>Export blocked until original materials are resolved</strong>
-            <span>The Store rejects assets without originals and fonts without an admitted original-copy declaration or cleared rights.</span>
+            <span>Resolve the missing files or permissions below.</span>
             <ul>{portableReport.blocking.map(issue => (
               <li key={issue.kind + ":" + issue.id}>
                 {issue.kind === "font_copy_permission" ? <div className="portable-font-blocker">
@@ -1773,7 +1775,10 @@ function DeliverView({
                   <button type="button" className="button compact"
                     aria-label={portableExportCopy.reviewFontNamed(issue.label)}
                     disabled={portableBusy !== null}
-                    onClick={event => setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget })}>
+                    onClick={event => {
+                      if (portableFontOptions.current) portableFontOptions.current.open = true;
+                      setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget });
+                    }}>
                     {portableExportCopy.reviewFont}
                   </button>
                 </div> : <><strong>{issue.label}</strong> — {issue.reason}</>}
@@ -1781,6 +1786,10 @@ function DeliverView({
             ))}</ul>
           </div>
         )}
+        <div className="portable-plan portable-export-scope" aria-label="Portable original source coverage">
+          <div><span>Source revision</span><strong>r{portableReport.revision}</strong></div>
+          <div><span>Original files</span><strong>{portableReport.expected_unique_blob_count} unique files from {portableReport.asset_count} assets</strong></div>
+        </div>
         <div className="portable-operation">
           <div className="portable-operation-copy">
             <strong>Export active project</strong>
@@ -1947,13 +1956,14 @@ function DeliverView({
             <span>{portableImportStatus}</span>
           </div>
         )}
-        <div className="portable-plan" aria-label="Portable original source coverage">
-          <div><span>Source revision</span><strong className="mono">r{portableReport.revision}</strong></div>
-          <div><span>Original CAS sources</span><strong>{portableReport.expected_unique_blob_count} unique blobs expected from {portableReport.asset_count} asset records</strong></div>
-          <div><span>Saved content locks</span><strong>{portableReport.saved_lock_count} in the Project document</strong></div>
-          <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count} authored records</strong></div>
-          <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count} digest-bound source records</strong></div>
-        </div>
+        <details className="portable-scope-details detail-disclosure">
+          <summary><ChevronRight size={14} aria-hidden="true" />Bundle details</summary>
+          <div className="portable-plan">
+            <div><span>Content locks</span><strong>{portableReport.saved_lock_count}</strong></div>
+            <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count}</strong></div>
+            <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count}</strong></div>
+          </div>
+        </details>
         {portableReport.external.length > 0 && (
           <details className="portable-operation" aria-label="Portable references not included">
             <summary>{portableReport.external.length} external dependencies are not contained in this bundle</summary>
@@ -1964,18 +1974,19 @@ function DeliverView({
             ))}</ul>
           </details>
         )}
-        <p className="portable-runtime-note">Export verifies the journal, locks, original files and font permissions. Runtime installations and external licenses stay outside the bundle.</p>
-
-        <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}
-          reviewRequest={activeFontReview ?? undefined} onBackToExport={() => {
-            if (!activeFontReview) return;
-            const launcher = activeFontReview.launcher;
-            const exportField = exportPathInput.current;
-            const target = launcher.isConnected && !launcher.disabled ? launcher
-              : exportField && !exportField.disabled ? exportField : portableSection.current;
-            if (target) revealDeliverySection(target);
-            setFontReview(null);
-          }}/>
+        <details ref={portableFontOptions} className="portable-scope-details detail-disclosure">
+          <summary><ChevronRight size={14} aria-hidden="true" />Font permissions</summary>
+          <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}
+            reviewRequest={activeFontReview ?? undefined} onBackToExport={() => {
+              if (!activeFontReview) return;
+              const launcher = activeFontReview.launcher;
+              const exportField = exportPathInput.current;
+              const target = launcher.isConnected && !launcher.disabled ? launcher
+                : exportField && !exportField.disabled ? exportField : portableSection.current;
+              if (target) revealDeliverySection(target);
+              setFontReview(null);
+            }}/>
+        </details>
       </section>
 
     </div>

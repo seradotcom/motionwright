@@ -182,6 +182,6 @@ test("browser demo explicitly rejects owner-native dispatch without any grants",
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("Install Motionwright to use the trusted Semwright native runtime.");
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Recheck Semwright CLI" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Recheck Semwright CLI" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Configure Semwright runtime", exact: true })).toHaveCount(0);
 });

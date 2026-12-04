@@ -1637,6 +1637,7 @@ test.describe("real service imports and portable restore", () => {
       const editor = page.getByRole("region", { name: "Portable font copy declarations", exact: true });
       const original = editor.getByRole("combobox", { name: "Original portable font", exact: true });
       const review = page.getByRole("button", { name: "Review font copies for COLRv1 Static Test Glyphs", exact: true });
+      await expect(editor).toBeHidden();
       const section = editor.getByRole("region", { name: "Review original font", exact: true });
       const heading = section.getByRole("heading", { name: "Review original font", exact: true });
       const back = section.getByRole("button", { name: "Back to export", exact: true });
@@ -1729,6 +1730,8 @@ test.describe("real service imports and portable restore", () => {
       await button(page, "Deliver").click();
       await field(page, "Portable export path").fill(bundlePath);
       await expect(button(page, "Export bundle")).toBeDisabled();
+      const fontPermissions = page.getByText("Font permissions", { exact: true });
+      await fontPermissions.press("Enter");
       const fontEditor = page.getByLabel("Portable font copy declarations", { exact: true });
       const savedFonts = fontEditor.getByLabel("Saved font copy declarations", { exact: true });
       const originalFont = fontEditor.getByRole("combobox", { name: "Original portable font", exact: true });
@@ -1764,6 +1767,7 @@ test.describe("real service imports and portable restore", () => {
       expect(restrictedFontProject.production_design?.font_portable_copies).toEqual(allowedFontProject.production_design?.font_portable_copies);
       await page.reload();
       await button(page, "Deliver").click();
+      await fontPermissions.press("Enter");
       const fontStatus = savedFonts.getByText("Use rights needed", { exact: true });
       await expect(fontStatus).toBeVisible();
       await expect(savedFonts.getByText("Copy allowed", { exact: true })).not.toBeVisible();
@@ -1787,6 +1791,7 @@ test.describe("real service imports and portable restore", () => {
       await source.apply(restrictedFontProject, { type: "set_visual_language", visual_language: visualLanguage });
       await page.reload();
       await button(page, "Deliver").click();
+      await fontPermissions.press("Enter");
       await expect(savedFonts.getByText("Copy allowed", { exact: true })).toBeVisible();
       await expect(fontStatus).toHaveCount(0);
       const previousInput = fontEditor.getByRole("region", { name: "font copy source conflict", exact: true });
@@ -1855,7 +1860,7 @@ test.describe("real service imports and portable restore", () => {
       const originalInventory = page.getByLabel("Portable original source coverage");
       const sourceCount = new Set(donor.assets.map(asset => asset.content_sha256)).size;
       await expect(originalInventory).toContainText(
-        sourceCount + " unique blobs expected from " + donor.assets.length + " asset records",
+        sourceCount + " unique files from " + donor.assets.length + " assets",
       );
       await expect(originalInventory).toContainText("r" + donor.revision);
       const omitted = page.getByLabel("Portable references not included");
