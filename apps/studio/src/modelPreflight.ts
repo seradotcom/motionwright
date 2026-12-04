@@ -1,4 +1,4 @@
-import type { ModelRequestDraft, ModelRequestPreflight, Project } from "./types";
+import type { Beat, CanvasNode, ModelRequestDraft, ModelRequestPreflight, Project } from "./types";
 
 const schema = "motionwright-model-preflight/1";
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -10,6 +10,25 @@ function sameScope(value: unknown, expected: readonly string[]): boolean {
   return Array.isArray(value) && value.length === expected.length
     && new Set(value).size === expected.length
     && value.every(item => typeof item === "string" && expected.includes(item));
+}
+
+type SceneModelSubject =
+  | { kind: "object"; sceneId: string; node: CanvasNode }
+  | { kind: "beat"; sceneId: string; beat: Beat };
+
+/** Match the native resource names without offering IDs whose owners are ambiguous. */
+export function savedSceneModelSubjects(project: Project): Map<string, SceneModelSubject | null> {
+  const subjects = new Map<string, SceneModelSubject | null>();
+  const add = (ref: string, subject: SceneModelSubject) => {
+    subjects.set(ref, subjects.has(ref) ? null : subject);
+  };
+  // Native resolves the beat alias against Narrative before scanning scenes.
+  for (const beat of project.narrative.beats) subjects.set("beat:" + beat.id, null);
+  for (const scene of project.scenes) {
+    for (const node of scene.nodes) add("node:" + node.id, { kind: "object", sceneId: scene.id, node });
+    for (const beat of scene.beats) add("beat:" + beat.id, { kind: "beat", sceneId: scene.id, beat });
+  }
+  return subjects;
 }
 
 /** Qualify the desktop read against the exact input before displaying any disclosed row. */
