@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Plus, Search, Shapes, X } from "./studioIcons";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPosterSupported, assetPreviewSupported } from "./assetPreview";
-import MediaPoster, { MediaPosterQueue } from "./MediaPoster";
+import MediaPoster from "./MediaPoster";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
@@ -77,7 +77,6 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
   const restoredSelection = restoredDependency ?? restoredSource ?? restoredBrowse;
   const entryAssetId = explorerSelection?.assetId ?? originalAssetId;
   const lastExplorerSelection = useRef(explorerSelection);
-  const [posterQueue] = useState(() => new MediaPosterQueue());
   const [query, setQuery] = useState(restoredSelection?.query ?? "");
   const [type, setType] = useState(restoredSelection?.assetType ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(restoredSelection ? restoredSelection.assetId : entryAssetId ?? null);
@@ -116,8 +115,12 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       : restoredSelection ? launcher ?? selectedRow.current ?? heading.current
       : openImporter ? importer.current?.querySelector("input") ?? heading.current
       : entryAssetId && assets.some(({ asset }) => asset.id === entryAssetId) ? detailHeading.current : heading.current;
-    target?.focus({ preventScroll: true });
-    if (openImporter || entryAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (target && target === detailHeading.current) {
+      focusDetail();
+    } else {
+      target?.focus({ preventScroll: true });
+      if (openImporter || entryAssetId || restoredSelection) target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
     if (restoredDependency) onRestoredDependency();
     else if (restoredSource) onRestoredSource?.();
     else if (restoredBrowse) onBrowseRestored?.();
@@ -280,7 +283,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
                         setSelectedId(asset.id);
                       }}>
                       {visual ? <MediaPoster className="media-asset-thumbnail"
-                        asset={asset} project={project} queue={posterQueue} enabled={desktopMode}>
+                        asset={asset} project={project} enabled={desktopMode}>
                         <Glyph size={20} />
                       </MediaPoster> : <span className="media-asset-icon" aria-hidden="true"><Glyph size={17} /></span>}
                       <span className="media-asset-label">
@@ -305,7 +308,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               </div>
             </div>
             {desktopMode && assetPosterSupported(selected.asset) && <MediaPoster className="media-asset-thumbnail media-detail-poster"
-              asset={selected.asset} project={project} queue={posterQueue} enabled>
+              asset={selected.asset} project={project} enabled>
               {SelectedGlyph && <SelectedGlyph size={26} />}
             </MediaPoster>}
             <dl>

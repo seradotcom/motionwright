@@ -51,7 +51,7 @@ async function loadPoster(project: Project, asset: Asset) {
 
 type PosterJob = { users: number; result: Promise<Blob | null> };
 
-export class MediaPosterQueue {
+class MediaPosterQueue {
   private previous = Promise.resolve<unknown>(null);
   private jobs = new Map<string, PosterJob>();
 
@@ -59,11 +59,11 @@ export class MediaPosterQueue {
     let job = this.jobs.get(key);
     if (!job) {
       const queued: PosterJob = { users: 0, result: Promise.resolve(null) };
-      queued.result = this.previous.then(() => {
-        if (queued.users > 0) return loadPoster(project, asset);
-        if (this.jobs.get(key) === queued) this.jobs.delete(key);
-        return null;
-      }).catch(() => null);
+      queued.result = this.previous.then(() => queued.users > 0 ? loadPoster(project, asset) : null)
+        .catch(() => null).then(value => {
+          if (!value && this.jobs.get(key) === queued) this.jobs.delete(key);
+          return value;
+        });
       job = queued;
       this.previous = job.result;
     }
@@ -78,10 +78,11 @@ export class MediaPosterQueue {
   }
 }
 
-export default function MediaPoster({ asset, project, queue, enabled, className, children }: {
+const posterQueue = new MediaPosterQueue();
+
+export default function MediaPoster({ asset, project, enabled, className, children }: {
   asset: Asset;
   project: Project;
-  queue: MediaPosterQueue;
   enabled: boolean;
   className: string;
   children?: ReactNode;
@@ -95,7 +96,7 @@ export default function MediaPoster({ asset, project, queue, enabled, className,
     let url: string | undefined;
     let release: (() => void) | undefined;
     const load = () => {
-      const acquired = queue.acquire(key, project, asset);
+      const acquired = posterQueue.acquire(key, project, asset);
       release = acquired.release;
       void acquired.result.then(value => {
         if (disposed || !value) return;
@@ -115,7 +116,7 @@ export default function MediaPoster({ asset, project, queue, enabled, className,
       release?.();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [asset, enabled, key, project, queue]);
+  }, [asset, enabled, key, project]);
   const url = enabled && poster?.key === key ? poster.url : undefined;
   return <span ref={host} className={className} aria-hidden="true">
     {url ? <img src={url} alt="" draggable={false} /> : children}
