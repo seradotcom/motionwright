@@ -40,8 +40,37 @@ test("changing native source never silently reassigns authored finding text",asy
   await page.getByRole("button",{name:"Use current frame for this finding",exact:true}).click();
   await expect(page.getByRole("button",{name:"Record source-anchored review",exact:true})).toBeEnabled();
   const bound=await page.getByLabel("Finding source reference",{exact:true}).textContent();
+  const pixelAlpha=async(label:string)=>page.getByLabel(label,{exact:true}).evaluate(element=>
+    (element as HTMLCanvasElement).getContext("2d")!.getImageData(0,0,1,1).data[3]);
+  await expect.poll(()=>pixelAlpha("Onion overlay of two native-frame thumbnails")).toBe(255);
+  type ComparisonGate={pending:Array<()=>void>};
+  await page.evaluate(()=>{
+    const gate:ComparisonGate={pending:[]};
+    Object.assign(window,{__COMPARISON_GATE__:gate});
+    const decode=HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode=async function(){
+      await decode.call(this);
+      await new Promise<void>(resolve=>gate.pending.push(resolve));
+    };
+  });
   await page.getByRole("combobox",{name:"Compare with",exact:true}).selectOption("2");
+  const pending=()=>page.evaluate(()=>(window as unknown as {__COMPARISON_GATE__:ComparisonGate}).__COMPARISON_GATE__.pending.length);
+  await expect.poll(pending).toBe(2);
   await page.getByRole("combobox",{name:"Inspection mode",exact:true}).selectOption("difference");
+  await expect.poll(pending).toBe(4);
+  const difference="Absolute channel difference of two native-frame thumbnails";
+  expect(await pixelAlpha(difference)).toBe(0);
+  await page.evaluate(()=>{
+    const gate=(window as unknown as {__COMPARISON_GATE__:ComparisonGate}).__COMPARISON_GATE__;
+    for (const release of gate.pending.splice(0,2)) release();
+  });
+  await expect.poll(pending).toBe(2);
+  expect(await pixelAlpha(difference)).toBe(0);
+  await page.evaluate(()=>{
+    const gate=(window as unknown as {__COMPARISON_GATE__:ComparisonGate}).__COMPARISON_GATE__;
+    for (const release of gate.pending.splice(0)) release();
+  });
+  await expect.poll(()=>pixelAlpha(difference)).toBe(255);
   await expect(page.getByLabel("Finding source reference",{exact:true})).toHaveText(bound!);
   await expect(page.getByText("Your finding records the selected target frame only.",{exact:false})).toBeVisible();
   await preserved(page);
