@@ -1176,6 +1176,22 @@ fn saved_ordinary_master_reopens_with_its_authenticated_decode() {
     let service = StudioService::open(root.path().join("studio.sqlite3")).unwrap();
     let coordinator = ProductionCoordinator::new(service.clone(), connection).unwrap();
     let master_sha = hex::encode(Sha256::digest(&master_bytes));
+    let graph_target = |revision, receipt_id, digest: &str| {
+        coordinator.saved_master_graph_target(
+            &project,
+            project.deliverables[0].id,
+            revision,
+            receipt_id,
+            digest,
+        )
+    };
+    let qualified = graph_target(project.revision, receipt.id, &master_sha).unwrap();
+    assert_eq!(qualified.receipt_id, receipt.id);
+    assert_eq!(qualified.source_revision, project.revision);
+    assert_eq!(qualified.sha256.as_str(), master_sha);
+    assert!(graph_target(project.revision, receipt.id, &"f".repeat(64)).is_err());
+    assert!(graph_target(project.revision, Uuid::new_v4(), &master_sha).is_err());
+    assert!(graph_target(project.revision + 1, receipt.id, &master_sha).is_err());
     let recover = || {
         coordinator.recover_saved_master_review(
             project.id,

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {readHistoricalSavedNativeMasterInventory,readSavedNativeMasterInventory} from "./api";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
+import SavedMasterGraphReview from "./SavedMasterGraphReview";
 import PrivateDeliverySlot from "./PrivateDeliverySlot";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";
 import {createNativeAvReadGuard} from "./nativeAvAudioQc";
@@ -72,6 +73,9 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
         <span>{(item.frame_count*item.fps_den/item.fps_num).toFixed(2)} s · <code>{item.master_sha256}</code></span>
         <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
           onClick={()=>setSelected({key:readKey,receiptId:item.mux_receipt_id})}>Review saved original</button>
+        <SavedMasterGraphReview key={JSON.stringify([readKey,item.mux_receipt_id,item.master_sha256])}
+          project={project} hint={item} sourceRevision={sourceRevision??project.revision}
+          deliverableId={"deliverable_id" in item ? item.deliverable_id : deliverableId}/>
       </li>)}</ul>
       {inventory.truncated&&<p role="status">{sourceRevision===undefined
         ?"Showing the 32 most recent original masters for this profile."

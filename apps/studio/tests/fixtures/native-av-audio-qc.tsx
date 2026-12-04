@@ -85,7 +85,7 @@ if (new URLSearchParams(window.location.search).get("desktop") !== "0") {
       ].includes(command);
       if (isPrivateDelivery || (new URLSearchParams(window.location.search).get("export") === "1"
         && (command === "issue_effect_grant" || command === "export_saved_native_av_master"))
-        || command === "read_native_av_audio_qc" || command === "native_av_audio_qc_receipt_inventory" || command === "native_av_saved_master_inventory"
+        || command === "read_native_av_audio_qc" || command === "native_av_audio_qc_receipt_inventory" || command === "native_av_saved_master_inventory" || command === "native_dependency_provenance"
         || command === "recover_native_av_audio_qc"
         || (["review_native_av_master", "open_native_av_playback", "close_native_av_playback"].includes(command)
           && new URLSearchParams(window.location.search).get("playback") === "1")) {

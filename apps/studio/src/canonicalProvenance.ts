@@ -30,6 +30,7 @@ export interface CanonicalProvenance {
   schema: "semwright.native-graph-provenance/1";
   subject_generation?: string | null;
   subject_revision?: string | null;
+  subject_sha256?: string | null;
   view: {
     snapshot: number;
     asset: {
@@ -66,6 +67,16 @@ export async function readCanonicalProvenance(project: Project, subject: string)
   return result === null ? null : parseCanonicalProvenance(project, subject, result);
 }
 
+export async function readSavedMasterGraphProvenance(
+  project: Project, receiptId: string, deliverableId: string, sourceRevision: number, sha256: string,
+): Promise<CanonicalProvenance | null> {
+  const result = await invoke<unknown>("native_dependency_provenance", { request: {
+    project_id: project.id, generation: project.generation, revision: project.revision, subject: receiptId,
+    saved_master: { deliverable_id: deliverableId, source_revision: sourceRevision, expected_master_sha256: sha256 },
+  } });
+  return result === null ? null : parseCanonicalProvenance(project, receiptId, result, { sourceRevision, sha256 });
+}
+
 export async function recordCanonicalProjectRevision(
   project: Project,
   isCurrent: () => boolean,
@@ -94,9 +105,10 @@ export async function recordCanonicalProjectRevision(
   }
 }
 
-function parseCanonicalProvenance(project: Project, subject: string, result: unknown): CanonicalProvenance {
+function parseCanonicalProvenance(project: Project, subject: string, result: unknown,
+  savedMaster?: { sourceRevision: number; sha256: string }): CanonicalProvenance {
   const response = result as { project_id?: string; generation?: string; revision?: number; subject?: string;
-    graph_project?: string; provenance?: CanonicalProvenance } | null;
+    graph_project?: string; source_revision?: number; provenance?: CanonicalProvenance } | null;
   const report = response?.provenance;
   const view = report?.view;
   const locator = view?.asset?.asset?.locator;
@@ -106,7 +118,10 @@ function parseCanonicalProvenance(project: Project, subject: string, result: unk
       && view.asset.knowledge?.freshness === "unknown" && report?.inputs?.length === 0);
   const exactHead = subject !== project.id || view?.asset?.knowledge?.freshness !== "current"
     || report?.subject_revision === String(project.revision);
-  if (response?.project_id !== project.id || response.generation !== project.generation || !exactHead
+  const exactMaster = !savedMaster || (response?.source_revision === savedMaster.sourceRevision
+    && report?.subject_revision === String(savedMaster.sourceRevision)
+    && report?.subject_generation === project.generation && report.subject_sha256 === savedMaster.sha256);
+  if (response?.project_id !== project.id || response.generation !== project.generation || !exactHead || !exactMaster
     || response.revision !== project.revision || response.subject !== subject || !exactGeneration
     || typeof response.graph_project !== "string" || !/^prj_[a-f0-9]{32}$/.test(response.graph_project)
     || report?.schema !== "semwright.native-graph-provenance/1" || !view
