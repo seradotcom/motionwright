@@ -557,6 +557,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const openObject = note.getByRole("button", { name: "Open object ProductHeroReveal / body", exact: true });
   await expect(openObject).toBeVisible();
   await page.locator(".review-view").screenshot({ path: info.outputPath("anchored-object-review.png") });
+  await page.locator(".command-bar").getByRole("button", { name: "Show timeline", exact: true }).press("Enter");
   const timeline = page.getByRole("region", { name: "Timeline", exact: true });
   const zoom = timeline.getByLabel("Timeline zoom", { exact: true });
   const surface = timeline.getByRole("group", { name: "Timeline navigation surface", exact: true });

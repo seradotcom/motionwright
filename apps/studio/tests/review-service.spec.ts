@@ -182,6 +182,7 @@ test("review raw range survives actual App navigation and reload before one exac
     expect(await observe("return to the same saved review without an edit")).toEqual(saved);
 
     const rangedReview = added[0];
+    await button(page.locator(".command-bar"), "Show timeline").press("Enter");
     await button(page, "review: open \u00b7 " + rangedReview.body).press("Enter");
     const rangeFrame = await clock.innerText();
     await button(page, "Open review").press("Enter");
@@ -409,6 +410,7 @@ test("selected review deliverable, language and rational range persist through a
     await expect(destination.getByText(sceneName, { exact: true })).toBeVisible();
     const openAnchor = button(row, "Open scene " + sceneName);
     await expect(openAnchor).toHaveAccessibleDescription("Program");
+    await button(page.locator(".command-bar"), "Show timeline").press("Enter");
     await timebase.selectOption(profile.id);
     await openAnchor.press("Enter");
     await expect(timebase).toHaveValue(profile.id);

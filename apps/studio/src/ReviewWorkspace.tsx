@@ -124,14 +124,6 @@ export default function ReviewWorkspace({
             onClick={() => onOpenDelivery(anchorScope)}>
             {project.deliverables.length ? "Open Export" : "Open delivery profiles"} <ArrowRight size={14} aria-hidden="true" />
           </button>
-          {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
-          {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
-            <button type="button" className="button compact"
-              onClick={() => alternativesHeading.current?.focus()}>Creative alternatives</button>
-            <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
-              Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
-            </button>
-          </>}
         </div>
       </header>
 
@@ -140,6 +132,20 @@ export default function ReviewWorkspace({
           <h3>New review</h3>
           <div className="narrative-sheet">
             <ReviewRecoveryStatus editor={editor} />
+            <label className="review-comment-field">
+              <span className="field-label">Comment</span>
+              <textarea
+                ref={commentField}
+                aria-label="Review comment"
+                maxLength={8000}
+                rows={3}
+                value={body}
+                placeholder={anchorNode || anchorScene
+                  ? "Review " + (anchorNode?.name ?? anchorScene?.name) + " at the current revision…"
+                  : "Review the current project revision…"}
+                onChange={(event) => setBody(event.target.value)}
+              />
+            </label>
             <div className="two-column-fields">
               <label>
                 <span className="field-label">Channel</span>
@@ -230,20 +236,7 @@ export default function ReviewWorkspace({
                 </>
               )}
             </div>
-            <label>
-              <span className="field-label">Comment</span>
-              <textarea
-                ref={commentField}
-                aria-label="Review comment"
-                maxLength={8000}
-                rows={5}
-                value={body}
-                placeholder={anchorNode || anchorScene
-                  ? "Review " + (anchorNode?.name ?? anchorScene?.name) + " at the current revision…"
-                  : "Review the current project revision…"}
-                onChange={(event) => setBody(event.target.value)}
-              />
-            </label>
+
             <div className="sheet-actions">
               <span className="review-anchor-meta">
                 <span>{project.branches.find(branch => branch.id === project.active_branch)?.name ?? "Unknown branch"}</span>
@@ -274,7 +267,19 @@ export default function ReviewWorkspace({
         </section>
 
         <section ref={history} className="review-history" aria-label="Review history">
-          <h3>History</h3>
+          <div className="review-history-heading">
+            <h3>History</h3>
+            <div className="review-history-tools">
+              {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
+              {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
+                <button type="button" className="button compact"
+                  onClick={() => alternativesHeading.current?.focus()}>Creative alternatives</button>
+                <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
+                  Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
+                </button>
+              </>}
+            </div>
+          </div>
           {sortedReviews.map((review) => {
             const branch = project.branches.find((candidate) => candidate.id === review.anchor.branch_id);
             const sameBranch = review.anchor.branch_id === project.active_branch;

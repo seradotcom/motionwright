@@ -1127,6 +1127,43 @@ test("canvas scrubbing and keyframe jumps use scene-relative time without splitt
   await expect(motion.locator(".motion-keyframe-row").last()).toContainText("8.999");
 });
 
+test("Review opens with a reachable comment and keeps it when leaving for Export", async ({ browser, baseURL }, info) => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 640 }, { width: 1440, height: 900 }]) {
+    const page = await browser.newPage({ baseURL, viewport });
+    await page.goto("/");
+    const commands = page.locator(".command-bar");
+    await commands.getByRole("button", { name: "Review", exact: true }).press("Enter");
+    const review = page.locator(".review-view");
+    const comment = review.getByRole("textbox", { name: "Review comment", exact: true });
+    const openExport = review.getByRole("button", { name: "Open Export", exact: true });
+    await expect(review.getByRole("heading", { name: "Review", exact: true })).toBeFocused();
+    await expect(comment).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Tab");
+    await expect(openExport).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(comment).toBeFocused();
+
+    const timeline = page.locator("#studio-timeline");
+    await expect(timeline).toBeHidden();
+    if (viewport.width === 320) await page.screenshot({ path: info.outputPath("review-comment-first-320.png") });
+    await commands.getByRole("button", { name: "Show timeline", exact: true }).press("Enter");
+    await expect(timeline).toBeVisible();
+    await commands.getByRole("button", { name: "Hide timeline", exact: true }).press("Enter");
+
+    const scope = review.getByLabel("Review resource scope", { exact: true });
+    await scope.selectOption("project");
+    await comment.fill("  Review the closing cadence.  ");
+    await openExport.press("Enter");
+    await expect(page.locator("#delivery-export")).toBeFocused();
+    await page.getByRole("button", { name: "Back to Review", exact: true }).press("Enter");
+    await expect(openExport).toBeFocused();
+    await expect(comment).toHaveValue("  Review the closing cadence.  ");
+    await expect(scope).toHaveValue("project");
+    await expect(timeline).toBeHidden();
+    await page.close();
+  }
+});
+
 test("review point anchors capture the global timeline and seek without making an edit", async ({ page }) => {
   await page.goto("/");
   const timecode = page.locator(".timeline-header .timecode");
