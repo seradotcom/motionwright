@@ -42,6 +42,8 @@ struct PlaybackSource {
     streams: ReviewStreams,
     media: PlaybackMedia,
     stopped: AtomicBool,
+    #[cfg(test)]
+    highest_read_offset: AtomicU64,
 }
 
 enum PlaybackMedia {
@@ -145,6 +147,8 @@ impl PlaybackSource {
             }
         };
         let _published = self.check_scope()?;
+        #[cfg(test)]
+        self.highest_read_offset.fetch_max(start, Ordering::Relaxed);
         Ok(bytes)
     }
 }
@@ -228,6 +232,8 @@ pub(crate) async fn open(
             streams,
             media: PlaybackMedia::Master { deliveries, stream },
             stopped: AtomicBool::new(false),
+            #[cfg(test)]
+            highest_read_offset: AtomicU64::new(0),
         }))
     })
     .await
@@ -257,6 +263,8 @@ pub(crate) async fn open_asset(
                 video: descriptor.media_type == "video/mp4",
             },
             stopped: AtomicBool::new(false),
+            #[cfg(test)]
+            highest_read_offset: AtomicU64::new(0),
         }))
     })
     .await
@@ -679,6 +687,7 @@ mod tests {
             streams: streams.clone(),
             media: PlaybackMedia::Master { deliveries, stream },
             stopped: AtomicBool::new(false),
+            highest_read_offset: AtomicU64::new(0),
         });
         assert_preroll_seek_and_play(source.clone(), true);
         revoke(&source.streams, descriptor.stream_token).unwrap();
@@ -771,6 +780,7 @@ mod tests {
                 video,
             },
             stopped: AtomicBool::new(false),
+            highest_read_offset: AtomicU64::new(0),
         });
         assert_eq!(source.read(0, 64).unwrap(), fs::read(input).unwrap()[..64]);
         assert_preroll_seek_and_play(source.clone(), video);
@@ -801,7 +811,10 @@ mod tests {
         }
         view.show_all();
 
-        let seek_time = gst::ClockTime::from_mseconds(350);
+        // The WAV has 192,000 PCM bytes per second. A seek to 90 s
+        // exercises samples beyond the inline playback byte ceiling.
+        let seek_ms = if video { 350 } else { 90_000 };
+        let seek_time = gst::ClockTime::from_mseconds(seek_ms);
         let playing = Cell::new(false);
         let playback_completed = (|| {
             let initial = observe_scope(source.clone());
@@ -810,6 +823,9 @@ mod tests {
             wait_until(&failed, || {
                 pipeline.state(gst::ClockTime::ZERO).1 == gst::State::Paused
             })?;
+            if !video {
+                source.highest_read_offset.store(0, Ordering::Relaxed);
+            }
             let seek_scope = observe_scope(source.clone());
             wait_until(&failed, || seek_scope.try_recv() == Ok(true))?;
             PlayerControls {
@@ -837,13 +853,17 @@ mod tests {
                 wait_until(&failed, || {
                     pipeline
                         .query_position::<gst::ClockTime>()
-                        .is_some_and(|position| (315..=485).contains(&position.mseconds()))
+                        .is_some_and(|position| {
+                            ((seek_ms - 35)..=(seek_ms + 135)).contains(&position.mseconds())
+                        })
                 })?;
             }
             wait_until(&failed, || {
                 pipeline
                     .query_position::<gst::ClockTime>()
-                    .is_some_and(|position| position >= gst::ClockTime::from_mseconds(500))
+                    .is_some_and(|position| {
+                        position >= gst::ClockTime::from_mseconds(seek_ms + 150)
+                    })
             })?;
             Some(())
         })();
@@ -852,6 +872,10 @@ mod tests {
         assert!(
             playback_completed.is_some(),
             "GTK reader did not preroll, seek and advance"
+        );
+        assert!(
+            source.highest_read_offset.load(Ordering::Relaxed) >= MAX_BROWSER_REVIEW_BYTES,
+            "GTK reader did not read retained bytes beyond the inline playback limit"
         );
     }
 
