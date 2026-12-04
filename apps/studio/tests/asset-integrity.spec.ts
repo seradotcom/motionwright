@@ -97,7 +97,7 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
                 stable_id: project.id,
               } },
               latest_revision: "rev_" + "c".repeat(32),
-              knowledge: { freshness: read >= 3 && read !== 6 ? "current" : "stale" },
+              knowledge: { freshness: read >= 3 ? "current" : "stale" },
             }, reasons: [{ kind: read === 1 ? "input_stale" : "input_changed", asset: input }],
             unknown_frontier: true, truncated: false },
             inputs: [source],
@@ -219,8 +219,11 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
   await expect(provenance).not.toContainText("Retained native original");
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
-  await expect(provenance.getByRole("status")).toHaveText("Canonical provenance does not match the selected saved source.");
-  await expect(page.getByText("GRAPH · UNKNOWN")).toBeVisible();
+  await expect(page.getByText("GRAPH · EARLIER REVISION")).toBeVisible();
+  await expect(provenance).toContainText(
+    `Recorded project r${boot.project.revision - 1} · Saved project r${boot.project.revision}`,
+  );
+  await expect(provenance).toContainText("Retained native original");
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
   await expect(page.getByText("GRAPH · CURRENT")).toBeVisible();
   const selected = boot.project.assets[0].id;
@@ -260,7 +263,10 @@ test("Dependencies audits real CAS identities in pages without inventing scene c
   );
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();
   await expect(provenance).toContainText("Graph snapshot 7");
-  await expect(page.getByText("GRAPH · STALE")).toBeVisible();
+  await expect(page.getByText("GRAPH · EARLIER REVISION")).toBeVisible();
+  await expect(provenance).toContainText(
+    `Recorded project r${boot.project.revision - 1} · Saved project r${boot.project.revision}`,
+  );
   await expect(record).toBeDisabled();
   expect(await graphEffects()).toHaveLength(3);
   await provenance.getByRole("button", { name: "Read Graph provenance" }).click();

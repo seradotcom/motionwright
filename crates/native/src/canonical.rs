@@ -236,14 +236,18 @@ fn decode_native_provenance(
                 && report.view.asset.knowledge.freshness == graph::Freshness::Unknown
         }
     };
-    // Graph can be current relative to a previously admitted project head.
-    // The active project claim needs the exact application revision as well.
-    let exact_head = subject != project.id
-        || report.view.asset.knowledge.freshness != graph::Freshness::Current
-        || report.subject_revision.as_deref() == Some(project.revision.to_string().as_str());
+    // A read may describe an earlier saved revision in this generation.
+    // A readback that confirms a write must instead match the exact head.
+    let saved_project_revision = subject != project.id
+        || match report.subject_revision.as_deref() {
+            Some(value) => value.parse::<u64>().is_ok_and(|revision| {
+                revision <= project.revision && revision.to_string() == value
+            }),
+            None => report.view.asset.knowledge.freshness != graph::Freshness::Current,
+        };
     if response.graph_schema != graph::SCHEMA_VERSION
         || !exact_generation
-        || !exact_head
+        || !saved_project_revision
         || report.schema != "semwright.native-graph-provenance/1"
         || !exact_locator
         || pins.len() != report.inputs.len()
@@ -538,7 +542,9 @@ pub async fn reconcile_native_project(
         .await
         .map_err(|error| error.uncertain())?;
     check_written_revision(&original, &graph_project, &provenance)?;
-    if provenance.view.asset.knowledge.freshness != graph::Freshness::Current {
+    if provenance.view.asset.knowledge.freshness != graph::Freshness::Current
+        || provenance.subject_revision.as_deref() != Some(project.revision.to_string().as_str())
+    {
         return Err(
             graph_protocol("Graph readback differs from the recorded revision").uncertain(),
         );
@@ -619,7 +625,8 @@ mod tests {
 
     #[test]
     fn canonical_native_provenance_requires_exact_locator_and_original_inputs() {
-        let project = Project::new("Retained Graph project").unwrap();
+        let mut project = Project::new("Retained Graph project").unwrap();
+        project.revision = 2;
         let resource = project.resource_key();
         let stable_id = project.id.to_string();
         let graph_project = graph::ProjectId::new();
@@ -667,8 +674,13 @@ mod tests {
         current["result"]["view"]["asset"]["latest_revision"] = json!(graph::AssetRevision::new());
         current["result"]["subject_revision"] = json!((project.revision + 1).to_string());
         assert!(decode_native_provenance(current.clone(), &project, project.id).is_err());
+        current["result"]["subject_revision"] = json!("01");
+        assert!(decode_native_provenance(current.clone(), &project, project.id).is_err());
         current["result"]["subject_revision"] = json!(project.revision.to_string());
-        assert!(decode_native_provenance(current, &project, project.id).is_ok());
+        assert!(decode_native_provenance(current.clone(), &project, project.id).is_ok());
+        current["result"]["subject_revision"] = json!("1");
+        let (_, earlier) = decode_native_provenance(current, &project, project.id).unwrap();
+        assert_eq!(earlier.subject_revision.as_deref(), Some("1"));
         let mut legacy = proven.clone();
         legacy["result"]
             .as_object_mut()
