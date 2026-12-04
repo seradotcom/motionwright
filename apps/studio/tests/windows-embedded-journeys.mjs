@@ -563,11 +563,15 @@ try {
   await check(prepared).toHaveCount(3);
   await check(prepared.last().locator("p").first()).toHaveCSS("-webkit-line-clamp", "4");
   await check(instruction).toHaveValue("");
-  const requestHistory = button(assistant, "Request history");
-  await check(requestHistory).toHaveAttribute("aria-expanded", "true");
-  await requestHistory.press("Enter");
+  const conversationHistory = button(assistant, "Conversation history");
+  const conversationBrowser = assistant.getByRole("navigation", { name: "Conversations", exact: true });
+  await check(conversationHistory).toHaveAttribute("aria-expanded", "false");
+  await conversationHistory.press("Enter");
+  await check(conversationBrowser).toBeVisible();
   await check(prepared).toHaveCount(0);
-  await requestHistory.press("Enter");
+  await conversationBrowser.getByRole("button", { name: "Keep the opening card legible.", exact: true }).press("Escape");
+  await check(conversationHistory).toBeFocused();
+  await check(conversationBrowser).toBeHidden();
   await check(prepared).toHaveCount(3);
 
   const changeFilesLauncher = button(program, "Change files");
@@ -608,7 +612,7 @@ try {
   await check(revision).toHaveText("r0");
   await assistantLauncher.press("Enter");
   await check(instruction).toHaveValue(separateDraft);
-  await requestHistory.press("Enter");
+  await conversationHistory.press("Enter");
   await button(assistant, "Keep the opening card legible.").press("Enter");
   await check(instruction).toBeFocused();
   await check(instruction).toHaveValue(initialDraft);
@@ -1059,7 +1063,7 @@ try {
   await viewport(390, 844);
   await button(page, "Narrative").press("Enter");
   await assistantLauncher.press("Enter");
-  await button(assistant, "Recent projects").press("Enter");
+  await conversationHistory.press("Enter");
   await button(assistant, "Conversations for " + priorProject).press("Enter");
   const savedConversation = "Keep the opening card legible.";
   await button(assistant, savedConversation).press("Enter");
