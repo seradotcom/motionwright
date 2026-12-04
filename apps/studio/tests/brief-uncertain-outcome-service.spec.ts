@@ -315,21 +315,22 @@ test("a late Brief reply cannot consume the pending state of a new recovery writ
     expect(next.writer).not.toBe(earlier.writer);
     const archived=await retainedRaw(page,earlier.key);
     await button(page,"Commit brief").click();
-    // The same existing mutation coordinator rejects overlap locally. This
-    // component has invoked it, so its new pending record stays conservative.
-    await expect(unconfirmed(page)).toBeVisible();
+    // The coordinator refuses the overlapping request before calling the operation.
+    const notSent=page.getByRole("status",{name:"Brief change not sent",exact:true});
+    await expect(notSent).toBeVisible();
+    await expect(unconfirmed(page)).toHaveCount(0);
     const newer=await ownRecovery(page,initial);
-    expect(newer.value.draft?.pending?.outcome).toBe("UNKNOWN");
+    expect(newer.value.draft?.pending?.outcome).toBe("NOT_SENT");
     expect(newer.value.draft?.pending?.intentId).not.toBe(earlier.value.draft?.pending?.intentId);
     const copies=page.getByRole("region",{name:"Brief draft recovery",exact:true});
     await copies.locator("summary").click();
     await expect(button(page,"Restore brief draft "+earlier.writer)).toBeVisible();
-    await expect(button(page,"Restore brief draft "+earlier.writer)).toBeDisabled();
     expect(applies(service)).toHaveLength(0); // The one old transport call is still held before the real service.
     expect(await service.project(initial.id)).toEqual(initial);
     release();await completed;
     await expect(page.locator(".revision-chip").first()).toHaveText("r"+(initial.revision+1));
-    await expect(unconfirmed(page)).toBeVisible();
+    await expect(notSent).toBeVisible();
+    await expect(unconfirmed(page)).toHaveCount(0);
     await expect(objective(page)).toHaveValue("Later input belongs to the separate recovery writer\n");
     expect(applies(service)).toHaveLength(1);
     const after=await ownRecovery(page,initial);
@@ -340,9 +341,10 @@ test("a late Brief reply cannot consume the pending state of a new recovery writ
     expect(final.brief.objective).toBe("Original held Brief value");
     expect(await service.history(initial.id,initial.revision)).toHaveLength(1);
     observations.archivedUnknown={key:earlier.key,raw:archived};
-    observations.newerUncertainAttempt=after.value.draft?.pending;
+    observations.newerUnsentAttempt=after.value.draft?.pending;
     await page.reload();await openBrief(page);
-    await expect(unconfirmed(page)).toBeVisible();
+    await expect(notSent).toBeVisible();
+    await expect(unconfirmed(page)).toHaveCount(0);
     await expect(objective(page)).toHaveValue("Later input belongs to the separate recovery writer\n");
     expect(applies(service)).toHaveLength(1);
   } catch (reason) { primaryFailure={reason}; }
