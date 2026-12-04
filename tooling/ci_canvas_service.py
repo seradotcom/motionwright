@@ -919,6 +919,8 @@ CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the read-only
             'an uncertain Canvas reparent cannot be acknowledged by a matching peer revision and forks '
             'retained input explicitly',
             'Canvas opacity previews a recoverable draft and saves the exact value once'),
+ 'camera': ('Camera detail and return retains v3 controls and exact context through actual Service reopen',),
+ 'recipe-authority': ('all three bus automation envelopes save together, reopen and continue on the original Service store',),
  'review': ('selected review deliverable, language and rational range persist through actual App reload and '
             'SQLite restart',
             'later explicit empty review profile survives a held original reply and saves separately to '
@@ -927,7 +929,8 @@ CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the read-only
             'survives actual SQLite recovery',
             'pre-dispatch review transport interruption keeps the saved base UNKNOWN until an independent '
             'SQLite peer advances it without replay'),
- 'production-design': ('Production retries an initial pointer read for ordinary input without replacing raw '
+ 'production-design': (
+                       'Production retries an initial pointer read for ordinary input without replacing raw '
                        'intent or replaying a real operation',
                        'Production retries an initial pointer read for UNKNOWN input without replacing raw '
                        'intent or replaying a real operation',
@@ -953,13 +956,16 @@ CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the read-only
                        'objects and assets through SQLite reopen and journalled removal',
                        'Scene boundary keeps invalid raw endpoint JSON and its prior source when a real peer '
                        'makes explicit rebind stale',
-                       'native property review edits a complete source-bound batch, retains later input and reopens the same SQLite capsule'),
+                       'native property review edits a complete source-bound batch, retains later input and reopens the same SQLite capsule',
+                       'Review returns to the active capture tool with its uncommitted source draft'),
  'creative-workbench': (
      'procedural influence edits and reopens one source-bound field with independent human overrides and incomplete input retained',
      'Measured complete output editing preserves independent drafts, source revisions and the original SQLite bindings',
      'editable procedural path and count reflow preserve original source, late input and human objects through SQLite reopen',
      'saved scene camera follows the same playhead without writes and survives SQLite reopen',
+     'Identity admits exact imported declarations and revokes only the reviewed source through SQLite',
  ),
+ 'claim-source': ('opening a saved claim asset keeps the draft and the original review destination',),
  'branch-authoring': ('an unchanged SQLite branch base stays UNKNOWN until a real peer advances it, '
                       'preserving later input without replay',),
  'branch-combination': ('two real strategies produce a persisted inactive candidate, then editable undo '
@@ -968,12 +974,12 @@ CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the read-only
                         'and explicit separate intent',
                         'an independent peer wins CAS after preview; rejected combination retains raw and '
                         'never adds a phantom candidate')}
-CANVAS_TITLES = (*CANVAS_TITLES, *CLOSEOUT_SERVICE_ADDITIONS["canvas"])
-REVIEW_TITLES = (*REVIEW_TITLES, *CLOSEOUT_SERVICE_ADDITIONS["review"])
 PROJECT_AUTHORING_SELECTIONS = tuple(
-    (label, filename, CANVAS_TITLES if label == "canvas" else REVIEW_TITLES if label == "review" else titles)
+    (label, filename, (*titles, *CLOSEOUT_SERVICE_ADDITIONS.get(label, ())))
     for label, filename, titles in PROJECT_AUTHORING_SELECTIONS
 )
+CANVAS_TITLES = next(titles for label, _, titles in PROJECT_AUTHORING_SELECTIONS if label == "canvas")
+REVIEW_TITLES = next(titles for label, _, titles in PROJECT_AUTHORING_SELECTIONS if label == "review")
 CREATIVE_PRODUCTION_SELECTIONS = tuple(
     (label, filename, (*titles, *CLOSEOUT_SERVICE_ADDITIONS.get(label, ())))
     for label, filename, titles in CREATIVE_PRODUCTION_SELECTIONS
@@ -987,28 +993,28 @@ SELECTIONS = (*PROJECT_AUTHORING_SELECTIONS, *CREATIVE_PRODUCTION_SELECTIONS, *B
 # Each per-file process limit includes every declared test timeout and the
 # configured 120s server startup. Only an original run establishes actual timing.
 SELECTION_GROUPS = {
-    "branch-claim": {"labels": ("branch-authoring", "claim-source", "branch-combination"), "required_tests": 35},
+    "branch-claim": {"labels": ("branch-authoring", "claim-source", "branch-combination"), "required_tests": 36},
     "project-authoring": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS),
-                          "required_tests": 144},
-    "project-authoring-core": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"), "required_tests": 133},
+                          "required_tests": 146},
+    "project-authoring-core": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"), "required_tests": 135},
     "creative-production": {"labels": ("production-design", "creative-workbench"),
-                            "required_tests": 35},
+                            "required_tests": 37},
     "complete-authoring": {
         "labels": ("beat-draft", "beat-time", "delivery-recipe", "recipe-authority", "review",
                    "inspector", "profile-metadata", "profile-authority"),
-        "required_tests": 69,
+        "required_tests": 70,
     },
     "authoring-drafts": {
         "labels": ("beat-draft", "beat-time", "delivery-recipe", "recipe-authority", "review"),
-        "required_tests": 43,
+        "required_tests": 44,
     },
 }
 SELECTION_TIMEOUTS = {
     "branch-authoring": 2340,
-    "claim-source": 1860,
+    "claim-source": 1980,
     "branch-combination": 540,
-    "production-design": 2820,
-    "creative-workbench": 1740,
+    "production-design": 2940,
+    "creative-workbench": 1860,
     "canvas": 2250,
     "ink": 180,
     "program": 600,
@@ -1016,13 +1022,13 @@ SELECTION_TIMEOUTS = {
     "brief-recovery": 180,
     "brief-uncertain": 900,
     "active-voice": 900,
-    "camera": 1200,
+    "camera": 1320,
     "gesture": 900,
     "narrative": 1200,
     'beat-draft': 1500,
     'beat-time': 660,
     'delivery-recipe': 1260,
-    'recipe-authority': 780,
+    'recipe-authority': 900,
     'review': 1500,
     'inspector': 900,
     'profile-metadata': 1500,
@@ -4504,15 +4510,15 @@ def selected_selections(selection):
         return partial_oracle_selections()
     require(SELECTIONS == (*PROJECT_AUTHORING_SELECTIONS, *CREATIVE_PRODUCTION_SELECTIONS, *BRANCH_CLAIM_SELECTIONS)
             and len(PROJECT_AUTHORING_SELECTIONS) == 19
-            and sum(len(row[2]) for row in PROJECT_AUTHORING_SELECTIONS) == 144
+            and sum(len(row[2]) for row in PROJECT_AUTHORING_SELECTIONS) == 146
             and len(HISTORICAL_PROJECT_AUTHORING_SELECTIONS) == 19
             and sum(len(row[2]) for row in HISTORICAL_PROJECT_AUTHORING_SELECTIONS) == 135
             and len(CREATIVE_PRODUCTION_SELECTIONS) == 2
-            and tuple(len(row[2]) for row in CREATIVE_PRODUCTION_SELECTIONS) == (22, 13)
+            and tuple(len(row[2]) for row in CREATIVE_PRODUCTION_SELECTIONS) == (23, 14)
             and len(BRANCH_CLAIM_SELECTIONS) == 3
             and tuple((label, filename, len(titles)) for label, filename, titles in BRANCH_CLAIM_SELECTIONS) == (
                 ("branch-authoring", "branch-authoring-service.spec.ts", 18),
-                ("claim-source", "claim-source-service.spec.ts", 14),
+                ("claim-source", "claim-source-service.spec.ts", 15),
                 ("branch-combination", "branch-combination-service.spec.ts", 3))
             and all(isinstance(titles, tuple) and len(set(titles)) == len(titles)
                     and all(isinstance(title, str) and title for title in titles)
@@ -4523,7 +4529,7 @@ def selected_selections(selection):
     if selection == "project-authoring-core":
         require(SELECTION_GROUPS.get(selection) == {
             "labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"),
-            "required_tests": 133}, "bounded project partition differs from its exact source catalogue")
+            "required_tests": 135}, "bounded project partition differs from its exact source catalogue")
     if selection in SELECTION_GROUPS:
         group = SELECTION_GROUPS[selection]
         labels, expected = group.get("labels"), group.get("required_tests")
@@ -4553,7 +4559,7 @@ def selection_plan(selection):
                 "not_selected": [{"label": label, "file": filename, "titles": list(titles),
                                   "status": "NOT_SELECTED", "technical_credit": "NONE"}
                                  for label, filename, titles in SELECTIONS if label != "camera"],
-                "required_tests": 8, "full_default_tests": 214, "existing_camera_cases": 7,
+                "required_tests": 8, "full_default_tests": 219, "existing_camera_cases": 7,
                 "added_v2_cases": 1, "discovery_required_before_execution": True,
                 "execution_platform": "Linux", "independent_archive_reopen": False,
                 "criterion_acceptance": "NOT_ASSESSED", "formal_acceptance": False}
@@ -4564,7 +4570,7 @@ def selection_plan(selection):
                 "not_selected": [{"label": label, "file": filename, "titles": list(titles),
                                   "status": "NOT_SELECTED", "technical_credit": "NONE"}
                                  for label, filename, titles in SELECTIONS],
-                "required_tests": 6, "full_default_tests": 214,
+                "required_tests": 6, "full_default_tests": 219,
                 "discovery_required_before_execution": True, "execution_platform": "Linux",
                 "criterion_acceptance": "NOT_ASSESSED", "formal_acceptance": False}
     if is_browser_scope(selection):

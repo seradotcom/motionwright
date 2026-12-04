@@ -239,6 +239,7 @@ test("Production Hero updates retain editable node identities and a human overri
     const sourceTime = "00:06:15";
     await expect(clock).toHaveText(sourceTime);
     await button(page, "Media").press("Enter");
+    await button(page, "Show timeline").press("Enter");
     const media = page.getByRole("region", { name: "Media library", exact: true });
     const search = media.getByRole("searchbox", { name: "Find assets", exact: true });
     const assetType = media.getByRole("combobox", { name: "Asset type", exact: true });
