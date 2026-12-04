@@ -146,18 +146,33 @@ def retained_large_master(database: Path, source: Source, output: Path, *,
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA query_only=ON")
         records = db.execute(
-            """WITH scoped AS NOT MATERIALIZED (
-                SELECT receipt_id, request_id, request_sha256, stage, payload_json
-                FROM production_receipts
-                WHERE project_id = ? AND generation = ? AND revision = ? AND command = ?
+            """WITH selected AS (
+                SELECT project_id, request_id FROM production_receipts
+                WHERE project_id = ? AND generation = ? AND revision = ?
+                  AND command = ? AND receipt_id = ? AND stage = 'completed'
             )
-            SELECT receipt_id, request_id, request_sha256, stage,
-                   CASE WHEN length(CAST(payload_json AS BLOB)) <= 1048576 THEN payload_json END AS payload_json
-            FROM scoped WHERE request_id = (
-                SELECT request_id FROM scoped WHERE receipt_id = ? AND stage = 'completed'
-            ) ORDER BY receipt_id LIMIT 3""",
+            SELECT r.receipt_id, r.request_id, r.request_sha256, r.stage,
+                   CASE WHEN length(CAST(r.payload_json AS BLOB)) <= 1048576
+                        THEN r.payload_json END AS payload_json,
+                   o.sequence, r.generation, r.revision, r.command
+            FROM selected
+            JOIN production_receipts AS r
+              ON r.project_id = selected.project_id AND r.request_id = selected.request_id
+            LEFT JOIN production_receipt_order AS o
+              ON o.receipt_id = r.receipt_id AND o.project_id = r.project_id
+            ORDER BY o.sequence LIMIT 3""",
             (source.project, source.generation, source.revision, COMMAND, receipt_id),
         ).fetchall()
+    require(all(type(row["sequence"]) is int and row["sequence"] > 0 for row in records),
+            "invalid large master receipt commit order")
+    if len(records) == 2:
+        begin, end = records
+        require(begin["stage"] == "dispatching" and end["stage"] == "completed"
+                and begin["sequence"] < end["sequence"],
+                "large master receipts are out of commit order")
+        require(all((row["generation"], row["revision"], row["command"])
+                    == (source.generation, source.revision, COMMAND) for row in records),
+                "large master receipt scope changed")
     require(all(row["payload_json"] is not None for row in records), "oversized large master receipt")
     master = _original_pair(records, source, output, large=True)
     require((master.id, master.sha256, master.size) == (receipt_id, sha256, size),
