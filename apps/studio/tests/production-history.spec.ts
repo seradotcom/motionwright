@@ -82,7 +82,7 @@ test("history enumerates all local jobs beyond recent-window limit with no drive
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Production jobs", exact: true })).toBeFocused();
   const recent = page.getByRole("table", { name: "Canonical production job receipts" });
   await expect(recent.getByRole("row")).toHaveCount(2);
@@ -196,7 +196,7 @@ test("independent status append invalidates history cursor and requires explicit
   }, { initialBoot: boot, initialJob: job });
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   await page.getByRole("button", { name: "Browse full production history" }).click();
   await expect(page.getByRole("table", { name: "Historical production job receipts" })
     .getByRole("row")).toHaveCount(17);
@@ -225,7 +225,7 @@ test("independent status append invalidates history cursor and requires explicit
 
 test("browser demo cannot synthesize historical jobs or a mutable backend", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   await expect(page.getByRole("button", { name: "Browse full production history" })).toBeDisabled();
   await expect(page.getByRole("table", { name: "Historical production job receipts" })).toHaveCount(0);
 });
@@ -378,7 +378,7 @@ for (const difference of ["provider", "generation", "revision"] as const) {
       });
       await installIdentityBridge(page, boot, jobs, true);
       await page.goto("/");
-      await page.getByRole("button", { name: "Jobs", exact: true }).click();
+      await page.getByRole("button", { name: "Activity", exact: true }).click();
       const revision = await page.locator(".revision-chip").first().innerText();
       await page.getByRole("button", { name: "Browse full production history" }).click();
       const history = page.getByRole("table", { name: "Historical production job receipts" });
@@ -439,7 +439,7 @@ test("an original Motion Canvas observation never decorates another provider or 
     expect(boot.project.revision).toBeGreaterThan(0);
     await installIdentityBridge(page, boot, jobs);
     await page.goto("/");
-    await page.getByRole("button", { name: "Jobs", exact: true }).click();
+    await page.getByRole("button", { name: "Activity", exact: true }).click();
     const recent = page.getByRole("table", { name: "Canonical production job receipts" });
     await expect(recent.getByRole("row")).toHaveCount(5);
     const revision = await page.locator(".revision-chip").first().innerText();
@@ -490,7 +490,7 @@ test("uses a readable receipt title and preserves its exact reference", async ({
   await installIdentityBridge(page, boot, [original, historic]);
   await page.goto("/");
   await page.setViewportSize({ width: 320, height: 760 });
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   const table = page.getByRole("table", { name: "Canonical production job receipts" });
   const currentRow = table.getByRole("row").nth(1);
   const historicRow = table.getByRole("row").nth(2);

@@ -44,7 +44,7 @@ test("installed Jobs can inspect MLT creation receipts without driver dispatch o
     }};
   },{initial:boot,inventory:inventoryFixture(boot.project)});
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   const button = page.getByRole("button",{name:"Inspect MLT receipt inventory"});
   await expect(button).toBeEnabled();
   const region=page.getByRole("region",{name:"Native MLT inventory"});
@@ -83,7 +83,7 @@ test("foreign source receipt inventory cannot be displayed as current project",a
     }};
   },{initial:boot,report:{...inventoryFixture(boot.project),generation:"other-generation"}});
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   await page.getByRole("button",{name:"Inspect MLT receipt inventory"}).click();
   await expect(page.getByRole("alert",{name:"MLT inventory unavailable"})).toBeVisible();
   await expect(page.getByRole("region",{name:"Native MLT inventory"})).toHaveCount(0);
@@ -91,7 +91,7 @@ test("foreign source receipt inventory cannot be displayed as current project",a
 
 test("browser preview cannot inspect installed MLT receipts or invent cleanup",async({page})=>{
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   await expect(page.getByRole("button",{name:"Inspect MLT receipt inventory"})).toBeDisabled();
   await expect(page.getByRole("region",{name:"Native MLT inventory"})).toHaveCount(0);
 });

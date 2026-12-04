@@ -781,19 +781,39 @@ textarea:focus-visible {
 }
 
 .workspace-bar {
+  --workspace-direction: column;
+  --workspace-scroll: hidden auto;
   grid-area: 1 / 1;
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: var(--workspace-direction);
+  align-items: stretch;
   min-height: 0;
+  min-width: 0;
   gap: 4px;
-  padding: 12px 5px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
+  padding: 8px 5px;
+  overflow: hidden;
   border-right: 1px solid var(--border);
   background: var(--surface-1);
 }
+
+.workspace-tool-list,
+.workspace-utilities {
+  display: flex;
+  flex-direction: var(--workspace-direction);
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+}
+
+.workspace-tool-list {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: var(--workspace-scroll);
+  scrollbar-width: none;
+}
+
+.workspace-utilities { flex: none; }
 
 .workspace-bar button {
   display: grid;
@@ -7821,10 +7841,10 @@ select:focus {
   .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .project-rail { display: none; }
   .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .center-stack { grid-area: 2 / 1; }
   .app-shell[data-workspace="jobs"] .editor-grid:not(.assistant-layout) > .workspace-bar {
-    flex-direction: row;
+    --workspace-direction: row;
+    --workspace-scroll: auto hidden;
     min-width: 0;
     padding: 3px 8px;
-    overflow: auto hidden;
     border-inline-end: 0;
     border-block-end: 1px solid var(--border-soft);
   }
@@ -9518,15 +9538,18 @@ select:focus {
   .editor-grid > .workspace-bar,
   .editor-grid.assistant-after-program > .workspace-bar {
     grid-area: 1 / 1 / 2 / -1;
-    flex-direction: row;
+    --workspace-direction: row;
+    --workspace-scroll: auto hidden;
     min-inline-size: 0;
     gap: 0;
     padding: 0 4px;
-    overflow: auto hidden;
     border-inline-end: 0;
     border-block-end: 1px solid var(--border-soft);
     scrollbar-width: none;
   }
+
+  .workspace-bar > :is(.workspace-tool-list, .workspace-utilities) { gap: 0; padding: 0; }
+  .workspace-utilities { border-inline-start: 1px solid var(--border-soft); }
 
   .editor-grid > .workspace-bar button {
     flex: 0 0 44px;

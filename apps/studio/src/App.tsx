@@ -315,7 +315,7 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
 ];
 
 const primaryWorkspaces: readonly Workspace[] = ["Narrative", "Timeline", "Review"];
-const toolWorkspaces = workspaces.filter(({ name }) => name !== "Deliver" && !primaryWorkspaces.includes(name));
+const toolWorkspaces = workspaces.filter(({ name }) => name !== "Deliver" && name !== "Jobs" && !primaryWorkspaces.includes(name));
 
 function useCompactLayout(query: string): boolean {
   const [compact, setCompact] = useState(() => window.matchMedia(query).matches);
@@ -2623,7 +2623,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
   const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
-  const [appearanceRequest, setAppearanceRequest] = useState<{ origin: HTMLElement | null } | null>(null);
+  const [settingsRequest, setSettingsRequest] = useState<{ origin: HTMLElement | null; entry: "search" | "appearance" } | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [{ seconds: playhead, at: exactPlayhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
     useState<{ seconds: number; at: RationalTime | null; mediaClock: symbol | null; scrubPreview: boolean }>({
@@ -5383,7 +5383,7 @@ export default function App() {
       group: "Navigate",
       label: "Go to " + name,
       description: "Open the " + name + " workspace",
-      keywords: name.toLowerCase() + " open page switch",
+      keywords: name.toLowerCase() + " open page switch" + (name === "Jobs" ? " activity" : ""),
       icon,
       movesFocus: true,
       run: () => {
@@ -5484,7 +5484,7 @@ export default function App() {
       id: "appearance-settings", group: "View", label: "Open appearance settings",
       description: "Open the theme selector", keywords: "dark light color preferences",
       icon: Settings2, movesFocus: true,
-      run: origin => setAppearanceRequest({ origin }),
+      run: origin => setSettingsRequest({ origin, entry: "appearance" }),
     },
     {
       id: "view-theme", group: "View",
@@ -5531,7 +5531,7 @@ export default function App() {
               projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
               assistantPosition={assistantPosition.placement}
               onAssistantPositionChange={placement => saveAssistantPosition({ ...assistantPosition, placement })}
-              appearanceRequest={appearanceRequest} onAppearanceOpened={() => setAppearanceRequest(null)}
+              settingsRequest={settingsRequest} onSettingsOpened={() => setSettingsRequest(null)}
               onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
                 projectId: project.id, generation: project.generation, scope: timelineSelectionScope(project),
@@ -5667,14 +5667,29 @@ export default function App() {
         + (assistantOpen && workspace === "Timeline" && compactProgramAssistant ? " assistant-after-program" : "")}
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
-          {toolWorkspaces.map(({ name, icon: Icon }) => (
-            <button type="button" key={name} data-studio-tooltip={name} className={workspace === name ? "active" : ""}
-              aria-label={name} aria-current={workspace === name ? "page" : undefined}
-              onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : setWorkspace(name)}>
-              <Icon size={18} aria-hidden="true" />
-              <span className="workspace-tool-label" aria-hidden="true">{name}</span>
+          <div className="workspace-tool-list">
+            {toolWorkspaces.map(({ name, icon: Icon }) => (
+              <button type="button" key={name} data-studio-tooltip={name} className={workspace === name ? "active" : ""}
+                aria-label={name} aria-current={workspace === name ? "page" : undefined}
+                onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : setWorkspace(name)}>
+                <Icon size={18} aria-hidden="true" />
+                <span className="workspace-tool-label" aria-hidden="true">{name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="workspace-utilities">
+            <button type="button" aria-label="Activity" data-studio-tooltip="Activity"
+              className={workspace === "Jobs" ? "active" : ""} aria-current={workspace === "Jobs" ? "page" : undefined}
+              onClick={() => openWorkspaceWithHeading("Jobs")}>
+              <Activity size={18} aria-hidden="true" />
+              <span className="workspace-tool-label" aria-hidden="true">Activity</span>
             </button>
-          ))}
+            <button type="button" aria-label="Open settings" aria-haspopup="dialog" data-studio-tooltip="Settings"
+              onClick={event => setSettingsRequest({ origin: event.currentTarget, entry: "search" })}>
+              <Settings2 size={18} aria-hidden="true" />
+              <span className="workspace-tool-label" aria-hidden="true">Settings</span>
+            </button>
+          </div>
         </nav>
         <ProjectRail
           project={project}

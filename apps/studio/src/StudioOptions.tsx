@@ -60,7 +60,7 @@ const appearanceChoices = [
 
 export default function StudioOptions({
   project, projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool,
-  assistantPosition, onAssistantPositionChange, appearanceRequest, onAppearanceOpened,
+  assistantPosition, onAssistantPositionChange, settingsRequest, onSettingsOpened,
 }: {
   project: Project;
   projectTitle: string;
@@ -75,8 +75,8 @@ export default function StudioOptions({
   onBrowseSaved?: () => void;
   onOpenDestination: (destination: SettingsDestination) => void;
   onOpenProjectTool: (tool: ProjectProductionTool) => void;
-  appearanceRequest?: { origin: HTMLElement | null } | null;
-  onAppearanceOpened?: () => void;
+  settingsRequest?: { origin: HTMLElement | null; entry: "search" | "appearance" } | null;
+  onSettingsOpened?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -128,13 +128,14 @@ export default function StudioOptions({
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!appearanceRequest) return;
-    settingsOrigin.current = appearanceRequest.origin;
+    if (!settingsRequest) return;
+    setOpen(false);
+    settingsOrigin.current = settingsRequest.origin;
     setSelectedSection("appearance");
     setQuery("");
-    setSettingsEntry("appearance");
-    onAppearanceOpened?.();
-  }, [appearanceRequest, onAppearanceOpened]);
+    setSettingsEntry(settingsRequest.entry);
+    onSettingsOpened?.();
+  }, [settingsRequest, onSettingsOpened]);
 
   useLayoutEffect(() => {
     if (!settingsEntry || !dialog.current) return;

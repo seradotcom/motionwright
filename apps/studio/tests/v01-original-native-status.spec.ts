@@ -65,7 +65,7 @@ test("owner explicitly observes only original native job; no render restart or f
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   const row=page.getByRole("row").filter({hasText:job.job_ref});
   await expect(row).toContainText("Outcome unknown");
   await expect(row.getByText("Local wait ended", { exact: true })).toBeVisible();
@@ -157,7 +157,7 @@ test("foreign response with fake verified media is rejected, never becomes succe
     }};
   },{initial:boot,job});
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   await page.getByRole("button", { name: "Open receipt for Motion Canvas render. Reference " + job.job_ref, exact: true }).press("Enter");
   await page.getByRole("button",{name:"Check original native job status"}).press("Enter");
   await expect(page.getByLabel("Original native status read not confirmed")).toBeFocused();
@@ -170,7 +170,7 @@ test("foreign response with fake verified media is rejected, never becomes succe
 
 test("historical, other-provider and browser-only jobs cannot trigger original status read",async({page})=>{
   await page.goto("/");
-  await page.getByRole("button",{name:"Jobs",exact:true}).click();
+  await page.getByRole("button",{name:"Activity",exact:true}).click();
   await expect(page.getByRole("button",{name:"Check original native job status"})).toHaveCount(0);
 });
 
@@ -211,7 +211,7 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
     } };
   }, { initial: boot, original: job });
   await page.goto("/");
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   const originalRow = page.getByRole("row").filter({ hasText: "render:original" });
   const otherRow = page.getByRole("row").filter({ hasText: "render:other" });
   const originalReceipt = originalRow.getByRole("button", { name: "Open receipt for MLT render. Reference render:original", exact: true });
@@ -237,7 +237,7 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
   ]);
 
   await page.reload();
-  await page.getByRole("button", { name: "Jobs", exact: true }).click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   await originalReceipt.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Closure could not be confirmed" })).toBeVisible();
   await expect(close).toBeDisabled();
