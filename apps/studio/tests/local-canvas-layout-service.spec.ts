@@ -38,13 +38,32 @@ test("saves distinct visual alternatives and reopens the chosen editable layout 
     await alternatives();
     const round = page.getByRole("region", { name: "Local visual exploration" });
     const generate = round.getByRole("button", { name: "Generate and save visual alternatives", exact: true });
-    await expect(generate).toHaveCount(0);
-    await round.getByRole("button", { name: "Prepare a visual round", exact: true }).click();
-    await round.getByLabel("Visual beat", { exact: true }).selectOption(beat.id);
-    await round.getByLabel("Featured object", { exact: true }).selectOption(objects[0].id);
-    await round.getByLabel("Second object", { exact: true }).selectOption(objects[1].id);
-    await expect(generate).toBeDisabled();
-    await round.getByLabel("Supporting object", { exact: true }).selectOption(objects[2].id);
+    const prepareButton = round.getByRole("button", { name: "Prepare a visual round", exact: true });
+    async function prepare() {
+      await expect(generate).toHaveCount(0);
+      await prepareButton.click();
+      await round.getByLabel("Visual beat", { exact: true }).selectOption(beat.id);
+      await round.getByLabel("Featured object", { exact: true }).selectOption(objects[0].id);
+      await round.getByLabel("Second object", { exact: true }).selectOption(objects[1].id);
+      await expect(generate).toBeDisabled();
+      await round.getByLabel("Supporting object", { exact: true }).selectOption(objects[2].id);
+    }
+    await prepare();
+    const invoke = service.invoke.bind(service);
+    service.invoke = async <T = unknown>(command: string, args: Record<string, unknown> = {}) => {
+      if (command === "issue_effect_grant") throw new Error("Synthetic grant denial");
+      return invoke<T>(command, args);
+    };
+    try {
+      await generate.click();
+      await expect(round.getByRole("alert")).toContainText("Synthetic grant denial");
+      await expect(prepareButton).toBeVisible();
+      await expect(round).not.toContainText("Original round outcome is unconfirmed");
+    } finally {
+      service.invoke = invoke;
+    }
+    expect(await service.project(before.id)).toEqual(before);
+    await prepare();
     await generate.click();
     await expect(round).toContainText("3 of 3 visual candidate slots used");
     await expect(generate).toHaveCount(0);

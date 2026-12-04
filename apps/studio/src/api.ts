@@ -2097,9 +2097,23 @@ export async function applyChange(project: Project, change: Change, retainedGrap
   if (!graphChange && retainedGraphRequestId !== undefined)
     throw new Error("A retained Graph request identity cannot authorize another editor change.");
   if (change.type === "move_scene") preflightSceneReorderDissolves(project, change);
-  const requestId = retainedGraphRequestId ?? crypto.randomUUID();
+  return dispatchProjectChange(project, change, retainedGraphRequestId ?? crypto.randomUUID());
+}
+
+export function applyLocalProposalRound(
+  project: Project,
+  change: Extract<Change, { type: "add_proposal_set" }>,
+  beforeDispatch: () => Promise<void>,
+): Promise<Project> {
+  return dispatchProjectChange(project, change, crypto.randomUUID(), beforeDispatch);
+}
+
+async function dispatchProjectChange(
+  project: Project, change: Change, requestId: string, beforeDispatch?: () => Promise<void>,
+): Promise<Project> {
   if (isTauri()) {
     const grant = await issueEffectGrant("project_edit", project, requestId);
+    if (beforeDispatch) await beforeDispatch();
     return invoke<Project>("apply_change", {
       request: {
         project_id: project.id,

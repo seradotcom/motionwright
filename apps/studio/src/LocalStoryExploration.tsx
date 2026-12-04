@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { preflightSceneReorderDissolves } from "./api";
 import { applyGeneralSceneTiming } from "./sceneTimingAuthority";
-import { sameValue } from "./creativeProduction";
-import type { Change, Project, Proposal, ProposalSet, Scene } from "./types";
+import { useLocalProposalRound, type OfferLocalProposalRound } from "./localProposalRound";
+import type { Project, Proposal, ProposalSet, Scene } from "./types";
 
 interface Round {
   revision: number;
@@ -63,10 +63,8 @@ function localStoryRound(project: Project, focus: Scene, round: Round) {
   return { set, exclusions };
 }
 
-type Offer = (change: Extract<Change, { type: "add_proposal_set" }>) => Promise<Project>;
-
 export default function LocalStoryExploration({ project, scene, offer, onSaved }: {
-  project: Project; scene: Scene; offer: Offer; onSaved: (setId: string) => void;
+  project: Project; scene: Scene; offer: OfferLocalProposalRound; onSaved: (setId: string) => void;
 }) {
   const [round, setRound] = useState<Round | null>(null);
   const [report, setReport] = useState<{ message: string; error: boolean } | null>(null);
@@ -74,7 +72,8 @@ export default function LocalStoryExploration({ project, scene, offer, onSaved }
   const inFlight = useRef(false);
   const sources = project.scenes.filter(item => item.id !== scene.id);
   const canPrepare = scene.beats.length > 0 && sources.length >= 2;
-  if (!canPrepare && !round && !report) return null;
+  const { save, pending, recovery } = useLocalProposalRound(project, scene.id, "story", saving, offer, onSaved);
+  if (!canPrepare && !round && !report && !pending && !recovery) return null;
   const stale = !!round && round.revision !== project.revision;
   const contextIndex = sources.findIndex(item => item.id === round?.contextId);
   const evidenceIndex = sources.findIndex(item => item.id === round?.evidenceId);
@@ -86,28 +85,21 @@ export default function LocalStoryExploration({ project, scene, offer, onSaved }
   };
 
   async function generate() {
-    if (!round || !ready || inFlight.current) return;
+    if (!round || !ready || pending || inFlight.current) return;
     inFlight.current = true;
     setRound(null);
     setReport(null);
     setSaving(true);
-    let planned = false;
     try {
       const { set, exclusions } = localStoryRound(project, scene, round);
-      planned = true;
-      const saved = await offer({ type: "add_proposal_set", proposal_set: set });
-      const observed = saved.proposal_sets.find(item => item.id === set.id);
-      if (saved.id !== project.id || saved.generation !== project.generation || saved.active_branch !== project.active_branch
-        || saved.revision !== project.revision + 1 || !sameValue(observed, set))
-        throw new Error("The saved proposal set could not be confirmed.");
-      onSaved(set.id);
+      await save(set);
       setReport({ error: false, message: [
         set.proposals.length + " of " + round.limit + " candidate slots used. This round is closed.",
         ...exclusions,
       ].join(" ") });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      setReport({ error: true, message: planned ? message + " Check saved proposals before preparing another round." : message });
+      setReport({ error: true, message });
     } finally {
       inFlight.current = false;
       setSaving(false);
@@ -116,8 +108,10 @@ export default function LocalStoryExploration({ project, scene, offer, onSaved }
 
   return <section className="production-plan" aria-label="Local story exploration">
     <h3>Explore story order</h3>
-    {report && <p role={report.error ? "alert" : "status"}>{report.message}</p>}
-    {saving ? <p role="status">Saving this round…</p> : round ? <>
+    {report && !recovery && <p role={report.error ? "alert" : "status"}>{report.message}</p>}
+    {recovery && <p role="status">{recovery}</p>}
+    {saving ? <p role="status">Saving this round…</p> : pending ?
+      <p role="status">Original round outcome is unconfirmed. Reopen the project to check saved proposals.</p> : round ? <>
       <p>Choose the beat and two saved scenes. Each strategy moves the beat's whole scene and keeps the other scenes in their relative order.</p>
       <div className="production-plan-grid">
         <label className="production-field">Decisive beat
