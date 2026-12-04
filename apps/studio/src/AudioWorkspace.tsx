@@ -765,7 +765,7 @@ function AudioWorkspaceEditor({
             <NewCue project={project} commit={commit}/>
           </section>
 
-          <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commit}/>
+          <NarrationTakeReview project={project} desktopMode={desktopMode} commit={commitRecipe}/>
           <NativeOriginalMixReview project={project} desktopMode={desktopMode} commit={commitRecipe} audioReview={audioReview}
             initiallyExpanded={craftTarget==="music-source"||craftTarget==="silence-release"}
             timelineRequest={timelineRequest?.selection.kind === "music" ? timelineRequest : null}
