@@ -2555,7 +2555,7 @@ fn attach_entrance_motion(
     spans: &mut Vec<TemporalSpan>,
     share_opacity: bool,
 ) -> NativeResult<()> {
-    let mut shared = BTreeMap::new();
+    let mut shared = BTreeMap::<(RationalTime, RationalTime), String>::new();
     for node in &scene.nodes {
         if !node
             .keyframes
@@ -6132,10 +6132,10 @@ mod tests {
         );
     }
 
-    fn opacity_budget_fixture() -> Project {
+    fn opacity_budget_fixture(shape_count: i32) -> Project {
         let mut project = fixture_project();
         project.scenes.truncate(1);
-        project.scenes[0].nodes = (0..20)
+        project.scenes[0].nodes = (0..shape_count)
             .map(|index| {
                 let mut shape = node("shape", None);
                 shape.x = 120.0 + 320.0 * f64::from(index % 5);
@@ -6191,7 +6191,7 @@ mod tests {
                 .collect()
         }
 
-        let project = opacity_budget_fixture();
+        let project = opacity_budget_fixture(20);
         let scene = &project.scenes[0];
         assert!(scene_span_cost(scene, false) > MAX_TEMPORAL_SPANS);
         let original = project.clone();
@@ -6238,7 +6238,7 @@ mod tests {
 
     #[test]
     fn truly_distinct_opacity_intervals_still_exceed_the_canonical_solver_budget() {
-        let mut project = opacity_budget_fixture();
+        let mut project = opacity_budget_fixture(22);
         let scene = &mut project.scenes[0];
         scene.duration = RationalTime::new(10, 1).unwrap();
         for (index, shape) in scene.nodes.iter_mut().enumerate() {
@@ -6248,16 +6248,21 @@ mod tests {
                 value,
                 interpolation: MotionInterpolation::Linear,
             };
+            // The equal endpoints hold until this object's disjoint run of
+            // six fades while staying within the eight authored keys.
+            let start = 1 + i64::try_from(index).unwrap() * 7;
             let mut keys = vec![key(0, 0.0)];
-            let mut opacity = 0.0;
-            for interval in 0..7 {
-                let start = 1 + i64::try_from(index).unwrap() * 14 + interval * 2;
-                keys.push(key(start, opacity));
-                opacity = 1.0 - opacity;
-                keys.push(key(start + 1, opacity));
-            }
+            keys.extend((0..=6).map(|offset| key(start + offset, (offset % 2) as f64)));
             shape.keyframes = keys;
         }
+        let budget = project_scene_span_budget(
+            &project,
+            &project.scenes[0],
+            project.deliverables[0].frame_rate,
+        )
+        .unwrap();
+        assert!(budget.total > MAX_TEMPORAL_SPANS);
+        assert!(!budget.share_opacity);
         let before = project.clone();
         let error = build_motion_canvas_segments(
             &project,
