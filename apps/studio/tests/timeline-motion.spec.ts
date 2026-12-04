@@ -1,5 +1,5 @@
 import { expect,test } from "@playwright/test";
-import { createArrangementScene } from "./support/canvasArrangementJourney";
+import { createArrangementScene, undoArrangement } from "./support/canvasArrangementJourney";
 import { openTimelineAnimation,leaveMotionRangeInput,applyMotionRangeProposal } from "./support/timelineMotionJourney";
 import { proposalButton as button,readStudioProject } from "./support/scopedPaintMotionJourney";
 import { graphFrameTime } from "../src/semanticGraph";
@@ -24,10 +24,7 @@ test("Timeline opens the selected complete animation and fits its range through 
   expect(saved.production_design!.camera_reframes).toEqual(base.production_design!.camera_reframes);
   await expect(page.locator('.timeline-object-track [data-source-id="'+nodeId+'"]')).toHaveAttribute("data-end",String(BigInt(base.scenes.find(scene=>scene.id===context.sceneId)!.start.num)+3n*BigInt(base.scenes.find(scene=>scene.id===context.sceneId)!.start.den))+"/"+base.scenes.find(scene=>scene.id===context.sceneId)!.start.den);
   await page.locator(".production-compare-grid").screenshot({path:info.outputPath("retimed-animation-comparison.png")});
-  const history=page.getByRole("region",{name:"Reversible scoped changes",exact:true});
-  await history.getByRole("button",{name:"Preview undo",exact:true}).click();
-  await button(page,"Apply undo as new revision").click();
-  await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(saved.revision+1));
+  await undoArrangement(page, saved.revision + 1);
   expect((await readStudioProject(page)).scenes).toEqual(base.scenes);
   await page.locator('.timeline-camera-track [data-source-id]').click();
   await button(page,"Edit camera").click();

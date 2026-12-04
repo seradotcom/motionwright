@@ -1,6 +1,6 @@
 import { expect,test } from "@playwright/test";
 import { ScopedChangeService } from "./support/scopedChangeService";
-import { createArrangementScene } from "./support/canvasArrangementJourney";
+import { createArrangementScene, undoArrangement } from "./support/canvasArrangementJourney";
 import { openTimelineAnimation,leaveMotionRangeInput,applyMotionRangeProposal } from "./support/timelineMotionJourney";
 import { proposalButton as button } from "./support/scopedPaintMotionJourney";
 
@@ -27,9 +27,7 @@ test("Timeline animation timing retains incomplete inputs, commits under actual 
     await button(page,"Canvas").click();await page.locator(".tree-row").filter({hasText:context.name}).click();await openTimelineAnimation(page,nodeId);
     expect(await service.project(base.id)).toEqual(saved);
     await expect(page.getByLabel("Keyframe 6 time",{exact:true})).toHaveValue("3");
-    const history=page.getByRole("region",{name:"Reversible scoped changes",exact:true});
-    await history.getByRole("button",{name:"Preview undo",exact:true}).click();await button(page,"Apply undo as new revision").click();
-    await expect(page.locator(".command-bar .revision-chip")).toHaveText("r"+(saved.revision+1));
+    await undoArrangement(page, saved.revision + 1);
     const final=await service.project(base.id);expect(final.scenes).toEqual(base.scenes);
     expect((await service.history(base.id,base.revision,8)).map(event=>event.change.type)).toEqual(["apply_creative_patch","undo_creative_patch"]);
     const closure=await service.finalizeClosedStore(info.outputPath("closed-store"),final,[],[async()=>{await page.close();}]);finalized=true;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import { Check, Eye, Plus, Trash2 } from "./studioIcons";
 import { observeScopedChangeReceipt, previewCreativePatch, previewScopedUndo } from "./api";
 import { sameValue } from "./creativeProduction";
@@ -153,6 +153,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
   const preview = activeReview?.preview ?? null;
   const comparisonRef = useRef<HTMLElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
+  const historyId = useId();
   useEffect(() => {
     const comparison = comparisonRef.current;
     if (!activeReview || !comparison) return;
@@ -584,11 +585,12 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         const reverted = records.some(other => other.reverts === record.id);
         const { action, label } = historyOnly ? canvasHistoryAction(record, records)
           : { action: record.reverts ? "redo" : "undo", label: record.rationale };
+        const rowId = historyId + "-" + record.id;
         return <article key={record.id}>
-          <div><strong>{label}</strong>{historyOnly ? <span>Revision {record.source_revision + 1}{reverted ? " (reversed)" : ""}</span>
+          <div id={rowId}><strong>{label}</strong>{historyOnly ? <span>Revision {record.source_revision + 1}{reverted ? " (reversed)" : ""}</span>
             : <span>Base r{record.source_revision} · {record.before.length} object{record.before.length === 1 ? "" : "s"}{reverted ? " · inverse recorded" : ""}</span>}</div>
           {(!historyOnly || !reverted) && <button className="secondary-button" disabled={lockedUi || pending || reverted}
-            onClick={() => inspectUndo(record.id)}>Preview {action}</button>}
+            aria-describedby={rowId} onClick={() => inspectUndo(record.id)}>Preview {action}</button>}
         </article>;
       })}
     </section>);
