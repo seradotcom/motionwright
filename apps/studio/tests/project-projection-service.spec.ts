@@ -331,6 +331,7 @@ test("bounded observations retain an original committed Review UNKNOWN and later
     expect(before.value.draft.pending.outcome).toBe("UNKNOWN");
     const applyCount = requests(service).filter(entry => entry.command === "apply_change").length;
     const timeline = page.getByRole("region", { name: "Timeline", exact: true });
+    await button(page, "Show timeline").press("Enter");
     const timebase = timeline.getByLabel("Editor preview timebase");
     const previewProfile = baseline.deliverables[1].id;
     await timebase.selectOption(previewProfile);

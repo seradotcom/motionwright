@@ -194,6 +194,7 @@ test("same-text source edit invalidates its review and supports a new situated r
     await editor.getByLabel("Claim source note", { exact: true }).fill("Later local source draft");
     const writesBeforeNavigation = applies(service).length;
     await button(page, "Review").click();
+    await button(page, "Show timeline").press("Enter");
     const history = page.getByRole("region", { name: "Review history", exact: true });
     const original = history.locator('[data-review-id="' + reviewId + '"]');
     const open = button(original, "Open claim in Brief");
@@ -278,6 +279,7 @@ test("opening a saved claim asset keeps the draft and the original review destin
     const media = page.getByRole("region", { name: "Media library" });
     const detail = media.getByRole("region", { name: "Selected asset" });
     await expect(detail.getByRole("heading", { name: asset.name, exact: true })).toBeFocused();
+    await button(page, "Show timeline").press("Enter");
     await seek("2.5s");
     await expect(clock).toHaveText("00:02:15");
     await button(media, "Back to claim").press("Enter");

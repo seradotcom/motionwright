@@ -18,9 +18,10 @@ SPEC.loader.exec_module(gate)
 def workflow_before_creative_catalogue(raw):
     """Reverse only the current creative count and timeout changes for historical byte checks."""
     changes = (
-        (b'133 plus 11 plus 35 plus 35', b'132 plus 11 plus 30 plus 35'),
+        (b'135 plus 11 plus 37 plus 36', b'132 plus 11 plus 30 plus 35'),
         (b'Creative Production and Workbench units (177) and production build', b'Creative Production and Workbench units (67) and production build'),
-        (b"matrix.selection == 'creative-production' && 120", b"matrix.selection == 'creative-production' && 110"),
+        (b"matrix.selection == 'creative-production' && 125", b"matrix.selection == 'creative-production' && 110"),
+        (b"matrix.selection == 'branch-claim' && 125", b"matrix.selection == 'branch-claim' && 120"),
     )
     for current, previous in changes:
         if raw.count(current) != 1 or previous in raw:
@@ -118,9 +119,9 @@ class CanvasServiceReportTests(unittest.TestCase):
         self.assertEqual(len(gate.GESTURE_TITLES), 7)
         self.assertEqual(len(set(gate.GESTURE_TITLES)), 7)
         self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:7]), 47)
-        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:9]), 61)
-        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:10]), 69)
-        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS), 214)
+        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:9]), 62)
+        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:10]), 70)
+        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS), 219)
         self.assertEqual(
             [(label, filename) for label, filename, _ in gate.SELECTIONS],
             [("canvas", "canvas-draft-service.spec.ts"),
@@ -158,8 +159,8 @@ class CanvasServiceReportTests(unittest.TestCase):
                 self.assertEqual(verified, {"passed": len(titles), "skipped": 0,
                                             "retries": 0, "titles": list(titles)})
                 observed.extend((filename, title) for title in verified["titles"])
-        self.assertEqual(len(observed), 61)
-        self.assertEqual(len(set(observed)), 61)
+        self.assertEqual(len(observed), 62)
+        self.assertEqual(len(set(observed)), 62)
 
     def test_camera_and_gesture_counts_cannot_substitute_named_inventory(self):
         for label, filename, titles in (row for row in gate.SELECTIONS if row[0] in {"camera", "gesture"}):
@@ -198,24 +199,24 @@ class CanvasServiceReportTests(unittest.TestCase):
         self.assertEqual(gate.SELECTION_TIMEOUTS, {
             "canvas": 2250, "ink": 180, "program": 600, "brief": 900,
             "brief-recovery": 180, "brief-uncertain": 900, "active-voice": 900,
-            "camera": 1200, "gesture": 900, "narrative": 1200,
+            "camera": 1320, "gesture": 900, "narrative": 1200,
             'beat-draft': 1500,
             'beat-time': 660,
             'delivery-recipe': 1260,
-            'recipe-authority': 780,
+            'recipe-authority': 900,
             'review': 1500,
             'inspector': 900,
             'profile-metadata': 1500,
             'profile-authority': 900,
             'projection-navigation': 1260,
-            'production-design': 2820,
-            'creative-workbench': 1740,
+            'production-design': 2940,
+            'creative-workbench': 1860,
             'branch-authoring': 2340,
-            'claim-source': 1860,
+            'claim-source': 1980,
             'branch-combination': 540,
         })
         self.assertEqual(set(gate.SELECTION_TIMEOUTS), {label for label, _, _ in gate.SELECTIONS})
-        self.assertGreater(gate.SELECTION_TIMEOUTS["camera"], 7 * 120 + 120)
+        self.assertGreater(gate.SELECTION_TIMEOUTS["camera"], 8 * 120 + 120)
         self.assertGreater(gate.SELECTION_TIMEOUTS["gesture"], 7 * 90 + 120)
 
     def test_skip_failure_and_flaky_counters_cannot_be_green(self):
@@ -508,12 +509,12 @@ class SelectedServiceScopeTests(unittest.TestCase):
     def test_narrative_scope_preserves_full_default_and_declares_every_omission(self):
         plan = gate.selection_plan("narrative")
         self.assertEqual(plan["required_tests"], 8)
-        self.assertEqual(plan["full_default_tests"], 214)
+        self.assertEqual(plan["full_default_tests"], 219)
         self.assertEqual(plan["scope"], "EXPLICIT_SELECTED_SERVICE_CASES")
         self.assertEqual(len(plan["required"]), 1)
         self.assertEqual(plan["required"][0]["file"], "narrative-service.spec.ts")
         self.assertEqual(plan["required"][0]["titles"], list(gate.NARRATIVE_TITLES))
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 206)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 211)
         self.assertEqual({row["label"] for row in plan["not_selected"]},
                          {row[0] for row in gate.SELECTIONS if row[0] != "narrative"})
         self.assertTrue(all(row["status"] == "NOT_SELECTED" and row["technical_credit"] == "NONE"
@@ -571,18 +572,18 @@ class SelectedServiceScopeTests(unittest.TestCase):
 
 
 class AuthoringServiceScopeTests(unittest.TestCase):
-    def test_closed_authoring_scope_requires_all_five_files_and_thirty_eight_cases(self):
+    def test_closed_authoring_scope_requires_all_five_files(self):
         plan = gate.selection_plan("authoring-drafts")
         self.assertEqual([(x["label"], x["file"], len(x["titles"])) for x in plan["required"]], [
             ("beat-draft", "scene-beat-draft-service.spec.ts", 11),
             ("beat-time", "scene-beat-time-service.spec.ts", 4),
             ("delivery-recipe", "delivery-recipe.spec.ts", 12),
-            ("recipe-authority", "delivery-recipe-authority-service.spec.ts", 5),
+            ("recipe-authority", "delivery-recipe-authority-service.spec.ts", 6),
             ("review", "review-service.spec.ts", 11),
         ])
-        self.assertEqual(plan["required_tests"], 43)
-        self.assertEqual(plan["full_default_tests"], 214)
-        self.assertEqual(sum(len(x["titles"]) for x in plan["not_selected"]), 171)
+        self.assertEqual(plan["required_tests"], 44)
+        self.assertEqual(plan["full_default_tests"], 219)
+        self.assertEqual(sum(len(x["titles"]) for x in plan["not_selected"]), 175)
         self.assertEqual({x["label"] for x in plan["not_selected"]},
                          {row[0] for row in gate.SELECTIONS[:10] + gate.SELECTIONS[15:]})
         self.assertTrue(all(x["status"] == "NOT_SELECTED" and x["technical_credit"] == "NONE"
@@ -596,14 +597,14 @@ class AuthoringServiceScopeTests(unittest.TestCase):
                 plan = gate.selection_plan(label)
                 self.assertEqual(plan["required_tests"], len(titles))
                 self.assertEqual(sum(len(x["titles"]) for x in plan["not_selected"]),
-                                 214 - len(titles))
+                                 219 - len(titles))
                 verified = gate.validate_report(selection_report(filename, titles), filename, titles)
                 self.assertEqual(verified["passed"], len(titles))
                 cases.extend((filename, title) for title in verified["titles"])
                 per_case = 90 if label == "delivery-recipe" else 120
                 self.assertGreater(gate.SELECTION_TIMEOUTS[label], len(titles) * per_case + 120)
-        self.assertEqual(len(cases), 43)
-        self.assertEqual(len(set(cases)), 43)
+        self.assertEqual(len(cases), 44)
+        self.assertEqual(len(set(cases)), 44)
 
     def test_authoring_totals_cannot_hide_missing_duplicate_foreign_or_mock_results(self):
         for label, filename, titles in gate.selected_selections("authoring-drafts"):
@@ -670,38 +671,38 @@ class AuthoringServiceScopeTests(unittest.TestCase):
 
     def test_full_default_keeps_old_sixty_five_and_new_thirty_eight_distinct_cases(self):
         plan = gate.selection_plan("all")
-        self.assertEqual(plan["required_tests"], 214)
+        self.assertEqual(plan["required_tests"], 219)
         self.assertEqual(plan["not_selected"], [])
         cases = [(x["file"], title) for x in plan["required"] for title in x["titles"]]
-        self.assertEqual(len(cases), 214)
-        self.assertEqual(len(set(cases)), 214)
+        self.assertEqual(len(cases), 219)
+        self.assertEqual(len(set(cases)), 219)
         self.assertEqual(gate.selected_selections("all"), gate.SELECTIONS)
 
 
 
 class CompleteAuthoringScopeTests(unittest.TestCase):
-    def test_complete_authoring_requires_all_eight_files_and_sixty_four_cases(self):
+    def test_complete_authoring_requires_all_eight_files(self):
         plan = gate.selection_plan("complete-authoring")
         self.assertEqual([(x["label"], x["file"], len(x["titles"])) for x in plan["required"]], [
             ("beat-draft", "scene-beat-draft-service.spec.ts", 11),
             ("beat-time", "scene-beat-time-service.spec.ts", 4),
             ("delivery-recipe", "delivery-recipe.spec.ts", 12),
-            ("recipe-authority", "delivery-recipe-authority-service.spec.ts", 5),
+            ("recipe-authority", "delivery-recipe-authority-service.spec.ts", 6),
             ("review", "review-service.spec.ts", 11),
             ("inspector", "scene-inspector-service.spec.ts", 6),
             ("profile-metadata", "delivery-profile-preservation.spec.ts", 14),
             ("profile-authority", "delivery-profile-authority-service.spec.ts", 6),
         ])
-        self.assertEqual(plan["required_tests"], 69)
-        self.assertEqual(plan["full_default_tests"], 214)
-        self.assertEqual(sum(len(x["titles"]) for x in plan["not_selected"]), 145)
+        self.assertEqual(plan["required_tests"], 70)
+        self.assertEqual(plan["full_default_tests"], 219)
+        self.assertEqual(sum(len(x["titles"]) for x in plan["not_selected"]), 149)
         self.assertEqual({x["label"] for x in plan["not_selected"]},
                          {row[0] for row in gate.SELECTIONS[:10] + gate.SELECTIONS[18:]})
         self.assertTrue(all(x["status"] == "NOT_SELECTED" and x["technical_credit"] == "NONE"
                             for x in plan["not_selected"]))
         self.assertFalse(plan["formal_acceptance"])
-        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 43)
-        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:15]), 112)
+        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 44)
+        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS[:15]), 114)
 
     def test_inspector_and_profile_results_require_exact_files_names_and_one_original_result(self):
         observed = []
@@ -856,18 +857,18 @@ class ProjectionNavigationScopeTests(unittest.TestCase):
         self.assertEqual(filename, "project-projection-service.spec.ts")
         plan = gate.selection_plan(label)
         self.assertEqual(plan["required_tests"], 6)
-        self.assertEqual(plan["full_default_tests"], 214)
+        self.assertEqual(plan["full_default_tests"], 219)
         self.assertEqual(plan["required"], [{"label": label, "file": filename, "titles": list(declared)}])
         omitted = [(row["file"], title) for row in plan["not_selected"] for title in row["titles"]]
-        self.assertEqual(len(omitted), 208)
-        self.assertEqual(len(set(omitted)), 208)
+        self.assertEqual(len(omitted), 213)
+        self.assertEqual(len(set(omitted)), 213)
         self.assertTrue(all(row["status"] == "NOT_SELECTED" and row["technical_credit"] == "NONE"
                             for row in plan["not_selected"]))
         self.assertFalse(plan["formal_acceptance"])
         verified = gate.validate_report(selection_report(filename, declared), filename, titles)
         self.assertEqual(verified, {"passed": 6, "skipped": 0, "retries": 0, "titles": list(declared)})
-        self.assertEqual(gate.selection_plan("complete-authoring")["required_tests"], 69)
-        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 43)
+        self.assertEqual(gate.selection_plan("complete-authoring")["required_tests"], 70)
+        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 44)
 
     def test_projection_success_totals_cannot_hide_missing_extra_duplicate_or_foreign_cases(self):
         _, filename, titles = self.selection()
@@ -1503,12 +1504,12 @@ class BrowserContractSelectionTests(unittest.TestCase):
         rows = gate.selected_selections("browser-contracts")
         self.assertEqual(len(rows), 33)
         self.assertEqual(sum(len(row[2]) for row in rows), 217)
-        self.assertEqual(sum(len(row[2]) for row in gate.selected_selections("all")), 214)
-        self.assertEqual(gate.selection_plan("complete-authoring")["required_tests"], 69)
-        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 43)
+        self.assertEqual(sum(len(row[2]) for row in gate.selected_selections("all")), 219)
+        self.assertEqual(gate.selection_plan("complete-authoring")["required_tests"], 70)
+        self.assertEqual(gate.selection_plan("authoring-drafts")["required_tests"], 44)
         plan = gate.selection_plan("browser-contracts")
         self.assertEqual(plan["scope"], "EXPLICIT_SYNTHETIC_BROWSER_CONTRACTS")
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 214 + 29 + 64)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 219 + 29 + 64)
         self.assertEqual(len(plan["excluded_service_cases"]), 4)
         self.assertTrue(all(row["technical_credit"] == "NONE"
                             for row in plan["not_selected"] + plan["excluded_service_cases"]))
@@ -2060,6 +2061,8 @@ EXPECTED_CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the 
             'an uncertain Canvas reparent cannot be acknowledged by a matching peer revision and forks '
             'retained input explicitly',
             'Canvas opacity previews a recoverable draft and saves the exact value once'),
+ 'camera': ('Camera detail and return retains v3 controls and exact context through actual Service reopen',),
+ 'recipe-authority': ('all three bus automation envelopes save together, reopen and continue on the original Service store',),
  'review': ('selected review deliverable, language and rational range persist through actual App reload and '
             'SQLite restart',
             'later explicit empty review profile survives a held original reply and saves separately to '
@@ -2068,7 +2071,8 @@ EXPECTED_CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the 
             'survives actual SQLite recovery',
             'pre-dispatch review transport interruption keeps the saved base UNKNOWN until an independent '
             'SQLite peer advances it without replay'),
- 'production-design': ('Production retries an initial pointer read for ordinary input without replacing raw '
+ 'production-design': (
+                       'Production retries an initial pointer read for ordinary input without replacing raw '
                        'intent or replaying a real operation',
                        'Production retries an initial pointer read for UNKNOWN input without replacing raw '
                        'intent or replaying a real operation',
@@ -2094,13 +2098,16 @@ EXPECTED_CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the 
                        'objects and assets through SQLite reopen and journalled removal',
                        'Scene boundary keeps invalid raw endpoint JSON and its prior source when a real peer '
                        'makes explicit rebind stale',
-                       'native property review edits a complete source-bound batch, retains later input and reopens the same SQLite capsule'),
+                       'native property review edits a complete source-bound batch, retains later input and reopens the same SQLite capsule',
+                       'Review returns to the active capture tool with its uncommitted source draft'),
  'creative-workbench': (
      'procedural influence edits and reopens one source-bound field with independent human overrides and incomplete input retained',
      'Measured complete output editing preserves independent drafts, source revisions and the original SQLite bindings',
      'editable procedural path and count reflow preserve original source, late input and human objects through SQLite reopen',
      'saved scene camera follows the same playhead without writes and survives SQLite reopen',
+     'Identity admits exact imported declarations and revokes only the reviewed source through SQLite',
  ),
+ 'claim-source': ('opening a saved claim asset keeps the draft and the original review destination',),
  'branch-authoring': ('an unchanged SQLite branch base stays UNKNOWN until a real peer advances it, '
                       'preserving later input without replay',),
  'branch-combination': ('two real strategies produce a persisted inactive candidate, then editable undo '
@@ -2126,7 +2133,7 @@ class CreativeProductionScopeTests(unittest.TestCase):
         self.assertEqual([len(row[1]) for row in units], [135, 42])
         self.assertEqual(gate.hashlib.sha256(gate.json.dumps(units, separators=(",", ":")).encode()).hexdigest(),
                          'a180ad37ad3c7003d940c4d1f66ba56fb2cdb1922e9e349d2e2be567e39914f4')
-        self.assertEqual([len(row[2]) for row in EXPECTED_CREATIVE_SERVICE], [22, 13])
+        self.assertEqual([len(row[2]) for row in EXPECTED_CREATIVE_SERVICE], [23, 14])
         self.assertEqual([len(row[2]) for row in EXPECTED_CREATIVE_BROWSER], [32, 37])
         self.assertEqual([len(row[1]) for row in EXPECTED_CREATIVE_UNITS], [29, 38])
 
@@ -2137,16 +2144,16 @@ class CreativeProductionScopeTests(unittest.TestCase):
         self.assertEqual(digest(gate.HISTORICAL_BROWSER_SELECTIONS), HISTORICAL_BROWSER_ROSTER_SHA256)
         old = gate.selected_selections("project-authoring")
         added = gate.selected_selections("creative-production")
-        self.assertEqual((len(old), sum(len(row[2]) for row in old)), (19, 144))
-        self.assertEqual((len(added), sum(len(row[2]) for row in added)), (2, 35))
+        self.assertEqual((len(old), sum(len(row[2]) for row in old)), (19, 146))
+        self.assertEqual((len(added), sum(len(row[2]) for row in added)), (2, 37))
         branch_claim = gate.selected_selections("branch-claim")
         self.assertEqual(old + added + branch_claim, gate.selected_selections("all"))
         self.assertFalse({row[0] for row in old + added}.intersection(row[0] for row in branch_claim))
         self.assertFalse({row[0] for row in old}.intersection(row[0] for row in added))
-        for selection, count in (("project-authoring", 144), ("creative-production", 35), ("branch-claim", 35), ("all", 214)):
+        for selection, count in (("project-authoring", 146), ("creative-production", 37), ("branch-claim", 36), ("all", 219)):
             plan = gate.selection_plan(selection)
             self.assertEqual(plan["required_tests"], count)
-            self.assertEqual(plan["full_default_tests"], 214)
+            self.assertEqual(plan["full_default_tests"], 219)
             self.assertFalse(plan["formal_acceptance"])
         self.assertEqual(sum(len(row[2]) for row in gate.HISTORICAL_BROWSER_SELECTIONS), 148)
         self.assertEqual(len(gate.browser_selections()), 33)
@@ -2158,7 +2165,7 @@ class CreativeProductionScopeTests(unittest.TestCase):
         self.assertEqual(plan["required_tests"], 69)
         self.assertEqual(plan["discovery_tests"], 69)
         self.assertEqual(plan["excluded_service_cases"], [])
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 214 + 148 + 29 + 64)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 219 + 148 + 29 + 64)
         self.assertTrue(all(row["status"] == "NOT_SELECTED" and row["technical_credit"] == "NONE"
                             for row in plan["not_selected"]))
         for selection in ("creative-production-browser ", "browser-creative-production", "creative-production-browser,all"):
@@ -2335,7 +2342,7 @@ class CreativeProductionScopeTests(unittest.TestCase):
 
     def test_new_deadlines_preserve_per_case_bounds_and_all_is_two_same_source_jobs(self):
         self.assertEqual({label: gate.SELECTION_TIMEOUTS[label] for label, _, _ in EXPECTED_CREATIVE_SERVICE},
-                         {"production-design": 2820, "creative-workbench": 1740})
+                         {"production-design": 2940, "creative-workbench": 1860})
         for label, _, titles in EXPECTED_CREATIVE_SERVICE:
             self.assertEqual(gate.SELECTION_TIMEOUTS[label], len(titles) * 120 + 180)
         self.assertEqual({label: gate.BROWSER_SELECTION_TIMEOUTS[label] for label, _, _ in EXPECTED_CREATIVE_BROWSER},
@@ -2360,7 +2367,7 @@ class CreativeProductionScopeTests(unittest.TestCase):
         self.assertIn("inputs.selection == 'project-authoring' && '[\"project-authoring-core\",\"review\"]'", service)
         self.assertIn("max-parallel: 1", service)
         self.assertIn("matrix.selection == 'project-authoring-core' && 360", service)
-        self.assertIn("matrix.selection == 'creative-production' && 120", service)
+        self.assertIn("matrix.selection == 'creative-production' && 125", service)
         self.assertGreater(360 * 60, 1200 + sum(gate.SELECTION_TIMEOUTS[row[0]] for row in gate.selected_selections("project-authoring-core")) + 1200)
         timeout = re.search(r"matrix.selection == 'creative-production' && (\d+)", service)
         self.assertIsNotNone(timeout)
@@ -2514,9 +2521,9 @@ class CreativeProductionStoreTests(unittest.TestCase):
             self.assertEqual(result["status"], "PASS", result)
             self.assertEqual(result["custody"], "VERIFIED_ORIGINAL_TREE_COPY")
             cases = result["bindings"]["creative_production_cases"]
-            self.assertEqual(len(cases), 35)
-            self.assertEqual(len({row["manifest"] for row in cases}), 35)
-            self.assertEqual(sum(row["services"] for row in cases), 39)
+            self.assertEqual(len(cases), 37)
+            self.assertEqual(len({row["manifest"] for row in cases}), 37)
+            self.assertEqual(sum(row["services"] for row in cases), 41)
             for row in cases:
                 folder = row["manifest"].rsplit("/closed-store/", 1)[0]
                 self.assertEqual(row["outcomes"], folder + "/closed-store-outcomes.json")
@@ -2613,9 +2620,9 @@ class CreativeProductionStoreTests(unittest.TestCase):
             result = ClosedStudioArchiveTests().retained(root, source)
             self.assertEqual(result["status"], "PASS", result)
             cases = result["bindings"]["creative_production_cases"]
-            self.assertEqual(len(cases), 35)
-            self.assertEqual(len({row["manifest"] for row in cases}), 35)
-            self.assertEqual(sum(row["services"] for row in cases), 39)
+            self.assertEqual(len(cases), 37)
+            self.assertEqual(len({row["manifest"] for row in cases}), 37)
+            self.assertEqual(sum(row["services"] for row in cases), 41)
             self.assertTrue(all(row["database_path"] == str(Path(row["source_directory"]) / "studio.sqlite3")
                                 for row in cases))
             self.assertEqual([(row["file"], row["title"]) for row in cases],
@@ -2865,14 +2872,14 @@ class ReviewScopeTests(unittest.TestCase):
         self.assertEqual(gate.selection_plan("review-browser")["required_tests"], 29)
         self.assertEqual(gate.selection_plan("review")["required_tests"], 11)
         self.assertEqual(sum(len(row[2]) for row in gate.HISTORICAL_PROJECT_AUTHORING_SELECTIONS), 135)
-        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 144)
-        self.assertEqual(gate.selection_plan("all")["required_tests"], 214)
+        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 146)
+        self.assertEqual(gate.selection_plan("all")["required_tests"], 219)
         self.assertEqual(sum(len(row[1]) for row in gate.CREATIVE_PRODUCTION_UNITS), 177)
         self.assertEqual(gate.selection_plan("creative-production-browser")["required_tests"], 69)
-        self.assertEqual(gate.selection_plan("creative-production")["required_tests"], 35)
+        self.assertEqual(gate.selection_plan("creative-production")["required_tests"], 37)
         plan = gate.selection_plan("review-browser")
         self.assertEqual(plan["discovery_tests"], 29)
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 214 + 217 + 64)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 219 + 217 + 64)
         self.assertEqual(plan["excluded_service_cases"], [])
         self.assertTrue(all(row["technical_credit"] == "NONE" for row in plan["not_selected"]))
         with self.assertRaises(ValueError):
@@ -3073,7 +3080,7 @@ class ReviewScopeTests(unittest.TestCase):
         self.assertIn("retention-days: 14", unit)
         self.assertEqual(gate.SELECTION_TIMEOUTS["review"], 11 * 120 + 120 + 60)
         self.assertEqual(gate.BROWSER_SELECTION_TIMEOUTS["browser-review"], 29 * 30 + 180)
-        self.assertEqual(gate.SELECTION_TIMEOUTS["creative-workbench"], 1740)
+        self.assertEqual(gate.SELECTION_TIMEOUTS["creative-workbench"], 1860)
         self.assertEqual(gate.BROWSER_SELECTION_TIMEOUTS["browser-creative-workbench"], 1260)
         self.assertEqual(sum(gate.BROWSER_SELECTION_TIMEOUTS[row[0]]
                              for row in gate.browser_selections("browser-contracts")), 12420)
@@ -3283,15 +3290,15 @@ class BranchClaimScopeTests(unittest.TestCase):
         self.assertEqual(digest(gate.HISTORICAL_BRANCH_CLAIM_SELECTIONS), '9ff817b358e4ea886f67314b57e16a271a3192b1d292624bb07076bce39ad94c')
         self.assertEqual(digest(gate.BRANCH_CLAIM_UNITS), '3b3cb7ad95ac6808b6049249b7aaed115f5966fdd193f45cccf1fd69f8a353e0')
         self.assertEqual(digest(gate.CLAIM_SOURCE_RUST_CASES), '135431fa4213c8648db78e198b93f674a111d0b32dce2fda148c8f19c1c9b174')
-        self.assertEqual([len(row[2]) for row in gate.BRANCH_CLAIM_SELECTIONS], [18, 14, 3])
+        self.assertEqual([len(row[2]) for row in gate.BRANCH_CLAIM_SELECTIONS], [18, 15, 3])
         self.assertEqual([len(row[1]) for row in gate.selected_unit_inventory("branch-claim")], [65, 69])
-        self.assertEqual(gate.selection_plan("all")["required_tests"], 214)
-        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 144)
-        self.assertEqual(gate.selection_plan("creative-production")["required_tests"], 35)
+        self.assertEqual(gate.selection_plan("all")["required_tests"], 219)
+        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 146)
+        self.assertEqual(gate.selection_plan("creative-production")["required_tests"], 37)
         self.assertEqual(gate.selection_plan("review")["required_tests"], 11)
         plan = gate.selection_plan("branch-claim")
-        self.assertEqual(plan["required_tests"], 35)
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 179)
+        self.assertEqual(plan["required_tests"], 36)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 183)
         self.assertTrue(all(row["status"] == "NOT_SELECTED" and row["technical_credit"] == "NONE"
                             for row in plan["not_selected"]))
         for selection in ("branch", "branch-claim ", "branch-claim,review", "claim-source-browser"):
@@ -3385,9 +3392,9 @@ class BranchClaimScopeTests(unittest.TestCase):
             self.assertEqual(result["status"], "PASS", result)
             self.assertEqual(result["custody"], "VERIFIED_ORIGINAL_TREE_COPY")
             cases = result["bindings"]["branch_claim_cases"]
-            self.assertEqual(len(cases), 35)
-            self.assertEqual(len({row["manifest"] for row in cases}), 35)
-            self.assertEqual(sum(row["services"] for row in cases), 38)
+            self.assertEqual(len(cases), 36)
+            self.assertEqual(len({row["manifest"] for row in cases}), 36)
+            self.assertEqual(sum(row["services"] for row in cases), 39)
             self.assertEqual([(row["label"], row["file"], row["title"]) for row in cases],
                 [(label, filename, title) for label, filename, titles in gate.BRANCH_CLAIM_SELECTIONS for title in titles])
             self.assertNotIn("creative_production_cases", result["bindings"])
@@ -3535,12 +3542,12 @@ class BranchClaimScopeTests(unittest.TestCase):
     def test_new_workflow_keeps_all_three_service_groups_and_complete_budgets(self):
         workflow = (PATH.parents[1] / ".github/workflows/studio-service-verification.yml").read_text(encoding="utf-8")
         self.assertIn("inputs.selection == 'all' && '[\"project-authoring-core\",\"review\",\"creative-production\",\"branch-claim\"]'", workflow)
-        self.assertIn("matrix.selection == 'branch-claim' && 120", workflow)
+        self.assertIn("matrix.selection == 'branch-claim' && 125", workflow)
         self.assertIn("inputs.selection == 'branch-claim' && 105", workflow)
         self.assertIn('ci_canvas_service.py claim-source-contracts --repo . --output ../v/claim-contracts', workflow)
         self.assertIn('claim-contracts-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}', workflow)
         self.assertEqual(workflow.split('  studio-service-68:\n', 1)[0].count('ref: ${{ github.sha }}'), 3)
-        self.assertGreater(120 * 60, 1200 + sum(gate.SELECTION_TIMEOUTS[row[0]] for row in gate.BRANCH_CLAIM_SELECTIONS) + 1200)
+        self.assertGreater(125 * 60, 1200 + sum(gate.SELECTION_TIMEOUTS[row[0]] for row in gate.BRANCH_CLAIM_SELECTIONS) + 1200)
         for label, _, titles in gate.BRANCH_CLAIM_SELECTIONS:
             self.assertEqual(gate.SELECTION_TIMEOUTS[label], len(titles) * 120 + 180)
         unit = workflow.split("  creative-unit-build:\n", 1)[1].split("  real-service:\n", 1)[0]
@@ -4211,10 +4218,10 @@ class PartialCriterionServiceSelectionTests(unittest.TestCase):
             ("criterion-caption", "caption-continuity-service.spec.ts", 1)])
         self.assertEqual(sum(len(titles) for _, _, titles in rows), 6)
         self.assertEqual(gate.selected_selections("all"), gate.SELECTIONS)
-        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS), 214)
+        self.assertEqual(sum(len(titles) for _, _, titles in gate.SELECTIONS), 219)
         plan = gate.selection_plan("criterion-partials")
         self.assertEqual(plan["required_tests"], 6)
-        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 214)
+        self.assertEqual(sum(len(row["titles"]) for row in plan["not_selected"]), 219)
         self.assertTrue(plan["discovery_required_before_execution"])
         self.assertEqual(plan["execution_platform"], "Linux")
         self.assertFalse(plan["formal_acceptance"])
@@ -5396,7 +5403,7 @@ class WindowFrontendSelectionTests(unittest.TestCase):
                          "75a718d5f483403191850e99510f12bc369ca1490a4a9b204647d1775b47d683")
         self.assertEqual(sum(name.startswith("saved Film font source selection at the existing API boundary ")
                              for name in rows[-1][1]), 13)
-        self.assertEqual(gate.selection_plan("all")["required_tests"], 214)
+        self.assertEqual(gate.selection_plan("all")["required_tests"], 219)
         self.assertEqual(gate.selection_plan("browser-contracts")["required_tests"], 217)
         self.assertEqual(gate.selection_plan(gate.PARTIAL_ORACLE_SCOPE)["required_tests"], 6)
         self.assertEqual(len(gate.STUDIO68_CASES), 68)
@@ -5737,8 +5744,8 @@ class CameraEightSourceTests(unittest.TestCase):
         self.assertEqual(camera.count('test(`a peer ${operation} with identical saved Camera values cannot acknowledge the held original`'), 1)
         v2 = sources["apps/studio/tests/camera-reframe-v2-service.spec.ts"].decode("utf-8")
         self.assertEqual(re.findall(r'\btest\("([^"\n]+)"', v2), list(gate.CAMERA_EIGHT_SELECTIONS[1][2]))
-        self.assertEqual(len(gate.selected_selections("camera")[0][2]), 7)
-        self.assertEqual(sum(len(row[2]) for row in gate.selected_selections("all")), 214)
+        self.assertEqual(len(gate.selected_selections("camera")[0][2]), 8)
+        self.assertEqual(sum(len(row[2]) for row in gate.selected_selections("all")), 219)
         self.assertEqual(gate.selection_plan(gate.CAMERA_EIGHT_SCOPE)["required_tests"], 8)
         self.assertEqual(gate.selection_plan(gate.CAMERA_EIGHT_SCOPE)["not_selected"],
                          [{"label": label, "file": name, "titles": list(titles), "status": "NOT_SELECTED", "technical_credit": "NONE"}
@@ -7397,15 +7404,15 @@ class CloseoutServiceRosterTests(unittest.TestCase):
     def test_bounded_workflow_partition_preserves_exact_current_roster_and_rejects_omission(self):
         flatten = lambda rows: [(filename, title) for _, filename, titles in rows for title in titles]
         for logical, partitions, count in (
-            ("project-authoring", ("project-authoring-core", "review"), 144),
-            ("all", ("project-authoring-core", "review", "creative-production", "branch-claim"), 214),
+            ("project-authoring", ("project-authoring-core", "review"), 146),
+            ("all", ("project-authoring-core", "review", "creative-production", "branch-claim"), 219),
         ):
             expected = flatten(gate.selected_selections(logical))
             actual = [pair for part in partitions for pair in flatten(gate.selected_selections(part))]
             self.assertEqual(len(actual), count)
             self.assertEqual(len(set(actual)), count)
             self.assertEqual(set(actual), set(expected))
-        self.assertEqual(gate.selection_plan("project-authoring-core")["required_tests"], 133)
+        self.assertEqual(gate.selection_plan("project-authoring-core")["required_tests"], 135)
         original = copy.deepcopy(gate.SELECTION_GROUPS["project-authoring-core"])
         for mutation in ("missing", "extra", "duplicate", "foreign", "count"):
             changed = copy.deepcopy(original)
@@ -7432,7 +7439,7 @@ class CloseoutServiceRosterTests(unittest.TestCase):
             self.assertNotEqual(changed, raw)
             with self.assertRaises(ValueError): closeout_previous_workflow(changed)
 
-    def test_current_closed_catalogue_preserves_184_and_adds_only_30_named_cases(self):
+    def test_current_closed_catalogue_preserves_184_and_adds_only_35_named_cases(self):
         digest = lambda value: gate.hashlib.sha256(gate.json.dumps(
             value, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
         historical = gate.HISTORICAL_DEFAULT_SERVICE_SELECTIONS
@@ -7449,8 +7456,8 @@ class CloseoutServiceRosterTests(unittest.TestCase):
             if added:
                 extras[label] = added
         self.assertEqual(extras, EXPECTED_CLOSEOUT_SERVICE_ADDITIONS)
-        self.assertEqual(sum(map(len, extras.values())), 30)
-        self.assertEqual(gate.selection_plan("all")["required_tests"], 214)
+        self.assertEqual(sum(map(len, extras.values())), 35)
+        self.assertEqual(gate.selection_plan("all")["required_tests"], 219)
         self.assertEqual(gate.HISTORICAL_REVIEW_TITLES,
                          next(row[2] for row in gate.HISTORICAL_PROJECT_AUTHORING_SELECTIONS if row[0] == "review"))
 
@@ -7697,8 +7704,8 @@ class Phase1Service47Tests(unittest.TestCase):
         self.assertTrue(all(row["file"] == "semantic-graph-service.spec.ts" for row in plan["not_selected"]))
         self.assertFalse(plan["formal_acceptance"]); self.assertFalse(plan["catalogue_is_runtime_evidence"])
         self.assertEqual(plan["native_graph"], "NOT_SELECTED")
-        self.assertEqual(gate.selection_plan("all")["required_tests"], 214)
-        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 144)
+        self.assertEqual(gate.selection_plan("all")["required_tests"], 219)
+        self.assertEqual(gate.selection_plan("project-authoring")["required_tests"], 146)
 
     def test_changed_count_preserving_catalogue_cannot_activate(self):
         rows = list(gate.PHASE1_SERVICE47_SELECTIONS)
