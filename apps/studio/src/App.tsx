@@ -1503,7 +1503,9 @@ function DeliverView({
   const [exportPath, setExportPath] = useState("");
   const [importPath, setImportPath] = useState("");
   const portableReport = inspectPortableMaterials(project);
-  const [fontReview, setFontReview] = useState<{ scope: string; digest: string; launcher: HTMLButtonElement } | null>(null);
+  const [fontReview, setFontReview] = useState<{
+    scope: string; digest: string; launcher: HTMLButtonElement; closeOnReturn: boolean;
+  } | null>(null);
   const portableScope = timelineSelectionScope(project);
   const activeFontReview = fontReview?.scope === portableScope ? fontReview : null;
   useEffect(() => {
@@ -1776,8 +1778,10 @@ function DeliverView({
                     aria-label={portableExportCopy.reviewFontNamed(issue.label)}
                     disabled={portableBusy !== null}
                     onClick={event => {
-                      if (portableFontOptions.current) portableFontOptions.current.open = true;
-                      setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget });
+                      const options = portableFontOptions.current;
+                      const closeOnReturn = activeFontReview?.closeOnReturn ?? !options?.open;
+                      if (options) options.open = true;
+                      setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget, closeOnReturn });
                     }}>
                     {portableExportCopy.reviewFont}
                   </button>
@@ -1960,6 +1964,17 @@ function DeliverView({
             <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count}</strong></div>
             <div><span>Native capsules</span><strong>{portableReport.saved_native_capsule_count}</strong></div>
           </div>
+          {portableReport.external.length > 0 && (
+            <section className="portable-dependencies" aria-label="Portable references not included">
+              <h3>External dependencies</h3>
+              <ul>{portableReport.external.map(issue => (
+                <li key={issue.kind + ":" + issue.id}>
+                  <strong>{issue.label}</strong>
+                  <p>{issue.reason}</p>
+                </li>
+              ))}</ul>
+            </section>
+          )}
           {desktopMode && (
             <button type="button" className="button secondary" aria-disabled={portableBusy !== null}
               onClick={event => void verifyExistingExport(event.currentTarget)}>
@@ -1967,16 +1982,6 @@ function DeliverView({
             </button>
           )}
         </details>
-        {portableReport.external.length > 0 && (
-          <details className="portable-operation" aria-label="Portable references not included">
-            <summary>{portableReport.external.length} external dependencies are not contained in this bundle</summary>
-            <ul>{portableReport.external.map(issue => (
-              <li key={issue.kind + ":" + issue.id}>
-                <strong>{issue.label}</strong> — {issue.reason}
-              </li>
-            ))}</ul>
-          </details>
-        )}
         <details ref={portableFontOptions} className="portable-scope-details detail-disclosure">
           <summary><ChevronRight size={14} aria-hidden="true" />Font permissions</summary>
           <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}
@@ -1986,6 +1991,7 @@ function DeliverView({
               const exportField = exportPathInput.current;
               const target = launcher.isConnected && !launcher.disabled ? launcher
                 : exportField && !exportField.disabled ? exportField : portableSection.current;
+              if (activeFontReview.closeOnReturn && portableFontOptions.current) portableFontOptions.current.open = false;
               if (target) revealDeliverySection(target);
               setFontReview(null);
             }}/>
