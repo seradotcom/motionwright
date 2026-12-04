@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { defaultHeroConfig } from "../src/creativeProduction";
+import { addTimelineTime } from "../src/sceneBeatTiming";
+import { seconds } from "../src/types";
 import { inspectComponentRevision } from "../src/componentRevisionPreview";
 import type { HeroConfig } from "../src/creativeProduction";
 import type { Change, Project } from "../src/types";
@@ -149,6 +151,57 @@ test(`Component v1 review shows retained human objects before a real family chan
   finally { await finish(page, info, service, final, observations, primary); }
 });
 }
+
+test("Component comparison and output study observe the same saved Hold boundary after SQLite reopen", async ({ page }, info) => {
+  const service = await ScopedChangeService.create({ databasePath: info.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true });
+  const observations: Record<string, unknown> = {};
+  let final: Project | undefined, primary: Failure | undefined;
+  try {
+    const { project, sceneId, eyebrowId, unrelated } = await arrange(service);
+    const scene = project.scenes.find(value => value.id === sceneId)!;
+    const keyAt = { num: "1", den: "1" };
+    const markers = [
+      { label: "Before component Hold", at: addTimelineTime(scene.start, { num: "36028797018963967", den: "36028797018963968" }),
+        expected: String(unrelated.opacity) },
+      { label: "At component Hold", at: addTimelineTime(scene.start, keyAt), expected: "0.25" },
+    ];
+    expect(unrelated.opacity).not.toBe(0.25);
+    expect(markers.map(mark => seconds(mark.at))).toEqual([seconds(markers[1].at), seconds(markers[1].at)]);
+    // The shared fixture's multiline eyebrow is intentional for the merge
+    // tests. This study needs a one-line variant that fits its saved bounds.
+    let saved = await service.apply(project, { type: "update_canvas_text", scene_id: sceneId, node_id: eyebrowId,
+      text: "A retained eyebrow" });
+    saved = await service.apply(saved, { type: "set_canvas_keyframe", scene_id: sceneId, node_id: unrelated.id,
+      keyframe: { at: keyAt, property: "opacity", value: 0.25, interpolation: "hold" } });
+    for (const { label, at } of markers) saved = await service.apply(saved, { type: "add_marker", label, at });
+    final = saved;
+    await service.close(); await service.start();
+    expect(await service.project(saved.id)).toEqual(saved);
+    const applies = commandCount(service, "apply_change"), grants = projectEditGrantCount(service);
+    await open(page, service, saved, sceneId);
+    const node = '[data-canvas-node-id="' + unrelated.id + '"]';
+    const review = page.getByRole("region", { name: "Component change review", exact: true });
+    const scopedStudies = [
+      review.getByRole("img", { name: "Saved scene with authored objects", exact: true }).locator(node),
+      review.getByRole("img", { name: "Proposed merged scene with authored objects retained", exact: true }).locator(node),
+      page.getByRole("img", { name: /^ProductHeroReveal 16:9, editorial frame at / }).locator(node),
+    ];
+    for (const marker of markers) {
+      await button(page, "Marker: " + marker.label).press("Enter");
+      for (const study of scopedStudies) await expect(study).toHaveAttribute("opacity", marker.expected);
+      await button(page, "Enlarge study").click();
+      await expect(page.getByRole("img", { name: "Expanded editorial composition study", exact: true }).locator(node))
+        .toHaveAttribute("opacity", marker.expected);
+      await button(page, "Close expanded study").click();
+    }
+    expect(await service.project(saved.id)).toEqual(saved);
+    expect(await service.history(saved.id, saved.revision)).toEqual([]);
+    expect(commandCount(service, "apply_change")).toBe(applies);
+    expect(projectEditGrantCount(service)).toBe(grants);
+    observations.markers = markers;
+  } catch (reason) { primary = { reason }; }
+  finally { await finish(page, info, service, final, observations, primary); }
+});
 
 test("Component v1 review blocks a conflicting human edit without UI dispatch and the real service preserves Project and journal", async ({ page }, info) => {
   const service = await ScopedChangeService.create({ databasePath: info.outputPath("service", "studio.sqlite3"), desktopInvokeFixture: true });

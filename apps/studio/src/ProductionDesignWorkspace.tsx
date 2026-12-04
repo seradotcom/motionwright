@@ -1,5 +1,6 @@
 import { nativeRelinkCandidates, proposeNativeSourceRelink, relinkRequest, type ProductionRelinkInput } from "./nativeSourceRelink";
 import { timelineSelectionScope, type TimelineEditorRequest } from "./timelineSelection";
+import { scenePreviewClock } from "./timelineNavigation";
 import ExpandedStudy from "./ExpandedStudy";
 import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
@@ -427,8 +428,8 @@ function ProductionDraftFeedback({ editor, project }: { editor: ProductionEditor
     </details>}
   </section>;
 }
-function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, onSeek, onOpenCanvas, displayProfile, catalogChoice }: {
-  project:Project; scene:Scene|null; displayProfile?:DeliverableProfile|null; catalogChoice?:CraftDefinition|null; commit:Commit; commitCamera:ProductionCommit; busy:boolean; playhead:number; onSeek:(time:number)=>void; onOpenCanvas:()=>void;
+function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, exactPlayhead = null, onSeek, onOpenCanvas, displayProfile, catalogChoice }: {
+  project:Project; scene:Scene|null; displayProfile?:DeliverableProfile|null; catalogChoice?:CraftDefinition|null; commit:Commit; commitCamera:ProductionCommit; busy:boolean; playhead:number; exactPlayhead?:RationalTime|null; onSeek:(time:number)=>void; onOpenCanvas:()=>void;
 }) {
   const instance = project.production_design?.heroes.find(hero => hero.scene_id === scene?.id);
   const editor = useProductionEditor(project, { kind: "hero", sceneId: scene?.id ?? null }, commitCamera, busy);
@@ -472,15 +473,17 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
     }, reason => { if (current) { setVisual(null); setError(String(reason instanceof Error ? reason.message : reason)); setPreviewLoading(false); } });
     return () => { current=false; };
   }, [project, scene, draft, editor.draft.sequence, aspect, instance, displayProfile, version]);
-  const localTime = scene ? Math.max(0,Math.min(seconds(scene.duration),playhead-seconds(scene.start))) : 2;
+  const clock = useMemo(() => scene ? scenePreviewClock(scene, playhead, exactPlayhead) : null,
+    [scene, playhead, exactPlayhead]);
+  const localTime = clock?.value ?? 2, localAt = clock?.at ?? null;
   const visualCurrent = visual !== null && visual.project === project && visual.draft === draft && visual.sequence === editor.draft.sequence
     && visual.aspect === aspect && visual.profile === displayProfile && visual.instanceId === (instance?.id ?? null);
   const sampled = useMemo(() => {
     if (!visualCurrent || !visual) return { nodes: [] as CanvasNode[], boundaryIssues: [] as string[], issue: null };
     if (!visual.context) return { nodes: visual.nodes, boundaryIssues: [] as string[], issue: null };
-    try { return { ...sampleProfileLayout(visual.context.project, visual.context.scene, visual.context.profile, localTime), issue: null }; }
+    try { return { ...sampleProfileLayout(visual.context.project, visual.context.scene, visual.context.profile, localTime, localAt), issue: null }; }
     catch (reason) { return { nodes: [] as CanvasNode[], boundaryIssues: [] as string[], issue: reason instanceof Error ? reason.message : String(reason) }; }
-  }, [visualCurrent, visual, localTime]);
+  }, [visualCurrent, visual, localTime, localAt]);
   const nodes = sampled.nodes, viewIssue = error ?? sampled.issue, viewLoading = !error && (previewLoading || !visualCurrent);
   const background = canvasBackground(project.visual_language.palette);
   const locked = project.locks.some(lock => ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) && ["content","position","style","timing","renderer"].includes(lock.kind));
@@ -537,8 +540,9 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
     <section className="production-viewer" aria-label="Component study viewer">
       <div className="production-viewer-toolbar"><div><strong>Composition study</strong><span>{instance ? "Proposed scene with authored objects" : "Uncommitted component parameters"} · editorial preview</span></div>
         <div className="production-button-row"><div className="production-segmented" aria-label="Preview aspect">{aspects.map(value => <button key={value.label} aria-pressed={value.label===aspect.label} onClick={() => setAspect(value)}>{value.label}</button>)}</div><button className="secondary-button" disabled={viewLoading || !!viewIssue || !scene} onClick={()=>setExpanded(true)}>Enlarge study</button></div></div>
+      {clock?.issue && <p className="production-error" role="status">{clock.issue} The component study is approximate.</p>}
       <div className={"production-preview-mat " + (aspect.height>aspect.width?"portrait":"")}>
-        {viewLoading ? <p role="status">Preparing the editable study…</p> : viewIssue ? <p role={error ? "status" : "alert"} className="production-error">The current scene study is unavailable: {viewIssue}</p> : <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={visual?.context ? resolvedProfileTextOverrides(nodes,visual.context.profile) : displayProfile?.text_overrides} textRunOverrides={visual?.context ? undefined : displayProfile?.text_run_overrides} responsiveTextLayout={!!visual?.context} label={`${familyName} ${aspect.label}, editorial frame at ${localTime.toFixed(3)} seconds`}/>}
+        {viewLoading ? <p role="status">Preparing the editable study…</p> : viewIssue ? <p role={error ? "status" : "alert"} className="production-error">The current scene study is unavailable: {viewIssue}</p> : <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} exactTime={localAt} background={background} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={visual?.context ? resolvedProfileTextOverrides(nodes,visual.context.profile) : displayProfile?.text_overrides} textRunOverrides={visual?.context ? undefined : displayProfile?.text_run_overrides} responsiveTextLayout={!!visual?.context} label={`${familyName} ${aspect.label}, editorial frame at ${localTime.toFixed(3)} seconds`}/>}
       </div>
       <div className="production-transport"><span className="mono">{localTime.toFixed(3)} s</span>
         <input aria-label="Component playhead" type="range" min={0} max={scene?seconds(scene.duration):6} step={1/30} value={localTime} disabled={!scene} onChange={e => onSeek(seconds(scene!.start)+Number(e.target.value))}/>
@@ -552,9 +556,9 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
         </div>}</div>
       {instance && scene && <ComponentRevisionReview review={revisionReview} renderScene={(reviewNodes, label) =>
         <div className="production-preview-mat"><SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate} nodes={reviewNodes} cameraReframes={project.production_design?.camera_reframes}
-          time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)} label={label}/></div>}/>}
+          time={localTime} exactTime={localAt} background={background} ink={inheritedTextInk(project.visual_language.palette)} label={label}/></div>}/>}
     </section>
-    {expanded && scene && !viewLoading && !viewIssue && <ExpandedStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} duration={seconds(scene.duration)} background={background}
+    {expanded && scene && !viewLoading && !viewIssue && <ExpandedStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime} exactTime={localAt} duration={seconds(scene.duration)} background={background}
       description={instance ? "Complete proposed scene · authored object edits and sampled camera · Native pixels remain separate" : undefined} ink={inheritedTextInk(project.visual_language.palette)} textOverrides={visual?.context ? resolvedProfileTextOverrides(nodes,visual.context.profile) : displayProfile?.text_overrides} textRunOverrides={visual?.context ? undefined : displayProfile?.text_run_overrides} responsiveTextLayout={!!visual?.context} onSeek={time=>onSeek(seconds(scene.start)+time)} onClose={()=>setExpanded(false)}/>}
   </div>;
 }
