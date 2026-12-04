@@ -1,24 +1,53 @@
 import {useEffect,useRef,useState} from 'react';
 import './narration-review.css';
 import {BookOpenCheck,GitCompareArrows,LockKeyhole} from 'lucide-react';
-import type {Project,RationalTime,Change} from './types';
+import type {Project,Change,TranscriptSegment} from './types';
 import type {NarrationSourceSnapshot,NarrationReplacementImpact,NarrationTimelineReview} from './narrationReviewTypes';
 import {nativeNarrationReplacementImpact,nativeNarrationSourceSnapshot} from './api';
 
 const reason=(value:unknown)=>value instanceof Error?value.message:String(value);
-// Display approximation only. The source and impact retain exact rational
-// num/den *strings* from the canonical domain without any re-quantization.
-const seconds=(value:RationalTime)=>{
-  const numerator=Number(value.num),denominator=Number(value.den);
-  const estimate=numerator/denominator;
-  return Number.isFinite(estimate)&&denominator!==0
-    ? estimate.toFixed(3)+' s ≈' : 'rational timing unavailable';
-};
+const decisionOwner=(project:Project)=>JSON.stringify([project.id,project.generation,project.active_branch]);
+const segmentPageSize=20;
+
+function SegmentValue({segment}:{segment:TranscriptSegment|undefined}){
+  if(!segment)return <p>Absent from this take</p>;
+  return <>
+    <p>{segment.text}</p>
+    <p className="production-help">[{segment.start.num}/{segment.start.den}, {segment.end.num}/{segment.end.den}) s</p>
+  </>;
+}
+
+function NarrationSegmentChanges({project,baseline,ids}:{
+  project:Project;baseline:NarrationSourceSnapshot;ids:readonly string[];
+}){
+  const [page,setPage]=useState(0);
+  const first=page*segmentPageSize;
+  const before=new Map(baseline.transcript.map(segment=>[segment.id,segment]));
+  const after=new Map(project.audio.transcript
+    .filter(segment=>segment.voice_track_id===project.audio.active_voice_track_id)
+    .map(segment=>[segment.id,segment]));
+  return <section aria-label="Changed narration segments" className="audio-narration-source-evidence">
+    <h4>Changed narration segments</h4>
+    <ul>{ids.slice(first,first+segmentPageSize).map(id=><li key={id}>
+      <dl>
+        <dt>Saved revision {baseline.revision}</dt><dd><SegmentValue segment={before.get(id)}/></dd>
+        <dt>Current revision {project.revision}</dt><dd><SegmentValue segment={after.get(id)}/></dd>
+      </dl>
+    </li>)}</ul>
+    {ids.length>segmentPageSize&&<div className="audio-row-actions">
+      <button type="button" className="button button-secondary" disabled={page===0}
+        onClick={()=>setPage(page-1)}>Previous narration segments</button>
+      <span>{first+1}–{Math.min(first+segmentPageSize,ids.length)} of {ids.length}</span>
+      <button type="button" className="button button-secondary" disabled={first+segmentPageSize>=ids.length}
+        onClick={()=>setPage(page+1)}>Next narration segments</button>
+    </div>}
+  </section>;
+}
 
 export default function NarrationTakeReview({
   project,desktopMode,commit
 }:{
-  project:Project;desktopMode:boolean;commit:(change:Change)=>Promise<void>
+  project:Project;desktopMode:boolean;commit:(change:Change)=>Promise<Project>
 }){
   const [baseline,setBaseline]=useState<NarrationSourceSnapshot|null>(null);
   const [savedRevision,setSavedRevision]=useState("");
@@ -29,7 +58,9 @@ export default function NarrationTakeReview({
   const [recordedReviewer,setRecordedReviewer]=useState('');
   const [recordedReason,setRecordedReason]=useState('');
   const [confirmed,setConfirmed]=useState(false);
-  const [notice,setNotice]=useState<string|null>(null);
+  const [decision,setDecision]=useState<{owner:string;revision:number;text:string;confirmed:boolean}|null>(null);
+  const owner=decisionOwner(project),latestOwner=useRef(owner);
+  latestOwner.current=owner;
   const sourceScope=[project.id,project.generation,project.revision].join(':');
   const latest=useRef(sourceScope);latest.current=sourceScope;
   const serial=useRef(0);
@@ -39,13 +70,13 @@ export default function NarrationTakeReview({
   // A cross-project source must never migrate into another owner's take review.
   useEffect(()=>{
     setBaseline(null);setImpact(null);setTimelineReview(null);setError(null);setRecordableSha(null);
-    serial.current++;setBusy(false);setNotice(null);
+    serial.current++;setBusy(false);setDecision(null);
     setRecordedReviewer('');setRecordedReason('');setConfirmed(false);setSavedRevision("");
   },[project.id,project.generation]);
-  useEffect(()=>{serial.current++;setBusy(false);setImpact(null);setTimelineReview(null);setError(null);setNotice(null);setRecordableSha(null);setConfirmed(false);},[project.revision]);
+  useEffect(()=>{serial.current++;setBusy(false);setImpact(null);setTimelineReview(null);setError(null);setRecordableSha(null);setConfirmed(false);},[project.revision]);
   const capture=async(sourceRevision?:number)=>{
     const ticket=++serial.current;
-    setBusy(true);setError(null);setImpact(null);setTimelineReview(null);setNotice(null);setConfirmed(false);
+    setBusy(true);setError(null);setImpact(null);setTimelineReview(null);setConfirmed(false);
     try{
       const result=await nativeNarrationSourceSnapshot(project,sourceRevision);
       if(ticket!==serial.current||latest.current!==sourceScope)return;
@@ -67,7 +98,7 @@ export default function NarrationTakeReview({
   const compare=async()=>{
     if(!baseline)return;
     const ticket=++serial.current;
-    setBusy(true);setError(null);setImpact(null);setTimelineReview(null);setNotice(null);
+    setBusy(true);setError(null);setImpact(null);setTimelineReview(null);
     try{
       const next=await nativeNarrationReplacementImpact(project,baseline);
       if(ticket!==serial.current||latest.current!==sourceScope)return;
@@ -91,26 +122,37 @@ export default function NarrationTakeReview({
   };
   const commitNarration=async(kind:'record'|'release')=>{
     const ticket=++serial.current;
-    setBusy(true);setError(null);setNotice(null);
+    setBusy(true);setError(null);setDecision(null);
     try{
       if(!desktopMode||!confirmed||recordedReviewer.trim().length<2||!recordedReason.trim())
         throw new Error('An explicit local editorial review, reviewer label and reason are required.');
+      const reviewer=recordedReviewer.trim();
+      const rationale=recordedReason.trim();
+      let change:Change;
       if(kind==='record'){
         if(locked||!baseline||!recordableSha||baseline.revision!==project.revision)
           throw new Error('Review the current eligible measured narration source before recording the decision.');
-        await commit({type:'record_narration_take',expected_source_sha256:recordableSha,
-          expected_project_revision:project.revision,reviewer:recordedReviewer.trim(),
-          reason:recordedReason.trim()});
+        change={type:'record_narration_take',expected_source_sha256:recordableSha,
+          expected_project_revision:project.revision,reviewer,reason:rationale};
       }else{
         if(!locked)throw new Error('There is no recorded narration decision to release.');
-        await commit({type:'release_narration_take',
-          expected_source_sha256:locked.source_content_sha256,
-          reviewer:recordedReviewer.trim(),reason:recordedReason.trim()});
+        change={type:'release_narration_take',expected_source_sha256:locked.source_content_sha256,reviewer,reason:rationale};
       }
-      // App.commit can catch a service error and still resolve void. Only
-      // the next canonical Project can prove a persisted recorded lock.
-      if(ticket===serial.current&&latest.current===sourceScope)
-        setNotice('Narration source decision requested. Verify canonical project revision and recorded lock; callback resolution is not proof of approval.');
+      setConfirmed(false);
+      const saved=await commit(change);
+      if(latestOwner.current!==owner||decisionOwner(saved)!==owner)return;
+      const protection=saved.production_design?.narration_take_lock??null;
+      const matches=kind==='release' ? protection===null
+        : protection!==null && protection.source_project_revision===project.revision
+          && protection.source_content_sha256===recordableSha && protection.voice_track_id===baseline?.voice_track.id
+          && protection.voice_asset_id===baseline?.voice_track.asset_id
+          && protection.voice_asset_sha256===baseline?.voice_track.source_sha256
+          && protection.recorded_reviewer===reviewer && protection.recorded_reason===rationale;
+      const confirmedResult=saved.revision===project.revision+1&&matches;
+      const text=confirmedResult
+        ? 'Narration source '+(kind==='record'?'protected':'released')+' at revision '+saved.revision+'.'
+        : 'The returned revision did not confirm this narration source decision. Review the saved project.';
+      setDecision({owner,revision:saved.revision,text,confirmed:confirmedResult});
     }catch(failure){if(ticket===serial.current&&latest.current===sourceScope)setError(reason(failure));}
     finally{if(ticket===serial.current&&latest.current===sourceScope)setBusy(false);}
   };
@@ -168,7 +210,8 @@ export default function NarrationTakeReview({
         <LockKeyhole size={14}/> {locked?'Release exact recorded source':'Record and protect this source revision'}
       </button>
     </section>}
-    {notice&&<p role="status" className="production-help">{notice}</p>}
+    {decision?.owner===owner&&decision.revision===project.revision&&
+      <p role={decision.confirmed?"status":"alert"} className="production-help">{decision.text}</p>}
     {error&&<p className="portable-message error" role="alert">{error}</p>}
     {baseline&&<section className="audio-narration-source-evidence" aria-label="Original narration source snapshot">
       <p><strong>Original source revision {baseline.revision}</strong> · {baseline.voice_track.label}</p>
@@ -179,9 +222,9 @@ export default function NarrationTakeReview({
     {impact&&<section className="audio-narration-source-impact" aria-label="Narration edit impact">
       <p><strong>Source impact: revision {impact.previous_project_revision} → {impact.next_project_revision}</strong></p>
       <p>{impact.changed_segment_ids.length} changed transcript segments · {impact.changed_cue_ids.length} affected cues · original voice file {impact.voice_media_replaced?'replaced':'unchanged'}</p>
-      <ul>{impact.affected_spans.map((span,index)=><li key={span.source_segment_id+'-'+index}>
-        {span.source_segment_id.slice(0,8)} · {seconds(span.start)} → {seconds(span.end)}
-      </li>)}</ul>
+      {baseline&&impact.changed_segment_ids.length>0&&<NarrationSegmentChanges
+        key={impact.previous_source_sha256+":"+impact.candidate_source_sha256}
+        project={project} baseline={baseline} ids={impact.changed_segment_ids}/>}
       <p>{impact.caption_timing_invalidation.replaceAll('_',' ')}. {impact.cuts_broll_invalidation.replaceAll('_',' ')}.</p>
       <p>{impact.sound_mix_invalidation.replaceAll('_',' ')}. Scene dependency validation: not run.</p>
       {timelineReview&&<section className="audio-narration-source-evidence" aria-label="Narration source dependency map">
