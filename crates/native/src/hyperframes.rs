@@ -71,12 +71,18 @@ pub fn build_hyperframes_source(
             "HyperFrames source profile supports original 16:9 framing, 30 fps and no captions, voice or localized text overrides",
         ));
     }
+    // Export uses the current saved nodes. Their reversible edit history does not
+    // add a production extension or authorize a different source.
+    let supported_design = ProductionDesign {
+        patches: project.production_design.patches.clone(),
+        ..ProductionDesign::default()
+    };
     if project.scenes.is_empty()
         || project.scenes.len() > 8
         || !project.assets.is_empty()
         || !project.locks.is_empty()
         || project.audio != AudioState::default()
-        || project.production_design != ProductionDesign::default()
+        || project.production_design != supported_design
     {
         return Err(unsupported(
             "Initial HyperFrames profile is a first-party rectangular clip source without assets, audio, locks or production extensions",
@@ -488,6 +494,8 @@ mod tests {
             )
             .unwrap()
             .project;
+        assert_eq!(p.production_design.patches.len(), 1);
+        assert_eq!(p.production_design.patches[0].after[0].id, rectangle.id);
         let source = build_hyperframes_source(&p, profile_id).unwrap();
         let clip = &source.clips[0];
         assert_eq!(clip.id, first.clips[0].id);
