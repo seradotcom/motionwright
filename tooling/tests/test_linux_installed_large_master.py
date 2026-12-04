@@ -135,6 +135,14 @@ class RetainedLargeMasterReceiptTests(unittest.TestCase):
             "CREATE TABLE production_receipts(receipt_id,project_id,generation,revision,"
             "request_id,request_sha256,command,stage,payload_json)"
         )
+        self.db.executescript(
+            "CREATE TABLE production_receipt_order("
+            "sequence INTEGER PRIMARY KEY AUTOINCREMENT, receipt_id TEXT NOT NULL UNIQUE, "
+            "project_id TEXT NOT NULL);"
+            "CREATE TRIGGER production_receipt_order_append AFTER INSERT ON production_receipts "
+            "BEGIN INSERT INTO production_receipt_order(receipt_id,project_id) "
+            "VALUES(NEW.receipt_id,NEW.project_id); END;"
+        )
         self.context = {
             "schema": "motionwright.original-media-reopen/1",
             "deliverable_id": self.source.deliverable,
@@ -173,6 +181,34 @@ class RetainedLargeMasterReceiptTests(unittest.TestCase):
             original_master(self.database, self.source, self.root)
         with self.assertRaisesRegex(ValueError, "differs from the admitted"):
             retained_large_master(self.database, self.source, self.root, **{**self.identity, "sha256": LARGE.sha256})
+
+    def test_terminal_committed_before_dispatch_cannot_attest_the_original(self):
+        self.db.execute("UPDATE production_receipt_order SET sequence=5 WHERE receipt_id='intent-large'")
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "large master receipts are out of commit order"):
+            retained_large_master(self.database, self.source, self.root, **self.identity)
+
+    def test_missing_or_foreign_order_mapping_cannot_attest_the_original(self):
+        for mutation in (
+            "DELETE FROM production_receipt_order WHERE receipt_id='intent-large'",
+            "UPDATE production_receipt_order SET project_id='foreign' WHERE receipt_id='intent-large'",
+        ):
+            with self.subTest(mutation=mutation):
+                self.db.execute(mutation)
+                self.db.commit()
+                with self.assertRaisesRegex(ValueError, "invalid large master receipt commit order"):
+                    retained_large_master(self.database, self.source, self.root, **self.identity)
+                self.db.execute("DELETE FROM production_receipt_order WHERE receipt_id='intent-large'")
+                self.db.execute("INSERT INTO production_receipt_order VALUES (1,'intent-large',?)",
+                                (self.source.project,))
+                self.db.commit()
+
+    def test_unknown_at_another_revision_in_the_same_request_is_not_hidden(self):
+        self.insert("unknown", "selection", "outcome_unknown", {})
+        self.db.execute("UPDATE production_receipts SET revision=3 WHERE receipt_id='unknown'")
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "expected one original completed large master mux"):
+            retained_large_master(self.database, self.source, self.root, **self.identity)
 
     def test_observer_checks_the_same_pair_and_media_before_and_after_playback(self):
         journal, bridge = Mock(), Mock()
