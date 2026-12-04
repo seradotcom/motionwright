@@ -31,18 +31,13 @@ export function appendCreativePatchRecord(project:Project,preview:Snapshot,ratio
   validateCreativePatchRecord(record);
   const design=structuredClone(project.production_design ?? emptyProductionDesign());
   const retained = [...(design.patches ?? []), record].slice(-64);
-  if (retainDirectEdit) {
-    let bytes = encodedSize(retained);
-    let remove = 0;
-    while (bytes > 4*1024*1024) {
-      bytes -= encodedSize(retained[remove]) + 1;
-      remove += 1;
-    }
-    design.patches = retained.slice(remove);
-  } else {
-    if (encodedSize(retained)>4*1024*1024) throw new Error("Creative undo window exceeds its byte budget.");
-    design.patches = retained;
+  let bytes = encodedSize(retained);
+  let remove = 0;
+  while (bytes > 4 * 1024 * 1024) {
+    bytes -= encodedSize(retained[remove]) + 1;
+    remove += 1;
   }
+  design.patches = retained.slice(remove);
   project.production_design=design;
 }
 /** Pure reverse proposal. It never writes application history or uses a prior generation as authority. */
