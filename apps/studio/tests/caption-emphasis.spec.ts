@@ -137,6 +137,14 @@ test("saved partial voice alignment reopens with UNKNOWN words outside the trans
   const sourceSha = "5f".repeat(32);
   const assetId = "00000000-0000-7000-8000-000000000031";
   const receiptId = "44444444-4444-4444-8444-444444444444";
+  const receiptHash = "ce".repeat(32);
+  const replacementId = "00000000-0000-7000-8000-000000000032";
+  const replacementAsset = {
+    id: "00000000-0000-7000-8000-000000000033",
+    name: "Retained replacement.wav", media_type: "audio/wav",
+    content_sha256: "b7".repeat(32), source_revision: "Synthetic replacement import",
+  };
+  let activeTake = voiceId;
   const first = {
     id: segmentId, voice_track_id: voiceId, text: "Alpha", speaker: null,
     start: { num: "1", den: "50" }, end: { num: "3", den: "50" },
@@ -146,15 +154,18 @@ test("saved partial voice alignment reopens with UNKNOWN words outside the trans
     profile: "acc007-en-ctc-1", voice_track_id: voiceId, asset_id: assetId, source_sha256: sourceSha,
     transcript_text: "Alpha Beta Alpha", transcript_version: 1, transcript_sha256: "42".repeat(32),
     approved_script: { script_id: "55555555-5555-4555-8555-555555555555", approval_id: "66666666-6666-4666-8666-666666666666" },
-    receipt: { id: receiptId }, segments: [first], unresolved_word_indices: [1, 2], cues: [],
+    receipt: { id: receiptId, receipt_sha256: receiptHash }, segments: [first], unresolved_word_indices: [1, 2], cues: [],
   };
   await page.route("**/src/fixture.ts*", async route => {
     const response = await route.fetch(), body = await response.text();
     const audio = {
       voice_tracks: [{ id: voiceId, asset_id: assetId, label: "Synthetic original take",
         sample_rate_hz: 16000, channels: 1, measured_duration: { num: "2", den: "1" },
-        source_sha256: sourceSha, loudness_lufs: null, true_peak_dbfs: null }],
-      active_voice_track_id: voiceId, transcript: [], cues: [],
+        source_sha256: sourceSha, loudness_lufs: null, true_peak_dbfs: null },
+        { id: replacementId, asset_id: replacementAsset.id, label: "Synthetic replacement take",
+          sample_rate_hz: 16000, channels: 1, measured_duration: { num: "2", den: "1" },
+          source_sha256: replacementAsset.content_sha256, loudness_lufs: null, true_peak_dbfs: null }],
+      active_voice_track_id: activeTake, transcript: [], cues: [],
       voice_alignment_results: [
         partial,
         { ...partial, source_sha256: "3a".repeat(32), transcript_text: "Another original",
@@ -162,6 +173,8 @@ test("saved partial voice alignment reopens with UNKNOWN words outside the trans
       ],
     };
     await route.fulfill({ response, body: body + "\nObject.assign(fixtureProject.audio," + JSON.stringify(audio) + ");"
+      + "\nfixtureProject.assets.push(" + JSON.stringify(replacementAsset) + ");"
+      + (activeTake===replacementId ? "\nfixtureProject.revision++;" : "")
       + "\nfixtureBootstrap.project=structuredClone(fixtureProject);" });
   });
   await page.goto("/");
@@ -183,4 +196,19 @@ test("saved partial voice alignment reopens with UNKNOWN words outside the trans
   await page.reload();
   await checkResult();
   await expect(revision).toHaveText(initial);
+
+  activeTake = replacementId;
+  await page.reload();
+  await checkResult();
+  const saved = page.getByRole("region", { name: "Saved alignment results", exact: true });
+  await expect(saved).toContainText("Synthetic original take");
+  await expect(saved).toContainText("Previous take");
+  await expect(saved).toContainText(sourceSha);
+  await expect(saved).toContainText(receiptHash);
+  await expect(page.getByRole("region", { name: "Audio measurements" })).toContainText("Synthetic replacement take");
+  const afterSelection = await revision.innerText();
+  expect(afterSelection).not.toBe(initial);
+  await saved.locator("summary").click();
+  await saved.locator("summary").click();
+  await expect(revision).toHaveText(afterSelection);
 });
