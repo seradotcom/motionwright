@@ -609,14 +609,15 @@
   background: var(--accent-wash);
   white-space: nowrap;
 }
-.timeline-with-navigation button:is(.timeline-beat,.timeline-transcript) { touch-action: pan-y; }
-.timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging]) {
+.timeline-with-navigation button:is(.timeline-beat,.timeline-transcript,.timeline-range[aria-haspopup="menu"]) { touch-action: pan-y; }
+.timeline-with-navigation .timeline-range[aria-haspopup="menu"] { cursor: pointer; }
+.timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging],.timeline-range[data-clip-dragging]) {
   z-index: 3;
   outline: 1px solid var(--accent);
   outline-offset: -1px;
   background: var(--surface-3);
 }
-.timeline-with-navigation button.timeline-beat[data-beat-dragging="blocked"] {
+.timeline-with-navigation button:is(.timeline-beat[data-beat-dragging="blocked"],.timeline-range[data-clip-dragging="blocked"]) {
   outline-style: dashed;
   outline-color: var(--muted);
   opacity: 0.72;
@@ -649,7 +650,7 @@
   .timeline-beat-menu button { min-block-size: 44px; }
 }
 @media (forced-colors: active) {
-  .timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging]) { outline-color: Highlight; }
+  .timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging],.timeline-range[data-clip-dragging]) { outline-color: Highlight; }
   .timeline-beat-menu { border-color: CanvasText; }
   .timeline-beat-menu button:focus-visible { outline-color: Highlight; }
 }

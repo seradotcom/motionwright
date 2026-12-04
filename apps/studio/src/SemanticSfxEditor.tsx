@@ -3,7 +3,8 @@ import type { Change, Project, RationalTime } from "./types";
 import { seconds } from "./types";
 import { formatBeatTime, parseBeatTime } from "./sceneBeatTiming";
 import { exactFramePosition, formatFrameTimecode, type TimecodeMode } from "./timecode";
-import { validateSemanticSfx } from "./semanticSfx";
+import type { TimelineSoundMoveTarget } from "./timelineSelection";
+import { soundOffsetAt, validateSemanticSfx } from "./semanticSfx";
 import {
   readSfxCatalogue,
   sfxScope,
@@ -23,6 +24,7 @@ type Props = {
   timingMode: TimecodeMode;
   craftPreset?: CraftSoundPreset;
   focusCueId?: string;
+  soundMove?: TimelineSoundMoveTarget;
   onCueFocused?: () => void;
 };
 
@@ -199,13 +201,14 @@ function displaySoundStart(at: RationalTime, rate: RationalTime, mode: TimecodeM
   return partial ? formatBeatTime(at) + " s" : formatFrameTimecode(Number(index), rate, mode);
 }
 
-function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craftPreset, focusCueId, onCueFocused }: Props) {
+function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craftPreset, focusCueId, soundMove, onCueFocused }: Props) {
   const owner = sfxScope(project, "new");
   const editorId = useId();
   const [preset] = useState(craftPreset);
   const [selectedTarget, setTarget] = useState(() => preset ? "new" : selectedByOwner.get(owner) ?? "new");
   const requestedCue = project.audio.sfx_cues?.find(cue => cue.id === focusCueId);
   const target = requestedCue?.id ?? selectedTarget;
+  const [move, setMove] = useState<{ id: string; target: TimelineSoundMoveTarget } | null>(null);
   const requestedButton = useRef<HTMLButtonElement>(null);
   const [catalogue, setCatalogue] = useState(() => catalogueFor(project));
   const [seekError, setSeekError] = useState<string | null>(null);
@@ -230,11 +233,13 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
     selectedByOwner.set(owner, requestedCue.id);
     setTarget(requestedCue.id);
     setSeekError(null);
-    requestedButton.current?.focus();
+    setMove(soundMove ? { id: requestedCue.id, target: soundMove } : null);
+    if (!soundMove) requestedButton.current?.focus();
     onCueFocused?.();
-  }, [owner, requestedCue, onCueFocused]);
+  }, [owner, requestedCue, soundMove, onCueFocused]);
 
   function select(next: string) {
+    setMove(null);
     selectedByOwner.set(owner, next);
     setTarget(next);
     setSeekError(null);
@@ -333,7 +338,8 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
             <SfxOpeningBoundary key={sfxScope(project, target)} target={target}
               catalogue={catalogue} select={select} refreshCatalogue={refreshCatalogue}>
               <SfxDraftEditor project={project} commit={commit} craftPreset={preset}
-                target={target} catalogue={catalogue} select={select} refreshCatalogue={refreshCatalogue} />
+                target={target} catalogue={catalogue} select={select} refreshCatalogue={refreshCatalogue}
+                soundMove={move?.id === target ? move.target : undefined} onSoundMoveDone={() => setMove(null)} />
             </SfxOpeningBoundary>
           ) : (
             <UnavailableSfxDraft key={sfxScope(project, target)} target={target}
@@ -441,7 +447,10 @@ function SfxDraftEditor({
   catalogue,
   select,
   refreshCatalogue,
+  soundMove,
+  onSoundMoveDone,
 }: Omit<Props, "onSeek" | "timingRate" | "timingMode"> & {
+  onSoundMoveDone: () => void;
   target: string;
   catalogue: Catalogue;
   select: (target: string) => void;
@@ -470,6 +479,29 @@ function SfxDraftEditor({
   const draftActionBlocked = saving || missing || locked || Boolean(conflict) ||
     Boolean(draft.pending) || Boolean(session.storageError);
   const removeDisabled = isNew || draftActionBlocked;
+  const offsetField = useRef<HTMLInputElement>(null);
+  const proposedOffsetButton = useRef<HTMLButtonElement>(null);
+  const moveWarning = useRef<HTMLParagraphElement>(null);
+  let proposedOffset: number | null = null;
+  let soundMoveWarning = "";
+  if (soundMove?.start && !saved) soundMoveWarning = "This sound is no longer in the saved project.";
+  if (soundMove?.start && saved) {
+    if (soundMove.revision !== project.revision || draftActionBlocked) {
+      soundMoveWarning = "Review the saved sound before applying this position.";
+    } else {
+      const savedRaw = cueRaw(saved);
+      const placementFields = ["anchorKind", "beatId", "sourceAssetId", "sourceSha256", "sourceFrames", "tailPolicy"] as const;
+      if (placementFields.some(field => raw[field] !== savedRaw[field])) {
+        soundMoveWarning = "The current draft changes the sound source, anchor or tail. Review the draft before moving this sound.";
+      } else {
+        try { proposedOffset = soundOffsetAt(project, saved, soundMove.start); }
+        catch (error) { soundMoveWarning = message(error); }
+      }
+    }
+  }
+  useLayoutEffect(() => {
+    if (soundMove) (proposedOffsetButton.current ?? moveWarning.current ?? offsetField.current)?.focus();
+  }, [soundMove]);
   const choiceDisabled = saving || missing || unknown || Boolean(draft.pending);
   const canSeparate = unknown && !saving && !reviewing && !missing && Boolean(
     draft.pending && outcome && outcome.project.revision > draft.pending.revision,
@@ -601,6 +633,23 @@ function SfxDraftEditor({
         </div>
       </fieldset>
 
+      {soundMove?.start && <section className="sfx-review" aria-labelledby={id + "-timeline-move"}>
+        <h4 id={id + "-timeline-move"}>Sound move from Timeline</h4>
+        <p className="sfx-help">Proposed project start {formatBeatTime(soundMove.start)} s.
+          {proposedOffset !== null && " Offset " + proposedOffset + " frames at 30 fps."}</p>
+        {soundMoveWarning && <p ref={moveWarning} tabIndex={-1} className="sfx-status" role="status">{soundMoveWarning}</p>}
+        <div className="sheet-actions sfx-actions">
+          <button type="button" className="button compact" onClick={() => {
+            onSoundMoveDone(); offsetField.current?.focus();
+          }}>Keep this draft</button>
+          {proposedOffset !== null && <button ref={proposedOffsetButton} type="button" className="button compact button-primary"
+            onClick={() => void act(() => {
+              if (!api.edit({ offsetFrames: String(proposedOffset) })) return;
+              onSoundMoveDone(); offsetField.current?.focus();
+            })}>Use proposed offset</button>}
+        </div>
+      </section>}
+
       <fieldset className="sfx-fieldset">
         <legend>Timing and envelope</legend>
         <p id={id + "-timing-help"} className="sfx-help">Frames use the source timeline at 30 fps. Incomplete numbers stay in your draft.</p>
@@ -608,7 +657,7 @@ function SfxDraftEditor({
           {numericFields.map(({ field, label }) => (
             <label key={field} className="sfx-field" htmlFor={id + "-" + field}>
               <span className="field-label">{label}</span>
-              <input id={id + "-" + field} aria-label={"SFX " + label}
+              <input ref={field === "offsetFrames" ? offsetField : undefined} id={id + "-" + field} aria-label={"SFX " + label}
                 type="text" inputMode="decimal" autoComplete="off" spellCheck={false}
                 aria-describedby={id + "-timing-help" + (validation ? " " + id + "-validation" : "")}
                 value={raw[field]} onChange={(event) => edit({ [field]: event.currentTarget.value })} />

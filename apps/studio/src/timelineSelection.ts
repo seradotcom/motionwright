@@ -4,9 +4,11 @@ import type { TimelineView } from "./timelineNavigation";
 
 export type TimelineBeatTimingTarget = { operation: "trim" } | { operation: "move"; start?: RationalTime };
 export type TimelineTranscriptTimingTarget = { operation: "move" | "trim"; start?: RationalTime; revision: number };
+export type TimelineSoundMoveTarget = { start?: RationalTime; revision: number };
 export type TimelineClipTimingTarget =
   | { kind: "beat"; target: TimelineBeatTimingTarget }
-  | { kind: "transcript"; target: TimelineTranscriptTimingTarget };
+  | { kind: "transcript"; target: TimelineTranscriptTimingTarget }
+  | { kind: "sfx"; target: TimelineSoundMoveTarget };
 
 export interface TimelineEditorRequest {
   nonce: number;
@@ -15,6 +17,7 @@ export interface TimelineEditorRequest {
   sceneId: string | null;
   beatTiming?: TimelineBeatTimingTarget;
   transcriptTiming?: TimelineTranscriptTimingTarget;
+  soundMove?: TimelineSoundMoveTarget;
 }
 
 export interface TimelineViewPosition {

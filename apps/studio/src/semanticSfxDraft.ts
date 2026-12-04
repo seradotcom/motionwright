@@ -98,7 +98,7 @@ export function sfxConflict(draft: SfxDraft, project: Project) {
   try { owner(draft, project); return draft.baseRevision !== project.revision || !sameCue(draft.base, saved(project, draft.target))
     || (draft.target !== "new" && !saved(project, draft.target)); } catch { return true; }
 }
-export function sfxLocked(project: Project, target: string, raw: SfxRaw) {
+export function sfxLocked(project: Project, target: string, raw: Pick<SfxRaw, "sceneId">) {
   const scene = saved(project, target)?.scene_id ?? raw.sceneId;
   return project.locks.some(lock => ["content", "timing"].includes(lock.kind)
     && ["project:" + project.id, "scene:" + scene].includes(lock.resource));

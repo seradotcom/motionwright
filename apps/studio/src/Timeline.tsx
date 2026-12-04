@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "./studioIcons";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
 import { createPortal } from "react-dom";
 import type { Beat, Change, MarkerChange, Project, RationalTime, RendererKind, Scene, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
@@ -9,7 +9,7 @@ import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
 import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTiming";
 import { seconds } from "./types";
-import { formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
+import { editorFps, formatEditorTimecode as formatTime, parseEditorSeekTime, rulerTime, supportsDropFrame, timebaseLabel, validEditorRate } from "./timecode";
 import type { TimecodeMode } from "./timecode";
 import { readSavedTimelineSelection, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey } from "./timelineSelection";
 import type { TimelineClipTimingTarget, TimelineResumePosition, TimelineReturnPosition, TimelineSelection, TimelineViewPosition } from "./timelineSelection";
@@ -18,13 +18,16 @@ import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRa
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
 import { beatTimelineEnd, compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
+import { graphFrameTime } from "./semanticGraph";
+import { soundOffsetAt } from "./semanticSfx";
+import { sfxLocked } from "./semanticSfxDraft";
 import "./timeline-navigation.css";
 
-type ClipIdentity = { kind: "beat" | "transcript"; id: string };
+type ClipIdentity = { kind: "beat" | "transcript" | "sfx"; id: string };
 type ClipMovePreview = { start: RationalTime; absoluteStart: number; valid: boolean };
 type ClipRange = {
   identity: ClipIdentity; origin: RationalTime; start: RationalTime; lastStart: RationalTime;
-  duration: RationalTime; canPlace: (start: RationalTime, end: RationalTime) => boolean;
+  duration: RationalTime; rate?: RationalTime; canPlace: (start: RationalTime, end: RationalTime) => boolean;
 };
 type ClipDrag = {
   range: ClipRange; anchor: HTMLButtonElement; pointerId: number;
@@ -32,6 +35,7 @@ type ClipDrag = {
 };
 type ClipMenu = { identity: ClipIdentity; anchor: HTMLButtonElement; x: number; y: number };
 
+const soundRate: RationalTime = { num: "30", den: "1" };
 const projectStart: RationalTime = { num: "0", den: "1" };
 const canPlaceCaption = () => true;
 
@@ -270,22 +274,32 @@ function timelineItemSelector({ kind, id, sceneId }: TimelineSelection): string 
   return kind === "music" && sceneId ? source + '[data-timeline-scene-id="' + CSS.escape(sceneId) + '"]' : source;
 }
 
-function RangeLane({ kind, entries, selection, position, span, select }: {
+type RangeMotion = {
+  preview: ClipMovePreview | null;
+  handlers: Pick<ComponentPropsWithoutRef<"button">, "aria-haspopup" | "aria-expanded" | "onPointerDown" | "onPointerMove"
+    | "onPointerUp" | "onPointerCancel" | "onLostPointerCapture" | "onContextMenu" | "onKeyDown">;
+};
+
+function RangeLane({ kind, entries, selection, position, span, select, motion }: {
   kind: string; entries: TimelineRangeEntry[]; selection: TimelineSelection | null;
-  position: (time: number) => string; span: number; select: (entry: TimelineRangeEntry) => void;
+  position: (time: number) => string; span: number; select: (entry: TimelineRangeEntry, pointer: boolean) => void;
+  motion?: (entry: TimelineRangeEntry) => RangeMotion | undefined;
 }) {
   const packed = packTimelineRanges(entries);
   return <div className={"track timeline-range-track timeline-" + kind + "-track"} aria-label={kind + " timeline lane"}>
     {packed.entries.length ? packed.entries.map(entry => {
       const selected = selection?.kind === entry.selection.kind && selection.id === entry.selection.id
         && selection.sceneId === entry.selection.sceneId;
+      const movement = motion?.(entry);
       return <button type="button" key={entry.key}
         className={"timeline-range" + (selected ? " selected" : "") + (entry.historical ? " historical" : "")}
-        style={{ left: position(seconds(entry.start)), width: ((seconds(entry.end) - seconds(entry.start)) / span) * 100 + "%", top: 3 + entry.row * 25 }}
+        style={{ left: position(movement?.preview?.absoluteStart ?? seconds(entry.start)),
+          width: ((seconds(entry.end) - seconds(entry.start)) / span) * 100 + "%", top: 3 + entry.row * 25 }}
         aria-label={entry.accessibleLabel ?? kind + ": " + entry.label} aria-pressed={selected}
         data-source-id={entry.selection.id} data-timeline-kind={entry.selection.kind} data-timeline-scene-id={entry.selection.sceneId}
         data-start={entry.start.num + "/" + entry.start.den} data-end={entry.end.num + "/" + entry.end.den}
-        onPointerDown={event => event.stopPropagation()} onClick={() => select(entry)}
+        onPointerDown={event => event.stopPropagation()} {...movement?.handlers} onClick={event => select(entry, event.detail > 0)}
+        data-clip-dragging={movement?.preview ? movement.preview.valid ? "valid" : "blocked" : undefined}
         data-studio-tooltip={entry.label + (entry.detail ? " (" + entry.detail + ")" : "")}>
         <span>{entry.label}</span>{entry.historical && <small>historical</small>}
       </button>;
@@ -427,7 +441,7 @@ export default function Timeline({
   const clipDrag = useRef<ClipDrag | null>(null);
   const ignoredClipClick = useRef<ClipIdentity | null>(null);
   const [clipPreview, setClipPreview] = useState<(ClipMovePreview & { identity: ClipIdentity }) | null>(null);
-  const [beatNotice, setBeatNotice] = useState("");
+  const [clipNotice, setClipNotice] = useState("");
   const [clipMenu, setClipMenu] = useState<ClipMenu | null>(null);
   const clipMenuRef = useRef<HTMLDivElement>(null);
   const closeClipMenu = useCallback((restoreFocus = false) => {
@@ -454,13 +468,19 @@ export default function Timeline({
       if (event.target instanceof Node && !menu.contains(event.target)) closeClipMenu();
     };
     const displaced = () => closeClipMenu(document.activeElement instanceof Node && menu.contains(document.activeElement));
+    const originalAnchor = clipMenu.anchor.getBoundingClientRect();
+    const scrolled = () => {
+      const currentAnchor = clipMenu.anchor.getBoundingClientRect();
+      if (!clipMenu.anchor.isConnected || Math.abs(currentAnchor.left - originalAnchor.left) > .5
+        || Math.abs(currentAnchor.top - originalAnchor.top) > .5) displaced();
+    };
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("resize", displaced);
-    window.addEventListener("scroll", displaced, true);
+    window.addEventListener("scroll", scrolled, true);
     return () => {
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", displaced);
-      window.removeEventListener("scroll", displaced, true);
+      window.removeEventListener("scroll", scrolled, true);
     };
   }, [clipMenu, closeClipMenu]);
   const [restored, setRestored] = useState<TimelineResumePosition | null>(null);
@@ -472,7 +492,7 @@ export default function Timeline({
   useLayoutEffect(() => {
     cancelClipDrag();
     setClipMenu(null);
-    setBeatNotice("");
+    setClipNotice("");
   }, [hidden, folded, scope, project.revision, cancelClipDrag]);
   useLayoutEffect(() => {
     if (!focusFilmTiming || hidden) return;
@@ -951,8 +971,10 @@ export default function Timeline({
     const origin = { ...currentPosition(false), selection };
     if (selection.kind === "beat") {
       onEditSelection(origin, { kind: "beat", target: operation === "trim" ? { operation } : { operation, start } });
-    } else {
+    } else if (selection.kind === "transcript") {
       onEditSelection(origin, { kind: "transcript", target: { operation, start, revision: project.revision } });
+    } else if (operation === "move") {
+      onEditSelection(origin, { kind: "sfx", target: { start, revision: project.revision } });
     }
   };
 
@@ -960,7 +982,7 @@ export default function Timeline({
     event.stopPropagation();
     if (event.button !== 0 || !event.isPrimary || clipDrag.current) return;
     ignoredClipClick.current = null;
-    setBeatNotice("");
+    setClipNotice("");
     if (!range || compareBeatTimelineTime(range.lastStart, projectStart) <= 0) return;
     freezeFitForGesture();
     const anchor = event.currentTarget;
@@ -1022,7 +1044,8 @@ export default function Timeline({
     const { range, secondsPerPixel } = drag;
     const boundsEnd = addTimelineTime(range.origin, range.lastStart);
     const originalStart = seconds(addTimelineTime(range.origin, range.start));
-    const at = snapTimelineTime(project, originalStart + dx * secondsPerPixel, view.snap, rate, secondsPerPixel * 8);
+    const snapped = snapTimelineTime(project, originalStart + dx * secondsPerPixel, view.snap, range.rate ?? rate, secondsPerPixel * 8);
+    const at = range.rate ? graphFrameTime(Math.round(seconds(snapped) * editorFps(range.rate)), range.rate) : snapped;
     const start = compareBeatTimelineTime(at, range.origin) <= 0 ? projectStart
       : compareBeatTimelineTime(at, boundsEnd) >= 0 ? range.lastStart : subtractTimelineTime(at, range.origin);
     const valid = range.canPlace(start, addTimelineTime(start, range.duration));
@@ -1037,9 +1060,31 @@ export default function Timeline({
     event.stopPropagation();
     const { preview, range } = drag;
     cancelClipDrag();
-    if (preview && !preview.valid) setBeatNotice("This move overlaps another beat.");
+    if (preview && !preview.valid) setClipNotice(range.identity.kind === "sfx"
+      ? "Keep the sound within its source placement and tail limits." : "This move overlaps another beat.");
     else if (preview && compareBeatTimelineTime(preview.start, range.start) !== 0)
       requestClipTiming(range.identity, "move", preview.start);
+  };
+
+  const soundMovement = (entry: TimelineRangeEntry): RangeMotion | undefined => {
+    const cue = project.audio.sfx_cues?.find(sound => sound.id === entry.selection.id);
+    if (!cue || sfxLocked(project, cue.id, { sceneId: cue.scene_id })) return undefined;
+    const identity = { kind: "sfx", id: cue.id } as const;
+    const range: ClipRange = {
+      identity, origin: projectStart, start: entry.start, duration: subtractTimelineTime(entry.end, entry.start),
+      rate: soundRate, lastStart: lastTimelineFrame(duration, soundRate),
+      canPlace: at => {
+        try { soundOffsetAt(project, cue, at); return true; } catch { return false; }
+      },
+    };
+    return { preview: clipPreview?.identity.kind === "sfx" && clipPreview.identity.id === cue.id ? clipPreview : null,
+      handlers: {
+        "aria-haspopup": "menu", "aria-expanded": clipMenu?.identity.kind === "sfx" && clipMenu.identity.id === cue.id,
+        onPointerDown: event => beginClipDrag(event, range), onPointerMove: updateClipDrag,
+        onPointerUp: finishClipDrag, onPointerCancel: cancelClipDrag, onLostPointerCapture: cancelClipDrag,
+        onContextMenu: event => clipMenuAtPointer(event, identity), onKeyDown: event => clipMenuAtKeyboard(event, identity),
+      },
+    };
   };
 
   const inspectSelection = (pointListOrigin = false) => {
@@ -1270,8 +1315,8 @@ export default function Timeline({
             </div>
           </div>
         )}
-        {(beatNotice || returnNotice || viewWarning || extras.issues.length > 0) &&
-          <span className="timeline-view-warning" role="status">{beatNotice || returnNotice || viewWarning || extras.issues.join(", ")}</span>}
+        {(clipNotice || returnNotice || viewWarning || extras.issues.length > 0) &&
+          <span className="timeline-view-warning" role="status">{clipNotice || returnNotice || viewWarning || extras.issues.join(", ")}</span>}
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
@@ -1450,7 +1495,13 @@ export default function Timeline({
           {visibleTracks.has("music") && <RangeLane kind="music" entries={extras.music} selection={selection} position={position} span={windowRange.span}
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
           {visibleTracks.has("sfx") && <RangeLane kind="sfx" entries={extras.sfx} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+            motion={soundMovement} select={(entry, pointer) => {
+              if (pointer && ignoredClipClick.current?.kind === "sfx" && ignoredClipClick.current.id === entry.selection.id) {
+                ignoredClipClick.current = null;
+                return;
+              }
+              selectAt(seconds(entry.start), entry.selection, entry.sceneId, entry.start);
+            }}/>}
           {visibleTracks.has("transcript") && <div className="track transcript-track">
             {project.audio.transcript.length === 0 ? (
               <span className="timeline-empty-lane">No measured or manually aligned transcript</span>
@@ -1555,7 +1606,7 @@ export default function Timeline({
         </div>
       </div>
       {!hidden && !folded && clipMenu && createPortal(
-        <div className="timeline-beat-menu" role="menu" aria-label={clipMenu.identity.kind === "beat" ? "Beat timing" : "Caption timing"} ref={clipMenuRef}
+        <div className="timeline-beat-menu" role="menu" aria-label={clipMenu.identity.kind === "beat" ? "Beat timing" : clipMenu.identity.kind === "sfx" ? "Sound timing" : "Caption timing"} ref={clipMenuRef}
           onKeyDown={event => {
             if (event.key === "Escape" || event.key === "Tab") {
               if (event.key === "Escape") event.preventDefault();
@@ -1574,10 +1625,10 @@ export default function Timeline({
           }}>
           <button type="button" role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, "move");
-          }}>{clipMenu.identity.kind === "beat" ? "Move beat" : "Move caption"}</button>
-          <button type="button" role="menuitem" onClick={() => {
+          }}>{clipMenu.identity.kind === "beat" ? "Move beat" : clipMenu.identity.kind === "sfx" ? "Move sound" : "Move caption"}</button>
+          {clipMenu.identity.kind !== "sfx" && <button type="button" role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, "trim");
-          }}>{clipMenu.identity.kind === "beat" ? "Trim beat" : "Trim caption"}</button>
+          }}>{clipMenu.identity.kind === "beat" ? "Trim beat" : "Trim caption"}</button>}
         </div>, document.body)}
     </section>
   );

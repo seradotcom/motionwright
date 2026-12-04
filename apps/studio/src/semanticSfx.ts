@@ -4,7 +4,7 @@
  * It never invents audio, reads a path or certifies WAV/rights/loudness.
  * The owner-local storage and native PCM mixer verify real imported bytes.
  */
-import type { Project } from "./types";
+import type { Project, RationalTime } from "./types";
 
 export const SFX_CUE_SCHEMA="motionwright.semantic-sfx/1";
 export type SfxEvent="scene_reveal"|"beat_emphasis"|"ui_focus"|"confirmation"|"impact"|"transition";
@@ -100,6 +100,13 @@ export function validateSemanticSfx(project:Project,cue:SemanticSfxCue):Schedule
   return {cue_id:cue.id,absolute_start_frame:begin,absolute_end_frame:end,
     first_sample:begin*1600,sample_count:cue.source_frames*1600};
 }
+export function soundOffsetAt(project: Project, cue: SemanticSfxCue, at: RationalTime): number {
+  const { absolute_start_frame } = validateSemanticSfx(project, cue);
+  const offset = cue.offset_frames + frame(at) - absolute_start_frame;
+  validateSemanticSfx(project, { ...cue, offset_frames: offset });
+  return offset;
+}
+
 export function validateSfxProject(project:Project):ScheduledSfx[]{
   const cues=project.audio.sfx_cues??[];
   if(cues.length>64)invalid("SFX cue collection exceeds budget.");

@@ -205,9 +205,9 @@ export function timelineExtraTracks(project: Project, profileId: string | null, 
   for (const cue of project.audio.sfx_cues ?? []) {
     try {
       const scheduled = validateSemanticSfx(project, cue), asset = project.assets.find(item => item.id === cue.source_asset_id);
-      result.sfx.push({ key: cue.id, selection: { kind: "sfx", id: cue.id }, label: cue.event.replaceAll("_"," ") + " · " + (asset?.name ?? "Original SFX"),
+      result.sfx.push({ key: cue.id, selection: { kind: "sfx", id: cue.id }, label: cue.event.replaceAll("_", " ") + " from " + (asset?.name ?? "original sound"),
         start: graphFrameTime(scheduled.absolute_start_frame, {num:"30",den:"1"}), end: graphFrameTime(scheduled.absolute_end_frame, {num:"30",den:"1"}),
-        sceneId: cue.scene_id, detail: "Authored original SFX placement at exact 30 fps; this lane is not PCM evidence." });
+        sceneId: cue.scene_id, detail: "Saved sound placement at 30 fps" });
     } catch (reason) { result.issues.push(reason instanceof Error ? reason.message : String(reason)); }
   }
   for (const scene of project.scenes.filter(item => item.id === selectedSceneId)) {
