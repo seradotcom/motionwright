@@ -132,6 +132,15 @@ fn check_project(
         .deliverables
         .first()
         .ok_or("Original Clip profile missing")?;
+    let Some([transform_patch]) = project
+        .production_design
+        .patches
+        .strip_prefix(baseline.production_design.patches.as_slice())
+    else {
+        return Err("Clip source must retain exactly one new reversible transform".into());
+    };
+    let mut expected_design = baseline.production_design.clone();
+    expected_design.patches.push(transform_patch.clone());
     if project.scenes.len() != 1
         || baseline.scenes.len() != 1
         || scene.renderer != motionwright_domain::RendererKind::MotionCanvas
@@ -146,7 +155,7 @@ fn check_project(
         || project.assets != baseline.assets
         || project.audio != baseline.audio
         || project.deliverables != baseline.deliverables
-        || project.production_design != baseline.production_design
+        || project.production_design != expected_design
         || (
             profile.width,
             profile.height,
@@ -176,6 +185,23 @@ fn check_project(
         || !child.relations.is_empty()
     {
         return Err("Saved Clip bounds, parent, source fill or transform differ".into());
+    }
+    let mut moved = child.clone();
+    moved.keyframes.clear();
+    let mut original_position = moved.clone();
+    original_position.x = 780.0;
+    if transform_patch.scene_id != scene.id
+        || transform_patch.source_revision
+            != baseline
+                .revision
+                .checked_add(3)
+                .ok_or("Clip revision overflow")?
+        || transform_patch.rationale != "Transform canvas object"
+        || transform_patch.reverts.is_some()
+        || transform_patch.before.as_slice() != [original_position]
+        || transform_patch.after.as_slice() != [moved]
+    {
+        return Err("Clip reversible transform differs from the saved move".into());
     }
     let options = fixture_film_options(scene.id, 60)?;
     let segments = build_motion_canvas_segments(project, profile.id, &options)?;
