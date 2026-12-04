@@ -2,6 +2,8 @@
 #[cfg(all(test, unix))]
 mod caller_tests;
 mod evidence;
+#[cfg(all(test, unix))]
+mod test_fixture;
 #[cfg(test)]
 mod tests;
 

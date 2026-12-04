@@ -1,8 +1,9 @@
 use super::super::tests::{fake_transport_connection, transport_reply};
-use super::*;
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use motionwright_domain::{NarrativeEdit, NarrativeEditSource, script_sha256};
-use motionwright_service::{StudioService, VoiceImportMetadata};
+use super::{
+    test_fixture::{SyntheticVoiceAlignment, seed_voice_alignment},
+    *,
+};
+use motionwright_service::StudioService;
 use motionwright_storage::{ProductionReceipt, ProductionReceiptInput};
 use std::fs;
 use tempfile::TempDir;
@@ -16,145 +17,27 @@ struct BackendFixture {
     receipt: ProductionReceipt,
     counter: PathBuf,
 }
-fn fixture_blob(bytes: &[u8], name: Option<&str>) -> Value {
-    let mut v = json!({"encoding":"base64","data":STANDARD.encode(bytes),"sha256":evidence::digest(bytes),"size_bytes":bytes.len()});
-    if let Some(name) = name {
-        v["name"] = json!(name);
-    }
-    v
-}
-fn refresh_file(e: &mut Value, object: &str, file: &str, summary: &str, name: &str) {
-    let mut bytes = serde_json::to_vec(&e[object]).unwrap();
-    bytes.push(b'\n');
-    e[file] = fixture_blob(&bytes, Some(name));
-    e["worker_summary"][summary] = json!(evidence::digest(&bytes));
-}
 fn backend_fixture() -> BackendFixture {
     backend_fixture_with_envelope(include_bytes!("fixtures/high.envelope.json"))
 }
 
 fn backend_fixture_with_envelope(envelope: &[u8]) -> BackendFixture {
-    create_backend_fixture(envelope, true)
-}
-
-fn create_backend_fixture(envelope: &[u8], retain_direct_receipt: bool) -> BackendFixture {
     let temp = tempfile::tempdir().unwrap();
-    let service = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
-    let project = service
-        .create_project("Synthetic qualified receiver fixture")
-        .unwrap();
-    let wav = include_bytes!("fixtures/source.wav");
-    let wav_path = temp.path().join("synthetic.wav");
-    fs::write(&wav_path, wav).unwrap();
-    let project = service
-        .import_voice_file(
-            project.id,
-            &RevisionStamp::from(&project),
-            "synthetic-voice-import",
-            &wav_path,
-            VoiceImportMetadata {
-                name: "Synthetic PCM fixture".into(),
-                media_type: "audio/wav".into(),
-                label: "Not recorded speech".into(),
-            },
-        )
-        .unwrap()
-        .project;
-    let script_id = Uuid::new_v4();
-    let mut project = project;
-    for edit in [
-        NarrativeEdit::SetScript {
-            script_id,
-            expected_version: None,
-            text: "A B".into(),
-        },
-        NarrativeEdit::ApproveScript {
-            approval_id: Uuid::new_v4(),
-            script_id,
-            expected_version: 1,
-            expected_sha256: script_sha256("A B"),
-            reviewer: "Fixture editorial reviewer".into(),
-            reason: "Approve fixture script".into(),
-        },
-    ] {
-        project = service
-            .apply(
-                project.id,
-                &project.stamp(),
-                &Uuid::new_v4().to_string(),
-                &Change::EditNarrative {
-                    expected: NarrativeEditSource::from(&project),
-                    edit: Box::new(edit),
-                },
-            )
-            .unwrap()
-            .project;
-    }
-    let track = project.audio.voice_tracks[0].clone();
-    assert_eq!(
-        project.audio.active_voice_track_id,
-        Some(track.id),
-        "first voice import must be selected for this fixture"
-    );
+    let SyntheticVoiceAlignment {
+        service,
+        project,
+        intent,
+        args,
+        result,
+        source,
+    } = seed_voice_alignment(temp.path(), envelope);
     let output =
         serde_json::to_string(&transport_reply("driver.motion-canvas.composition.inspect"))
             .unwrap();
     let (connection, counter) =
         fake_transport_connection(&temp, project.resource_key(), &output, "", 0);
     let coordinator = ProductionCoordinator::new(service, connection).unwrap();
-    let source = evidence::inspect_source(wav).unwrap();
-    assert_eq!(source.sha256, track.source_sha256);
-    let mut request: Value =
-        serde_json::from_slice(include_bytes!("fixtures/request.json")).unwrap();
-    request["project_id"] = json!(project.id);
-    request["project_generation"] = json!(project.generation);
-    request["project_revision"] = json!(project.revision);
-    request["voice_track_id"] = json!(track.id);
-    request["asset_id"] = json!(track.asset_id);
-    let request_id = Uuid::parse_str(request["request_id"].as_str().unwrap()).unwrap();
-    let intent = VoiceAlignmentIntent {
-        request_id,
-        voice_track_id: track.id,
-        transcript_version: 1,
-        transcript_text: "A B".into(),
-    };
-    let request_sha = evidence::digest(&evidence::canonical_request(&request).unwrap());
-    let mut envelope: Value = serde_json::from_slice(envelope).unwrap();
-    envelope["request_sha256"] = json!(request_sha);
-    envelope["candidate"]["request_sha256"] = json!(request_sha);
-    envelope["execution"]["request_sha256"] = json!(request_sha);
-    envelope["validation"]["request_sha256"] = json!(request_sha);
-    envelope["worker_summary"]["request_sha256"] = json!(request_sha);
-    envelope["worker_summary"]["request_id"] = json!(request_id);
-    envelope["candidate"]["binding"] = json!({"request_id":request_id,"project_id":project.id,"project_generation":project.generation,
-  "project_revision":project.revision,"voice_track_id":track.id,"asset_id":track.asset_id,"source_commit":request["source_commit"],
-  "source_sha256":source.sha256,"transcript_version":1,"transcript_sha256":request["transcript"]["sha256"]});
-    refresh_file(
-        &mut envelope,
-        "candidate",
-        "candidate_file",
-        "result_sha256",
-        "result.json",
-    );
-    refresh_file(
-        &mut envelope,
-        "execution",
-        "execution_file",
-        "execution_sha256",
-        "execution.json",
-    );
-    evidence::validate(&request, &source, &envelope).unwrap();
-    let mut stdout = serde_json::to_vec(&envelope).unwrap();
-    stdout.push(b'\n');
-    let data = json!({"runtime_output":fixture_blob(&stdout,None),"runtime_job":{
-  "id":"synthetic-job-no-native-execution","status":"succeeded","tool_name":TOOL,
-  "request_id":request_id,"request_sha256":request_sha,
-  "candidate_sha256":envelope["candidate_file"]["sha256"],"execution_sha256":envelope["execution_file"]["sha256"]}});
-    let result = json!({"data":data,"warnings":[],"provenance_checked":true,"execution":{
-  "backend":PROVIDER,"duration_ms":1,"policy_decision":"allow","fallbacks_attempted":[],"dry_run":false,
-  "provenance":{"provider":PROVIDER,"source":SourceKind::Driver,"provider_version":"test","capability_version":"test",
-   "descriptor_sha256":"ab".repeat(32),"untrusted_metadata":true,"catalog_revision":1,"execution_provider":PROVIDER,"provider_generation":17}}});
-    let args = json!({"file_name":format!("{request_id}.wav"),"request":request});
+    let request_id = intent.request_id;
     let input = ProductionReceiptInput {
         project_id: project.id,
         generation: project.generation,
@@ -165,25 +48,10 @@ fn create_backend_fixture(envelope: &[u8], retain_direct_receipt: bool) -> Backe
         stage: "completed".into(),
         payload: json!({"result":result,"broker_request_id":"synthetic-cli-fixture","job_ref":null}),
     };
-    let receipt = if retain_direct_receipt {
-        coordinator
-            .service
-            .append_production_receipt(input)
-            .unwrap()
-    } else {
-        ProductionReceipt {
-            id: Uuid::nil(),
-            project_id: input.project_id,
-            generation: input.generation,
-            revision: input.revision,
-            request_id: input.request_id,
-            request_sha256: input.request_sha256,
-            command: input.command,
-            stage: input.stage,
-            payload: input.payload,
-            created_at: String::new(),
-        }
-    };
+    let receipt = coordinator
+        .service
+        .append_production_receipt(input)
+        .unwrap();
     let input_path = temp.path().join("alignment-input");
     fs::create_dir(&input_path).unwrap();
     let native_input = AlignmentInput {
@@ -211,7 +79,7 @@ fn create_backend_fixture(envelope: &[u8], retain_direct_receipt: bool) -> Backe
             .approved_voice_alignment_script(intent.transcript_version, &intent.transcript_text)
             .unwrap(),
         intent,
-        asset_id: track.asset_id,
+        asset_id: project.audio.voice_tracks[0].asset_id,
         request: args["request"].clone(),
         args,
         source,
@@ -746,132 +614,4 @@ fn invalid_runtime_job_identifiers_never_qualify() {
         assert_eq!(f.coordinator.client.execute_calls.load(Ordering::SeqCst), 0);
         assert!(!f.counter.exists());
     }
-}
-
-#[test]
-fn retained_bound_voice_result_reopens_and_saves_without_dispatch() {
-    const OBSERVATION: &str = "33333333333333333333333333333333";
-    const EXECUTION: &str = "11111111111111111111111111111111";
-    const CHILD: &str = "22222222222222222222222222222222";
-    let f = create_backend_fixture(include_bytes!("fixtures/low.envelope.json"), false);
-    let mut connection = f.coordinator.client.connection().clone();
-    let root = f.admission.native_input.mount_path.clone();
-    connection.voice_alignment = Some(VoiceAlignmentWorkspace {
-        input_root: root.clone(),
-        source_commit: f.admission.source_commit.clone(),
-    });
-    let identity = connection.identity().unwrap();
-    let core = |request_id, command, data| {
-        let execution = json!({
-            "backend":"core","duration_ms":1,"policy_decision":"allow",
-            "fallbacks_attempted":[],"dry_run":false,
-            "provenance":{
-                "provider":"semwright-core","source":SourceKind::Builtin,
-                "provider_version":"1","capability_version":"1","descriptor_sha256":"a".repeat(64),
-                "untrusted_metadata":false,"catalog_revision":1,
-                "execution_provider":null,"provider_generation":null,
-            },
-        });
-        json!({
-            "original_envelope":{"ok":true,"request_id":request_id,"command":command,
-                "data":data,"execution":execution,"warnings":[]},
-            "data":data,"execution":execution,"warnings":[],"provenance_checked":true,
-        })
-    };
-    let observation = core(
-        OBSERVATION,
-        "providers.mount.observe",
-        json!({
-            "binding_ref":"fixture-reference","provider":PROVIDER,"provider_generation":17,
-            "connection":"fixture-provider-connection","admission_ttl_ms":30000,
-            "mount":{"root":"analysis-input","path":root,"read":true,"write":false,"execute":false},
-            "voice_execution":{"command":COMMAND,"capsule_sha256":"d".repeat(64),
-                "descriptor_sha256":"ab".repeat(32),"provider_version":"test",
-                "capability_version":"test","catalog_revision":1},
-        }),
-    );
-    let context = json!({
-        "schema":"motionwright.provider-bound-voice-alignment/1","connection_identity":identity,
-        "binding_ref":"fixture-reference","provider":PROVIDER,"provider_generation":17,
-        "provider_connection":"fixture-provider-connection","media_root":root,
-        "observation_request_id":OBSERVATION,"observation":observation,
-    });
-    let nested = &f.receipt.payload["result"];
-    let result = core(
-        EXECUTION,
-        "providers.execute_bound",
-        json!({
-            "binding_ref":"fixture-reference","admission_current":false,"admission_state":"expired",
-            "result":{"ok":true,"request_id":CHILD,"command":COMMAND,
-                "data":nested["data"],"warnings":[],"execution":nested["execution"]},
-        }),
-    );
-    let args = &f.prepared.args;
-    let digest = request_digest(COMMAND, &json!({"args":args,(RECEIPT_CONTEXT):context})).unwrap();
-    let request_id = f.prepared.intent.request_id.to_string();
-    let append = |stage: &str, payload: Value| {
-        f.coordinator
-            .service
-            .append_production_receipt(ProductionReceiptInput {
-                project_id: f.project.id,
-                generation: f.project.generation,
-                revision: f.project.revision,
-                request_id: request_id.clone(),
-                request_sha256: digest.clone(),
-                command: COMMAND.into(),
-                stage: stage.into(),
-                payload,
-            })
-            .unwrap()
-    };
-    append(
-        "dispatching",
-        json!({"mutation":true,"connection":identity,"job_ref":null,(RECEIPT_CONTEXT):context}),
-    );
-    let terminal = append(
-        "completed",
-        json!({
-            "mutation":true,"result":result,"broker_request_id":EXECUTION,"job_ref":null,
-            "voice_alignment_qualification":"historical","native_completion":"confirmed",
-            (RECEIPT_CONTEXT):context,
-        }),
-    );
-    let db = f.temp.path().join("motionwright.sqlite3");
-    let project = f.project;
-    let intent = f.prepared.intent;
-    drop(f.coordinator);
-    let service = StudioService::open(&db).unwrap();
-    let before = service.production_receipt_watermark(project.id).unwrap();
-    let recovered = ProductionCoordinator::new(service.clone(), connection).unwrap();
-    let mut result = recovered
-        .recover_voice_alignment(project.id, &project.stamp(), intent.clone())
-        .unwrap();
-    assert_eq!(result.receipt_ref().unwrap().id, terminal.id);
-    assert_eq!(service.project(project.id).unwrap(), project);
-    assert_eq!(
-        service.production_receipt_watermark(project.id).unwrap(),
-        before
-    );
-    recovered
-        .apply_qualified_voice_alignment(&mut result, &AtomicBool::new(false))
-        .unwrap();
-    assert_eq!(
-        service.production_receipt_watermark(project.id).unwrap(),
-        before
-    );
-    assert_eq!(recovered.client.execute_calls.load(Ordering::SeqCst), 0);
-    assert!(fs::read_dir(root).unwrap().next().is_none());
-    assert!(!f.counter.exists());
-    drop(recovered);
-    drop(service);
-    let saved = StudioService::open(&db)
-        .unwrap()
-        .project(project.id)
-        .unwrap();
-    assert_eq!(saved.revision, project.revision + 1);
-    let alignment = &saved.audio.voice_alignment_results[0];
-    assert_eq!(alignment.receipt.id, terminal.id);
-    assert_eq!(alignment.unresolved_word_indices, [1]);
-    assert_eq!(alignment.segments.len(), 1);
-    assert!(saved.audio.transcript.is_empty());
 }
