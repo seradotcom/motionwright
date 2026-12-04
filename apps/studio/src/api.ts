@@ -1,4 +1,5 @@
 import { canvasInlineTextIssue } from "./canvasInlineText";
+import { readModelRequestPreflight } from "./modelPreflight";
 import {parseHybridPreflight,parseHybridMaster,HybridNativeOperationError,type HybridSourcePreflight,type HybridMasterResult} from "./hybridNative";
 import {parseSavedMotionCaptureInventory,parseSavedMotionCaptureHint,parseRecoveredMotionCapture,type SavedMotionCaptureHint,type SavedMotionCaptureInventory} from "./savedMotionCapture";
 import {parseHistoricalSavedMasterInventory, parseSavedMasterInventory, type HistoricalSavedMasterInventory, parseSavedMasterExportReceipt,type SavedMasterHint,type SavedMasterInventory} from "./savedNativeMedia";
@@ -460,9 +461,12 @@ export async function modelRequestPreflight(
   draft: ModelRequestDraft,
 ): Promise<ModelRequestPreflight> {
   if (isTauri()) {
-    return invoke<ModelRequestPreflight>("model_request_preflight", {
-      request: { project_id: project.id, draft },
+    const source = { id: project.id, generation: project.generation, revision: project.revision };
+    const requested = structuredClone(draft);
+    const response = await invoke<unknown>("model_request_preflight", {
+      request: { project_id: source.id, draft: requested },
     });
+    return readModelRequestPreflight(response, source, requested);
   }
   const resourceRefs = [...new Set(draft.resource_refs)].sort();
   const classOrder: DataClass[] = ["audio", "frame", "metadata", "source_code", "text"];

@@ -196,3 +196,43 @@ for (const field of ["project_id", "generation", "base_revision"] as const) {
     await expectFresh(page, await inspect(page));
   });
 }
+
+test("a current response must match the exact provider, budget, scope and disclosures before display", async ({ page }) => {
+  await page.getByLabel("Model provider mode", { exact: true }).selectOption("remote");
+  for (const mismatch of [
+    "provider_kind", "provider", "model", "budget", "resource_refs", "data_classes",
+    "foreign_row", "duplicate_row", "untrusted_data", "total_bytes",
+    "source_data_classes", "explicit_source_consent_required", "fallback_provider", "network_dispatched", "fingerprint",
+  ]) {
+    const request = await inspect(page);
+    await page.evaluate(async ({ request, mismatch }) => {
+      const { draft } = request;
+      const rows = draft.data_classes.map(data_class => ({
+        resource_ref: draft.resource_refs[0], data_class, label: "Foreign transport marker",
+        media_type: null, estimated_bytes: 16, content_sha256: null, preview: null, preview_truncated: false,
+        untrusted_data: true,
+      }));
+      const invalid = {
+        provider_kind: { provider_kind: "local" }, provider: { provider: "different-provider" },
+        model: { model: "different-model" }, budget: { budget: { ...draft.budget, max_tokens: draft.budget.max_tokens + 1 } },
+        resource_refs: { resource_refs: ["scene:foreign"] }, data_classes: { data_classes: ["metadata"] },
+        foreign_row: { disclosures: [{ ...rows[0], resource_ref: "scene:foreign" }, rows[1]] },
+        duplicate_row: { disclosures: [rows[0], rows[0]] },
+        untrusted_data: { disclosures: [{ ...rows[0], untrusted_data: false }, rows[1]] },
+        total_bytes: { estimated_total_bytes: 0 },
+        source_data_classes: { source_data_classes: [] }, explicit_source_consent_required: { explicit_source_consent_required: false },
+        fallback_provider: { fallback_provider: "second-provider" }, network_dispatched: { network_dispatched: true },
+        fingerprint: { fingerprint_sha256: "unrelated fingerprint" },
+      } satisfies Record<string, Partial<import("../../src/types").ModelRequestPreflight>>;
+      await window.__MODEL_CONTEXT_AUTHORITY__.resolve(request.id, "unrelated-A", invalid[mismatch as keyof typeof invalid]);
+    }, { request, mismatch });
+    await expect(page.getByRole("alert")).toContainText("exact local request");
+    await expect(result(page)).toHaveCount(0);
+    await expect(inspectButton(page)).toBeEnabled();
+  }
+  await expectFresh(page, await inspect(page));
+  await expect(result(page)).toContainText("1 call");
+  const budgetUnits = await page.evaluate(() => [8_000, 100_000].map(value => value.toLocaleString()));
+  await expect(result(page)).toContainText(budgetUnits[0] + " tokens");
+  await expect(result(page)).toContainText(budgetUnits[1] + " microunits");
+});

@@ -254,6 +254,13 @@ export default function ModelContextInspector({
             </span>
           </div>
 
+          <p aria-label="Requested model budget">
+            Budget · {plan.budget.max_calls} {plan.budget.max_calls === 1 ? "call" : "calls"} ·{" "}
+            {plan.budget.max_tokens.toLocaleString()} tokens
+            {plan.budget.max_cost_microunits !== null &&
+              " · " + plan.budget.max_cost_microunits.toLocaleString() + " microunits"}
+          </p>
+
           <div className="model-disclosure-list">
             {plan.disclosures.map((row) => (
               <div
