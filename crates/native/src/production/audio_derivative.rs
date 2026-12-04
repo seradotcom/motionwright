@@ -2415,6 +2415,7 @@ mod tests {
         }
         std::fs::set_permissions(&output, std::fs::Permissions::from_mode(0o700)).unwrap();
         let connection = super::super::ProductionConnection {
+            voice_alignment: None,
             schema: super::super::CONNECTION_SCHEMA.into(),
             executable_sha256: hex::encode(Sha256::digest(b"source-only inert bytes")),
             executable,

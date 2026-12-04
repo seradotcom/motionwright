@@ -267,6 +267,7 @@ mod outgoing {
         private(&session_file, 0o600);
         private(&output_root, 0o700);
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable,
             executable_sha256: hex::encode(Sha256::digest(script.as_bytes())),

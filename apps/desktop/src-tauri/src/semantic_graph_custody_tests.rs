@@ -317,6 +317,7 @@ fn graph_custody_publishes_real_cancelled_transport_bytes_without_claiming_proce
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }
     let connection = ProductionConnection {
+        voice_alignment: None,
         schema: "motionwright-semwright-connection/1".into(),
         executable,
         executable_sha256: hex::encode(Sha256::digest(script)),

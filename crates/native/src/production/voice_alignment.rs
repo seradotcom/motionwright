@@ -6,8 +6,8 @@ mod evidence;
 mod tests;
 
 use super::{
-    AuthenticatedSdkResult, ProductionCoordinator, ReceiptDispatchContext, request_digest,
-    storage_error,
+    AuthenticatedSdkResult, BrokerResult, ProductionCoordinator, ReceiptDispatchContext,
+    provider_binding::BoundMediaContext, request_digest, storage_error,
 };
 use motionwright_domain::{
     AlignmentEvidence, Change, MAX_RETAINED_VOICE_ALIGNMENT_RESULTS, Project, RationalTime,
@@ -29,7 +29,7 @@ use std::{
 use uuid::Uuid;
 
 pub(super) const COMMAND: &str = "driver.audio-analysis.voice.align";
-const PROVIDER: &str = "driver:audio-analysis";
+pub(super) const PROVIDER: &str = "driver:audio-analysis";
 const TOOL: &str = "audio-alignment-launcher";
 const ENGINE: &str = "WAV2VEC2_ASR_BASE_960H/torchaudio-2.8.0+cpu/acc007-en-ctc-1";
 
@@ -127,12 +127,25 @@ pub struct QualifiedVoiceAlignment {
     admission_binding_sha256: String,
 }
 
-// This type has no Deserialize, Clone or public constructor. Its eventual
-// factory must bind the actual current authenticated provider registration to
-// the admitted driver/manifest/tool/runtime/model bytes and Host input mount.
-// A descriptor hash alone, config JSON, CI success or execution.json cannot
-// construct it. Provider generation/catalog revision are session observations.
+/// The owner-configured writer for the same input root the Broker admits read-only.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VoiceAlignmentWorkspace {
+    pub input_root: PathBuf,
+    pub source_commit: String,
+}
+
+/// A fresh owner connection observation, backed by the original Host registration.
+pub struct AdmittedVoiceAlignment(ObservedAlignmentAdmission);
+
+impl AdmittedVoiceAlignment {
+    pub fn identity(&self) -> &str {
+        &self.0.admission_binding_sha256
+    }
+}
+
 struct ObservedAlignmentAdmission {
+    binding: Option<BoundMediaContext>,
     connection_identity: String,
     provider_generation: u64,
     catalog_revision: u64,
@@ -248,21 +261,59 @@ fn current_project(project: &Project, expected: &RevisionStamp) -> NativeResult<
 }
 
 impl ProductionCoordinator {
-    fn observe_alignment_admission(&self) -> NativeResult<ObservedAlignmentAdmission> {
-        // Deliberate integration boundary, not a fallback or a synthetic grant.
-        // The runtime owner must bind the authenticated current registration.
-        // No dispatch, staging write or project mutation occurs while absent.
-        Err(Error::new(
-            ErrorCode::Unsupported,
-            "The authenticated native alignment runtime profile has not been admitted",
-        ))
-    }
-
-    /// Require the current provider admission without staging audio or starting a job.
-    pub fn voice_alignment_admission_identity(&self) -> NativeResult<String> {
-        let admission = self.observe_alignment_admission()?;
+    /// Observe the current Host registration without staging audio or starting a job.
+    pub async fn admit_voice_alignment(&self) -> NativeResult<AdmittedVoiceAlignment> {
+        let connection = self.client.connection();
+        let workspace = connection.voice_alignment.as_ref().ok_or_else(|| {
+            Error::new(
+                ErrorCode::Unsupported,
+                "The owner has not configured the native voice alignment workspace",
+            )
+        })?;
+        checked(
+            workspace.input_root.is_absolute() && evidence::is_hex(&workspace.source_commit, 40),
+            "The owner voice alignment workspace is invalid",
+        )?;
+        let owner = semwright_platform_services::filesystem().open_root(
+            &workspace.input_root,
+            true,
+            true,
+        )?;
+        let owner_instance = owner.root_instance_identity()?;
+        let binding = self
+            .client
+            .bind_voice_alignment(&workspace.input_root)
+            .await?;
+        let (registration, generation, provider_connection) = binding.voice_registration()?;
+        let connection_identity = connection.identity()?;
+        let native_input = AlignmentInput {
+            mount_path: workspace.input_root.clone(),
+            owner,
+        };
+        native_input.observe_mount()?;
+        let identity = json!({
+            "schema":"motionwright.voice-alignment-admission/1",
+            "connection_identity":connection_identity,"provider_connection":provider_connection,
+            "provider_generation":generation,"registration":registration,
+            "input_instance":owner_instance,"source_commit":workspace.source_commit
+        });
+        let admission = ObservedAlignmentAdmission {
+            connection_identity,
+            provider_generation: generation,
+            catalog_revision: registration.catalog_revision,
+            descriptor_sha256: registration.descriptor_sha256.clone(),
+            provider_version: registration.provider_version.clone(),
+            capability_version: registration.capability_version.clone(),
+            source_commit: workspace.source_commit.clone(),
+            admission_binding_sha256: evidence::digest(
+                &serde_json::to_vec(&identity)
+                    .map_err(|_| rejected("Voice alignment admission could not be encoded"))?,
+            ),
+            native_input,
+            binding: Some(binding),
+        };
         admission.check_connection(self)?;
-        Ok(admission.admission_binding_sha256)
+        Ok(AdmittedVoiceAlignment(admission))
     }
 
     /// Prepare only under the same admission that was inspected and authorized.
@@ -271,16 +322,15 @@ impl ProductionCoordinator {
         project_id: Uuid,
         expected: &RevisionStamp,
         intent: VoiceAlignmentIntent,
-        admission_sha256: &str,
+        admission: AdmittedVoiceAlignment,
         cancelled: &AtomicBool,
     ) -> NativeResult<QualifiedVoiceAlignment> {
-        let admission = self.observe_alignment_admission()?;
-        checked(
-            admission.admission_binding_sha256 == admission_sha256,
-            "The authorized voice alignment admission changed",
-        )?;
         self.prepare_voice_alignment_with_admission(
-            project_id, expected, intent, admission, cancelled,
+            project_id,
+            expected,
+            intent,
+            admission.0,
+            cancelled,
         )
         .await
     }
@@ -293,8 +343,8 @@ impl ProductionCoordinator {
         intent: VoiceAlignmentIntent,
         cancelled: &AtomicBool,
     ) -> NativeResult<QualifiedVoiceAlignment> {
-        let admission = self.observe_alignment_admission()?;
-        self.prepare_voice_alignment_with_admission(
+        let admission = self.admit_voice_alignment().await?;
+        self.prepare_voice_alignment_for_admission(
             project_id, expected, intent, admission, cancelled,
         )
         .await
@@ -432,7 +482,10 @@ impl ProductionCoordinator {
                 &production_request,
                 (COMMAND, true),
                 prepared.args.clone(),
-                Some(ReceiptDispatchContext::VoiceAlignment(staging)),
+                Some(ReceiptDispatchContext::VoiceAlignment {
+                    staging,
+                    binding: admission.binding.as_ref(),
+                }),
             )
             .await?;
         let observed = outcome.into_authenticated_result().ok_or_else(|| {
@@ -533,9 +586,26 @@ impl ProductionCoordinator {
                 && receipt.request_sha256 == request_digest(COMMAND, &prepared.args)?,
             "Fresh native receipt is bound to different alignment input",
         )?;
-        token(&receipt.payload["broker_request_id"])?;
-        let result = &receipt.payload["result"];
-        admission.check_result(result)?;
+        let broker_request_id = token(&receipt.payload["broker_request_id"])?;
+        let result = match &admission.binding {
+            Some(binding) => {
+                let mut checked = binding.qualify_result(
+                    &BrokerResult {
+                        value: receipt.payload["result"].clone(),
+                        request_id: broker_request_id.to_owned(),
+                    },
+                    COMMAND,
+                    true,
+                )?;
+                if let Some(value) = checked.as_object_mut() {
+                    value.remove("provider_bound");
+                }
+                checked
+            }
+            None if cfg!(all(test, unix)) => receipt.payload["result"].clone(),
+            None => return Err(rejected("The original voice execution binding is absent")),
+        };
+        admission.check_result(&result)?;
         let data = &result["data"];
         closed(data, &["runtime_output", "runtime_job"])?;
         let output = evidence::decode_runtime_output(&data["runtime_output"]).map_err(rejected)?;

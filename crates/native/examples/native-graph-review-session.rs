@@ -1077,6 +1077,7 @@ mod native_graph_adapter_tests {
             let service = StudioService::open(&database).unwrap();
             assert!(service.projects(1).unwrap().is_empty());
             let connection = ProductionConnection {
+                voice_alignment: None,
                 schema: "motionwright-semwright-connection/1".into(),
                 executable: directory.path().join("never-dispatched-client"),
                 executable_sha256: "ab".repeat(32),

@@ -376,6 +376,7 @@ mod tests {
             fs::write(&session, b"private fixture session, never copied").unwrap();
             fs::write(&socket, b"inert socket placeholder").unwrap();
             let connection = ProductionConnection {
+                voice_alignment: None,
                 schema: "motionwright-semwright-connection/1".into(),
                 executable,
                 executable_sha256: hex::encode(Sha256::digest(b"inert fixture, never executed")),

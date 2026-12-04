@@ -719,6 +719,7 @@ mod tests {
             std::fs::write(path, []).unwrap();
         }
         let original = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable,
             executable_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

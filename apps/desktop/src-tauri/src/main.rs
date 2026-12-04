@@ -1589,12 +1589,12 @@ async fn clear_saved_semwright_connection(
 }
 
 #[tauri::command]
-fn voice_alignment_preflight(
-    _owner: desktop_owner::OwnerInvocation,
+async fn voice_alignment_preflight(
+    owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
     request: voice_alignment_desktop::Selection,
 ) -> Result<voice_alignment_desktop::Plan, String> {
-    voice_alignment_desktop::preflight(&state, request)
+    voice_alignment_desktop::preflight(owner, &state, request).await
 }
 
 #[tauri::command]

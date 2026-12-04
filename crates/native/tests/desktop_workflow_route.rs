@@ -194,6 +194,7 @@ mod routed {
         fs::write(&executable, &script).unwrap();
         mode(&executable, 0o700);
         let connection_value = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable,
             executable_sha256: hex::encode(Sha256::digest(script.as_bytes())),

@@ -2398,6 +2398,7 @@ mod tests {
             }
         }
         let connection = crate::production::ProductionConnection {
+            voice_alignment: None,
             schema: crate::production::CONNECTION_SCHEMA.into(),
             executable_sha256: crate::production::sha256_file(&executable).unwrap(),
             executable,

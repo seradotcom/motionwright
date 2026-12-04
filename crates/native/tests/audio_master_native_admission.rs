@@ -312,6 +312,7 @@ mod production {
             permissions(&output_root, 0o700);
             (
                 ProductionConnection {
+                    voice_alignment: None,
                     schema: "motionwright-semwright-connection/1".into(),
                     executable_sha256: digest(script.as_bytes()),
                     executable,

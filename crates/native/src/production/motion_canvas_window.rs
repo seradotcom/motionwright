@@ -2130,6 +2130,7 @@ mod tests {
         let (dir, service, project, mut evidence) = fixture();
         let root = dir.path().canonicalize().unwrap();
         let connection = ProductionConnection {
+            voice_alignment: None,
             schema: "motionwright-semwright-connection/1".into(),
             executable: root.join("unused-cli"),
             executable_sha256: "a".repeat(64),
