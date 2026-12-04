@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       selection:
-        description: Run a closed selection; all requires four bounded same-source shards (132 plus 11 plus 35 plus 35)
+        description: Run a closed selection; all requires four bounded same-source shards (133 plus 11 plus 35 plus 35)
         type: choice
         required: true
         default: authoring-drafts

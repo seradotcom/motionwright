@@ -917,7 +917,8 @@ CLOSEOUT_SERVICE_ADDITIONS = {'canvas': ('saved Canvas font drives the read-only
             'a mixed-font source',
             'explicit Canvas world and local reparent preserve authored channels through real SQLite reopen',
             'an uncertain Canvas reparent cannot be acknowledged by a matching peer revision and forks '
-            'retained input explicitly'),
+            'retained input explicitly',
+            'Canvas opacity previews a recoverable draft and saves the exact value once'),
  'review': ('selected review deliverable, language and rational range persist through actual App reload and '
             'SQLite restart',
             'later explicit empty review profile survives a held original reply and saves separately to '
@@ -988,8 +989,8 @@ SELECTIONS = (*PROJECT_AUTHORING_SELECTIONS, *CREATIVE_PRODUCTION_SELECTIONS, *B
 SELECTION_GROUPS = {
     "branch-claim": {"labels": ("branch-authoring", "claim-source", "branch-combination"), "required_tests": 35},
     "project-authoring": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS),
-                          "required_tests": 143},
-    "project-authoring-core": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"), "required_tests": 132},
+                          "required_tests": 144},
+    "project-authoring-core": {"labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"), "required_tests": 133},
     "creative-production": {"labels": ("production-design", "creative-workbench"),
                             "required_tests": 35},
     "complete-authoring": {
@@ -1008,7 +1009,7 @@ SELECTION_TIMEOUTS = {
     "branch-combination": 540,
     "production-design": 2820,
     "creative-workbench": 1740,
-    "canvas": 2160,
+    "canvas": 2250,
     "ink": 180,
     "program": 600,
     "brief": 900,
@@ -1544,9 +1545,32 @@ CREATIVE_PRODUCTION_BROWSER_SELECTIONS = (('browser-production-design',
    'silent Production pointer recovery failure blocks actual Project dispatch and preserves raw input',
    'a silent Production copy removal reports unconfirmed discard and keeps the original author bytes '
    'visible',
-   'an unreadable own Production copy stays warned while typing; an explicit new copy preserves both '
-   'buffers',
-   'retrying a readable Production recovery retains its UNKNOWN alongside newer author input')),
+   'an unreadable Production source blocks new custody while original bytes and later input remain '
+   'downloadable',
+   'retrying a failed Production copy read retains original UNKNOWN and later cleared input without '
+   'replacing bytes',
+   'opaque source attachment keeps all three raw fields through navigation and reload without selecting a'
+   ' replacement for empty or removed assets',
+   'opaque source attachment data backup failure retains raw input and sends zero changes until explicit '
+   'recovery',
+   'opaque source attachment pointer backup failure retains raw input and sends zero changes until '
+   'explicit recovery',
+   'opaque source attachment known NOT_SENT remains explicitly saveable on its original revision after '
+   'verified recovery',
+   'opaque source attachment scene drafts remain separate and a late original ACK preserves later input '
+   'without retargeting either scene',
+   'Production component UNKNOWN on its original revision stays blocked; a newer reviewed revision '
+   'preserves original bytes without replay',
+   'Production plan UNKNOWN on its original revision stays blocked; a newer reviewed revision preserves '
+   'original bytes without replay',
+   'Production source UNKNOWN on its original revision stays blocked; a newer reviewed revision preserves'
+   ' original bytes without replay',
+   'opaque source attachment lost committed reply keeps the submitted identity and later cleared fields '
+   'through reload and explicit review without replay',
+   'opaque source recovery JSON stays contained and keyboard reachable at 1440x940 CSS pixels without '
+   'changing author intent',
+   'opaque source recovery JSON stays contained and keyboard reachable at 720x470 CSS pixels without '
+   'changing author intent')),
  ('browser-creative-workbench',
   'creative-workbench-preservation.spec.ts',
   ('stage raw author input survives navigation, scene return, remount and reload without Project writes',
@@ -4480,7 +4504,7 @@ def selected_selections(selection):
         return partial_oracle_selections()
     require(SELECTIONS == (*PROJECT_AUTHORING_SELECTIONS, *CREATIVE_PRODUCTION_SELECTIONS, *BRANCH_CLAIM_SELECTIONS)
             and len(PROJECT_AUTHORING_SELECTIONS) == 19
-            and sum(len(row[2]) for row in PROJECT_AUTHORING_SELECTIONS) == 143
+            and sum(len(row[2]) for row in PROJECT_AUTHORING_SELECTIONS) == 144
             and len(HISTORICAL_PROJECT_AUTHORING_SELECTIONS) == 19
             and sum(len(row[2]) for row in HISTORICAL_PROJECT_AUTHORING_SELECTIONS) == 135
             and len(CREATIVE_PRODUCTION_SELECTIONS) == 2
@@ -4499,7 +4523,7 @@ def selected_selections(selection):
     if selection == "project-authoring-core":
         require(SELECTION_GROUPS.get(selection) == {
             "labels": tuple(row[0] for row in PROJECT_AUTHORING_SELECTIONS if row[0] != "review"),
-            "required_tests": 132}, "bounded project partition differs from its exact source catalogue")
+            "required_tests": 133}, "bounded project partition differs from its exact source catalogue")
     if selection in SELECTION_GROUPS:
         group = SELECTION_GROUPS[selection]
         labels, expected = group.get("labels"), group.get("required_tests")
@@ -4529,7 +4553,7 @@ def selection_plan(selection):
                 "not_selected": [{"label": label, "file": filename, "titles": list(titles),
                                   "status": "NOT_SELECTED", "technical_credit": "NONE"}
                                  for label, filename, titles in SELECTIONS if label != "camera"],
-                "required_tests": 8, "full_default_tests": 213, "existing_camera_cases": 7,
+                "required_tests": 8, "full_default_tests": 214, "existing_camera_cases": 7,
                 "added_v2_cases": 1, "discovery_required_before_execution": True,
                 "execution_platform": "Linux", "independent_archive_reopen": False,
                 "criterion_acceptance": "NOT_ASSESSED", "formal_acceptance": False}
@@ -4540,7 +4564,7 @@ def selection_plan(selection):
                 "not_selected": [{"label": label, "file": filename, "titles": list(titles),
                                   "status": "NOT_SELECTED", "technical_credit": "NONE"}
                                  for label, filename, titles in SELECTIONS],
-                "required_tests": 6, "full_default_tests": 213,
+                "required_tests": 6, "full_default_tests": 214,
                 "discovery_required_before_execution": True, "execution_platform": "Linux",
                 "criterion_acceptance": "NOT_ASSESSED", "formal_acceptance": False}
     if is_browser_scope(selection):
@@ -5855,7 +5879,7 @@ def browser_selections(scope="browser-contracts"):
         labels.add(label)
         files.add(filename)
         count += len(titles)
-    require(count == 206, "browser case count differs")
+    require(count == 217, "browser case count differs")
     require(is_browser_scope(scope), "unknown named browser scope")
     selected_labels = BROWSER_SCOPES[scope]
     require(REVIEW_BROWSER_SELECTIONS == (
@@ -5880,8 +5904,8 @@ def browser_selections(scope="browser-contracts"):
         labels.add(label)
         files.add(filename)
     expected_labels, expected_count = {
-        "browser-contracts": (tuple(row[0] for row in BROWSER_SELECTIONS), 206),
-        "creative-production-browser": (("browser-production-design", "browser-creative-workbench"), 58),
+        "browser-contracts": (tuple(row[0] for row in BROWSER_SELECTIONS), 217),
+        "creative-production-browser": (("browser-production-design", "browser-creative-workbench"), 69),
         "review-browser": (("browser-review",), 29),
         "workflow-preview-browser": (("browser-program-av-monitor", "browser-workflow-recovery", "browser-preview-recovery"), 66),
     }[scope]
