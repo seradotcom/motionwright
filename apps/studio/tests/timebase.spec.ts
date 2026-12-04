@@ -32,9 +32,14 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(timeline.locator(".scene-track .timeline-clip").first()).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath("studio-program-and-tracks-320.png") });
   const details = program.getByRole("button", { name: "Program details", exact: true });
+  await page.keyboard.press("Tab");
+  await details.focus();
+  const help = page.locator(".studio-control-tooltip");
+  await expect(help).toHaveText("Program details");
   await details.press("Enter");
   await expect(program.getByRole("group", { name: "Program revisions", exact: true })).toBeVisible();
   await expect(program.getByText("No render evidence attached", { exact: true })).toBeVisible();
+  await expect(help).toHaveCount(0);
   await details.press("Escape");
   await expect(details).toBeFocused();
   await expect(details).toHaveAttribute("aria-expanded", "false");

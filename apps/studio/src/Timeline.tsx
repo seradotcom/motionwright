@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, PanelBottom, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Beat, Change, MarkerChange, Project, RationalTime, RendererKind, Scene, SceneTimingChange } from "./types";
 import TimelineMarkerEditor from "./TimelineMarkerEditor";
+import { PanelDisclosureIcon } from "./PanelDisclosureIcon";
 import { writeAssistantReferenceDrag } from "./assistantExchange";
 import { pointTimeLabel, TimelinePointGlyph, TimelinePointLane, type TimelinePoint } from "./TimelinePoints";
 import TimelineSceneTiming, { type SavedSceneTiming } from "./TimelineSceneTiming";
@@ -691,7 +692,64 @@ export default function Timeline({
   }, [hidden, folded, initialSelection, pixels, restored, resume, selection, selectionIdentity]);
   const end = useMemo(() => projectTimelineEnd(project), [project]);
   const duration = end.value;
-  const windowRange = timelineWindow(duration, view);
+  const fittedWindow = timelineWindow(duration, view);
+  const fitRequest = useRef(0);
+  const [fitPreview, setFitPreview] = useState<{
+    scope: string;
+    duration: number;
+    targetZoom: number;
+    targetStart: number;
+    window: ReturnType<typeof timelineWindow>;
+  } | null>(null);
+  const windowRange = !hidden && !folded && !savedTiming && fitPreview?.scope === scope
+    && fitPreview.duration === duration && fitPreview.targetZoom === view.zoom && fitPreview.targetStart === view.start
+    ? fitPreview.window : fittedWindow;
+
+  useLayoutEffect(() => {
+    setFitPreview(null);
+    return () => cancelAnimationFrame(fitRequest.current);
+  }, [scope, duration, hidden, folded, savedTiming]);
+
+  const stopFit = useCallback(() => {
+    cancelAnimationFrame(fitRequest.current);
+    setFitPreview(null);
+  }, []);
+
+  const freezeFitForGesture = () => {
+    if (windowRange === fittedWindow) return;
+    stopFit();
+    setView(current => ({ ...current, zoom: duration / windowRange.span, start: windowRange.start }));
+  };
+
+  function fitWindow(zoom: number, start: number) {
+    cancelAnimationFrame(fitRequest.current);
+    const next = { ...view, zoom, start };
+    setView(current => ({ ...current, zoom, start }));
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const from = windowRange;
+    const to = timelineWindow(duration, next);
+    if (motion.matches || (from.start === to.start && from.end === to.end)) {
+      setFitPreview(null);
+      return;
+    }
+    const preview = { scope, duration, targetZoom: zoom, targetStart: start, window: from };
+    setFitPreview(preview);
+    let origin: number | undefined;
+    const animate = (now: number) => {
+      origin ??= now;
+      const fraction = (now - origin) / 180;
+      if (motion.matches || fraction >= 1) {
+        setFitPreview(null);
+        return;
+      }
+      const progress = 1 - (1 - fraction) ** 3;
+      const start = from.start + (to.start - from.start) * progress;
+      const span = from.span + (to.span - from.span) * progress;
+      setFitPreview({ ...preview, window: { start, end: start + span, span } });
+      fitRequest.current = requestAnimationFrame(animate);
+    };
+    fitRequest.current = requestAnimationFrame(animate);
+  }
   useLayoutEffect(() => {
     if (!savedTiming) return;
     setTracksFolded(false);
@@ -767,9 +825,18 @@ export default function Timeline({
   const playheadPosition = !outsidePlayhead ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
     [project, selectedProfileId, selectedSceneId, rate]);
-  const pan = (amount: number) => setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration,current).start + amount }).start }));
-  const revealPlayhead = () => setView(current => centerTimeline(current, duration, playhead));
-  const zoom = (value: number) => setView(current => zoomTimeline(current, duration, value, Math.max(windowRange.start, Math.min(windowRange.end, playhead))));
+  const pan = (amount: number) => {
+    stopFit();
+    setView(current => ({ ...current, start: timelineWindow(duration, { ...current, start: timelineWindow(duration, current).start + amount }).start }));
+  };
+  const revealPlayhead = () => {
+    stopFit();
+    setView(current => centerTimeline(current, duration, playhead));
+  };
+  const zoom = (value: number) => {
+    stopFit();
+    setView(current => zoomTimeline(current, duration, value, Math.max(fittedWindow.start, Math.min(fittedWindow.end, playhead))));
+  };
   const scrub = (drag: Extract<TimelineDrag, { kind: "seek" }>, clientX: number, commit: boolean) => {
     try {
       const ratio = Math.max(0, Math.min(1, (clientX - drag.left) / drag.width));
@@ -791,13 +858,14 @@ export default function Timeline({
     }
   };
   const revealTimelineTime = useCallback((value: number) => {
+    stopFit();
     setView(current => {
       const visible = timelineWindow(duration, current);
       if (value >= visible.start && value <= visible.end) return current;
       const next = timelineWindow(duration, { ...current, start: value - visible.span / 2 });
       return { ...current, start: next.start };
     });
-  }, [duration]);
+  }, [duration, stopFit]);
   const seekToAddress = useCallback((at: RationalTime) => {
     const value = seconds(at);
     setSelection(null);
@@ -870,11 +938,7 @@ export default function Timeline({
   const selectPoint = (point: TimelinePoint, reveal = false) => {
     const time = seconds(point.at);
     selectAt(time, { kind: point.kind, id: point.id }, undefined, point.at);
-    if (reveal && (time < windowRange.start || time > windowRange.end)) {
-      setView(current => ({
-        ...current, start: timelineWindow(duration, { ...current, start: time - windowRange.span / 2 }).start,
-      }));
-    }
+    if (reveal) revealTimelineTime(time);
   };
 
   const currentPosition = (pointList = pointsOpen): TimelineViewPosition => ({
@@ -898,6 +962,7 @@ export default function Timeline({
     ignoredClipClick.current = null;
     setBeatNotice("");
     if (!range || compareBeatTimelineTime(range.lastStart, projectStart) <= 0) return;
+    freezeFitForGesture();
     const anchor = event.currentTarget;
     clipDrag.current = {
       range, anchor, pointerId: event.pointerId, originX: event.clientX, originY: event.clientY,
@@ -1011,7 +1076,7 @@ export default function Timeline({
       <div className="timeline-header">
         <h2 className="timeline-title" ref={heading} tabIndex={-1}>
           <Film size={15} aria-hidden="true" />
-          <span className="timeline-title-label">Timeline</span>
+          <span className="sr-only">Timeline</span>
         </h2>
         <div className="timeline-selection-context" aria-live="polite">
           {selection && <span>{selection.kind}</span>}
@@ -1065,7 +1130,7 @@ export default function Timeline({
           {foldable && <button type="button" className="button compact timeline-fold-toggle"
             aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
             aria-label={foldLabel} data-studio-tooltip={foldLabel}>
-            <PanelBottom size={15} aria-hidden="true" />
+            <PanelDisclosureIcon edge="bottom" open={!folded} />
             {folded && <span>{foldLabel}</span>}
           </button>}
         </div>
@@ -1073,7 +1138,7 @@ export default function Timeline({
       <div className="timeline-navigation" hidden={folded} aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
           <button type="button" className="button compact" aria-label={timelineCopyEn.fit}
-            onClick={() => setView(current => ({ ...current, zoom: 1, start: 0 }))}>
+            onClick={() => fitWindow(1, 0)}>
             <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
             <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
           </button>
@@ -1106,14 +1171,18 @@ export default function Timeline({
               <button className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
               <button className="button compact" disabled={!selectedSceneId} onClick={() => {
                 const scene = project.scenes.find(item => item.id === selectedSceneId);
-                if (scene) setView(current => ({ ...current, zoom: Math.max(1,Math.min(4096,duration / seconds(scene.duration))), start: seconds(scene.start) }));
+                if (scene) fitWindow(Math.max(1, Math.min(4096, duration / seconds(scene.duration))), seconds(scene.start));
               }}>Fit scene</button>
             </div>
             {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
-              <button className="button compact" aria-label="Pan timeline earlier" disabled={windowRange.start <= 0} onClick={() => pan(-windowRange.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></button>
-              <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - windowRange.span)} step="any"
-                value={windowRange.start} onChange={event => setView(current => ({ ...current,start:Number(event.target.value) }))}/>
-              <button className="button compact" aria-label="Pan timeline later" disabled={windowRange.end >= duration} onClick={() => pan(windowRange.span / 2)}><ArrowRight size={14} aria-hidden="true" /></button>
+              <button className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></button>
+              <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - fittedWindow.span)} step="any"
+                value={fittedWindow.start} onChange={event => {
+                  const start = Number(event.target.value);
+                  stopFit();
+                  setView(current => ({ ...current, start }));
+                }}/>
+              <button className="button compact" aria-label="Pan timeline later" disabled={fittedWindow.end >= duration} onClick={() => pan(fittedWindow.span / 2)}><ArrowRight size={14} aria-hidden="true" /></button>
               <button className="button compact" onClick={revealPlayhead}>Show playhead</button>
             </div>}
             <div className="timeline-tool-group" role="group" aria-label="View settings">
@@ -1127,7 +1196,7 @@ export default function Timeline({
                 {timelineCopyEn.hideEmptyTracks}
               </button>
             </div>
-            {view.zoom > 1 && <span className="timeline-window-label">{formatTime(windowRange.start,rate,mode)} to {formatTime(windowRange.end,rate,mode)}</span>}
+            {view.zoom > 1 && <span className="timeline-window-label">{formatTime(fittedWindow.start,rate,mode)} to {formatTime(fittedWindow.end,rate,mode)}</span>}
           </div>
         </div>
         {points.length > 0 && <div className="timeline-point-disclosure" onKeyDown={event => {
@@ -1248,6 +1317,7 @@ export default function Timeline({
           }}
           onPointerDown={event => {
             if (!event.isPrimary || gesture.current || (event.button !== 0 && event.button !== 1)) return;
+            freezeFitForGesture();
             const directTouch = event.pointerType === "touch" || event.pointerType === "pen";
             if (!directTouch) event.preventDefault();
             const bounds = event.currentTarget.getBoundingClientRect();
