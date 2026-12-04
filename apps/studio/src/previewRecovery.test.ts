@@ -55,24 +55,23 @@ describe("decoded preview recovery envelope", () => {
     const sealed = await sealPreviewRecovery(capture());
     await expect(verifyPreviewRecovery({ ...sealed, token: "old-native-grant" }, scope, 7)).rejects.toThrow("incomplete or corrupt");
     await expect(verifyPreviewRecovery({ ...sealed, path: "old-authorized-path" }, scope, 7)).rejects.toThrow("incomplete or corrupt");
-  });
-  it("seals exact Window coordinates, raster scale and original revision as historical metadata", async () => {
+
     const decoded = { bytes: png, frameIndex: 1, frameCount: 2, pixelWidth: 1, pixelHeight: 1,
       window: { sourceStartFrame: 1, segmentStartFrame: 271, originalRevision: 5, frameRateNum: 30_000,
         frameRateDen: 1_001, scale: "quarter" as const } };
     const window = { ...decoded.window };
     const frame = captureDecodedPreview(scope, 7, "Saved scene", decoded, owner);
     decoded.window.sourceStartFrame = 9;
-    const sealed = await sealPreviewRecovery(frame);
-    expect(sealed).toMatchObject({ version: 2, sourceRevision: 7, window });
-    expect(Object.keys(sealed.window!).sort()).toEqual(Object.keys(window).sort());
-    expect(await verifyPreviewRecovery(sealed, scope, 7)).toEqual(sealed);
-    await expect(verifyPreviewRecovery(sealed, scope, 6)).rejects.toThrow("later revision");
-    await expect(verifyPreviewRecovery({ ...sealed, window: { ...window, scale: "half" } }, scope, 7))
+    const sealedWindow = await sealPreviewRecovery(frame);
+    expect(sealedWindow).toMatchObject({ version: 2, sourceRevision: 7, window });
+    expect(Object.keys(sealedWindow.window!).sort()).toEqual(Object.keys(window).sort());
+    expect(await verifyPreviewRecovery(sealedWindow, scope, 7)).toEqual(sealedWindow);
+    await expect(verifyPreviewRecovery(sealedWindow, scope, 6)).rejects.toThrow("later revision");
+    await expect(verifyPreviewRecovery({ ...sealedWindow, window: { ...window, scale: "half" } }, scope, 7))
       .rejects.toThrow("SHA-256 check");
     for (const invalid of [{ ...window, originalRevision: 8 }, { ...window, sourceStartFrame: 1_079_999 },
       { ...window, segmentStartFrame: 71_999 }, { ...window, frameRateDen: 0 }, { ...window, token: owner }]) {
-      await expect(verifyPreviewRecovery({ ...sealed, window: invalid }, scope, 7)).rejects.toThrow("incomplete or corrupt");
+      await expect(verifyPreviewRecovery({ ...sealedWindow, window: invalid }, scope, 7)).rejects.toThrow("incomplete or corrupt");
     }
 
     const legacy = await sealPreviewRecovery(capture());
