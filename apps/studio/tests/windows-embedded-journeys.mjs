@@ -770,7 +770,9 @@ try {
   await settingsSearch.press("Enter");
   await check(settings.getByRole("heading", { name: "Connections", exact: true })).toBeFocused();
   await button(settings, "Check runtime").press("Enter");
-  await check(settings.getByRole("status")).toHaveText(/compatible Semwright runtime is available|compatible runtime could not be confirmed/);
+  await check(settings.getByRole("status")).toHaveText(
+    /Semwright CLI is compatible|version of the Semwright CLI is incompatible|no configured Semwright connection|could not validate this connection|belongs to a different project resource|could not reach the Semwright runtime|could not confirm CLI compatibility/,
+  );
   await check(button(settings, "Check runtime")).toBeFocused();
   await settingsSearch.fill("panel position");
   await settingsSearch.press("Enter");

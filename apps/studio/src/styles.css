@@ -467,6 +467,7 @@ textarea:focus-visible {
 }
 .studio-settings-action h4 { margin: 0 0 4px; font-size: 14px; }
 .studio-settings-action p { margin: 0; color: var(--muted); line-height: 1.45; }
+.studio-settings-action-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .studio-settings-action .button {
   display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; max-inline-size: 100%;
   background: var(--surface-3); border-color: transparent; text-align: start;
