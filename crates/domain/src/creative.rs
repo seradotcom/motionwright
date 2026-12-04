@@ -692,6 +692,11 @@ impl ProposalSet {
     }
 
     pub(crate) fn validate_new_candidates(&self) -> Result<()> {
+        if self.selected.is_some() {
+            return Err(DomainError::Invalid(
+                "new proposal sets must be unselected".into(),
+            ));
+        }
         if self.proposals.len() > usize::from(self.search_budget.candidates) {
             return Err(DomainError::Invalid(
                 "proposal set exceeds its candidate budget".into(),

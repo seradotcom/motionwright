@@ -39,6 +39,26 @@ describe("new proposal sets", () => {
     expect(saved.proposal_sets.at(-1)).toEqual(set);
   });
 
+  it("rejects an offer with a preselected choice and preserves the original set identity", async () => {
+    const { project, set } = fixture();
+    const original = structuredClone(project);
+    await expect(applyChange(project, {
+      type: "add_proposal_set", proposal_set: { ...set, selected: set.proposals[1].id },
+    })).rejects.toThrow("unselected");
+    expect(project).toEqual(original);
+
+    const offered = await applyChange(project, { type: "add_proposal_set", proposal_set: set });
+    await expect(applyChange(offered, {
+      type: "add_proposal_set", proposal_set: { ...set, base_revision: offered.revision },
+    })).rejects.toThrow("duplicate proposal set id");
+    const selected = await applyChange(offered, {
+      type: "select_proposal", proposal_set_id: set.id, proposal_id: set.proposals[1].id,
+    });
+    expect(selected.proposal_sets.at(-1)?.selected).toBe(set.proposals[1].id);
+    expect(selected.scenes).toEqual(original.scenes);
+    expect(selected.audio).toEqual(original.audio);
+  });
+
   it("rejects relabelled copies even when their edit keys are ordered differently", async () => {
     const { project, set } = fixture();
     const [first, second] = set.proposals;

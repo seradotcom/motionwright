@@ -196,6 +196,31 @@ fn new_proposal_sets_cannot_exceed_the_candidate_budget() {
 }
 
 #[test]
+fn new_offers_cannot_preselect_a_candidate_but_old_selections_reopen() {
+    let (mut project, set) = authored_set();
+    let selection = set.proposals[1].id;
+    let preselected = ProposalSet {
+        selected: Some(selection),
+        ..set.clone()
+    };
+    let original = project.clone();
+    let error = project
+        .apply_change(&Change::AddProposalSet {
+            proposal_set: preselected.clone(),
+        })
+        .unwrap_err();
+    assert!(error.to_string().contains("unselected"));
+    assert_eq!(project, original);
+
+    let mut historical = original.clone();
+    historical.proposal_sets.push(preselected);
+    let bytes = serde_json::to_vec(&historical).unwrap();
+    let reopened: Project = serde_json::from_slice(&bytes).unwrap();
+    reopened.validate().unwrap();
+    assert_eq!(reopened.proposal_sets[0].selected, Some(selection));
+}
+
+#[test]
 fn new_proposal_sets_reject_relabelled_strategies_without_invalidating_history() {
     let (mut project, mut set) = authored_set();
     set.proposals[1] = Proposal {
