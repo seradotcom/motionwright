@@ -9,7 +9,7 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import AgentRecentProjects from "./AgentRecentProjects";
 import AssistantPlanningReview from "./AssistantPlanningReview";
-import { useAgentConversations, type AgentConversations, type AssistantComposer } from "./agentConversations";
+import { useAgentConversations, type AgentConversationLink, type AgentConversations, type AssistantComposer } from "./agentConversations";
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
@@ -41,6 +41,9 @@ interface Props {
   onUseObjective?: (proposal: AssistantObjectiveProposal) => void;
   onUsePlanning?: (proposal: AssistantPlanningProposal) => void;
   onOpenRecentProject?: (projectId: string) => Promise<void>;
+  onOpenConversation?: (link: AgentConversationLink) => Promise<void>;
+  resumeConversation?: AgentConversationLink;
+  onConversationResumed?: (link: AgentConversationLink) => void;
 }
 
 type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
@@ -82,7 +85,8 @@ export default function AgentDock({ proposalScope, persistent, ...props }: Agent
 function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
   mediaPickup, onMediaPicked,
-  onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject }: Props) {
+  onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
+  onOpenConversation, resumeConversation, onConversationResumed }: Props) {
   const [scope, setScope] = useState<AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null }>();
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
@@ -126,6 +130,22 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const requestHistoryId = useId();
   const recentProjectsId = useId();
   const [recentProjectsOpen, setRecentProjectsOpen] = useState(false);
+  const [resumeMissing, setResumeMissing] = useState(false);
+  const resumeAttempt = useRef<AgentConversationLink | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !resumeConversation || resumeAttempt.current === resumeConversation || !conversations || conversations.loading) return;
+    resumeAttempt.current = resumeConversation;
+    const isCurrent = () => resumeAttempt.current === resumeConversation;
+    const finish = (found: boolean) => {
+      if (!isCurrent()) return;
+      onConversationResumed?.(resumeConversation);
+      setResumeMissing(!found);
+      setRecentProjectsOpen(false);
+      requestAnimationFrame(() => (instructionInput.current ?? historyButton.current)?.focus());
+    };
+    void conversations.resume(resumeConversation.id, isCurrent).then(finish, () => finish(false));
+  }, [conversations, open, resumeConversation, onConversationResumed]);
+  useLayoutEffect(() => () => { resumeAttempt.current = null; }, []);
   const addReferenceButton = useRef<HTMLButtonElement>(null);
   const referenceList = useRef<HTMLUListElement>(null);
   const preparedRequests = useRef<HTMLOListElement>(null);
@@ -529,14 +549,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       </div>
     </header>
     <div className="assistant-fields">
-      {hasEditingContext && !conversationPlanVisible && <div className="assistant-source">
+      {hasEditingContext && !recentProjectsOpen && !conversationPlanVisible && <div className="assistant-source">
         <strong>{planningTarget ? project.title : scene?.name}</strong>
         <span>{!planningTarget && sceneTime.toFixed(3) + " s "}<span className="assistant-source-revision">Saved at r{project.revision}</span></span>
       </div>}
       {onOpenRecentProject && <div id={recentProjectsId} hidden={!recentProjectsOpen}>
-        {open && recentProjectsOpen && <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} />}
+        {open && recentProjectsOpen && <AgentRecentProjects currentProject={project.id} busy={busy} onOpenProject={onOpenRecentProject} onOpenConversation={onOpenConversation} />}
       </div>}
       <div className="sr-only" role="status">{preparedNotice}</div>
+      {resumeMissing && <p className="assistant-conversation-notice" role="status">The selected conversation is no longer available.</p>}
       {conversations?.loadFailed && <p className="assistant-conversation-notice" role="status">Saved conversations could not be opened.</p>}
       {(conversations?.writeStatus === "unavailable" || conversations?.writeStatus === "conflict") &&
         <div className="assistant-conversation-notice" role="status">
@@ -616,7 +637,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           }}
           onBack={returnToConversation} />
       </div>}
-      {!conversationPlanVisible && mediaReferences.length > 0 && <ul className="assistant-project-references" aria-label="Media references">
+      {!recentProjectsOpen && !conversationPlanVisible && mediaReferences.length > 0 && <ul className="assistant-project-references" aria-label="Media references">
         {mediaReferences.map(({ reference, asset }) => <li key={reference.id + ":" + reference.sha256}>
           <Link2 size={14} aria-hidden="true" />
           <span><bdi>{asset?.name ?? reference.label}</bdi>{!asset && <small>Unavailable</small>}</span>
@@ -630,7 +651,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </li>)}
       </ul>}
       {!hasEditingContext && !recentProjectsOpen && <p className="inspector-empty">Select a scene to define the editing context.</p>}
-      {hasEditingContext && !conversationPlanVisible && <>
+      {hasEditingContext && !recentProjectsOpen && !conversationPlanVisible && <>
         {(!scene || (scene.nodes.length === 0 && !onUsePlanning)) && <p className="production-help assistant-request-help">
           {planningTarget ? scopeLabel : objectiveEditing ? "Editing the scene objective" : "Add an object in Canvas to prepare a request for this scene."}
         </p>}

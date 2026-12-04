@@ -30,6 +30,7 @@ import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnail
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
+import type { AgentConversationLink } from "./agentConversations";
 import { ProgramAnnotations } from "./ProgramAnnotations";
 import { frameAnnotationAnchor, type FrameAnnotation } from "./programFrameAnnotation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
@@ -2809,6 +2810,7 @@ export default function App() {
   const sceneReferenceReceiver = useRef<((reference: AssistantReference) => void) | null>(null);
   const frameAnnotationReceiver = useRef<((annotation: FrameAnnotation, action?: "remove" | "update") => string | null) | null>(null);
   const assistantMediaLauncher = useRef<HTMLButtonElement | null>(null);
+  const [agentConversationLink, setAgentConversationLink] = useState<AgentConversationLink | null>(null);
   const [assistantMediaPickup, setAssistantMediaPickup] = useState<{ scope: string; reference: AssistantAssetReference } | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | "narrative-objective" | null>(null);
@@ -3261,6 +3263,16 @@ export default function App() {
       if (active?.kind === "full" && active.boot.project.id === opened.id) projectTitleRef.current?.focus();
     });
   }, [openLibraryProject]);
+
+  const openAgentConversation = useCallback(async (link: AgentConversationLink) => {
+    const saved = readProjectSelection();
+    const opened = await admitSavedView(link.project.id, "editor", link.project);
+    if (opened.kind !== "full" || viewRef.current?.kind !== "full" ||
+        viewRef.current.boot.project !== opened.boot.project) return;
+    rememberSelection(opened.boot.project, saved);
+    setAgentConversationLink(link);
+    setAssistantOpen(true);
+  }, [admitSavedView, rememberSelection]);
 
   const readProjectedPage = useCallback(async <R,>(load: () => Promise<R>, publish: (result: R) => void): Promise<R> => {
     // Bind a page callback to its rendered view. A newer opening must not
@@ -5978,6 +5990,10 @@ export default function App() {
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onOpenRecentProject={desktopBridge ? openAgentRecentProject : undefined}
+              onOpenConversation={desktopBridge ? openAgentConversation : undefined}
+              resumeConversation={agentConversationLink?.project.id === project.id &&
+                timelineSelectionScope(agentConversationLink.project) === timelineSelectionScope(project) ? agentConversationLink : undefined}
+              onConversationResumed={link => setAgentConversationLink(current => current === link ? null : current)}
               onUseObjective={planningExchangeAvailable ? proposal => {
                 const current = bootRef.current?.project;
                 if (!current || !selectedScene || selectedScene.id !== proposal.source.scene_id)
