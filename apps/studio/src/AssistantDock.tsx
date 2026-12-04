@@ -1,11 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, FolderOpen, Layers, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
+import { ArrowUp, Check, ChevronDown, Clock3, Download, FileUp, Film, FolderOpen, Layers, Palette, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
-  readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantReference, reviewAssistantObjectiveAgain,
-  type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
+  readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
+  type AssistantBrandReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import AgentRecentProjects from "./AgentRecentProjects";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
@@ -41,7 +41,10 @@ type ProposalFile = { name: string; raw: string; revision: number; nodeId: strin
 type ObjectiveReview = { proposal: AssistantObjectiveProposal; saved: string };
 type ComposerReference = AssistantReference & { label: string };
 type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
-export type AssistantComposer = { intention: string; requests: PreparedRequest[]; references: ComposerReference[]; historyOpen?: boolean };
+export type AssistantComposer = {
+  intention: string; requests: PreparedRequest[]; references: ComposerReference[];
+  historyOpen?: boolean; brand?: AssistantBrandReference;
+};
 export const emptyAssistantComposer: AssistantComposer = { intention: "", requests: [], references: [] };
 
 const assistantPrepareCopy = {
@@ -75,7 +78,9 @@ export default function AssistantDock({ project, open, panelRef, placementContro
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [composer, setComposer] = useState(initialComposer);
-  const { intention, requests, references, historyOpen = false } = composer;
+  const { intention, requests, references, brand, historyOpen = false } = composer;
+  const savedBrand = project.production_design?.brand_profile;
+  const attachedBrand = brand ? resolveAssistantBrand(project, brand) : null;
   const requestHistoryId = useId();
   const recentProjectsId = useId();
   const [recentProjectsOpen, setRecentProjectsOpen] = useState(false);
@@ -298,13 +303,13 @@ export default function AssistantDock({ project, open, panelRef, placementContro
     if (!open || !scopeAvailable || !intention.trim()) return;
     setError(null);
     try {
-      const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, intention, references, planningTarget)
-        : scene ? createAssistantRequest(project, scene, nodeId, playhead, intention, references, objectiveEditing ? "objective" : "objects") : null;
+      const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, intention, references, planningTarget, brand)
+        : scene ? createAssistantRequest(project, scene, nodeId, playhead, intention, references, objectiveEditing ? "objective" : "objects", brand) : null;
       if (!raw) return;
       const request = { text: intention, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
-        revision: project.revision, references: resolvedReferences.map(item => item.label) };
+        revision: project.revision, references: [...resolvedReferences.map(item => item.label), ...(attachedBrand ? [attachedBrand.label] : [])] };
       setRecentProjectsOpen(false);
-      updateComposer({ intention: "", requests: [...requests, request], references: [], historyOpen: true });
+      updateComposer({ intention: "", requests: [...requests, request], references: [], brand: undefined, historyOpen: true });
       setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
@@ -519,6 +524,12 @@ export default function AssistantDock({ project, open, panelRef, placementContro
               </button>
             </li>)}
           </ul>}
+          {attachedBrand && <p className="assistant-brand-context"><Palette size={14} aria-hidden="true" /> <bdi>{attachedBrand.label}</bdi></p>}
+          {brand && !attachedBrand && <div className="assistant-brand-context">
+            <p role="status">The saved brand profile changed.</p>
+            <button type="button" className="icon-button" aria-label="Remove unavailable brand profile"
+              onClick={() => updateComposer({ brand: undefined })}><X size={14} aria-hidden="true" /></button>
+          </div>}
           <div className="production-field">
             <label htmlFor={instructionId}>Editing instruction</label>
             <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
@@ -543,8 +554,14 @@ export default function AssistantDock({ project, open, panelRef, placementContro
               <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
             </button>}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
+            {savedBrand && <button type="button" className="button compact assistant-brand-toggle"
+              aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}
+              data-studio-tooltip="Include saved brand rules"
+              onClick={() => updateComposer({ brand: attachedBrand ? undefined : { id: savedBrand.id, version: savedBrand.version } })}>
+              <Palette size={15} aria-hidden="true" /><span>Brand</span>
+            </button>}
             <button type="submit" className="button button-primary assistant-prepare-request"
-              aria-label={assistantPrepareCopy.action} disabled={!scopeAvailable || !intention.trim()}>
+              aria-label={assistantPrepareCopy.action} disabled={!scopeAvailable || !intention.trim() || Boolean(brand && !attachedBrand)}>
               <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
             </button>
           </div>
