@@ -29,9 +29,11 @@ function isProblem(status: AssetIntegrityStatus): boolean {
  */
 function pendingGraphConnection(key: string, revision: string): string | null {
   try {
+    const retained = window.localStorage.getItem(key + "/" + revision);
+    if (retained !== null) return retained;
     const prefix = revision + "/";
-    const retained = window.localStorage.getItem(key);
-    return retained?.startsWith(prefix) ? retained.slice(prefix.length) : null;
+    const legacy = window.localStorage.getItem(key);
+    return legacy?.startsWith(prefix) ? legacy.slice(prefix.length) : null;
   } catch {
     return null;
   }
@@ -39,6 +41,9 @@ function pendingGraphConnection(key: string, revision: string): string | null {
 
 function clearGraphRecord(key: string, revision: string, connectionIdentity: string) {
   try {
+    const revisionKey = key + "/" + revision;
+    if (window.localStorage.getItem(revisionKey) === connectionIdentity)
+      window.localStorage.removeItem(revisionKey);
     if (window.localStorage.getItem(key) === revision + "/" + connectionIdentity)
       window.localStorage.removeItem(key);
   } catch { /* The original revision can still be inspected. */ }
@@ -97,7 +102,7 @@ export default function DependenciesWorkspace({
             setGraphPending(true);
             throw new Error(projectGraphUnconfirmed);
           }
-          window.localStorage.setItem(graphRecordKey, graphRevision + "/" + connectionIdentity);
+          window.localStorage.setItem(graphRecordKey + "/" + graphRevision, connectionIdentity);
           setGraphPending(true);
         })
         : await readCanonicalProvenance(project, graphSubject);
@@ -109,18 +114,23 @@ export default function DependenciesWorkspace({
         }
         return;
       }
-      const originalConnection = graphSubject === project.id
-        ? pendingGraphConnection(graphRecordKey, graphRevision) : null;
-      if (result && originalConnection !== null && result.connectionIdentity !== originalConnection) {
-        if (isCurrent()) {
-          setGraphPending(true);
-          setGraphMessage("Select the original Semwright connection to confirm this Graph recording.");
-        }
-        return;
-      }
       const report = result?.report ?? null;
-      if (graphSubject === project.id && result && confirmsRecordedProjectRevision(project, result.report))
-        clearGraphRecord(graphRecordKey, graphRevision, result.connectionIdentity);
+      if (graphSubject === project.id && result) {
+        // A read can return an earlier recorded revision from this connection.
+        // It can settle only that revision's own retained attempt.
+        const observedRevision = result.report.subject_revision ?? graphRevision;
+        const currentPending = pendingGraphConnection(graphRecordKey, graphRevision);
+        const originalConnection = pendingGraphConnection(graphRecordKey, observedRevision) ?? currentPending;
+        if (originalConnection !== null && result.connectionIdentity !== originalConnection) {
+          if (isCurrent()) {
+            setGraphPending(currentPending !== null);
+            setGraphMessage("Select the original Semwright connection to confirm this Graph recording.");
+          }
+          return;
+        }
+        if (confirmsRecordedProjectRevision(project, result.report, observedRevision))
+          clearGraphRecord(graphRecordKey, observedRevision, result.connectionIdentity);
+      }
       if (!isCurrent()) return;
       setGraph(report);
       const pending = pendingGraphConnection(graphRecordKey, graphRevision) !== null;
