@@ -39,6 +39,13 @@
 .creative-alternatives-diffs > article p { font-size:10px; color:var(--muted); line-height:1.6; margin:0; }
 .creative-alternatives-diffs > article span { font-size:9px; color:var(--dim); }
 .creative-alternatives-diffs > p { background:var(--surface-1); font-size:11px; color:var(--muted); padding:12px; margin:0; }
+.creative-alternatives-audio-diff {
+  width:100%; border-collapse:collapse; table-layout:fixed;
+  font-size:11px; text-align:start; overflow-wrap:anywhere;
+}
+.creative-alternatives-audio-diff caption { text-align:start; font-weight:550; padding:3px 0; }
+.creative-alternatives-audio-diff th,
+.creative-alternatives-audio-diff td { text-align:start; vertical-align:top; padding:3px 6px 3px 0; }
 .creative-alternatives-diffs > article > dl,
 .creative-alternatives-diffs > article > dl > dd {
   min-width:0; max-width:100%; overflow-wrap:anywhere;

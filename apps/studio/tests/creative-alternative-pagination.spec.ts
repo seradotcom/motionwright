@@ -63,6 +63,29 @@ test("review shows saved visual versions and a named layout role without switchi
   expect(await observed(page)).toEqual(before);
 });
 
+test("review compares the actual audio values from both saved branches",async({page})=>{
+  const project=scenario(0);
+  const candidate=project.branch_workspaces.find(workspace=>workspace.branch_id!==project.active_branch)!;
+  candidate.current_state.audio=structuredClone(project.audio);
+  project.audio.mix.voice_gain_db=-2.5;
+  candidate.current_state.audio.mix.voice_gain_db=-7.5;
+  const id="00000000-0000-4000-8000-000000000091";
+  const cue={id,label:"Private cue label",at:{num:"1",den:"8"},source_segment_id:null,evidence:"manual" as const};
+  project.audio.cues=[cue];
+  candidate.current_state.audio.cues=[{...cue,at:{num:"2",den:"9"}}];
+  await open(page,project);
+  const before=await observed(page);
+  const mix=differences(page).getByRole("table",{name:"Project mix"});
+  const gain=mix.getByRole("row",{name:/Voice gain/});
+  await expect(gain).toContainText("-2.5 dB");
+  await expect(gain).toContainText("-7.5 dB");
+  const cueDiff=differences(page).getByRole("table",{name:"Narration cue "+id});
+  await expect(cueDiff.getByRole("row",{name:/Cue time/})).toContainText("1/8 s");
+  await expect(cueDiff.getByRole("row",{name:/Cue time/})).toContainText("2/9 s");
+  await expect(cueDiff).not.toContainText(cue.label);
+  expect(await observed(page)).toEqual(before);
+});
+
 test("every source difference is inspectable in bounded pages without losing navigation focus or mutating the project",async({page})=>{
   const source=scenario();await open(page,source);
   const before=await observed(page), identities:string[]=[];
