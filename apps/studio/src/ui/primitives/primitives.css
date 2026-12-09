@@ -1,0 +1,221 @@
+/*
+ * Shared control primitives. They read the component tokens in
+ * src/ui/tokens/component.css, as do the legacy control families in
+ * styles.css, so one token change restyles both. Feature sheets are unlayered
+ * and may refine a primitive in context.
+ */
+@layer primitives {
+  .mw-icon-button {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--icon-button-size);
+    height: var(--icon-button-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--icon-button-radius);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .mw-icon-button[data-size="sm"] {
+    width: var(--icon-button-size-sm);
+    height: var(--icon-button-size-sm);
+    border-radius: var(--icon-button-radius-sm);
+  }
+
+  .mw-icon-button[data-shape="round"] {
+    border-radius: var(--mw-radius-round);
+  }
+
+  .mw-icon-button:hover:not(:disabled) {
+    color: var(--text);
+    background: var(--surface-3);
+  }
+
+  .mw-icon-button[data-shape="round"]:hover:not(:disabled) {
+    background: var(--tool-hover);
+  }
+
+  .mw-icon-button:active:not(:disabled) {
+    background: var(--surface-4);
+  }
+
+  .mw-icon-button[aria-pressed="true"] {
+    color: var(--text);
+    background: var(--accent-wash);
+  }
+
+  .mw-icon-button:disabled {
+    color: var(--disabled-ink);
+    cursor: default;
+  }
+
+  .mw-button {
+    min-height: var(--button-height);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--button-gap);
+    padding: 0 var(--button-padding-inline);
+    border: 1px solid transparent;
+    border-radius: var(--button-radius);
+    background: var(--button-fill);
+    color: var(--text);
+    font-size: var(--button-font-size);
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .mw-button:hover:not(:disabled) {
+    background: var(--tool-hover);
+    border-color: var(--field-edge);
+  }
+
+  .mw-button:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .mw-button[data-size="compact"] {
+    min-height: var(--button-height-compact);
+    padding: 0 var(--button-padding-inline-compact);
+    font-size: var(--button-font-size-compact);
+  }
+
+  .mw-button[data-full-width] {
+    width: 100%;
+  }
+
+  .mw-button[data-variant="primary"] {
+    color: var(--accent-foreground);
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .mw-button[data-variant="primary"]:hover:not(:disabled) {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
+  }
+
+  .mw-button[data-variant="ghost"] {
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .mw-button[data-variant="ghost"]:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--text);
+  }
+
+  .mw-button[data-variant="danger"] {
+    border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+    color: var(--danger);
+  }
+
+  .mw-button[data-variant="danger"]:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--danger) 70%, transparent);
+  }
+
+  .mw-button:disabled {
+    color: var(--disabled-ink);
+    border-color: transparent;
+    background: var(--disabled-fill);
+    cursor: default;
+  }
+
+  .mw-button[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  /* Fixed, centered icon box; Icon sets --mw-icon-box from --icon-size-*. */
+  .mw-icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    inline-size: var(--mw-icon-box, var(--icon-size-md));
+    block-size: var(--mw-icon-box, var(--icon-size-md));
+  }
+
+  .mw-icon > svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  /* Field and its controls. */
+  .mw-field {
+    display: grid;
+    gap: var(--mw-space-1);
+    min-inline-size: 0;
+  }
+
+  .mw-field-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--mw-space-2);
+  }
+
+  .mw-field-label {
+    color: var(--dim);
+    font-size: var(--mw-font-size-3);
+    font-weight: 600;
+  }
+
+  .mw-field-state {
+    color: var(--muted);
+    font-size: var(--mw-font-size-2);
+  }
+
+  .mw-field[data-state="mixed"] .mw-field-state { color: var(--unknown); }
+  .mw-field[data-state="draft"] .mw-field-state { color: var(--warning); }
+
+  :is(.mw-text-input, .mw-number-input, .mw-select, .mw-textarea) {
+    min-block-size: var(--field-height);
+    min-inline-size: 0;
+    padding: 0 var(--mw-space-2);
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    background: var(--field-fill);
+    color: var(--text);
+  }
+
+  .mw-textarea {
+    padding-block: var(--mw-space-2);
+    resize: vertical;
+  }
+
+  :is(.mw-text-input, .mw-number-input, .mw-select, .mw-textarea):hover:not(:disabled, [readonly]) {
+    background: var(--field-hover);
+  }
+
+  :is(.mw-text-input, .mw-number-input, .mw-textarea)[readonly] {
+    color: var(--muted);
+  }
+
+  :is(.mw-text-input, .mw-number-input, .mw-select, .mw-textarea)[aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+
+  .mw-number-field {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--mw-space-1);
+  }
+
+  .mw-field-unit {
+    color: var(--muted);
+    font-size: var(--mw-font-size-3);
+  }
+
+  .mw-field-hint,
+  .mw-field-error {
+    margin: 0;
+    font-size: var(--mw-font-size-3);
+  }
+
+  .mw-field-hint { color: var(--muted); }
+  .mw-field-error { color: var(--danger); }
+}
