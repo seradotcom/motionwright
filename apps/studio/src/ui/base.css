@@ -1,0 +1,16 @@
+/*
+ * Element defaults that every control layer builds on. They sit below the
+ * primitives layer so shared control rules can override them.
+ */
+@layer base {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button {
+    color: inherit;
+  }
+}

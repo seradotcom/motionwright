@@ -17,8 +17,8 @@
 
   --icon-button-size: 30px;
   --icon-button-size-sm: 24px;
-  --icon-button-radius: var(--control-radius);
-  --icon-button-radius-sm: var(--mw-radius-2);
+  --icon-button-radius: var(--button-radius);
+  --icon-button-radius-sm: calc(var(--button-radius) - 1px);
 
   --icon-size-sm: 14px;
   --icon-size-md: 16px;

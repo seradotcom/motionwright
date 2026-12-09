@@ -209,20 +209,6 @@
   line-height: 1.6;
 }
 
-.project-library-button {
-  min-block-size: 44px;
-  padding: 8px 13px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: var(--button-fill);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  cursor: pointer;
-}
-
-.project-library-button:hover:not(:disabled),
 .project-library-close:hover:not(:disabled) {
   border-color: var(--field-edge);
   background: var(--tool-hover);
