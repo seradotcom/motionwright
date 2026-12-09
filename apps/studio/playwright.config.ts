@@ -8,8 +8,14 @@ if (!/^[1-9][0-9]{3,4}$/.test(port) || Number(port) > 65535) {
 }
 const baseURL = "http://127.0.0.1:" + port;
 
+// The Semantic Graph service specs need the Native Graph backend, which the
+// generic service session does not provide (it reports Graph authoring as
+// blocked by design). Service-only runs opt out; Native workflows run them.
+const excludeNativeGraph = process.env.MOTIONWRIGHT_E2E_EXCLUDE_NATIVE_GRAPH === "1";
+
 export default defineConfig({
   testDir: "./tests",
+  testIgnore: excludeNativeGraph ? ["**/semantic-graph-service.spec.ts"] : [],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   use: {

@@ -490,6 +490,7 @@ jobs:
           PY
       - name: Browser acceptance
         env:
+          MOTIONWRIGHT_E2E_EXCLUDE_NATIVE_GRAPH: "1"
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/browser-service-build-${{ github.run_id }}-${{ github.run_attempt }}/playwright.json
         run: npm run test:e2e -- --reporter=line,json
       - name: Verify real-service report guards
