@@ -235,8 +235,10 @@ fn saved_voice_and_sfx_mix_reopens_without_music_or_duck_windows() {
     let expected = 2_398_i16.to_le_bytes();
     assert!(
         mixed.wav_bytes()[44..]
-            .chunks_exact(2)
-            .all(|sample| sample == expected)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|sample| *sample == expected)
     );
     assert_ne!(mixed.wav_sha256(), with_music.wav_sha256());
     assert_eq!(reopened.project(project.id).unwrap(), project);
