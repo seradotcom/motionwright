@@ -1,0 +1,33 @@
+/*
+ * Component tokens: the knobs shared primitives and the legacy control
+ * families read. Changing one of these restyles every consumer at once.
+ */
+@layer tokens {
+:root {
+  --panel-radius: var(--mw-radius-4);
+
+  --button-height: 32px;
+  --button-height-compact: 26px;
+  --button-radius: var(--control-radius);
+  --button-padding-inline: 10px;
+  --button-padding-inline-compact: 7px;
+  --button-gap: 6px;
+  --button-font-size: var(--mw-font-size-4);
+  --button-font-size-compact: var(--mw-font-size-2);
+
+  --icon-button-size: 30px;
+  --icon-button-size-sm: 24px;
+  --icon-button-radius: var(--control-radius);
+  --icon-button-radius-sm: var(--mw-radius-2);
+
+  --icon-size-sm: 14px;
+  --icon-size-md: 16px;
+  --icon-size-lg: 20px;
+
+  --field-height: 32px;
+  --field-radius: var(--control-radius);
+
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}
+}

@@ -1,0 +1,102 @@
+/*
+ * Primitive scales: raw values without meaning. Components never read these
+ * directly; semantic.css and component.css alias them.
+ */
+@layer tokens {
+:root {
+  /* slate: steps ascend in lightness */
+  --mw-slate-1: #181d22;
+  --mw-slate-2: #23282e;
+  --mw-slate-3: #282d35;
+  --mw-slate-4: #2b3139;
+  --mw-slate-5: #2b323b;
+  --mw-slate-6: #303740;
+  --mw-slate-7: #303944;
+  --mw-slate-8: #323b46;
+  --mw-slate-9: #343c46;
+  --mw-slate-10: #343e4b;
+  --mw-slate-11: #3a424d;
+  --mw-slate-12: #424c5a;
+  --mw-slate-13: #607086;
+  --mw-slate-14: #868a8e;
+  --mw-slate-15: #9faab8;
+  --mw-slate-16: #a1aab6;
+  --mw-slate-17: #bbc4ce;
+  --mw-slate-18: #f0f2f5;
+  /* sage: steps ascend in lightness */
+  --mw-sage-1: #252b28;
+  --mw-sage-2: #4d5a51;
+  --mw-sage-3: #546057;
+  --mw-sage-4: #59665d;
+  --mw-sage-5: #767063;
+  --mw-sage-6: #88968b;
+  --mw-sage-7: #b6beb3;
+  --mw-sage-8: #c9d0c6;
+  --mw-sage-9: #cbd1c7;
+  --mw-sage-10: #d6dcd2;
+  --mw-sage-11: #dce1d8;
+  --mw-sage-12: #e2e3df;
+  --mw-sage-13: #e3e5de;
+  --mw-sage-14: #e3e8df;
+  --mw-sage-15: #e5e8e1;
+  --mw-sage-16: #e8ebe4;
+  --mw-sage-17: #eceee8;
+  --mw-sage-18: #f0f2ed;
+  /* blue: steps ascend in lightness */
+  --mw-blue-1: #182b47;
+  --mw-blue-2: #254572;
+  --mw-blue-3: #34445a;
+  --mw-blue-4: #315482;
+  --mw-blue-5: #205d96;
+  --mw-blue-6: #325c9a;
+  --mw-blue-7: #88bcfb;
+  --mw-blue-8: #b6c9ec;
+  --mw-blue-9: #b6d0fc;
+  --mw-blue-10: #d0def5;
+  --mw-blue-11: #dce7f5;
+  --mw-blue-12: #fbfcff;
+  /* green: steps ascend in lightness */
+  --mw-green-1: #226844;
+  --mw-green-2: #92d0aa;
+  /* amber: steps ascend in lightness */
+  --mw-amber-1: #80531b;
+  --mw-amber-2: #edc480;
+  /* orange: steps ascend in lightness */
+  --mw-orange-1: #8d401e;
+  --mw-orange-2: #f1b875;
+  /* red: steps ascend in lightness */
+  --mw-red-1: #9d3341;
+  --mw-red-2: #ffa2a8;
+  /* violet: steps ascend in lightness */
+  --mw-violet-1: #62468b;
+  --mw-violet-2: #c4b0eb;
+  --mw-font-sans: "Instrument Sans UI", "Segoe UI", system-ui, sans-serif;
+  --mw-font-mono: "IBM Plex Mono UI", ui-monospace, "SFMono-Regular", "Liberation Mono", monospace;
+  --mw-font-size-1: 9px;
+  --mw-font-size-2: 10px;
+  --mw-font-size-3: 11px;
+  --mw-font-size-4: 12px;
+  --mw-font-size-5: 13px;
+  --mw-font-size-6: 14px;
+  --mw-font-size-7: 16px;
+
+  --mw-space-1: 4px;
+  --mw-space-2: 8px;
+  --mw-space-3: 12px;
+  --mw-space-4: 16px;
+  --mw-space-5: 20px;
+  --mw-space-6: 24px;
+  --mw-space-7: 32px;
+  --mw-space-8: 40px;
+
+  --mw-radius-1: 4px;
+  --mw-radius-2: 6px;
+  --mw-radius-3: 7px;
+  --mw-radius-4: 10px;
+  --mw-radius-round: 999px;
+
+  --mw-duration-1: 120ms;
+  --mw-duration-2: 180ms;
+  --mw-duration-3: 240ms;
+}
+}

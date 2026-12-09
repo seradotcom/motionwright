@@ -1,0 +1,9 @@
+/*
+ * Cascade order for the Studio. Unlayered feature sheets still win over every
+ * layer, so moving a rule into a layer must never change what it overrides.
+ */
+@layer tokens, base, primitives, features, overrides;
+
+@import "./tokens/primitive.css";
+@import "./tokens/semantic.css";
+@import "./tokens/component.css";
