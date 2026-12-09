@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward } from "./studioIcons";
+import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
+import { IconButton } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
 import { createPortal } from "react-dom";
@@ -69,8 +70,8 @@ type TimelineDrag = { pointerId: number; start: number; span: number; width: num
 
 const touchSeekThreshold = 8;
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="icon-button" aria-label={label} data-studio-tooltip={label} onClick={onClick}>{children}</button>;
+function PlaybackButton({ label, icon, onClick }: { label: string; icon: StudioIcon; onClick: () => void }) {
+  return <IconButton className="icon-button" icon={icon} label={label} shape="round" iconSize={15} onClick={onClick} />;
 }
 type EditorPlaybackProps = {
   playing: boolean;
@@ -83,12 +84,12 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
   const playbackIcon = playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />;
   return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
     role="group" aria-label="Editorial playback">
-    <IconButton label="Step back one frame" onClick={() => stepFrame(-1)}><SkipBack size={15} aria-hidden="true" /></IconButton>
+    <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} />
     {inProgram ? <button type="button" className="button button-primary program-play-button"
       aria-label={playLabel} data-studio-tooltip={playLabel} onClick={togglePlayback}>
       {playbackIcon}
-    </button> : <IconButton label={playLabel} onClick={togglePlayback}>{playbackIcon}</IconButton>}
-    <IconButton label="Step forward one frame" onClick={() => stepFrame(1)}><SkipForward size={15} aria-hidden="true" /></IconButton>
+    </button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} />}
+    <PlaybackButton label="Step forward one frame" icon={SkipForward} onClick={() => stepFrame(1)} />
   </div>;
 }
 

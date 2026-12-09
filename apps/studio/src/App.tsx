@@ -27,6 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
+import { IconButton as SharedIconButton } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
@@ -2476,11 +2477,10 @@ function ProjectRail({
         <div className="rail-section-title">
           <span>Scenes</span>
           {!searchResults.active && sceneOrder.hasDraft && <span className="scene-order-draft-label">{sceneOrder.reviewingSavedOrder ? "Saved order" : "Draft"}</span>}
-          {(project.scenes.length > 0 || addingScene) && <button type="button" className="plain-icon"
-            aria-label={addingScene ? "Cancel adding scene" : "Add scene"} data-rail-add-scene={!addingScene || undefined}
-            disabled={sceneBusy} onClick={addingScene ? cancelSceneForm : () => onSceneFormChange(true)}>
-            {addingScene ? <X size={14} /> : <Plus size={14} />}
-          </button>}
+          {(project.scenes.length > 0 || addingScene) && <SharedIconButton shape="round" size="sm"
+            icon={addingScene ? X : Plus} label={addingScene ? "Cancel adding scene" : "Add scene"}
+            data-rail-add-scene={!addingScene || undefined}
+            disabled={sceneBusy} onClick={addingScene ? cancelSceneForm : () => onSceneFormChange(true)} />}
         </div>
         {addingScene && (
           <form
@@ -2569,18 +2569,17 @@ function ProjectRail({
           <span>Assets</span>
           <div className="rail-section-actions">
             <span>{searchResults.assets.length}</span>
-            <button
-              type="button"
-              className="plain-icon"
+            <SharedIconButton
+              shape="round"
+              size="sm"
               ref={assetImportButton}
-              aria-label="Import local asset"
+              icon={addingAsset ? X : Plus}
+              label="Import local asset"
               aria-expanded={addingAsset}
               disabled={!desktopMode}
               data-studio-tooltip={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
               onClick={() => setAssetImport(addingAsset ? null : { scope: railScope })}
-            >
-              {addingAsset ? <X size={14} /> : <Plus size={14} />}
-            </button>
+            />
           </div>
         </div>
         {addingAsset && (

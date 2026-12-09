@@ -1,4 +1,5 @@
 import { Link2, Trash2 } from "./studioIcons";
+import { IconButton } from "./ui";
 import { useId, useMemo } from "react";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,
@@ -210,9 +211,9 @@ export default function CanvasStructureEditor({
               && <option value={draft.fields.relation_target.raw}>Missing saved target · review</option>}
             {otherNodes.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
           </select>
-          <button type="button" className="plain-icon" aria-label="Add canvas relation"
+          <IconButton shape="round" size="sm" icon={Link2} iconSize={13} label="Add canvas relation"
             disabled={pending || positionLocked || relationIssue !== null}
-            onClick={() => relation("add")}><Link2 size={13}/></button>
+            onClick={() => relation("add")} />
         </div>
         {canvasFieldHasInput(draft.fields.relation_target) && relationIssue &&
           <p className="semantic-footnote" role="status">{relationIssue}</p>}
@@ -220,9 +221,9 @@ export default function CanvasStructureEditor({
           {node.relations.map(item => <div className="relation-row" key={item.id}>
             <span>{item.kind.replaceAll("_"," ")}</span>
             <strong>{scene.nodes.find(candidate => candidate.id === item.target_id)?.name ?? item.target_id.slice(0,8)}</strong>
-            <button type="button" className="plain-icon" aria-label={"Remove relation " + item.id}
+            <IconButton shape="round" size="sm" icon={Trash2} iconSize={12} label={"Remove relation " + item.id}
               disabled={pending || positionLocked || Boolean(draft.awaiting)}
-              onClick={() => relation("remove",item.id)}><Trash2 size={12}/></button>
+              onClick={() => relation("remove",item.id)} />
           </div>)}
           {node.relations.length === 0 && <span className="visual-empty">No semantic relations.</span>}
         </div>

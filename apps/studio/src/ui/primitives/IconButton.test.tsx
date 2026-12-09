@@ -32,6 +32,10 @@ describe("IconButton", () => {
       .toContain('class="mw-icon-button plain-icon"');
   });
 
+  it("keeps an explicit glyph size", () => {
+    expect(renderToStaticMarkup(<IconButton icon={Plus} label="Add" iconSize={13} />)).toMatch(/<svg[^>]*width="13"/);
+  });
+
   it("requires a label", () => {
     // @ts-expect-error an icon-only control without a label has no accessible name
     const element = <IconButton icon={Plus} />;
