@@ -342,6 +342,40 @@ mod tests {
     use super::*;
     use motionwright_domain::Project;
 
+    fn registry_objects(path: &std::path::Path) -> i64 {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE tbl_name IN (?1,?2)",
+                [TABLE, REVOCATIONS],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    // The installed evaluator observer reads a declined experiment against this
+    // contract: a new or reopened project has no local code registry objects.
+    #[test]
+    fn new_and_reopened_projects_have_no_local_code_registry_until_installation() {
+        let temporary = tempfile::tempdir().unwrap();
+        let path = temporary.path().join("project.sqlite3");
+        let project = Store::open(&path)
+            .unwrap()
+            .create_named_project("Fresh evaluator subject")
+            .unwrap();
+        assert_eq!(registry_objects(&path), 0);
+        let reopened = Store::open(&path).unwrap();
+        let missing = Uuid::now_v7();
+        assert!(
+            reopened
+                .read_local_code_installation(project.id, &project.stamp(), missing)
+                .unwrap()
+                .is_none()
+        );
+        drop(reopened);
+        assert_eq!(registry_objects(&path), 0);
+    }
+
     #[test]
     fn only_the_registered_project_writer_can_remove_a_local_installation() {
         let temporary = tempfile::tempdir().unwrap();
