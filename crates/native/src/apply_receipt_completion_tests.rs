@@ -877,3 +877,237 @@ mod recovery_consumer_tests {
         // authority, postcommit outcome_known behavior, or native custody success.
     }
 }
+
+// One saved project, three Native completions, each confirmed by a separate
+// operating-system process that opens the same SQLite file read-only.
+mod save_reopen_second_process {
+    use super::*;
+    use motionwright_domain::RevisionStamp;
+    use rusqlite::OpenFlags;
+    use serde_json::{Value as JsonValue, json};
+    use std::path::Path;
+    use std::process::Command;
+
+    const READER_DB: &str = "MOTIONWRIGHT_TEST_SAVE_REOPEN_READER_DB";
+    const READER_PROJECT: &str = "MOTIONWRIGHT_TEST_SAVE_REOPEN_READER_PROJECT";
+    const READER_MARK: &str = "SAVE_REOPEN_SECOND_PROCESS_READ=";
+    const READER_TEST: &str = "apply_receipt_completion_tests::save_reopen_second_process::second_process_reader_entrypoint";
+
+    fn sql_value(value: Value) -> JsonValue {
+        match value {
+            Value::Null => JsonValue::Null,
+            Value::Integer(number) => json!(number),
+            Value::Real(number) => json!(number),
+            Value::Text(text) => json!(text),
+            Value::Blob(bytes) => json!({ "blob": hex::encode(bytes) }),
+        }
+    }
+
+    fn portable(snapshot: Snapshot) -> JsonValue {
+        JsonValue::Array(
+            snapshot
+                .into_iter()
+                .map(|table| {
+                    JsonValue::Array(
+                        table
+                            .into_iter()
+                            .map(|row| JsonValue::Array(row.into_iter().map(sql_value).collect()))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    struct IndependentRead {
+        pid: u32,
+        revision: u64,
+        title: String,
+        receipts: u64,
+        snapshot: JsonValue,
+    }
+
+    fn read_from_second_process(path: &Path, project: &Project) -> IndependentRead {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(READER_TEST)
+            .arg("--ignored")
+            .arg("--nocapture")
+            .arg("--test-threads=1")
+            .env(READER_DB, path)
+            .env(READER_PROJECT, project.id.to_string())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let line = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix(READER_MARK))
+            .unwrap_or_else(|| {
+                panic!(
+                    "SECOND_PROCESS_READ_MISSING: {:?}; stdout={}; stderr={stderr}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stdout)
+                )
+            });
+        assert!(output.status.success(), "second process failed: {stderr}");
+        let read: JsonValue = serde_json::from_str(line).unwrap();
+        IndependentRead {
+            pid: read["pid"].as_u64().unwrap() as u32,
+            revision: read["revision"].as_u64().unwrap(),
+            title: read["title"].as_str().unwrap().to_owned(),
+            receipts: read["receipts"].as_u64().unwrap(),
+            snapshot: read["snapshot"].clone(),
+        }
+    }
+
+    /// Runs only inside the child process started by the scenario below.
+    #[test]
+    #[ignore = "second-process reader started by its parent scenario"]
+    fn second_process_reader_entrypoint() {
+        let (Some(path), Ok(project)) =
+            (std::env::var_os(READER_DB), std::env::var(READER_PROJECT))
+        else {
+            return;
+        };
+        let connection = Connection::open_with_flags(
+            Path::new(&path),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        connection
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        connection
+            .execute_batch("PRAGMA query_only=ON; BEGIN")
+            .unwrap();
+        let (revision, title): (i64, String) = connection
+            .query_row(
+                "SELECT revision,title FROM projects WHERE id=?1",
+                [&project],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let receipts: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM receipts WHERE project_id=?1",
+                [&project],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let read = json!({
+            "pid": std::process::id(),
+            "revision": revision,
+            "title": title,
+            "receipts": receipts,
+            "snapshot": portable(snapshot(&connection)),
+        });
+        connection.execute_batch("COMMIT").unwrap();
+        eprintln!("{READER_MARK}{read}");
+    }
+
+    fn assert_independent(read: &IndependentRead) {
+        assert_ne!(
+            read.pid,
+            std::process::id(),
+            "the read must come from another process"
+        );
+    }
+
+    #[test]
+    fn native_save_outcomes_match_an_independent_reopen_of_the_same_store() {
+        let f = fixture();
+        let oracle = Connection::open(&f.path).unwrap();
+        oracle.execute_batch("PRAGMA query_only=ON").unwrap();
+        let original = read_from_second_process(&f.path, &f.base);
+        assert_independent(&original);
+        assert_eq!(original.snapshot, portable(snapshot(&oracle)));
+        assert_eq!(original.revision, f.base.revision);
+        assert_eq!(original.title, "Original title");
+
+        // (a) Known refusal before any effect: a stamp the Store never issued.
+        let unissued = RevisionStamp {
+            revision: f.base.revision + 1,
+            ..f.base.stamp()
+        };
+        let refused = apply_completion(f.service.apply(
+            f.base.id,
+            &unissued,
+            "refused-before-effect",
+            &intent(),
+        ));
+        assert!(matches!(&refused, Completion::NotApplied(_)), "{refused:?}");
+        let refused = refused.into_result().unwrap_err();
+        assert_eq!(refused.code, ErrorCode::StaleReference);
+        assert!(
+            refused.outcome_known,
+            "a refusal before effect is a known outcome"
+        );
+        let after_refusal = read_from_second_process(&f.path, &f.base);
+        assert_independent(&after_refusal);
+        assert_eq!(
+            after_refusal.snapshot, original.snapshot,
+            "REFUSAL_LEFT_AN_EFFECT: the independent reopen must see the original state"
+        );
+
+        // (b) Proven success: the acknowledged project equals an independent reopen.
+        let saved = applied(apply_completion(f.service.apply(
+            f.base.id,
+            &f.base.stamp(),
+            "known-original",
+            &intent(),
+        )));
+        assert!(!saved.replayed);
+        assert_eq!(saved.project.revision, f.base.revision + 1);
+        let after_save = read_from_second_process(&f.path, &f.base);
+        assert_independent(&after_save);
+        assert_eq!(after_save.revision, saved.project.revision);
+        assert_eq!(after_save.title, saved.project.title);
+        assert_eq!(after_save.receipts, original.receipts + 1);
+        assert_eq!(after_save.snapshot, portable(snapshot(&oracle)));
+        assert_eq!(
+            Store::open(&f.path)
+                .unwrap()
+                .load_project(f.base.id)
+                .unwrap(),
+            saved.project
+        );
+
+        // (c) Possible effect without acknowledgment: the original receipt can no
+        // longer be authenticated. The completion must stay uncertain even though
+        // the independent reader sees a committed revision, and must not retry.
+        let writer = crate::sqlite_v6_corruptible::open_v6_writer(&f.path);
+        assert_eq!(
+            writer
+                .execute(
+                    "UPDATE receipts SET result_json='{' WHERE project_id=?1 AND request_id=?2",
+                    params![f.base.id.to_string(), "known-original"],
+                )
+                .unwrap(),
+            1
+        );
+        drop(writer);
+        let before_uncertain = read_from_second_process(&f.path, &f.base);
+        assert_independent(&before_uncertain);
+        let uncertain = apply_completion(f.service.apply(
+            f.base.id,
+            &f.base.stamp(),
+            "known-original",
+            &intent(),
+        ));
+        assert!(
+            matches!(&uncertain, Completion::Uncertain(_)),
+            "UNACKNOWLEDGED_EFFECT_MUST_STAY_UNCERTAIN: {uncertain:?}"
+        );
+        let uncertain = uncertain.into_result().unwrap_err();
+        assert!(!uncertain.outcome_known);
+        let after_uncertain = read_from_second_process(&f.path, &f.base);
+        assert_independent(&after_uncertain);
+        assert_eq!(
+            after_uncertain.snapshot, before_uncertain.snapshot,
+            "an uncertain completion must not apply, repair or retry"
+        );
+        assert_eq!(after_uncertain.revision, f.base.revision + 1);
+        assert_eq!(after_uncertain.title, "Known committed title");
+        assert_eq!(after_uncertain.receipts, after_save.receipts);
+    }
+}
