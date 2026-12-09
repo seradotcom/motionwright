@@ -15,79 +15,15 @@
 }
 
 :root {
-  --font-ui: "Instrument Sans UI", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono UI", ui-monospace, "SFMono-Regular", "Liberation Mono", monospace;
   font-family: var(--font-ui);
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --bg: #181d22;
-  --surface-1: #23282e;
-  --surface-2: #2b3139;
-  --surface-3: #343c46;
-  --surface-4: #424c5a;
-  --border: #3a424d;
-  --border-soft: #303740;
-  --text: #f0f2f5;
-  --muted: #bbc4ce;
-  --dim: #9faab8;
-  --accent: #b6c9ec;
-  --accent-foreground: #182b47;
-  --accent-strong: #d0def5;
-  --accent-wash: #34445a;
-  --info: #88bcfb;
-  --success: #92d0aa;
-  --warning: #edc480;
-  --danger: #ffa2a8;
-  --unknown: #c4b0eb;
-  --focus: #b6d0fc;
-  --panel-radius: 10px;
-  --control-radius: 7px;
-  --timeline-label: clamp(108px, 14vw, 202px);
-  --timeline-playhead: #f1b875;
-  --field-fill: #2b323b;
-  --field-hover: #303944;
-  --field-edge: #607086;
-  --field-border: #868a8e;
-  --disabled-fill: #282d35;
-  --disabled-ink: #a1aab6;
-  --tool-hover: #323b46;
-  --button-fill: #343e4b;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --bg: #e2e3df;
-  --surface-1: #eceee8;
-  --surface-2: #e3e5de;
-  --surface-3: #d6dcd2;
-  --surface-4: #c9d0c6;
-  --border: #b6beb3;
-  --border-soft: #cbd1c7;
-  --text: #252b28;
-  --muted: #4d5a51;
-  --dim: #546057;
-  --accent: #315482;
-  --accent-foreground: #fbfcff;
-  --accent-strong: #254572;
-  --accent-wash: #dce7f5;
-  --info: #205d96;
-  --success: #226844;
-  --warning: #80531b;
-  --danger: #9d3341;
-  --unknown: #62468b;
-  --focus: #325c9a;
-  --timeline-playhead: #8d401e;
-  --timeline-ruler: var(--surface-3);
-  --field-fill: #f0f2ed;
-  --field-hover: #e8ebe4;
-  --field-edge: #88968b;
-  --field-border: #767063;
-  --disabled-fill: #e5e8e1;
-  --disabled-ink: #59665d;
-  --tool-hover: #dce1d8;
-  --button-fill: #e3e8df;
   color-scheme: light;
 }
 

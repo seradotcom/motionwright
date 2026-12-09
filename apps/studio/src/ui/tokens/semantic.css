@@ -1,0 +1,74 @@
+/*
+ * Semantic tokens: the names features use. Each one aliases a primitive so a
+ * palette change happens in one place; the values match the shipped Studio.
+ */
+@layer tokens {
+:root {
+  --font-ui: var(--mw-font-sans);
+  --font-mono: var(--mw-font-mono);
+  --bg: var(--mw-slate-1);
+  --surface-1: var(--mw-slate-2);
+  --surface-2: var(--mw-slate-4);
+  --surface-3: var(--mw-slate-9);
+  --surface-4: var(--mw-slate-12);
+  --border: var(--mw-slate-11);
+  --border-soft: var(--mw-slate-6);
+  --text: var(--mw-slate-18);
+  --muted: var(--mw-slate-17);
+  --dim: var(--mw-slate-15);
+  --accent: var(--mw-blue-8);
+  --accent-foreground: var(--mw-blue-1);
+  --accent-strong: var(--mw-blue-10);
+  --accent-wash: var(--mw-blue-3);
+  --info: var(--mw-blue-7);
+  --success: var(--mw-green-2);
+  --warning: var(--mw-amber-2);
+  --danger: var(--mw-red-2);
+  --unknown: var(--mw-violet-2);
+  --focus: var(--mw-blue-9);
+  --control-radius: var(--mw-radius-3);
+  --timeline-label: clamp(108px, 14vw, 202px);
+  --timeline-playhead: var(--mw-orange-2);
+  --field-fill: var(--mw-slate-5);
+  --field-hover: var(--mw-slate-7);
+  --field-edge: var(--mw-slate-13);
+  --field-border: var(--mw-slate-14);
+  --disabled-fill: var(--mw-slate-3);
+  --disabled-ink: var(--mw-slate-16);
+  --tool-hover: var(--mw-slate-8);
+  --button-fill: var(--mw-slate-10);
+}
+
+:root[data-theme="light"] {
+  --bg: var(--mw-sage-12);
+  --surface-1: var(--mw-sage-17);
+  --surface-2: var(--mw-sage-13);
+  --surface-3: var(--mw-sage-10);
+  --surface-4: var(--mw-sage-8);
+  --border: var(--mw-sage-7);
+  --border-soft: var(--mw-sage-9);
+  --text: var(--mw-sage-1);
+  --muted: var(--mw-sage-2);
+  --dim: var(--mw-sage-3);
+  --accent: var(--mw-blue-4);
+  --accent-foreground: var(--mw-blue-12);
+  --accent-strong: var(--mw-blue-2);
+  --accent-wash: var(--mw-blue-11);
+  --info: var(--mw-blue-5);
+  --success: var(--mw-green-1);
+  --warning: var(--mw-amber-1);
+  --danger: var(--mw-red-1);
+  --unknown: var(--mw-violet-1);
+  --focus: var(--mw-blue-6);
+  --timeline-playhead: var(--mw-orange-1);
+  --timeline-ruler: var(--surface-3);
+  --field-fill: var(--mw-sage-18);
+  --field-hover: var(--mw-sage-16);
+  --field-edge: var(--mw-sage-6);
+  --field-border: var(--mw-sage-5);
+  --disabled-fill: var(--mw-sage-15);
+  --disabled-ink: var(--mw-sage-4);
+  --tool-hover: var(--mw-sage-11);
+  --button-fill: var(--mw-sage-14);
+}
+}
