@@ -25,9 +25,6 @@
     border-radius: var(--icon-button-radius-sm);
   }
 
-  .mw-icon-button[data-shape="round"] {
-    border-radius: var(--mw-radius-round);
-  }
 
   .mw-icon-button:hover:not(:disabled) {
     color: var(--text);
@@ -39,6 +36,19 @@
   }
 
   .mw-icon-button:active:not(:disabled) {
+    background: var(--surface-4);
+  }
+
+  /* Round shape: the Agent control style, a circular surface on interaction. */
+  .mw-icon-button[data-shape="round"] {
+    border-radius: var(--mw-radius-round);
+  }
+
+  .mw-icon-button[data-shape="round"]:is(:hover, [aria-expanded="true"]):not(:disabled) {
+    background: var(--tool-hover);
+  }
+
+  .mw-icon-button[data-shape="round"]:active:not(:disabled) {
     background: var(--surface-4);
   }
 

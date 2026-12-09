@@ -2984,6 +2984,11 @@ select:focus {
   color: var(--muted);
 }
 
+/* A shared round IconButton that keeps a legacy class for its context. */
+.icon-button.mw-icon-button[data-shape="round"] {
+  border-radius: var(--mw-radius-round);
+}
+
 .button {
   min-height: var(--button-height);
   display: inline-flex;
