@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Pin } from "./studioIcons";
+import { IconButton } from "./ui";
 
 export default function AgentConversationPin({ title, pinned, onPin }: {
   title: string;
@@ -10,8 +11,8 @@ export default function AgentConversationPin({ title, pinned, onPin }: {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   return <>
-    <button type="button" className="icon-button assistant-conversation-pin"
-      aria-label={(pinned ? "Unpin " : "Pin ") + title} data-studio-tooltip={pinned ? "Unpin conversation" : "Pin conversation"}
+    <IconButton icon={Pin} className="icon-button assistant-conversation-pin"
+      label={(pinned ? "Unpin " : "Pin ") + title} data-studio-tooltip={pinned ? "Unpin conversation" : "Pin conversation"}
       aria-pressed={pinned} aria-disabled={saving || undefined} onClick={async event => {
         if (inFlight.current) return;
         const button = event.currentTarget;
@@ -30,7 +31,7 @@ export default function AgentConversationPin({ title, pinned, onPin }: {
             if (ownedFocus && button.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
           });
         }
-      }}><Pin size={16} aria-hidden="true" /></button>
+      }} />
     {failed && <p className="assistant-conversation-pin-error" role="alert">Could not save the pin. Try again.</p>}
   </>;
 }

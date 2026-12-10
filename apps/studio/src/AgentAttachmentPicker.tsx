@@ -4,6 +4,7 @@ import { normalizeEditorSearch } from "./editorCommandSearch";
 import { assetKind, type AssetDescription } from "./MediaWorkspace";
 import { Check, FileText, Plus, Search } from "./studioIcons";
 import type { Asset } from "./types";
+import { Button } from "./ui";
 
 type AttachedAsset = Asset & { content_sha256: string };
 export type AttachableMedia = AssetDescription & { asset: AttachedAsset };
@@ -67,11 +68,11 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
   };
 
   return <>
-    <button type="button" className="button compact" ref={trigger} disabled={disabled}
+    <Button size="compact" className="button compact" ref={trigger} disabled={disabled}
       aria-label="Attach references" data-studio-tooltip="Attach references" popoverTarget={popupId}
       aria-controls={popupId} aria-expanded={open}>
       <Plus size={15} aria-hidden="true" /><span>Attach</span>
-    </button>
+    </Button>
     <div id={popupId} ref={popup} popover="auto" className="agent-attachment-picker" role="group"
       aria-label="Attach project references" onToggle={event => {
         const shown = event.newState === "open";
@@ -113,17 +114,17 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
           onChange={event => setQuery(event.target.value)} />
       </label>
       <div className="agent-attachment-scroll">
-        {selection && <button type="button" className="button compact agent-attachment-selection" aria-label="Attach selection"
+        {selection && <Button size="compact" className="button compact agent-attachment-selection" aria-label="Attach selection"
           onClick={() => select(selection.attach)}>
           <Plus size={15} aria-hidden="true" />
           <span><bdi>{selection.label}</bdi><small>Editor selection</small></span>
-        </button>}
+        </Button>}
         {visible.length ? <ul className="agent-attachment-results" aria-label="Project media">
           {visible.map(({ asset, context, qualifier }) => {
             const alreadyAttached = attached.some(item => item.id === asset.id && item.sha256 === asset.content_sha256);
             const qualifierText = qualifier || context;
             return <li key={asset.id}>
-              <button type="button" className="button compact" aria-label={qualifier ? asset.name + ", " + qualifier : asset.name}
+              <Button size="compact" className="button compact" aria-label={qualifier ? asset.name + ", " + qualifier : asset.name}
                 disabled={alreadyAttached} onClick={() => select(() => onAttach(asset))}>
                 <FileText size={15} aria-hidden="true" />
                 <span>
@@ -133,7 +134,7 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
                   </small>
                 </span>
                 {alreadyAttached && <Check size={15} aria-hidden="true" />}
-              </button>
+              </Button>
             </li>;
           })}
         </ul> : open && <p className="agent-attachment-note" role="status">No matching media.</p>}

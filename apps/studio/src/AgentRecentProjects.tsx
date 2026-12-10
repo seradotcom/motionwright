@@ -6,6 +6,7 @@ import { readProjectAgentConversations, readRecentAgentConversations, setAgentCo
   type AgentConversationLink, type RecentAgentConversation, type SavedAgentConversation } from "./agentConversations";
 import type { Project } from "./types";
 import { listProjectLibrary, type ProjectLibrarySummary } from "./projectLibrary";
+import { Button, IconButton } from "./ui";
 
 type Props = {
   currentProject: Pick<Project, "id" | "generation" | "title">;
@@ -44,17 +45,17 @@ function RecentConversations({ project, disabled, onResume }: {
   if (selected) return <section className="assistant-saved-conversation" aria-labelledby={title}>
     <h4 id={title} ref={heading} tabIndex={-1}><bdi>{selected.title}</bdi></h4>
     <div className="assistant-saved-conversation-actions">
-      <button type="button" className="icon-button" aria-label="Back to conversations" data-studio-tooltip="Back to conversations"
+      <IconButton icon={ArrowLeft} className="icon-button" label="Back to conversations"
         onClick={() => {
           setSelected(undefined);
           setResumeError(false);
           requestAnimationFrame(() => selection.current?.focus());
-        }}><ArrowLeft size={16} aria-hidden="true" /></button>
-      <button type="button" className="button compact" disabled={disabled}
+        }} />
+      <Button size="compact" className="button compact" disabled={disabled}
         onClick={() => {
           setResumeError(false);
           void onResume(selected.link).catch(() => setResumeError(true));
-        }}>Open project and resume</button>
+        }}>Open project and resume</Button>
     </div>
     {resumeError && <p role="alert">Open the same project generation and branch to resume this conversation.</p>}
     {selected.requests.length > 0 && <ol className="assistant-saved-messages" aria-label="Saved requests">
@@ -70,20 +71,20 @@ function RecentConversations({ project, disabled, onResume }: {
   </section>;
   if (failed) return <div className="assistant-saved-conversation">
     <p role="alert">Saved conversations could not be read.</p>
-    <button type="button" className="button compact" onClick={() => {
+    <Button size="compact" className="button compact" onClick={() => {
       setFailed(false);
       setAttempt(value => value + 1);
-    }}>Retry conversations</button>
+    }}>Retry conversations</Button>
   </div>;
   if (!items) return <p role="status">Reading conversations…</p>;
   if (!items.length) return <p>No saved conversations</p>;
   return <ul className="assistant-saved-index" aria-label={"Conversations in " + project.title}>
     {items.map(item => <li className="assistant-conversation-row" key={item.link.id}>
-      <button type="button" className="button compact assistant-conversation-open"
+      <Button size="compact" className="button compact assistant-conversation-open"
         ref={element => { if (element && selection.current?.dataset.conversation === item.link.id) selection.current = element; }}
         data-conversation={item.link.id} onClick={event => { selection.current = event.currentTarget; setSelected(item); }}>
         <bdi>{item.title}</bdi>
-      </button>
+      </Button>
       <AgentConversationPin title={item.title} pinned={item.pinned} onPin={async pinned => {
         if (!await setAgentConversationPinned(item.link, pinned)) return false;
         setItems(rows => rows?.map(row => row.link.id === item.link.id ? { ...row, pinned } : row)
@@ -149,26 +150,24 @@ export default function AgentRecentProjects({ currentProject, busy, onOpenProjec
     {projects.kind === "loading" && <p role="status">Reading projects…</p>}
     {projects.kind === "error" && <>
       <p role="alert">Recent projects could not be loaded.</p>
-      <button type="button" className="button compact" onClick={() => {
+      <Button size="compact" className="button compact" onClick={() => {
         setProjects({ kind: "loading" });
         setAttempt(value => value + 1);
-      }}>Retry</button>
+      }}>Retry</Button>
     </>}
     {projects.kind === "ready" && (otherProjects.length === 0 ? <p>No other saved projects</p> :
       <ul>{otherProjects.map(project => <li key={project.id}>
         <div className="assistant-recent-project-row">
-        <button type="button" className="button compact assistant-recent-project"
+        <Button size="compact" className="button compact assistant-recent-project"
           aria-disabled={Boolean(opening) || busy || undefined}
           data-studio-tooltip={project.title} onClick={() => void open(project)}>
           <bdi>{project.title}</bdi>
           {opening === project.id && <span role="status">Opening…</span>}
-        </button>
-        {onOpenConversation && <button type="button" className="icon-button assistant-recent-disclosure"
-          aria-label={"Conversations for " + project.title}
+        </Button>
+        {onOpenConversation && <IconButton icon={ChevronDown} className="icon-button assistant-recent-disclosure"
+          label={"Conversations for " + project.title}
           aria-expanded={expanded === project.id} aria-controls={conversationGroup + project.id}
-          onClick={() => setExpanded(current => current === project.id ? undefined : project.id)}>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>}
+          onClick={() => setExpanded(current => current === project.id ? undefined : project.id)} />}
         </div>
         <div id={conversationGroup + project.id} hidden={expanded !== project.id}>
           {expanded === project.id && onOpenConversation &&
@@ -181,18 +180,18 @@ export default function AgentRecentProjects({ currentProject, busy, onOpenProjec
         const { id, generation } = item.link.project;
         const knownProject = [currentProject, ...savedProjects].find(project => project.id === id && project.generation === generation);
         return <li key={item.link.id}>
-          <button type="button" className="button compact assistant-conversation-open"
+          <Button size="compact" className="button compact assistant-conversation-open"
             aria-label={"Resume recent conversation " + item.title} aria-disabled={busy || Boolean(opening) || undefined}
             onClick={() => void resume(item.link).catch(() => setError("Could not resume the saved conversation. Try opening its project."))}>
             <bdi>{item.title}</bdi>
             <small>{knownProject?.title ?? item.projectTitle ?? "Saved project"}</small>
-          </button>
+          </Button>
         </li>;
       })}</ul>
     </div>}
     {recentFailed && <div className="assistant-recent-conversations">
       <p role="alert">Recent conversations could not be loaded.</p>
-      <button type="button" className="button compact" onClick={() => setAttempt(value => value + 1)}>Retry conversations</button>
+      <Button size="compact" className="button compact" onClick={() => setAttempt(value => value + 1)}>Retry conversations</Button>
     </div>}
     {error && <p role="alert">{error}</p>}
   </section>;
