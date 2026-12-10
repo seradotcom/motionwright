@@ -55,6 +55,7 @@ import { craftProductCameraPreset,craftSourceBoardMode,craftGraphKind,craftAutho
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import "./production-design.css";
 import "./component-workspace.css";
+import { Button } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 type ProductionCommit = (change: Change) => Promise<Project>;
@@ -1596,8 +1597,8 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   return <section className="production-workspace production-tool-workspace" aria-label="Creative production workstation">
     <header className="production-workspace-header">
       <h1 ref={productionHeading} tabIndex={-1}>Production</h1>
-      {props.onReturnToMedia && <button type="button" className="button production-back-to-media" disabled={props.busy}
-        onClick={props.onReturnToMedia}>Back to Media</button>}
+      {props.onReturnToMedia && <Button className="button production-back-to-media" disabled={props.busy}
+        onClick={props.onReturnToMedia}>Back to Media</Button>}
       <label className="production-scene-select">
         <span>Working scene</span>
         <select aria-label="Production working scene" value={props.scene?.id ?? ""} onChange={event => {

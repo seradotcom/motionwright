@@ -18,6 +18,7 @@ import {
   visualDraftIssue, visualDraftScope, visualSubmissionMatches, writeVisualRecovery,
 } from "./visualLanguageDraft";
 import type { VisualDraftField, VisualLanguageDraft, VisualLanguageInput, VisualRecoveryEntry } from "./visualLanguageDraft";
+import { Button, IconButton } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -324,13 +325,13 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
   return (
     <section className="visual-language-editor" aria-label="Visual language">
       <div className="visual-system-nav">
-        <button type="button" className="button compact" onClick={onBack}>
+        <Button size="compact" className="button compact" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to Canvas
-        </button>
-        <button type="button" className="button compact" onClick={() => {
+        </Button>
+        <Button size="compact" className="button compact" onClick={() => {
           comparisonHeading.current?.focus({ preventScroll: true });
           comparisonHeading.current?.scrollIntoView({ block: "start" });
-        }}>Show comparison</button>
+        }}>Show comparison</Button>
       </div>
       <header className="visual-language-head">
         <div>
@@ -350,8 +351,8 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
             <div><dt>{visualConflictCopyEn.draft}</dt><dd>{describeVisualGroup(conflict.field, conflict.proposed)}</dd></div>
           </dl>
           <div className="visual-recovery-actions">
-            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Use saved {VISUAL_FIELD_LABELS[conflict.field]}</button>
-            <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my {VISUAL_FIELD_LABELS[conflict.field]}</button>
+            <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Use saved {VISUAL_FIELD_LABELS[conflict.field]}</Button>
+            <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my {VISUAL_FIELD_LABELS[conflict.field]}</Button>
           </div>
         </section>)}
       </div>}
@@ -408,9 +409,9 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
               {Array.from(titleTypefaces.keys(), name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
-          <button type="button" className="button compact visual-fonts-link" onClick={() => fontRightsHeading.current?.focus()}>
+          <Button size="compact" className="button compact visual-fonts-link" onClick={() => fontRightsHeading.current?.focus()}>
             Review font rights
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -423,31 +424,31 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
         {backupError && <section className="production-notice" role="alert" aria-label="Visual draft backup warning">
           <p>{backupError}</p>
           <div className="visual-recovery-actions">
-            <button className="button compact" type="button" onClick={() => { backup(session.current.draft); refreshCopies(); }}>Retry visual draft backup</button>
-            <button className="button compact" type="button" disabled={pending} onClick={() => {
+            <Button size="compact" className="button compact" onClick={() => { backup(session.current.draft); refreshCopies(); }}>Retry visual draft backup</Button>
+            <Button size="compact" className="button compact" disabled={pending} onClick={() => {
               session.current.writerId = crypto.randomUUID(); session.current.lastRaw = null;
               if (replace(session.current.draft)) {
                 setError(null); setNotice("Kept your input in a new recovery copy. The existing copy was left unchanged.");
               }
               refreshCopies();
-            }}>Keep visual input in a new recovery copy</button>
-            <button className="button compact" type="button" onClick={() => download(JSON.stringify(session.current.draft), "visual-draft-" + project.id + ".json")}>Download visual draft</button>
+            }}>Keep visual input in a new recovery copy</Button>
+            <Button size="compact" className="button compact" onClick={() => download(JSON.stringify(session.current.draft), "visual-draft-" + project.id + ".json")}>Download visual draft</Button>
           </div>
         </section>}
         {(earlier.length > 0 || copies.unreadable.length > 0 || copies.limited) && <details>
           <summary>Local visual recovery copies</summary>
           <p>Other windows' input stays separate until you restore a copy.</p>
-          <button className="button compact" type="button" onClick={refreshCopies}>Refresh visual recovery copies</button>
+          <Button size="compact" className="button compact" onClick={refreshCopies}>Refresh visual recovery copies</Button>
           {copies.limited && <p role="status">The recovery scan reached its size or count limit. Existing copies were kept. Download and remove copies you no longer need before inspecting more.</p>}
           {copies.unreadable.map(copy => <div key={copy.key}>
             <p role="status">An unreadable visual copy was kept unchanged.</p>
             <div className="visual-recovery-actions">
-              <button className="button compact" type="button" disabled={copy.raw === null} onClick={() => {
+              <Button size="compact" className="button compact" disabled={copy.raw === null} onClick={() => {
                 if (copy.raw !== null) download(copy.raw, "visual-unreadable-copy.json", copy.key);
-              }} aria-label={"Download unreadable visual draft " + copy.writerId}>Download original copy</button>
-              <button className="button compact" type="button" id={"visual-copy-remove-" + copy.writerId} disabled={pending || copy.raw === null}
+              }} aria-label={"Download unreadable visual draft " + copy.writerId}>Download original copy</Button>
+              <Button size="compact" className="button compact" id={"visual-copy-remove-" + copy.writerId} disabled={pending || copy.raw === null}
                 onClick={() => { if (copy.raw !== null) setRemoval({ key: copy.key, raw: copy.raw, writerId: copy.writerId }); }}
-                aria-label={"Remove unreadable visual draft " + copy.writerId}>Remove copy</button>
+                aria-label={"Remove unreadable visual draft " + copy.writerId}>Remove copy</Button>
             </div>
           </div>)}
           {earlier.map(entry => <div key={entry.key}>
@@ -456,13 +457,13 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
               <span>{new Date(entry.value.updatedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</span>
             </p>
             <div className="visual-recovery-actions">
-              {entry.value.draft && <button className="button compact" type="button" disabled={pending} onClick={() => restore(entry)}
-                aria-label={"Restore visual draft " + entry.value.writerId}>Restore copy</button>}
-              <button className="button compact" type="button" onClick={() => download(entry.raw, "visual-recovery-" + entry.value.writerId + ".json", entry.key)}
-                aria-label={"Download visual draft " + entry.value.writerId}>Download copy</button>
-              <button className="button compact" type="button" disabled={pending} id={"visual-copy-remove-" + entry.value.writerId}
+              {entry.value.draft && <Button size="compact" className="button compact" disabled={pending} onClick={() => restore(entry)}
+                aria-label={"Restore visual draft " + entry.value.writerId}>Restore copy</Button>}
+              <Button size="compact" className="button compact" onClick={() => download(entry.raw, "visual-recovery-" + entry.value.writerId + ".json", entry.key)}
+                aria-label={"Download visual draft " + entry.value.writerId}>Download copy</Button>
+              <Button size="compact" className="button compact" disabled={pending} id={"visual-copy-remove-" + entry.value.writerId}
                 onClick={() => setRemoval({ key: entry.key, raw: entry.raw, writerId: entry.value.writerId })}
-                aria-label={"Remove visual draft " + entry.value.writerId}>Remove copy</button>
+                aria-label={"Remove visual draft " + entry.value.writerId}>Remove copy</Button>
             </div>
           </div>)}
         </details>}
@@ -471,17 +472,17 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
         }}>
           <p>Remove this local copy? Download it first if you need to keep its input.</p>
           <div className="visual-recovery-actions">
-            <button className="button compact" type="button" ref={removeCancel} onClick={cancelRemoval}>Keep visual copy</button>
-            <button className="button compact warning" type="button" disabled={pending} onClick={() => {
+            <Button size="compact" className="button compact" ref={removeCancel} onClick={cancelRemoval}>Keep visual copy</Button>
+            <Button size="compact" className="button compact warning" disabled={pending} onClick={() => {
               try { discardVisualRecovery(window.localStorage, removal.key, removal.raw); setRemoval(null); refreshCopies(); focusSavedInput();
                 setNotice("Removed the selected local copy. Saved project revisions are unchanged."); }
               catch (reason) { setError(reason instanceof Error ? reason.message : "The local copy could not be removed."); refreshCopies(); }
-            }}>Confirm remove visual copy</button>
+            }}>Confirm remove visual copy</Button>
           </div>
         </section>}
         {buffer.awaiting && !pending && <section className="production-notice" role="region" aria-label="Unconfirmed visual submission">
           <p>A previous submission has no matching observed saved revision. Reopen the saved project and review this input before committing again.</p>
-          <button className="button compact" type="button" onClick={() => {
+          <Button size="compact" className="button compact" onClick={() => {
             const current = session.current.draft;
             if (current.awaiting) {
               const reviewed = reconcileVisualDraft(releaseVisualSubmission(current, current.awaiting.id), projectRef.current);
@@ -491,19 +492,19 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
               else focusSavedInput();
             }
             setError(null); setNotice("Reviewed the retained input against r" + projectRef.current.revision + ". Resolve overlaps and commit explicitly.");
-          }}>Review visual draft on current revision</button>
+          }}>Review visual draft on current revision</Button>
         </section>}
         {buffer.awaiting && pending && <section className="production-notice" role="region" aria-label="Pending visual submission">
           <p>If the response does not arrive, reopen Studio to review the saved project. Reloading does not cancel the save or resend this input.</p>
-          <button className="button compact" type="button" onClick={() => window.location.reload()}>Reload and review saved visual system</button>
+          <Button size="compact" className="button compact" onClick={() => window.location.reload()}>Reload and review saved visual system</Button>
         </section>}
         {resetPending && <section className="production-notice" role="group" aria-label="Reset local visual input" onKeyDown={event => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelReset(); }
         }}>
           <p>Replace the current local input with the saved visual system?</p>
           <div className="visual-recovery-actions">
-            <button className="button compact" type="button" ref={resetCancel} onClick={cancelReset}>Keep visual input</button>
-            <button className="button compact" type="button" disabled={pending} onClick={() => {
+            <Button size="compact" className="button compact" ref={resetCancel} onClick={cancelReset}>Keep visual input</Button>
+            <Button size="compact" className="button compact" disabled={pending} onClick={() => {
               if (dirty && !backup(session.current.draft)) { setError("Back up the current visual input before resetting it."); return; }
               // A fresh clean session leaves the previous input recoverable.
               session.current.writerId = crypto.randomUUID(); session.current.lastRaw = null;
@@ -513,7 +514,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
               setResetPending(false); setError(null); refreshCopies(); focusSavedInput();
               setNotice(retained ? "Showing the saved visual system. Your earlier local input remains a recovery copy."
                 : "Showing the saved visual system in this session. Restore the backup before reloading to keep this reset.");
-            }}>Reset to saved visual system</button>
+            }}>Reset to saved visual system</Button>
           </div>
         </section>}
       </div>
@@ -584,10 +585,9 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                 <option value="fade_only">Fade only</option>
                 <option value="static_equivalent">Static equivalent</option>
               </select>
-              <button
-                type="button"
+              <IconButton icon={Trash2} size="sm" iconSize={12}
                 className="plain-icon"
-                aria-label={"Remove motion verb " + (index + 1)}
+                label={"Remove motion verb " + (index + 1)}
                 disabled={Boolean(styleLock)}
                 onClick={() =>
                   setDraft((current) => ({
@@ -597,9 +597,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                     ),
                   }))
                 }
-              >
-                <Trash2 size={12} />
-              </button>
+               />
               <input
                 className="motion-meaning"
                 aria-label={"Motion verb meaning " + (index + 1)}
@@ -650,10 +648,9 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                   }))
                 }
               />
-              <button
-                type="button"
+              <IconButton icon={Trash2} size="sm" iconSize={12}
                 className="plain-icon"
-                aria-label={"Remove anti-slop rule " + (index + 1)}
+                label={"Remove anti-slop rule " + (index + 1)}
                 disabled={Boolean(styleLock)}
                 onClick={() =>
                   setDraft((current) => ({
@@ -663,9 +660,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                     ),
                   }))
                 }
-              >
-                <Trash2 size={12} />
-              </button>
+               />
             </div>
           ))}
         </div>
@@ -720,10 +715,9 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                 <option value="cleared">Cleared</option>
                 <option value="restricted">Restricted</option>
               </select>
-              <button
-                type="button"
+              <IconButton icon={Trash2} size="sm" iconSize={12}
                 className="plain-icon"
-                aria-label={"Remove font right " + (index + 1)}
+                label={"Remove font right " + (index + 1)}
                 disabled={Boolean(styleLock)}
                 onClick={() =>
                   setDraft((current) => ({
@@ -731,9 +725,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
                     fonts: current.fonts.filter((_, fontIndex) => fontIndex !== index),
                   }))
                 }
-              >
-                <Trash2 size={12} />
-              </button>
+               />
             </div>
           ))}
           {draft.fonts.length === 0 && (
@@ -743,23 +735,21 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
       </div>
 
       <div className="visual-language-actions">
-        <button
-          type="button"
+        <Button
           className="button"
           ref={resetButton}
           disabled={!dirty || pending}
           onClick={() => setResetPending(true)}
         >
           Reset
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button variant="primary"
           className="button button-primary"
           disabled={!dirty || Boolean(issue) || Boolean(backupError) || pending}
           onClick={() => void commitLanguage()}
         >
           Commit visual system
-        </button>
+        </Button>
       </div>
       {issue && dirty && <p className="visual-validation" role="status">{issue}</p>}
     </section>
@@ -816,15 +806,12 @@ function TokenSection({
               disabled={disabled}
               onChange={(event) => onPatch(index, { value: event.target.value })}
             />
-            <button
-              type="button"
+            <IconButton icon={Trash2} size="sm" iconSize={12}
               className="plain-icon"
-              aria-label={"Remove " + title.toLowerCase() + " " + (index + 1)}
+              label={"Remove " + title.toLowerCase() + " " + (index + 1)}
               disabled={disabled}
               onClick={() => onRemove(index)}
-            >
-              <Trash2 size={12} />
-            </button>
+             />
           </div>
         ))}
         {collection.length === 0 && (

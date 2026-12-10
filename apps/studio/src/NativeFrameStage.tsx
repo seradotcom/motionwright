@@ -9,6 +9,7 @@ import {
 } from "./nativeProgressivePreview";
 import type { Project } from "./types";
 import type { DecodedPreviewFrame } from "./previewRecovery";
+import { Button } from "./ui";
 
 interface PresentedFrame { frameIndex: number; url: string; scope: string; bytes: Uint8Array }
 interface FrameProblem { frameIndex: number; message: string }
@@ -204,10 +205,10 @@ export default function NativeFrameStage({
       <TriangleAlert size={20} aria-hidden="true"/>
       <strong>Native frame readback unavailable</strong>
       <span>{visibleFailure.message}</span>
-      <button type="button" className="button compact"
+      <Button size="compact" className="button compact"
         onClick={()=>{setFailure(null);setRetry(r=>r+1);}}>
         <RefreshCw size={13} aria-hidden="true"/> Retry this frame
-      </button>
+      </Button>
     </div>}
     {ready&&!exact&&<div className="native-frame-held" role="status">
       Holding previously verified {actual}; requested {requested}.

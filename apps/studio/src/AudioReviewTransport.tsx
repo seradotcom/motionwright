@@ -4,6 +4,7 @@ import { audioMediaToProject, audioReviewScope, buildAudioReviewClock, projectTo
   type AudioReviewClock, type AudioReviewRequest } from "./audioReviewClock";
 import { shouldMirrorLocalMediaClock, useLocalAudioElement } from "./audioReviewPlayback";
 import "./audio-review.css";
+import { Button } from "./ui";
 
 type Props = { project: Project; request: AudioReviewRequest; playhead: number; editorialPlaying: boolean;
   headingRef?: Ref<HTMLHeadingElement>; playheadMediaClock?: symbol | null; onSeek: (seconds: number, mediaClock?: symbol) => void; onClose: () => void };
@@ -120,11 +121,11 @@ function MappedAudioReview({ project, request, clock, playhead, playheadMediaClo
         onTimeUpdate={() => { if (readyRef.current && player.ownsPlayback() && !player.element.current?.paused) publish(); }}
         onEnded={() => { stopFrame(); if (player.ownsPlayback()) publish(); }}
         onError={() => { readyRef.current = false; setReady(false); stopFrame(); setError("The local decoder could not read this verified WAV."); }}/>
-      <button type="button" className="button compact" disabled={!ready || !!error}
+      <Button size="compact" className="button compact" disabled={!ready || !!error}
         onClick={() => { const first = audioMediaToProject(clock, 0); if (first !== null) onSeek(first); }}>
         Seek reviewed audio start
-      </button>
-      <button type="button" className="button compact" onClick={onClose}>Close timeline audio review</button>
+      </Button>
+      <Button size="compact" className="button compact" onClick={onClose}>Close timeline audio review</Button>
     </div>
     <p className="production-help">Playback moves the project playhead. Seeking in the editor pauses audio.</p>
     {(!inside || notice) && <p role="status" className="production-help">{notice ?? "The project playhead is outside this reviewed audio range."}</p>}

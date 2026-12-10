@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "re
 import { X } from "./studioIcons";
 import CompositionStudy from "./CompositionStudy";
 import type { CanvasNode } from "./types";
+import { IconButton } from "./ui";
 
 /** The browser's modal focus boundary is used without changing document authority. */
 export default function ExpandedStudy({nodes,width,height,time,duration,background,ink,textOverrides,description,onSeek,onClose}: {
@@ -43,9 +44,7 @@ export function ExpandedStudyDialog({ heading, description, aspectRatio, onClose
     aria-describedby={descriptionId} onCancel={event => { event.preventDefault(); onClose(); }}>
     <header>
       <div><h2 id={titleId}>{heading}</h2><p id={descriptionId}>{description}</p></div>
-      <button type="button" className="icon-button" autoFocus onClick={onClose} aria-label="Close expanded study">
-        <X size={18} aria-hidden="true"/>
-      </button>
+      <IconButton icon={X} iconSize={18} className="icon-button" autoFocus onClick={onClose} label="Close expanded study" />
     </header>
     <div className="production-expanded-mat">{children}</div>
     {footer && <footer>{footer}</footer>}

@@ -6,6 +6,7 @@ import type { Change, Project, SourceReference } from "./types";
 import { inspectCreativeAlternative } from "./creativeAlternativeEvidence";
 import { reviewHasWork, useReviewDraft } from "./reviewDraft";
 import "./creative-alternatives.css";
+import { Button } from "./ui";
 
 type Commit=(change:Change)=>Promise<Project>;
 const DIFFERENCES_PER_PAGE=30;
@@ -140,8 +141,8 @@ export default function CreativeAlternativesPanel({
             <div role="group" aria-label="Alternative differences pagination">
               <p role="status" aria-live="polite">Showing changes {pageStart+1}–{Math.min(pageStart+DIFFERENCES_PER_PAGE,report.differences.length)} of {report.differences.length}. Page {page+1} of {pageCount}.</p>
               {pageCount>1&&<>
-                <button type="button" className="button compact" aria-disabled={page===0} onClick={()=>showPage(page-1)}>Previous changes</button>
-                <button type="button" className="button compact" aria-disabled={page===pageCount-1} onClick={()=>showPage(page+1)}>Next changes</button>
+                <Button size="compact" className="button compact" aria-disabled={page===0} onClick={()=>showPage(page-1)}>Previous changes</Button>
+                <Button size="compact" className="button compact" aria-disabled={page===pageCount-1} onClick={()=>showPage(page+1)}>Next changes</Button>
               </>}
             </div>
           </div>:<p className="creative-alternatives-empty">
@@ -171,28 +172,28 @@ export default function CreativeAlternativesPanel({
             rows={3} onChange={e=>setRationale(e.target.value)}
             placeholder="Which specific design decision works or fails, and what should be preserved?"/>
         </label>
-        <button type="button" className="button button-primary" disabled={!enabled}
+        <Button variant="primary" className="button button-primary" disabled={!enabled}
           onClick={()=>void record()}>
           {working?"Recording source review…":"Record manual "+direction+" observation"}
-        </button>
+        </Button>
         {editor.unknown&&<p role="status">Original alternative-review outcome UNKNOWN. The reason is retained and no request is replayed.</p>}
-        {editor.unknown&&<button type="button" className="button compact" disabled={working||editor.reviewing}
-          onClick={()=>void editor.readOutcome()}>Read saved alternative review and history</button>}
+        {editor.unknown&&<Button size="compact" className="button compact" disabled={working||editor.reviewing}
+          onClick={()=>void editor.readOutcome()}>Read saved alternative review and history</Button>}
         {editor.outcome&&<section role="region" aria-label="Saved alternative review outcome">
           <p>Read saved revision r{editor.outcome.project.revision} and {editor.outcome.events.length} contiguous history entries.</p>
           <p>Matching authored values at revisions {editor.outcome.matchingValueRevisions.join(", ")||"none"} do not identify or acknowledge the original request.</p>
           <p>The original UNKNOWN copy remains. A later reason is kept; unchanged submitted text starts blank to prevent replay.</p>
-          <button type="button" className="button compact" disabled={working||editor.reviewing}
-            onClick={editor.separateIntent}>Keep original attempt and start a separate alternative review</button>
+          <Button size="compact" className="button compact" disabled={working||editor.reviewing}
+            onClick={editor.separateIntent}>Keep original attempt and start a separate alternative review</Button>
         </section>}
         {editor.storageError&&<div role="alert"><p>{editor.storageError}</p>
-          <button type="button" className="button compact" onClick={editor.retryBackup}>Retry alternative recovery copy</button></div>}
+          <Button size="compact" className="button compact" onClick={editor.retryBackup}>Retry alternative recovery copy</Button></div>}
         {editor.stale&&!editor.unknown&&<div role="status">
           <p>This reason was authored at r{editor.draft.baseRevision}. Compare the current alternatives before keeping it for this revision.</p>
-          <button type="button" className="button compact" disabled={working||editor.unknown}
-            onClick={editor.advance}>Review alternative reason on current revision</button></div>}
-        {reviewHasWork(editor.draft)&&<button type="button" className="button compact"
-          onClick={editor.download}>Export alternative recovery copy</button>}
+          <Button size="compact" className="button compact" disabled={working||editor.unknown}
+            onClick={editor.advance}>Review alternative reason on current revision</Button></div>}
+        {reviewHasWork(editor.draft)&&<Button size="compact" className="button compact"
+          onClick={editor.download}>Export alternative recovery copy</Button>}
         {error&&<p className="creative-alternatives-error" role="alert">{error}</p>}
         {note&&<p className="creative-alternatives-status" role="status">{note}</p>}
       </div>}

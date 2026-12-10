@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import CreativeAlternativesPanel from "./CreativeAlternativesPanel";
 import ModelContextInspector from "./ModelContextInspector";
 import type { Change, Project, Scene } from "./types";
+import { Button } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -40,10 +41,10 @@ export function RichAlternativesView({ project, scene, commit, savedAlternatives
             {stale ? "STALE SET" : "base r" + proposalSet.base_revision}
           </span>}
           {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
-            <button type="button" className="button compact" onClick={() => savedHeading.current?.focus()}>Saved alternatives</button>
-            <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
+            <Button size="compact" className="button compact" onClick={() => savedHeading.current?.focus()}>Saved alternatives</Button>
+            <Button size="compact" className="button compact" onClick={() => combinationHeading.current?.focus()}>
               Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
-            </button>
+            </Button>
           </>}
         </div>
       </header>
@@ -65,11 +66,11 @@ export function RichAlternativesView({ project, scene, commit, savedAlternatives
               <p>{proposal.rationale}</p>
               <div className="proposal-footer">
                 <span>{proposal.edits.length} typed edit{proposal.edits.length === 1 ? "" : "s"}</span>
-                <button type="button" className="button compact"
+                <Button size="compact" className="button compact"
                   disabled={stale || selected}
                   onClick={() => commit({ type: "select_proposal", proposal_set_id: proposalSet.id, proposal_id: proposal.id })}>
                   {selected ? "Selected" : "Select for review"}
-                </button>
+                </Button>
               </div>
             </article>
           );

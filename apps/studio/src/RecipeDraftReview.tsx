@@ -2,6 +2,7 @@ import { ChevronRight, Save, Trash2 } from "./studioIcons";
 import { useRef, type KeyboardEvent, type Ref } from "react";
 import type { Project } from "./types";
 import { recipeHasWork, type useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
+import { Button } from "./ui";
 
 type RecipeDraftController = ReturnType<typeof useDeliveryRecipeDraft>;
 export type RecipeFieldDescription = { label: string; controlId?: string };
@@ -61,9 +62,9 @@ export function RecipeDraftReview({
   const cannotReplace = controller.dirty || controller.awaiting || controller.pending
     || controller.recoveryBlocked || controller.sourceBehind;
   const showValue = (value: string | undefined) => value === "" || value === undefined ? "Not set" : value;
-  const downloadInput = <button type="button" className="button" onClick={() => afterAction(controller.download)}>
+  const downloadInput = <Button className="button" onClick={() => afterAction(controller.download)}>
     Download {title.toLowerCase()} author input
-  </button>;
+  </Button>;
   const comparison = (field: string) => <div className="portable-plan"
     style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 150px), 1fr))" }}>
     {([
@@ -91,29 +92,29 @@ export function RecipeDraftReview({
     {controller.message && <p className="production-help" role="status">{controller.message}</p>}
     {controller.recoveryBlocked && <div className="portable-operation-copy">
       <p className="production-help">Saving requires a recovery copy and writer pointer that can both be read back. Keep editing here or download the current author input while storage is unavailable.</p>
-      <button type="button" className="button" disabled={controller.pending}
-        onClick={() => afterAction(controller.retryBackup)}>Retry {title.toLowerCase()} recovery copy</button>
+      <Button className="button" disabled={controller.pending}
+        onClick={() => afterAction(controller.retryBackup)}>Retry {title.toLowerCase()} recovery copy</Button>
     </div>}
     {controller.unreadableCopy && <div className="portable-operation-copy">
       <p className="production-help">The unreadable copy is retained. Saving and replacing this draft are blocked until you explicitly discard that copy; new input stays in this window.</p>
-      <button type="button" className="button" disabled={controller.pending}
+      <Button className="button" disabled={controller.pending}
         onClick={() => afterAction(controller.discardUnreadableCopy)}>
         Discard unreadable {title.toLowerCase()} copy
-      </button>
+      </Button>
     </div>}
     {controller.unconfirmed && <section aria-label={title + " unconfirmed save"}>
       <p className="production-help">No request will be replayed. Read this exact saved project and its revision history, then explicitly retain the earlier attempt before creating a separate intent.</p>
-      <button type="button" className="button" disabled={controller.pending || controller.reviewing}
+      <Button className="button" disabled={controller.pending || controller.reviewing}
         onClick={() => { onDraftAction?.(); void controller.readOutcome(); }}>
         {controller.reviewing ? "Reading saved recipe and history…" : "Read saved recipe and history"}
-      </button>
+      </Button>
       {controller.review && <div role="status" className="portable-operation-copy">
         <p>Read saved revision r{controller.review.project.revision} and {controller.review.events.length} contiguous change(s).
           {controller.review.matchingValueRevisions.length > 0
             ? " Matching recipe values appear at r" + controller.review.matchingValueRevisions.join(", r") + ". They do not identify the author of this request."
             : " No matching recipe values occur in this history range."}</p>
-        <button type="button" className="button" disabled={controller.pending || controller.recoveryBlocked}
-          onClick={() => afterAction(controller.continueAfterReview)}>Keep earlier recipe attempt and continue editing</button>
+        <Button className="button" disabled={controller.pending || controller.recoveryBlocked}
+          onClick={() => afterAction(controller.continueAfterReview)}>Keep earlier recipe attempt and continue editing</Button>
       </div>}
       <p className="production-help">If the saved project changed, reload it and read the history again. The uncertain comparison stays in recovery; reading or continuing never writes the project.</p>
     </section>}
@@ -123,14 +124,14 @@ export function RecipeDraftReview({
         <strong>{label(field)}</strong>
         {comparison(field)}
         <div className="delivery-editor-actions">
-          <button type="button" className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
+          <Button className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
             onClick={() => afterAction(() => controller.resolve(field, "saved"), field)}>
             Keep saved {label(field)}
-          </button>
-          <button type="button" className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
+          </Button>
+          <Button className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
             onClick={() => afterAction(() => controller.resolve(field, "draft"), field)}>
             Keep my draft {label(field)}
-          </button>
+          </Button>
         </div>
       </div>)}
     </section>}
@@ -139,10 +140,10 @@ export function RecipeDraftReview({
       {missingControls.map(field => <div key={field}>
         <strong>{label(field)}</strong>
         {comparison(field)}
-        <button type="button" className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
+        <Button className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
           onClick={() => afterAction(() => controller.resolve(field, "saved"))}>
           Discard pending {label(field)}
-        </button>
+        </Button>
       </div>)}
     </section>}
     {pendingControls.length > 0 && <details aria-label={title + " pending fields"}>
@@ -150,28 +151,28 @@ export function RecipeDraftReview({
       {pendingControls.map(field => <div key={field}>
         <strong>{label(field)}</strong>
         {comparison(field)}
-        <button type="button" className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
+        <Button className="button" disabled={controller.pending || controller.sourceBehind || controller.unconfirmed || controller.recoveryBlocked}
           onClick={() => afterAction(() => controller.resolve(field, "saved"), field)}>
           Keep saved {label(field)}
-        </button>
+        </Button>
       </div>)}
     </details>}
     <div className="delivery-editor-actions">
-      <button ref={saveButtonRef} type="button" className="button button-primary"
+      <Button variant="primary" ref={saveButtonRef} className="button button-primary"
         disabled={cannotSave && !onOriginalSaved} aria-disabled={onOriginalSaved ? cannotSave : undefined}
         onClick={event => void save(event.currentTarget)}><Save size={14} aria-hidden="true" />
         {controller.pending ? "Saving recipe…" : saveLabel}
-      </button>
-      <button type="button" className="button"
+      </Button>
+      <Button className="button"
         disabled={!hasSavedGroup || cannotReplace || controller.locked || Boolean(blockedReason)}
-        onClick={() => afterAction(controller.clearGroup)}><Trash2 size={14} aria-hidden="true" />{clearLabel}</button>
+        onClick={() => afterAction(controller.clearGroup)}><Trash2 size={14} aria-hidden="true" />{clearLabel}</Button>
       {cannotReplace && downloadInput}
     </div>
     <details className="delivery-recovery" aria-label={title + " recovery copies"}>
       <summary><ChevronRight size={14} aria-hidden="true" />{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
       <p className="production-help">Recover a draft from another editing window. Copies are kept on this device.</p>
       <div className="delivery-editor-actions">
-        <button type="button" className="button" onClick={controller.refreshCopies}>Refresh {title.toLowerCase()} copies</button>
+        <Button className="button" onClick={controller.refreshCopies}>Refresh {title.toLowerCase()} copies</Button>
         {!cannotReplace && downloadInput}
       </div>
       <p className="sr-only" role="status" aria-label={title + " copy refresh status"}>
@@ -195,10 +196,10 @@ export function RecipeDraftReview({
             : copy.readable ? "r" + copy.revision + " (" + copy.fields + " pending fields)" : "Unreadable copy. Original bytes retained."}</span>
         </div>
         <div className="delivery-editor-actions">
-          <button type="button" className="button" disabled={!copy.state || !recipeHasWork(copy.state) || cannotReplace}
-            onClick={() => afterAction(() => controller.recoverCopy(copy.key))}>Recover {title.toLowerCase()} copy {index + 1}</button>
-          <button type="button" className="button" disabled={controller.pending}
-            onClick={() => afterAction(() => controller.discardCopy(copy.key))}>Discard {title.toLowerCase()} copy {index + 1}</button>
+          <Button className="button" disabled={!copy.state || !recipeHasWork(copy.state) || cannotReplace}
+            onClick={() => afterAction(() => controller.recoverCopy(copy.key))}>Recover {title.toLowerCase()} copy {index + 1}</Button>
+          <Button className="button" disabled={controller.pending}
+            onClick={() => afterAction(() => controller.discardCopy(copy.key))}>Discard {title.toLowerCase()} copy {index + 1}</Button>
         </div>
       </div>)}
     </details>

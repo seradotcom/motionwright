@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { captionTextRuns, decodeTranscriptEmphasis, encodeTranscriptEmphasis, entireTranscriptEmphasis, toggleTranscriptWord, transcriptWords } from "./transcriptEmphasis";
 import type { TranscriptEmphasis } from "./types";
+import { Button } from "./ui";
 
 export default function TranscriptEmphasisEditor({ id, text, raw, disabled, onChange }: {
   id: string; text: string; raw: string; disabled: boolean; onChange: (raw: string) => void;
@@ -24,8 +25,8 @@ export default function TranscriptEmphasisEditor({ id, text, raw, disabled, onCh
     </div>
     {words.length > 128 && <p>Word selection shows the first 128 words. Shorten this caption for native reading limits or use whole-cue emphasis.</p>}
     <div className="transcript-emphasis-actions">
-      <button type="button" className="button compact" disabled={!words.length} onClick={() => edit(() => entireTranscriptEmphasis(text))}>Emphasize entire cue</button>
-      <button type="button" className="button compact" disabled={!raw} onClick={() => edit(() => [])}>Clear caption emphasis</button>
+      <Button size="compact" className="button compact" disabled={!words.length} onClick={() => edit(() => entireTranscriptEmphasis(text))}>Emphasize entire cue</Button>
+      <Button size="compact" className="button compact" disabled={!raw} onClick={() => edit(() => [])}>Clear caption emphasis</Button>
       <span>{ranges.length} / 8 emphasis ranges</span>
     </div>
     {(sourceError || actionError) && <p role="alert" aria-label="Caption emphasis source conflict">{sourceError ?? actionError}</p>}

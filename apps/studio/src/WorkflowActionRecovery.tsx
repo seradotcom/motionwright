@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { adoptWorkflowDraft, closeKnownWorkflowAttempt, exportWorkflowDraft, importWorkflowDraft, persistWorkflowSession,
   readWorkflowPayload, restoreWorkflowCopy, retryWorkflowCustody, workflowCommand, workflowCopies, workflowDiagnostic } from "./workflowActionDraft";
 import type { WorkflowSession, WorkflowStore, WorkflowPointers } from "./workflowActionDraft";
+import { Button } from "./ui";
 
 type Props = {
   session: WorkflowSession; storage: WorkflowStore; pointers: WorkflowPointers; inFlight: boolean; backupError: string | null;
@@ -53,19 +54,19 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(pending.failure, null, 2)}</pre></details>}
       {pending.outcome === "UNKNOWN" ? <div>
         <p>Refresh reads current workflow evidence. Read the original stored result to recover a complete response already saved by Native. Missing, incomplete or uncertain records keep this action blocked.</p>
-        <button className="button compact" type="button" disabled={inFlight || !!backupError || !!session.failedSource}
-          onClick={onReadStoredCompletion}>Read original stored result</button>
+        <Button size="compact" className="button compact" disabled={inFlight || !!backupError || !!session.failedSource}
+          onClick={onReadStoredCompletion}>Read original stored result</Button>
         <p>This reads the original local receipt without executing Core, requesting permission or sending the action again. It does not observe whether recording is active now.</p>
       </div>
-        : <button className="button compact" type="button" disabled={inFlight || !!backupError} onClick={() => onOperation(() => {
+        : <Button size="compact" className="button compact" disabled={inFlight || !!backupError} onClick={() => onOperation(() => {
           closeKnownWorkflowAttempt(session, storage, pointers); persistWorkflowSession(session, storage, pointers);
-        })}>Acknowledge known outcome and keep drafting</button>}
+        })}>Acknowledge known outcome and keep drafting</Button>}
     </section>}
     <div className="workflow-form-actions">
-      <button className="button compact" type="button" onClick={() => download(exportWorkflowDraft(session.draft), "workflow-author-input.json")}>Export workflow author input</button>
-      <button className="button compact" type="button" disabled={inFlight} onClick={() => onOperation(() => retryWorkflowCustody(session, storage, pointers))}>Confirm workflow backup again</button>
-      {session.failedSource?.raw !== null && session.failedSource?.raw !== undefined && <button className="button compact" type="button"
-        onClick={() => download(session.failedSource!.raw!, "workflow-original-unreadable-copy.json")}>Export original unreadable copy</button>}
+      <Button size="compact" className="button compact" onClick={() => download(exportWorkflowDraft(session.draft), "workflow-author-input.json")}>Export workflow author input</Button>
+      <Button size="compact" className="button compact" disabled={inFlight} onClick={() => onOperation(() => retryWorkflowCustody(session, storage, pointers))}>Confirm workflow backup again</Button>
+      {session.failedSource?.raw !== null && session.failedSource?.raw !== undefined && <Button size="compact" className="button compact"
+        onClick={() => download(session.failedSource!.raw!, "workflow-original-unreadable-copy.json")}>Export original unreadable copy</Button>}
     </div>
     <div className="workflow-form"><label><span>Import workflow author input</span><input type="file" accept="application/json,.json"
       disabled={inFlight || reading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }} /></label></div>
@@ -76,11 +77,11 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
         <option value="">Choose an exact copy</option>{copies.entries.map(copy => <option key={copy.key} value={copy.key}>{copy.writer} — {copy.error ? "unreadable; export available" : copy.draft?.pending ? "original action retained" : "author input"}</option>)}
       </select></label></div>
       <div className="workflow-form-actions">
-        <button className="button compact" type="button" onClick={refresh}>Refresh workflow copies</button>
-        <button className="button compact" type="button" disabled={!chosen} onClick={() => chosen && download(chosen.raw, "workflow-original-copy.json")}>Export selected original copy</button>
-        <button className="button compact" type="button" disabled={!chosen?.draft || inFlight || !!backupError} onClick={() => chosen && onOperation(() => {
+        <Button size="compact" className="button compact" onClick={refresh}>Refresh workflow copies</Button>
+        <Button size="compact" className="button compact" disabled={!chosen} onClick={() => chosen && download(chosen.raw, "workflow-original-copy.json")}>Export selected original copy</Button>
+        <Button size="compact" className="button compact" disabled={!chosen?.draft || inFlight || !!backupError} onClick={() => chosen && onOperation(() => {
           restoreWorkflowCopy(session, chosen, storage, pointers); refresh();
-        })}>Restore selected workflow input</button>
+        })}>Restore selected workflow input</Button>
       </div>
       {copies.error && <p role="alert">{copies.error}</p>}{copies.limited && <p role="alert">The copy list is incomplete. No missing entry is treated as evidence that an action was not sent.</p>}
       {chosen?.error && <p role="alert">{chosen.error}</p>}

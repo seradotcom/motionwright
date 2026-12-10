@@ -8,6 +8,7 @@ import type {
   Project,
   Scene,
 } from "./types";
+import { Button } from "./ui";
 
 const classLabels: Record<DataClass, string> = {
   metadata: "Metadata",
@@ -204,15 +205,14 @@ export default function ModelContextInspector({
         <div>
           <span>Sending source data requires separate consent.</span>
         </div>
-        <button
-          type="button"
+        <Button size="compact"
           className="button compact"
           disabled={reading || classes.length === 0}
           onClick={inspect}
         >
           <Eye size={13} />
           {reading ? "Inspecting…" : "Inspect request boundary"}
-        </button>
+        </Button>
       </div>
 
       {preflightError && (

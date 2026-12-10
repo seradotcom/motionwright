@@ -7,6 +7,7 @@ import {revealDeliverySection} from "./deliveryNavigation";
 import {createNativeAvReadGuard} from "./nativeAvAudioQc";
 import type {HistoricalSavedMasterHint,HistoricalSavedMasterInventory,SavedMasterHint,SavedMasterInventory} from "./savedNativeMedia";
 import type {Project} from "./types";
+import { Button } from "./ui";
 
 const savedMasterCopyEn = {
   results: (count:number) => count === 1 ? "1 saved MP4" : count + " saved MP4s",
@@ -107,10 +108,10 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
   return <section id={sectionId} tabIndex={-1} className="caption-export-panel delivery-artifact" aria-label="Saved original MP4s">
     <header>
       <div><strong>Saved original MP4s</strong><span>Review original MP4s from this project.</span></div>
-      <button ref={findButton} type="button" className="button" aria-disabled={invalidRevision||state.kind==="loading"}
+      <Button ref={findButton} className="button" aria-disabled={invalidRevision||state.kind==="loading"}
         aria-busy={state.kind==="loading"} onClick={()=>void discover()}>
         Find saved MP4s
-      </button>
+      </Button>
     </header>
     {project.revision>0&&<details className="saved-master-file-details saved-master-revision-filter">
       <summary>Earlier revisions</summary>
@@ -143,8 +144,8 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
               : <strong>{duration}</strong>}
             {inventory.items.length>1 && <span>Receipt {item.mux_receipt_id.slice(-8)}</span>}
           </div>
-          <button type="button" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
-            onClick={event=>openReview(event.currentTarget,item)}>Review saved original</button>
+          <Button size="compact" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
+            onClick={event=>openReview(event.currentTarget,item)}>Review saved original</Button>
           <details className="saved-master-file-details">
             <summary>Original identity</summary>
             <dl>
@@ -159,7 +160,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
     {hint&&<section className="saved-master-review-panel" aria-label={savedMasterCopyEn.review}>
       <div className="saved-master-review-heading">
         <h4 ref={reviewHeading} tabIndex={-1}>{savedMasterCopyEn.review}</h4>
-        <button type="button" className="button compact" onClick={closeReview}>{savedMasterCopyEn.close}</button>
+        <Button size="compact" className="button compact" onClick={closeReview}>{savedMasterCopyEn.close}</Button>
       </div>
       <dl className="saved-master-review-scope">
         {historicalHint

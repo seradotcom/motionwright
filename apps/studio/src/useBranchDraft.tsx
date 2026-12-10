@@ -11,6 +11,7 @@ import {
   readBranchCopies, readBranchRecoveryPointer, recoverBranchAfterReadFailure, reconcileBranchDraft, retainBranchFailure, retainBranchOrigin, separateBranchIntent, validateBranchName, writeBranchCopy,
 } from "./branchDraft";
 import type { BranchCustody, BranchDraft, BranchOutcome } from "./branchDraft";
+import { Button } from "./ui";
 
 type Copies = ReturnType<typeof readBranchCopies>;
 interface BranchSession {
@@ -325,16 +326,16 @@ export function BranchRecovery({ editor }: { editor: ReturnType<typeof useBranch
   const combined = !!session.draft.combination;
   return <div className="branch-recovery" aria-label={combined ? "Combination recovery" : "Branch name recovery"}>
     {combined && <p>The recoverable branch draft contains a combination. Use its source preview to create the candidate.
-      <button type="button" className="button compact" disabled={editor.busy || branchUnknown(session.draft)} onClick={editor.startOrdinary}>Keep combination copy and start a branch name</button></p>}
+      <Button size="compact" className="button compact" disabled={editor.busy || branchUnknown(session.draft)} onClick={editor.startOrdinary}>Keep combination copy and start a branch name</Button></p>}
     {session.notice && <p role="status">{session.notice}</p>}
     {session.error && <p className="error-banner inline-error" role="alert">{session.error}</p>}
     {editor.nameError && <p role="alert">{editor.nameError}</p>}
     {session.backupError && <div role="alert"><p>{session.backupError} Your current name remains in this editor.</p>
-      <button type="button" className="button compact" disabled={editor.busy} onClick={editor.retry}>Retry branch recovery copy</button></div>}
+      <Button size="compact" className="button compact" disabled={editor.busy} onClick={editor.retry}>Retry branch recovery copy</Button></div>}
     {branchUnknown(session.draft) && <section aria-label="Unconfirmed branch creation">
       <p role="status">Creation not confirmed. Check the saved branches before starting another; no request is repeated automatically.</p>
-      <button type="button" className="button compact" disabled={editor.busy || editor.reviewing} onClick={() => void editor.inspect()}>
-        {editor.reviewing ? "Reading saved branches…" : "Read saved branches and history"}</button>
+      <Button size="compact" className="button compact" disabled={editor.busy || editor.reviewing} onClick={() => void editor.inspect()}>
+        {editor.reviewing ? "Reading saved branches…" : "Read saved branches and history"}</Button>
     </section>}
     {editor.outcome && <section aria-label="Saved branch outcome">
       <p>Read saved revision r{editor.outcome.project.revision} and {editor.outcome.events.length} committed changes.
@@ -342,21 +343,21 @@ export function BranchRecovery({ editor }: { editor: ReturnType<typeof useBranch
       {session.draft.pending && editor.outcome.project.revision <= session.draft.pending.revision && <p role="status">
         The original request can still commit on this revision. Keep it UNKNOWN and inspect again after the saved revision advances.
       </p>}
-      <button type="button" className="button compact" disabled={!editor.canSeparate}
-        onClick={editor.separate}>{combined ? "Keep original attempt and start another combination" : "Keep original attempt and start another branch"}</button>
+      <Button size="compact" className="button compact" disabled={!editor.canSeparate}
+        onClick={editor.separate}>{combined ? "Keep original attempt and start another combination" : "Keep original attempt and start another branch"}</Button>
     </section>}
     {editor.conflict && !branchUnknown(session.draft) && <p>
       {combined ? "This combination" : "This name"} was prepared from r{session.draft.baseRevision}; the displayed source is newer. Review the branch list below.
-      <button type="button" className="button compact" disabled={editor.busy} onClick={editor.advance}>Use the displayed source branch</button>
+      <Button size="compact" className="button compact" disabled={editor.busy} onClick={editor.advance}>Use the displayed source branch</Button>
     </p>}
     {(branchHasWork(session.draft) || session.copies.length > 0 || session.backupError) && <details>
       <summary>Branch recovery copies</summary>
       <p>Copies keep author input separately from saved project history. Restoring a copy never creates a branch.</p>
-      <button type="button" className="button compact" onClick={editor.download}>Export branch recovery copy</button>
+      <Button size="compact" className="button compact" onClick={editor.download}>Export branch recovery copy</Button>
       {session.copies.filter(copy => copy.writerId !== session.custody.writerId).map(copy => <div key={copy.key}>
         <span>{copy.value?.draft.name || (copy.value ? "Earlier empty name" : "Unreadable retained copy")}</span>
-        {copy.value && <button type="button" className="button compact" disabled={editor.busy || branchUnknown(session.draft)}
-          onClick={() => editor.restore(copy)}>Restore branch copy</button>}
+        {copy.value && <Button size="compact" className="button compact" disabled={editor.busy || branchUnknown(session.draft)}
+          onClick={() => editor.restore(copy)}>Restore branch copy</Button>}
       </div>)}
     </details>}
   </div>;

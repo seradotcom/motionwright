@@ -5,6 +5,7 @@ import type {
   Bootstrap, CreativeRuntimeDoctorReport, ProductionRuntimeCompatibility, Project,
 } from "./types";
 import "./creative-runtime-doctor.css";
+import { Button } from "./ui";
 
 export default function CreativeRuntimeDoctorPanel({
   project, nativeSdk, runtime,
@@ -90,13 +91,13 @@ export default function CreativeRuntimeDoctorPanel({
       deletes a source file or grants an effect.
     </p>
     <div className="integration-runtime-actions">
-      <button type="button" className="button" disabled={busy}
+      <Button className="button" disabled={busy}
         aria-label={busy?"Checking creative environment":report?"Run diagnosis again":"Run creative runtime doctor"} onClick={()=>void inspect()}>
         <Activity size={14} aria-hidden="true"/>
         {busy?"Checking runtime diagnostics…":report?"Run diagnosis again":"Run creative runtime doctor"}
-      </button>
-      <button type="button" className="button secondary" disabled={busy||!report}
-        onClick={()=>void copy()}><ClipboardCopy size={14} aria-hidden="true"/> Copy sanitized report</button>
+      </Button>
+      <Button className="button secondary" disabled={busy||!report}
+        onClick={()=>void copy()}><ClipboardCopy size={14} aria-hidden="true"/> Copy sanitized report</Button>
     </div>
     {error && <p className="creative-doctor-error" role="alert">{error}</p>}
     {note && <p className="creative-doctor-status" role="status">{note}</p>}

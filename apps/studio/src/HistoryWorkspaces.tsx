@@ -5,6 +5,7 @@ import { normalizeEditorSearch } from "./editorCommandSearch";
 import { HISTORY_PAGE_SIZE, validateRecentHistoryPage } from "./historyPaging";
 import { BranchRecovery, useBranchDraft } from "./useBranchDraft";
 import type { Change, Project, ProjectEvent } from "./types";
+import { Button } from "./ui";
 export { default as ReviewWorkspace } from "./ReviewWorkspace";
 
 type Commit = (change: Change) => Promise<void>;
@@ -128,10 +129,10 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
         </div>
         <div className="changes-heading-actions">
           <span className="revision-chip">r{project.revision}</span>
-          <button type="button" className="button compact" onClick={() => {
+          <Button size="compact" className="button compact" onClick={() => {
             journalHeading.current?.focus({ preventScroll: true });
             journalHeading.current?.scrollIntoView({ block: "start" });
-          }}>Go to journal <ArrowDown size={13} aria-hidden="true" /></button>
+          }}>Go to journal <ArrowDown size={13} aria-hidden="true" /></Button>
         </div>
       </header>
 
@@ -154,9 +155,9 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
             value={branch.session.draft.name}
             onChange={(event) => branch.edit(event.target.value)}
           />
-          <button className="button button-primary" disabled={!branch.canSave} type="submit">
+          <Button variant="primary" className="button button-primary" disabled={!branch.canSave} type="submit">
             <GitBranch size={13} /> Create from r{project.revision}
-          </button>
+          </Button>
         </form>
         <BranchRecovery editor={branch} />
 
@@ -184,22 +185,20 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
                     <span className="status-pill status-current">ACTIVE</span>
                   ) : (
                     <span className="portable-actions">
-                      <button
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         onClick={() => commit({ type: "checkout_branch", branch_id: branch.id })}
                       >
                         Checkout
-                      </button>
-                      <button
+                      </Button>
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         disabled={!mergeable}
                         data-studio-tooltip={mergeable ? "Three-way merge into the active parent branch" : "First-party merge currently requires a direct child of the active branch"}
                         onClick={() => commit({ type: "merge_branch", source_branch_id: branch.id })}
                       >
                         Merge
-                      </button>
+                      </Button>
                     </span>
                   )}
                 </span>
@@ -257,10 +256,10 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
           <div className="error-banner inline-error" role="alert">
             <strong>History read failed.</strong>
             <span>{historyError}</span>
-            <button className="button compact" type="button"
+            <Button size="compact" className="button compact"
               onClick={() => events.length > 0 ? void loadEarlier() : setHistoryRetry((value) => value + 1)}>
               Retry history read
-            </button>
+            </Button>
           </div>
         )}
         {(events.length > 0 || query !== "") && <div className="workspace-filter-row journal-search">
@@ -276,11 +275,11 @@ export function ChangesWorkspace({ project, commit, commitBranch, busy }: {
               events.length + " revisions loaded, newest first"}
           </span>
           {hasEarlier && (
-            <button className="button compact" type="button" ref={earlierButton}
+            <Button size="compact" className="button compact" ref={earlierButton}
               aria-disabled={loadingHistory || loadingEarlier}
               onClick={() => void loadEarlier()}>
               {loadingEarlier ? "Reading earlier…" : "Load earlier changes"}
-            </button>
+            </Button>
           )}
           {!hasEarlier && !loadingHistory && !historyError && events.length > 0 && (
             <span className="journal-range" tabIndex={-1} ref={historyBeginning}>Beginning of recorded history</span>

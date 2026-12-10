@@ -7,6 +7,7 @@ import {
 } from "./fileImport";
 import type { Project } from "./types";
 import "./file-import.css";
+import { Button } from "./ui";
 
 /** Observed after canonical publication; never persisted as execution authority. */
 export interface FileImportConfirmation {
@@ -202,20 +203,20 @@ export default function FileImportRecovery({ project, busy, confirmation, onReco
         {error && <p className="file-import-error" role="alert">{error}</p>}
         {confirmRemove !== null && <div className="file-import-remove">
           <p>Removing this copy does not undo an import. Check the project before importing the file again.</p>
-          <button ref={confirmButton} className="button compact" type="button" disabled={pending} onClick={remove}>Remove local recovery copy</button>
-          <button className="button compact" type="button" onClick={() => { setConfirmRemove(null); setRemoveKey(null); setFocusAfter("remove"); }}>Keep copy</button>
+          <Button size="compact" ref={confirmButton} className="button compact" disabled={pending} onClick={remove}>Remove local recovery copy</Button>
+          <Button size="compact" className="button compact" onClick={() => { setConfirmRemove(null); setRemoveKey(null); setFocusAfter("remove"); }}>Keep copy</Button>
         </div>}
       </div>
       <div className="file-import-actions">
-        {retained && <button ref={checkButton} className="button button-primary compact" type="button" disabled={pending || foreign} onClick={() => void recover()}>
+        {retained && <Button variant="primary" size="compact" ref={checkButton} className="button button-primary compact" disabled={pending || foreign} onClick={() => void recover()}>
           <RefreshCw size={14} aria-hidden="true" className={checking ? "spin" : undefined} />
           {checking ? "Checking original import…" : "Check original import"}
-        </button>}
-        {raw !== null && <button className="button compact" type="button" onClick={download}><Download size={14} aria-hidden="true" />Download recovery copy</button>}
-        {raw !== null && key !== null && confirmRemove === null && <button ref={removeButton} className="button compact" type="button" disabled={pending}
-          onClick={() => { setSelectedKey(key); setConfirmRemove(raw); setRemoveKey(key); }}>Remove copy…</button>}
-        {state.kind === "unreadable" && <button className="button compact" type="button" disabled={pending} onClick={refresh}>Read saved request again</button>}
-        {state.kind === "empty" && <button className="button compact" type="button" onClick={() => { setNotice(null); setError(null); onDismiss(); }}>Dismiss</button>}
+        </Button>}
+        {raw !== null && <Button size="compact" className="button compact" onClick={download}><Download size={14} aria-hidden="true" />Download recovery copy</Button>}
+        {raw !== null && key !== null && confirmRemove === null && <Button size="compact" ref={removeButton} className="button compact" disabled={pending}
+          onClick={() => { setSelectedKey(key); setConfirmRemove(raw); setRemoveKey(key); }}>Remove copy…</Button>}
+        {state.kind === "unreadable" && <Button size="compact" className="button compact" disabled={pending} onClick={refresh}>Read saved request again</Button>}
+        {state.kind === "empty" && <Button size="compact" className="button compact" onClick={() => { setNotice(null); setError(null); onDismiss(); }}>Dismiss</Button>}
       </div>
     </section>
   );

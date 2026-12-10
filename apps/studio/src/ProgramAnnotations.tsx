@@ -4,6 +4,7 @@ import { MessageSquarePlus, MousePointer2, Pencil, ScanLine, Trash2, X } from ".
 import { useProgramPictureOverlay } from "./ProgramViewTools";
 import { frameAnnotationAnchorKey, frameAnnotationLabel, MAX_FRAME_ANNOTATION_POINTS, type FrameAnnotation,
   type FrameAnnotationAnchor, type FrameAnnotationKind, type FramePoint } from "./programFrameAnnotation";
+import { Button, IconButton } from "./ui";
 
 const tools = [
   { kind: "selection", name: "Select frame area", Icon: MousePointer2 },
@@ -207,10 +208,9 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
         setMenuOpen(false);
         compactToggle.current?.focus();
       }}>
-      <button ref={compactToggle} type="button" className="icon-button program-annotation-menu"
-        aria-label="Frame annotation tools" aria-expanded={menuOpen} aria-controls={toolsetId} data-active={mode !== null || undefined}
-        data-studio-tooltip="Frame annotation tools"
-        onClick={() => setMenuOpen(value => !value)}><ScanLine size={16} aria-hidden="true" /></button>
+      <IconButton icon={ScanLine} ref={compactToggle} className="icon-button program-annotation-menu"
+        label="Frame annotation tools" aria-expanded={menuOpen} aria-controls={toolsetId} data-active={mode !== null || undefined}
+        onClick={() => setMenuOpen(value => !value)} />
       <div id={toolsetId} className="program-annotation-toolset" role="group" aria-label="Frame annotations">
         {tools.map(({ kind, name, Icon }) => <button key={kind} type="button"
           ref={button => { buttons.current[kind] = button; }} className="icon-button"
@@ -253,8 +253,7 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       }}>
       <div className="program-annotation-form-title">
         <div className="program-annotation-kind"><ScanLine size={15} aria-hidden="true" /><strong>{frameAnnotationLabel(active)}</strong></div>
-        <button type="button" className="icon-button program-annotation-close" aria-label="Close annotation"
-          data-studio-tooltip="Close annotation" disabled={busy} onClick={cancel}><X size={15} aria-hidden="true" /></button>
+        <IconButton icon={X} iconSize={15} className="icon-button program-annotation-close" label="Close annotation" disabled={busy} onClick={cancel} />
       </div>
       <textarea ref={noteInput} rows={2} aria-label="Annotation note" placeholder={active.kind === "comment" ? "Write a comment" : "Add a note (optional)"}
         aria-required={active.kind === "comment" || undefined} aria-invalid={error === missingComment || undefined}
@@ -263,15 +262,14 @@ export function ProgramAnnotations({ picture, stage, controls, anchor, saved, on
       {error && <p className="program-annotation-error" id={errorId} role="alert">{error}</p>}
       <div className="program-annotation-form-actions">
         {existing && <>
-          <button type="button" className="icon-button program-annotation-remove" aria-label="Remove mark"
-            data-studio-tooltip="Remove mark" disabled={busy} onClick={() => {
+          <IconButton icon={Trash2} iconSize={15} className="icon-button program-annotation-remove" label="Remove mark" disabled={busy} onClick={() => {
               const problem = onRemove(active);
               if (problem) { setError(problem); return; }
               onSaveMarks(marks => marks.filter(mark => mark.id !== active.id)); cancel();
-            }}><Trash2 size={15} aria-hidden="true" /></button>
-          <button type="submit" className="button compact" value="save" disabled={busy}>Save changes</button>
+            }} />
+          <Button size="compact" type="submit" className="button compact" value="save" disabled={busy}>Save changes</Button>
         </>}
-        <button type="submit" className="button button-primary compact" value="attach" disabled={busy}>Attach to Agent</button>
+        <Button variant="primary" size="compact" type="submit" className="button button-primary compact" value="attach" disabled={busy}>Attach to Agent</Button>
       </div>
     </form>}
   </>;

@@ -7,6 +7,7 @@ import {
 } from "./projectProjection";
 import type { RelationKind } from "./types";
 import "./project-projection-workspace.css";
+import { Button } from "./ui";
 
 interface Props {
   view: Extract<StudioProjectView, { kind: "projection" }>;
@@ -107,17 +108,17 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
         <p className="saved-pages-revision">Revision {head.identity.revision}</p>
       </div>
       <div className="saved-pages-actions">
-        <button type="button" className="button" aria-disabled={busy} onClick={() => { if (!busy) onLibrary(); }}>
+        <Button className="button" aria-disabled={busy} onClick={() => { if (!busy) onLibrary(); }}>
           <BookOpen size={15} aria-hidden="true" /> Open project library
-        </button>
-        <button type="button" className="button button-primary" aria-disabled={busy}
-          onClick={() => void perform(onOpenEditor)}>{returningToEditor ? "Back to editor" : "Open editor"}</button>
+        </Button>
+        <Button variant="primary" className="button button-primary" aria-disabled={busy}
+          onClick={() => void perform(onOpenEditor)}>{returningToEditor ? "Back to editor" : "Open editor"}</Button>
       </div>
     </header>
     <div className="saved-pages-status">
-      <button type="button" className="button saved-pages-reload" aria-disabled={busy} onClick={() => void perform(onReload)}>
+      <Button className="button saved-pages-reload" aria-disabled={busy} onClick={() => void perform(onReload)}>
         <RotateCw size={14} aria-hidden="true" /> Reload saved pages
-      </button>
+      </Button>
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Reading saved project…</p>}
       {error?.surface === "page" && <p className="saved-pages-error" role="alert">{error.message}</p>}
@@ -127,10 +128,10 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
         <div className="saved-pages-toolbar">
           <h2 ref={sceneRange} tabIndex={-1}>{range("Scenes", scenes.start_ordinal, scenes.items.length, scenes.total_scenes)}</h2>
           {(scenes.start_ordinal > 0 || scenes.next_cursor) && <nav className="saved-pages-actions" aria-label="Scene pages">
-            <button type="button" className="button" disabled={scenes.start_ordinal === 0} aria-disabled={busy || scenes.start_ordinal === 0}
-              onClick={() => void scenePage(previousScenes)}>Previous scenes</button>
-            <button type="button" className="button" disabled={!scenes.next_cursor} aria-disabled={busy || !scenes.next_cursor}
-              onClick={() => void scenePage(scenes.next_cursor)}>Next scenes</button>
+            <Button className="button" disabled={scenes.start_ordinal === 0} aria-disabled={busy || scenes.start_ordinal === 0}
+              onClick={() => void scenePage(previousScenes)}>Previous scenes</Button>
+            <Button className="button" disabled={!scenes.next_cursor} aria-disabled={busy || !scenes.next_cursor}
+              onClick={() => void scenePage(scenes.next_cursor)}>Next scenes</Button>
           </nav>}
         </div>
         {!scenes.items.length ? <p className="saved-pages-empty">No saved scenes.</p> :
@@ -166,20 +167,20 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
               <h2 id={sceneTitleId}>{selected.name}</h2>
               <h3 ref={nodeRange} tabIndex={-1}>{range("Nodes", nodes.start_ordinal, nodes.items.length, nodes.total_nodes)}</h3>
               <div className="saved-pages-actions saved-scene-open-actions">
-                <button type="button" className="button saved-pages-back" onClick={() => {
+                <Button className="button saved-pages-back" onClick={() => {
                   selectedScene.current?.focus({ preventScroll: true });
                   selectedScene.current?.scrollIntoView({ block: "nearest" });
-                }}><ArrowUp size={14} aria-hidden="true" /> Back to selected scene</button>
-                <button type="button" className="button" aria-describedby={error?.surface === "scene" ? sceneTitleId + " " + sceneOpenErrorId : sceneTitleId} aria-disabled={busy}
-                  onClick={() => void perform(() => onOpenEditor(selected), "scene")}>Open scene in editor</button>
+                }}><ArrowUp size={14} aria-hidden="true" /> Back to selected scene</Button>
+                <Button className="button" aria-describedby={error?.surface === "scene" ? sceneTitleId + " " + sceneOpenErrorId : sceneTitleId} aria-disabled={busy}
+                  onClick={() => void perform(() => onOpenEditor(selected), "scene")}>Open scene in editor</Button>
               </div>
               {error?.surface === "scene" && <p id={sceneOpenErrorId} className="saved-pages-error saved-scene-open-error" role="alert">{error.message}</p>}
             </div>
             {(nodes.start_ordinal > 0 || nodes.next_cursor) && <nav className="saved-pages-actions" aria-label="Node pages">
-              <button type="button" className="button" disabled={nodes.start_ordinal === 0} aria-disabled={busy || nodes.start_ordinal === 0}
-                onClick={() => void nodePage(selected, previousNodes)}>Previous nodes</button>
-              <button type="button" className="button" disabled={!nodes.next_cursor} aria-disabled={busy || !nodes.next_cursor}
-                onClick={() => void nodePage(selected, nodes.next_cursor)}>Next nodes</button>
+              <Button className="button" disabled={nodes.start_ordinal === 0} aria-disabled={busy || nodes.start_ordinal === 0}
+                onClick={() => void nodePage(selected, previousNodes)}>Previous nodes</Button>
+              <Button className="button" disabled={!nodes.next_cursor} aria-disabled={busy || !nodes.next_cursor}
+                onClick={() => void nodePage(selected, nodes.next_cursor)}>Next nodes</Button>
             </nav>}
           </div>
           {!nodes.items.length ? <p className="saved-pages-empty">No saved nodes in this scene.</p> :

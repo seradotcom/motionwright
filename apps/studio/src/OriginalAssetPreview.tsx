@@ -3,6 +3,7 @@ import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "./studioIcon
 import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
+import { Button, IconButton } from "./ui";
 
 export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled,showLabel=false,launcherRef,onInspectDependency}:{
   project:Project;asset:Asset;displayName?:string;disabled:boolean;showLabel?:boolean;
@@ -80,9 +81,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
         <h2 id="original-asset-preview-title" ref={heading} tabIndex={-1}>Original imported media</h2>
         <p data-studio-tooltip={displayName}>{displayName}</p>
       </div>
-      <button type="button" className="icon-button" aria-label="Close preview" data-studio-tooltip="Close preview" onClick={onClose}>
-        <X size={18} aria-hidden="true"/>
-      </button>
+      <IconButton icon={X} iconSize={18} className="icon-button" label="Close preview" onClick={onClose} />
     </header>
     <div className="original-asset-body">
       {descriptor&&<div className="original-asset-media" hidden={Boolean(error)}>
@@ -107,14 +106,14 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
             <div><strong>Preview unavailable</strong><p>{error}</p></div>
           </div>}
           <div className="original-asset-error-actions">
-            <button type="button" className="button" ref={retryButton} aria-busy={retrying} aria-disabled={retrying}
+            <Button className="button" ref={retryButton} aria-busy={retrying} aria-disabled={retrying}
               onClick={()=>{
                 if(!error)return;
                 setDescriptor(null);
                 setError(null);
                 setAttempt(value=>value+1);
-              }}>Reopen original media</button>
-            {error&&onInspectDependency&&<button type="button" className="button" onClick={onInspectDependency}>Inspect saved dependency</button>}
+              }}>Reopen original media</Button>
+            {error&&onInspectDependency&&<Button className="button" onClick={onInspectDependency}>Inspect saved dependency</Button>}
           </div>
         </div>}
       </div>

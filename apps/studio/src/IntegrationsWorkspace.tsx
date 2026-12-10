@@ -26,6 +26,7 @@ import type {
   ProductionRuntimeCompatibility,
   RightsStatus,
 } from "./types";
+import { Button } from "./ui";
 
 const kindLabels: Record<ExtensionKind, string> = {
   "remotion-renderer": "Remotion renderer",
@@ -86,9 +87,9 @@ function SignedObserverPanel({project}: {project: Project}) {
         <p>Check an independent observation against the owner policy in Motionwright’s local app data.</p>
       </div>
       <div className="integration-runtime-actions">
-        <button type="button" className="button" disabled={busy} onClick={() => void inspect()}>
+        <Button className="button" disabled={busy} onClick={() => void inspect()}>
           {busy ? "Verifying…" : "Review signed evidence"}
-        </button>
+        </Button>
       </div>
       {error && <p className="integration-runtime-note" role="alert">{error}</p>}
       {review && <div className="integration-runtime-note" role="status">
@@ -373,9 +374,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             <span>Connections and available capabilities.</span>
           </div>
           {onBackToWorkflows ? (
-            <button type="button" className="button compact" onClick={onBackToWorkflows}>
+            <Button size="compact" className="button compact" onClick={onBackToWorkflows}>
               <ArrowLeft size={13} aria-hidden="true" /> Back to workflows
-            </button>
+            </Button>
           ) : <ShieldCheck size={17} aria-hidden="true" />}
         </div>
         <div className="integration-boundaries">
@@ -411,37 +412,34 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             <details><summary>Connection requirements</summary><p>The owner-provided JSON must name <code className="mono">project:{project.id}</code>. Studio checks the executable digest and supported version.</p></details>
           </div>
           <div className="integration-runtime-actions">
-            <button
-              type="button"
+            <Button variant={fromDelivery ? "primary" : "secondary"}
               className={fromDelivery ? "button button-primary" : "button"}
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("choose")}
             >
               {runtimeAction === "choose" ? "Validating…" : "Choose Semwright connection"}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="button secondary"
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("clear")}
             >
               Remove saved selection
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="button secondary"
               disabled={nativeSdk.mode !== "tauri" || runtimeBusy}
               onClick={() => void updateRuntimeSelection("font")}
             >
               Choose font media folder
-            </button>
+            </Button>
             {nativeSdk.mode === "tauri" && (runtimeProbeFailed || runtimeCompatibility?.status === "unavailable" || runtimeAction === "check") &&
-              <button type="button" className="button secondary" ref={runtimeRecheckButton} aria-disabled={runtimeBusy || undefined}
-                onClick={() => void updateRuntimeSelection("check")}>{runtimeAction === "check" ? "Checking…" : "Recheck runtime"}</button>}
+              <Button className="button secondary" ref={runtimeRecheckButton} aria-disabled={runtimeBusy || undefined}
+                onClick={() => void updateRuntimeSelection("check")}>{runtimeAction === "check" ? "Checking…" : "Recheck runtime"}</Button>}
             {deliveryReturn && (
-              <button type="button" className="button secondary" disabled={runtimeBusy} onClick={deliveryReturn.onReturn}>
+              <Button className="button secondary" disabled={runtimeBusy} onClick={deliveryReturn.onReturn}>
                 <ArrowLeft size={13} aria-hidden="true" /> {deliveryReturn.label}
-              </button>
+              </Button>
             )}
           </div>
           <p className={"integration-runtime-note" + (!runtimeActionNote && nativeSdk.mode === "tauri" ? " sr-only" : "")}
@@ -564,11 +562,11 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
           </div>
           <div className="handoff-editor-footer">
             <span>No remote mutation is performed by creating this binding.</span>
-            <button type="button" className="button secondary compact" disabled={editor.busy||!!editor.draft.pending}
-              onClick={startHandoff}>New binding</button>
-            <button className="button button-primary compact" type="button" disabled={!handoffValid} onClick={() => void saveHandoff()}>
+            <Button size="compact" className="button secondary compact" disabled={editor.busy||!!editor.draft.pending}
+              onClick={startHandoff}>New binding</Button>
+            <Button variant="primary" size="compact" className="button button-primary compact" disabled={!handoffValid} onClick={() => void saveHandoff()}>
               Record binding
-            </button>
+            </Button>
           </div>
         </div>
         {handoffProblem&&<p className="integration-runtime-note" role="status">{handoffProblem}</p>}
@@ -586,8 +584,8 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
               </div>
               <span className="mono">{binding.external_revision ?? "unversioned"}</span>
               <span className="mono">{binding.artifact_sha256 ? binding.artifact_sha256.slice(0, 12) + "…" : binding.local_resource}</span>
-              <button className="button secondary compact" type="button" disabled={editor.blocked}
-                onClick={()=>editor.loadFields(integrationHandoffInput(binding))}>Edit binding {binding.external_id}</button>
+              <Button size="compact" className="button secondary compact" disabled={editor.blocked}
+                onClick={()=>editor.loadFields(integrationHandoffInput(binding))}>Edit binding {binding.external_id}</Button>
               <button className="plain-icon" type="button" aria-label={"Remove handoff " + binding.external_id}
                 disabled={editor.blocked} onClick={() => void editor.send("remove_handoff",binding.id)}>
                 <Trash2 size={14} />
@@ -603,11 +601,11 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             <h3 id="integration-renderers" ref={rendererHeading} tabIndex={-1}>Optional capabilities</h3>
             <span>Remotion and ManimGL are separate opt-in identities. The free base path remains independent.</span>
           </div>
-          <button className="button button-primary compact" type="button" onClick={() => setShowForm((value) => !value)}>
+          <Button variant="primary" size="compact" className="button button-primary compact" onClick={() => setShowForm((value) => !value)}>
             {showForm ? "Close form" : "Register descriptor"}
-          </button>
-          <button type="button" className="button secondary compact" disabled={editor.busy||!!editor.draft.pending}
-            onClick={startExtension}>New descriptor</button>
+          </Button>
+          <Button size="compact" className="button secondary compact" disabled={editor.busy||!!editor.draft.pending}
+            onClick={startExtension}>New descriptor</Button>
         </div>
 
         <div className="extension-capability-strip">
@@ -698,9 +696,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
                 {validDigest ? "Digest shape valid." : "A reviewed SHA-256 digest is required."}
               </span>
               {extensionProblem&&<span role="status">{extensionProblem}</span>}
-              <button className="button button-primary" type="button" disabled={!validDraft} onClick={() => void saveDraft()}>
+              <Button variant="primary" className="button button-primary" disabled={!validDraft} onClick={() => void saveDraft()}>
                 Register versioned descriptor
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -728,17 +726,16 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
                 {extension.permissions.length ? extension.permissions.map((permission) => <span key={permission}>{permission}</span>) : <span>no permissions</span>}
               </div>
               <div className="extension-actions">
-                <button className="button secondary compact" type="button" disabled={editor.blocked}
-                  onClick={()=>editor.loadFields(integrationExtensionInput(extension))}>Edit descriptor {extension.name}</button>
-                <button
+                <Button size="compact" className="button secondary compact" disabled={editor.blocked}
+                  onClick={()=>editor.loadFields(integrationExtensionInput(extension))}>Edit descriptor {extension.name}</Button>
+                <Button size="compact"
                   className="button compact"
-                  type="button"
                   disabled={editor.blocked||!extension.enabled && extension.rights_status !== "cleared"}
                   onClick={() => void editor.send("toggle_extension",extension.id)}
                 >
                   {extension.enabled ? <LockKeyhole size={13} /> : <CircleCheck size={13} />}
                   {extension.enabled ? "Disable" : "Enable"}
-                </button>
+                </Button>
                 <button className="plain-icon" type="button" aria-label={"Remove extension " + extension.name} disabled={editor.blocked}
                   onClick={() => void editor.send("remove_extension",extension.id)}>
                   <Trash2 size={14} />

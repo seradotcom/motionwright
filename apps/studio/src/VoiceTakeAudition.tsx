@@ -5,6 +5,7 @@ import {voiceAuditionSource} from "./voiceAudition";
 import {audioReviewScope, buildAudioReviewClock, type AudioReviewActions} from "./audioReviewClock";
 import {useLocalAudioElement} from "./audioReviewPlayback";
 import type {Project} from "./types";
+import { Button } from "./ui";
 
 /** Review any retained measured take without selecting it for the project,
  * changing its transcript, or claiming native mix / mastering evidence. */
@@ -64,10 +65,10 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
   try{buildAudioReviewClock(project,{kind:"voice",sourceId:trackId});}
   catch(reason){reviewProblem=reason instanceof Error?reason.message:String(reason);}
   return <section className="audio-editor-section voice-take-audition" aria-label="Original voice take listening">
-    <button ref={toggle} type="button" className="button button-secondary" aria-expanded={expanded}
+    <Button ref={toggle} className="button button-secondary" aria-expanded={expanded}
       onClick={()=>{invalidateReview();serial.current++;setExpanded(v=>!v);setPreview(null);setAttested(null);}}>
       <AudioLines size={15} aria-hidden="true"/> Listen to an original voice take
-    </button>
+    </Button>
     {expanded&&<div className="voice-take-audition-options">
       <label className="production-field"><span>Take to listen to</span>
         <select aria-label="Take to listen to" value={track?.id??""} onChange={event=>{
@@ -91,15 +92,15 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
         onChange={event=>{invalidateReview();serial.current++;setPreview(null);setError(null);setAttested(event.target.checked?scope:null);}}/>
         I have permission to listen to this take locally.
       </label>
-      <button type="button" className="button button-primary" disabled={!!blocker||!confirmed||busy}
-        onClick={()=>void load()}>{busy?"Reading verified take…":"Load original take for playback"}</button>
+      <Button variant="primary" className="button button-primary" disabled={!!blocker||!confirmed||busy}
+        onClick={()=>void load()}>{busy?"Reading verified take…":"Load original take for playback"}</Button>
       {error&&<p role="alert" className="portable-message error">{error}</p>}
       {current&&<section aria-label="Verified original take playback" className="audio-narration-source-evidence">
         <strong>Exact original source WAV</strong>
         {!linked && <audio aria-label="Original take playback" ref={player.bind} onPlay={player.claim} controls preload="none" src={current.url}
           onError={()=>{setPreview(null);setError("The local media decoder could not play this original WAV.");}}/>}
         {audioReview&&<div>
-          <button type="button" className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
+          <Button className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
             onClick={event => {
               if (linked) { audioReview.focus?.(); return; }
               if (!current || reviewProblem) return;
@@ -108,7 +109,7 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
                 label: track?.label ?? "Active voice", wav: current.wav }, event.currentTarget);
             }}>
             {linked ? "Go to timeline audio review" : "Review active take on project timeline"}
-          </button>
+          </Button>
           {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}
         </div>}
         <p className="production-help">Local source playback only. No independent speech, loudness, or final audiovisual approval.</p>

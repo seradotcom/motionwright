@@ -4,6 +4,7 @@ import type { RationalTime } from "./types";
 import { seconds } from "./types";
 import { exactFramePosition, formatEditorTimecode, parseEditorSeekTime, projectFrameIndex, type TimecodeMode } from "./timecode";
 import type { TimelineClockPosition } from "./timelineNavigation";
+import { Button } from "./ui";
 
 export type ProgramGuides = {
   grid: boolean;
@@ -73,11 +74,11 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }}>
-    <button type="button" className="button compact icon-button" ref={trigger}
+    <Button size="compact" className="button compact icon-button" ref={trigger}
       aria-label="Program view options" data-studio-tooltip="Program view options" aria-expanded={open} aria-controls={menuId}
       onClick={() => setOpen(value => !value)}>
       <ChevronDown size={16} aria-hidden="true" />
-    </button>
+    </Button>
     <div ref={menu} id={menuId} className="program-view-menu" hidden={!open}>
       <strong>Picture guides</strong>
       <label><span>Grid</span><input type="checkbox" checked={guides.grid}
@@ -92,7 +93,7 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
         <option value="action">Action (5%)</option>
         <option value="title">Title (10%)</option>
       </select></label>
-      {quality && <button type="button" className="button compact program-view-quality" onClick={() => {
+      {quality && <Button size="compact" className="button compact program-view-quality" onClick={() => {
         const opener = trigger.current;
         if (!opener) return;
         setOpen(false);
@@ -100,7 +101,7 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
       }}>
         <span>Native preview quality<small>{quality.summary}</small></span>
         <ArrowRight size={15} aria-hidden="true" />
-      </button>}
+      </Button>}
     </div>
   </div>;
 }
@@ -164,11 +165,11 @@ export function ProgramFullscreen({ surface, available, exitRequest }: {
   }, [exitRequest, surface]);
   const label = active ? "Exit full screen" : "Full screen Program";
   return <>
-    {(active || available && document.fullscreenEnabled) && <button ref={button} type="button"
+    {(active || available && document.fullscreenEnabled) && <Button size="compact" ref={button}
       className="button compact icon-button program-fullscreen-button"
       aria-label={label} data-studio-tooltip={label} onClick={() => void toggle()}>
       {active ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
-    </button>}
+    </Button>}
     {error && <span className="sr-only" role="status">{error}</span>}
   </>;
 }

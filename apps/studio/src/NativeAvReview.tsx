@@ -10,6 +10,7 @@ import {
   formatAudioMilli, nativeAvReadScope,
 } from "./nativeAvAudioQc";
 import type { DeliveryAudioQcReport, NativeAvAudioQcResponse, NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse, Project } from "./types";
+import { Button } from "./ui";
 
 type NativeAvSource =
   | {exportToken:string;receiptHint?:never;muxReceiptHint?:never;sourceRevision?:never}
@@ -226,14 +227,14 @@ export default function NativeAvReview({
           </div>
         )}
         {(retryPending || playback.kind === "unavailable") && (
-          <button ref={retryButton} className="button compact native-av-retry" type="button"
+          <Button size="compact" ref={retryButton} className="button compact native-av-retry"
             aria-disabled={retryPending || undefined} onClick={() => {
               if (playback.kind !== "unavailable" || lastRetryRead.current === readKey) return;
               lastRetryRead.current = readKey;
               setRetry((current) => ({ index: current.index + 1, scope: timingKey }));
             }}>
             <RefreshCw size={13} aria-hidden="true" /> Retry readback
-          </button>
+          </Button>
         )}
         {playback.kind === "ready" && (
           <video
@@ -384,10 +385,10 @@ export function NativeAudioQcReview({ project, selection, deliverableId, masterS
       Audio QC not requested for this master. No numeric report is available.
     </p>}
     {response?.kind === "report" && <AudioQcReport report={response.report} />}
-    <button className="button compact" type="button" disabled={state.kind === "loading"}
+    <Button size="compact" className="button compact" disabled={state.kind === "loading"}
       onClick={() => setRetry(value => value + 1)}>
       <RefreshCw size={13} aria-hidden="true" /> Read original audio QC again
-    </button>
+    </Button>
   </section>;
 }
 
@@ -441,8 +442,8 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
   return <section className="caption-export-panel delivery-artifact" aria-label="Saved audio measurement recovery">
     <header>
       <div><strong>Saved audio measurements</strong><span>Recover the audio checks for a completed master.</span></div>
-      <button className="button" type="button" disabled={state.kind === "loading"}
-        onClick={() => void discover()}>Find saved audio measurements</button>
+      <Button className="button" disabled={state.kind === "loading"}
+        onClick={() => void discover()}>Find saved audio measurements</Button>
     </header>
     {state.kind === "loading" && <p role="status">Reading original receipt references...</p>}
     {state.kind === "error" && <p role="alert">
@@ -463,15 +464,15 @@ export function NativeAudioQcHistory({ project, deliverableId }: {
       </p>}
       <ul>{inventory.items.map(hint => <li key={hint.decoded_measurement_receipt_id}>
         <span>Recorded master <code>{hint.master_sha256}</code></span>
-        <button className="button compact" type="button"
+        <Button size="compact" className="button compact"
           onClick={() => setSelected({ key: readKey, hint })}>
           Read audio QC receipt {hint.decoded_measurement_receipt_id}
-        </button>
-        <button className="button compact" type="button"
+        </Button>
+        <Button size="compact" className="button compact"
           onClick={() => selectPlayback({key:readKey,hint})}
           aria-label={"Review saved MP4 receipt "+hint.decoded_measurement_receipt_id}>
           Review original MP4
-        </button>
+        </Button>
       </li>)}</ul>
     </>}
     {inventory && inventory.items.length > 0 && <p className="delivery-truth-note">

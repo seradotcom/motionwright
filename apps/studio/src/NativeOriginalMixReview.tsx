@@ -12,6 +12,7 @@ import { parseOriginalMixSamples, savedDeliveryRecipe, silenceReleaseFields, val
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 import { ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, type OriginalMixPreviewOptions } from "./nativeMixTypes";
 import type { Change, Project, VoiceTrack } from "./types";
+import { Button } from "./ui";
 
 const explain = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 const wavTypes = ["audio/wav", "audio/x-wav", "audio/wave"];
@@ -283,10 +284,10 @@ export default function NativeOriginalMixReview({
 
   const draftSourceStatus = `Draft source bindings: music ${mixDraft.values.music_asset_id || "none"}; SFX ${mixDraft.values.sfx_asset_id || "none"}.`;
   return <section className="audio-editor-section" aria-label="Original three-bus native PCM audition" onKeyDown={containRecipeKeyboard}>
-    <button type="button" className="button button-secondary" aria-expanded={expanded || Boolean(requestedProfile)}
+    <Button className="button button-secondary" aria-expanded={expanded || Boolean(requestedProfile)}
       aria-controls={panelId} onClick={() => { player.pause(); setPlaybackEnabled(false); setExpanded(value => !value); }}>
       <AudioWaveform size={15} aria-hidden="true" /> Edit original source mix
-    </button>
+    </Button>
     <div id={panelId} hidden={!expanded && !requestedProfile}>
     <p className="production-help">Set up voice, music and effects for this output profile. Save the recipe before auditioning.</p>
     <details className="original-mix-source-help">
@@ -323,11 +324,11 @@ export default function NativeOriginalMixReview({
           </tr>)}</tbody></table>
         <p role="status">{voiceCut.digest && mixDraft.values.voice_cut_sha256 === voiceCut.digest
           ? "Exact cut binding selected." : "Review required; the current cut is not bound."}</p>
-        <button type="button" className="button button-secondary" disabled={inputsDisabled || !voiceCut.digest}
-          onClick={() => {if (voiceCut.digest) setField("voice_cut_sha256", voiceCut.digest);}}>Bind reviewed original voice cut</button>
+        <Button className="button button-secondary" disabled={inputsDisabled || !voiceCut.digest}
+          onClick={() => {if (voiceCut.digest) setField("voice_cut_sha256", voiceCut.digest);}}>Bind reviewed original voice cut</Button>
       </>}
-      {mixDraft.values.voice_cut_sha256 && <button type="button" className="button button-secondary" disabled={inputsDisabled}
-        onClick={() => setField("voice_cut_sha256", "")}>Clear original voice cut binding</button>}
+      {mixDraft.values.voice_cut_sha256 && <Button className="button button-secondary" disabled={inputsDisabled}
+        onClick={() => setField("voice_cut_sha256", "")}>Clear original voice cut binding</Button>}
     </section>}
     {([
       ["music_asset_id", "Original music asset", "Select imported WAV music"],
@@ -439,10 +440,10 @@ export default function NativeOriginalMixReview({
       })}</ul>
     </section>}
     {(onOpenOutputTargets && selectedProfile || recipe?.audio_targets) && <div className="original-mix-output-targets">
-      {selectedProfile && onOpenOutputTargets && <button ref={outputTargetsButton} type="button"
+      {selectedProfile && onOpenOutputTargets && <Button ref={outputTargetsButton}
         className="button" onClick={() => onOpenOutputTargets(selectedProfile.id)}>
         Review output audio targets <ArrowUpRight size={14} aria-hidden="true" />
-      </button>}
+      </Button>}
       {recipe?.audio_targets && <dl aria-label="Saved delivery audio targets">
         {recipe.audio_targets.target_lufs !== null && <div>
           <dt>Saved loudness target</dt><dd>{recipe.audio_targets.target_lufs} LUFS</dd>
@@ -484,11 +485,11 @@ export default function NativeOriginalMixReview({
     </label>
     <p className="production-help">Confirm again when the recipe, sources or profile change, or when you reopen the workspace.</p>
     {error && <p className="portable-message error" role="alert">{error}</p>}
-    <button ref={auditionButton} type="button" className="button button-primary original-mix-audition-action"
+    <Button variant="primary" ref={auditionButton} className="button button-primary original-mix-audition-action"
       disabled={auditionBlocked} aria-disabled={working || undefined}
       onClick={() => void preview()}><ShieldCheck size={14} aria-hidden="true" />
       {currentAudition ? "Create local original PCM audition again" : "Create local original PCM audition"}
-    </button>
+    </Button>
     <p className={working ? "production-help" : "sr-only"} role="status" aria-label="Original mix audition">
       {working && "Preparing audio from the saved sources…"}
     </p>
@@ -497,16 +498,16 @@ export default function NativeOriginalMixReview({
       {!linked && (playbackEnabled
         ? <audio controls preload="none" src={currentAudition.url} tabIndex={0}
             aria-label="Original mix playback" ref={player.bind} onPlay={player.claim} />
-        : <button ref={enablePlaybackButton} type="button" className="button button-secondary"
+        : <Button ref={enablePlaybackButton} className="button button-secondary"
             aria-label="Enable local original PCM playback controls"
             onClick={event => {
               focusPlayback.current = document.activeElement === event.currentTarget;
               setPlaybackEnabled(true);
             }}>
             Enable playback controls
-          </button>)}
+          </Button>)}
       {audioReview&&<div>
-        <button type="button" className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
+        <Button className="button button-secondary audio-linked-review-action" disabled={!linked && !!reviewProblem}
           onClick={event => {
             if (linked) { audioReview.focus?.(); return; }
             if (!currentAudition || !selectedProfile || reviewProblem) return;
@@ -517,7 +518,7 @@ export default function NativeOriginalMixReview({
           }}>
           {linked ? "Go to timeline audio review"
             : voiceOnly ? "Review saved voice cut on project timeline" : "Review saved mix on project timeline"}
-        </button>
+        </Button>
         {reviewProblem&&<p role="status" className="production-help">{reviewProblem}</p>}
       </div>}
       <p>{voiceOnly ? "Original voice ranges and sample clock verified." : "Source audio, sample clock and peak guard verified."} Loudness, true peak and editorial approval require separate review.</p>
