@@ -332,7 +332,7 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .production-diff-details summary { font-size: 11px; cursor: pointer; color: var(--muted); }
 .production-diff-details pre { max-height: 400px; overflow: auto; background: var(--bg); padding: 15px; font-size: 10px; line-height: 1.6; }
 .production-workspace button:disabled { cursor: default; }
-.production-workspace .text-button { background: transparent; border: 0; padding: 9px 0; font-size: 11px; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.production-workspace .text-button { min-height: var(--button-height-compact); padding: 0 var(--button-padding-inline-compact); border: 0; border-radius: var(--button-radius); font-size: var(--button-font-size-compact); cursor: pointer; }
 @media (max-width: 1100px) {
   .production-split { grid-template-columns: minmax(235px, 270px) minmax(0, 1fr); }
   .production-viewer, .production-inspector { padding: 18px; }
@@ -419,24 +419,11 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .production-evidence-note { flex-shrink: 0; padding-top: 10px; max-height: 76px; overflow: auto; }
 .production-evidence-note p { margin-block: 5px; }
 .production-plan, .production-sources, .production-patch, .production-native-inspection { min-height: 0; flex: 1; overflow-y: auto; align-content: start; max-width: none; }
-.production-workspace .primary-button,
-.production-workspace .secondary-button {
-  display: inline-flex; justify-content: center; align-items: center; gap: 7px;
-  min-height: 34px; padding: 7px 11px; border: 1px solid transparent;
-  border-radius: var(--control-radius); cursor: pointer; font-size: 12px; line-height: 1.4; font-weight: 650;
-}
-.production-workspace .primary-button { background: var(--accent); color: var(--accent-foreground); }
-.production-workspace .secondary-button { background: var(--button-fill); color: var(--text); }
-.production-workspace .primary-button:not(:disabled):hover { background: var(--accent-strong); }
-.production-workspace .secondary-button:not(:disabled):hover { border-color: var(--field-edge); background: var(--tool-hover); }
-.production-workspace :is(.primary-button, .secondary-button):disabled {
-  color: var(--disabled-ink);
-  background: var(--disabled-fill);
-  border-color: transparent;
-}
+/* Capsule look comes from the shared button rules in src/ui/primitives; only density is local. */
+.production-workspace :is(.primary-button, .secondary-button) { min-height: 34px; }
 .production-workspace input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; padding: 0; margin: 0; }
 .production-workspace .production-check { justify-content: flex-start; }
-.production-workspace .production-transport .secondary-button { min-height: 28px; padding: 5px 9px; font-size: 10px; }
+.production-workspace .production-transport .secondary-button { min-height: var(--button-height-compact); padding: 0 var(--button-padding-inline-compact); font-size: var(--button-font-size-compact); }
 @media (max-width: 800px) {
   .production-workspace { overflow-y: auto; }
   .production-workspace-header { flex-wrap: wrap; gap: 12px; }

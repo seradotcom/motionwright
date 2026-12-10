@@ -378,11 +378,11 @@
   gap: 6px;
 }
 .project-library-item-actions > .project-library-primary:not(:disabled) {
-  background: var(--accent);
-  color: var(--accent-foreground);
+  background: var(--primary-fill);
+  color: var(--primary-ink);
 }
 .project-library-item-actions > .project-library-primary:hover:not(:disabled) {
-  background: var(--accent-strong);
+  background: var(--primary-hover);
 }
 
 .project-library-item-title {
@@ -605,10 +605,11 @@
   grid-column: 1;
   grid-row: auto;
   padding: 10px 14px;
-  border-color: var(--accent);
-  background: var(--accent-wash);
-  color: var(--accent-strong);
+  border-color: transparent;
+  background: var(--primary-fill);
+  color: var(--primary-ink);
 }
+.project-library-primary:hover:not(:disabled) { background: var(--primary-hover); }
 
 .project-library-footer {
   justify-content: flex-end;
