@@ -790,8 +790,8 @@ test("production jobs workspace never fabricates runtime evidence in browser dem
 
 test("portable project delivery is truthful in browser demo mode", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Import local asset" })).toBeDisabled();
-  await expect(page.getByText("Local asset import is available in the desktop runtime.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import local asset" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show media list", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
 
