@@ -3,11 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import AgentWelcome, { AgentSuggestions, agentFollowUps, agentStarterPrompts } from "./AgentWelcome";
 
 describe("AgentWelcome", () => {
-  it("names the scope the Agent will edit and the revision it starts from", () => {
-    const html = renderToStaticMarkup(<AgentWelcome sceneName="Reasoning is solved" scopeLabel="All scene objects" revision={12} onPick={() => {}} />);
-    expect(html).toContain("Reasoning is solved");
-    expect(html).toContain("All scene objects");
-    expect(html).toContain("r12");
+  it("explains the flow without repeating the scope the composer already names", () => {
+    const html = renderToStaticMarkup(<AgentWelcome sceneName="Reasoning is solved" scopeLabel="Whole scene" revision={12} onPick={() => {}} />);
+    expect(html).toContain("What should change?");
+    expect(html).toContain("Describe");
+    expect(html).toContain("Review");
+    expect(html).toContain("Apply");
+    expect(html).not.toContain("Reasoning is solved");
+    expect(html).not.toContain("r12");
   });
 
   it("offers starter prompts as shared buttons that only fill the composer", () => {
@@ -25,7 +28,7 @@ describe("AgentWelcome", () => {
   });
 
   it("phrases object prompts for a single object and scene prompts for the whole scene", () => {
-    expect(agentStarterPrompts("All scene objects").join(" ")).toMatch(/scene/i);
+    expect(agentStarterPrompts("Whole scene").join(" ")).toMatch(/scene/i);
     expect(agentStarterPrompts("Headline").join(" ")).toContain("Headline");
   });
 });

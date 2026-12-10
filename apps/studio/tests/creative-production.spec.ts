@@ -340,6 +340,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await page.keyboard.press("Tab");
   await expect(dock.getByRole("button", { name: "Agent position", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(dock.getByRole("button", { name: "More Agent actions", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Close agent", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
@@ -386,8 +388,12 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
       { kind: "transform", node_id: target.id, transform: { ...target.transform, x: target.transform.x + 10 } },
     ],
   };
-  const dockFiles = dock.getByRole("button", { name: "Change files", exact: true });
-  await openPaste(dockFiles);
+  const dockFiles = dock.getByRole("button", { name: "More Agent actions", exact: true });
+  const openDockPaste = async () => {
+    await dockFiles.press("Enter");
+    await openPaste(dock.getByRole("button", { name: "Import or export changes", exact: true }));
+  };
+  await openDockPaste();
   const revisionBeforeDismissal = await page.locator(".command-bar .revision-chip").innerText();
   const retainedPaste = JSON.stringify(proposal);
   await paste.fill(retainedPaste);
@@ -399,13 +405,13 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(dock).toBeHidden();
   await page.screenshot({ path: info.outputPath("assistant-return-to-editor.png") });
   await assistant.press("Enter");
-  await openPaste(dockFiles);
+  await openDockPaste();
   await expect(paste).toHaveValue(retainedPaste);
   await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Close agent", exact: true }).press("Enter");
   await expect(assistant).toBeFocused();
   await assistant.press("Enter");
-  await openPaste(dockFiles);
+  await openDockPaste();
   await expect(paste).toHaveValue(retainedPaste);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
   await paste.fill(JSON.stringify({ ...proposal, source: { ...request.source, revision: request.source.revision - 1 } }));
@@ -431,7 +437,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await files.getByRole("button", { name: "Done", exact: true }).press("Enter");
 
   const review = page.getByRole("region", { name: "Proposal review", exact: true });
-  await dock.getByRole("button", { name: "Open scoped changes", exact: true }).click();
+  await dock.getByRole("button", { name: "More Agent actions", exact: true }).click();
+  await dock.getByRole("button", { name: "Compare with saved version", exact: true }).click();
   await review.getByLabel("Patch rationale").fill("Keep this recovered manual draft.");
   await review.getByRole("button", { name: "Return to editor", exact: true }).click();
   await expect(assistant).toBeFocused();
@@ -443,7 +450,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
       await page.getByRole("button", { name: "Show inspector", exact: true }).click();
     }
     await assistant.press("Enter");
-    await openPaste(dockFiles);
+    await openDockPaste();
     await paste.fill(rawProposal);
     await requestReview.press("Enter");
     await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
@@ -452,7 +459,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     await expect(dockFiles).toBeFocused();
     await expect(dock).toBeVisible();
     await expect(assistant).toHaveAttribute("aria-expanded", "true");
-    await openPaste(dockFiles);
+    await openDockPaste();
     await expect(paste).toHaveValue(rawProposal);
     await paste.press("Escape");
     await expect(dockFiles).toBeFocused();
@@ -460,13 +467,13 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
     await expect(assistant).toBeFocused();
   }
   await assistant.click();
-  await openPaste(dockFiles);
+  await openDockPaste();
   await expect(paste).toHaveValue(rawProposal);
   await requestReview.press("Enter");
   await returnToEditor.press("Enter");
   await expect(dockFiles).toBeFocused();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revisionBeforeDismissal);
-  await openPaste(dockFiles);
+  await openDockPaste();
   await expect(paste).toHaveValue(rawProposal);
   await requestReview.click();
   await expect(review.getByRole("heading", { name: "Proposal review", exact: true })).toBeFocused();
@@ -548,7 +555,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await dock.getByLabel("Editing scope").press("Escape");
   await expect(editingScope).toBeFocused();
   await expect(dock.getByLabel("Editing scope")).toBeHidden();
-  await dock.getByRole("button", { name: "Review comments", exact: true }).click();
+  await dock.getByRole("button", { name: "More Agent actions", exact: true }).click();
+  await dock.getByRole("button", { name: "Scene comments", exact: true }).click();
   await expect(page.getByLabel("Review resource scope")).toHaveValue("object");
   await expect(page.locator(".narrative-sheet").getByText("ProductHeroReveal / body", { exact: true })).toBeVisible();
   const comment = page.getByLabel("Review comment", { exact: true });
