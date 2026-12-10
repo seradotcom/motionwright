@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { AssistantAI, MoveRight } from "./studioIcons";
+import { AssistantAI, CornerDownRight } from "./studioIcons";
 import { Button } from "./ui";
 
 const WHOLE_SCENE = "All scene objects";
@@ -20,6 +20,35 @@ export function agentStarterPrompts(scopeLabel: string): string[] {
   ];
 }
 
+/** Follow-ups offered under the latest prepared request; each one only fills the composer. */
+export function agentFollowUps(scopeLabel: string): string[] {
+  const subject = scopeLabel === WHOLE_SCENE ? "the scene" : scopeLabel;
+  return [
+    `Make the change to ${subject} subtler`,
+    `Try a bolder version for ${subject}`,
+    "Keep the timing, change only the easing",
+  ];
+}
+
+type AgentSuggestionsProps = {
+  label: string;
+  prompts: string[];
+  disabled?: boolean;
+  onPick: (prompt: string) => void;
+};
+
+/** One row per suggestion. Picking a row fills the composer; nothing runs until the user sends it. */
+export function AgentSuggestions({ label, prompts, disabled = false, onPick }: AgentSuggestionsProps) {
+  return (
+    <ul className="agent-suggestions" aria-label={label}>
+      {prompts.map(prompt => <li key={prompt}>
+        <Button variant="ghost" className="agent-suggestion" disabled={disabled} onClick={() => onPick(prompt)}
+          icon={CornerDownRight} iconPosition="start">{prompt}</Button>
+      </li>)}
+    </ul>
+  );
+}
+
 type AgentWelcomeProps = {
   sceneName: string;
   scopeLabel: string;
@@ -29,24 +58,19 @@ type AgentWelcomeProps = {
   onPick: (prompt: string) => void;
 };
 
-/** Empty-conversation state: what the Agent will touch, and a few ways to start. */
+/** Empty-conversation state, anchored above the composer: what the Agent will touch, and a few ways to start. */
 export default function AgentWelcome({ sceneName, scopeLabel, revision, disabled = false, onPick }: AgentWelcomeProps) {
-  const prompts = agentStarterPrompts(scopeLabel);
   const titleId = useId();
   return (
     <section className="agent-welcome" aria-labelledby={titleId}>
-      <span className="agent-welcome-mark" aria-hidden="true"><AssistantAI size={18} /></span>
-      <h3 id={titleId} className="agent-welcome-title">What should change?</h3>
-      <p className="agent-welcome-scope">
-        Editing <bdi>{scopeLabel}</bdi> in <bdi>{sceneName}</bdi> <span className="agent-welcome-revision">r{revision}</span>
+      <p className="agent-welcome-context">
+        <AssistantAI size={16} aria-hidden="true" />
+        <span>Editing <bdi>{scopeLabel}</bdi> in <bdi>{sceneName}</bdi></span>
+        <span className="agent-welcome-revision">r{revision}</span>
       </p>
+      <h3 id={titleId} className="agent-welcome-title">What should change?</h3>
       <p className="agent-welcome-hint">The Agent prepares a request you review before anything in the project changes.</p>
-      <ul className="agent-welcome-prompts" aria-label="Starter prompts">
-        {prompts.map(prompt => <li key={prompt}>
-          <Button variant="ghost" className="agent-welcome-prompt" disabled={disabled} onClick={() => onPick(prompt)}
-            icon={MoveRight} iconPosition="start">{prompt}</Button>
-        </li>)}
-      </ul>
+      <AgentSuggestions label="Starter prompts" prompts={agentStarterPrompts(scopeLabel)} disabled={disabled} onPick={onPick} />
     </section>
   );
 }
