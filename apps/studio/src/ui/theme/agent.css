@@ -19,47 +19,43 @@
   padding: 4px 12px 12px;
 }
 
-/* Empty conversation. */
+/* Empty conversation: anchored directly above the composer, never floating at the top of a void. */
 .agent-welcome {
   display: grid;
   justify-items: start;
   gap: 6px;
-  padding: 18px 6px 4px;
+  margin-block-start: auto;
+  padding: 0 4px 6px;
 }
 
-.agent-welcome-mark {
-  display: grid;
-  place-items: center;
-  inline-size: 36px;
-  block-size: 36px;
-  margin-block-end: 8px;
-  border-radius: var(--mw-radius-3);
-  background: var(--accent);
-  color: var(--accent-foreground);
+.agent-welcome + .assistant-composer-frame { margin-block-start: 0; }
+
+.agent-welcome-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.4;
 }
+
+.agent-welcome-context > svg { flex: none; color: var(--accent-graphic); }
+.agent-welcome-context bdi { color: var(--text); font-weight: var(--mw-weight-medium); }
 
 .agent-welcome-title {
   margin: 0;
   color: var(--text);
   font-size: var(--mw-font-size-8);
-  font-weight: 620;
-  letter-spacing: -0.02em;
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: -0.015em;
 }
-
-.agent-welcome-scope {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--mw-font-size-5);
-  line-height: 1.45;
-}
-
-.agent-welcome-scope bdi { color: var(--text); font-weight: 560; }
 
 .agent-welcome-revision {
   display: inline-flex;
   align-items: center;
   min-height: 18px;
-  margin-inline-start: 4px;
   padding: 0 6px;
   border-radius: var(--chip-radius);
   background: var(--tonal-fill);
@@ -69,36 +65,42 @@
 }
 
 .agent-welcome-hint {
-  max-inline-size: 42ch;
-  margin: 0 0 10px;
+  max-inline-size: 44ch;
+  margin: 0 0 6px;
   color: var(--dim);
   font-size: var(--mw-font-size-4);
   line-height: 1.5;
 }
 
-.agent-welcome-prompts {
+/* Suggestions: starter prompts and follow-ups share one row style. */
+.agent-suggestions {
   display: grid;
-  gap: 2px;
   inline-size: 100%;
   margin: 0;
-  padding: 8px 0 0;
+  padding: 0;
   list-style: none;
-  border-block-start: 1px solid var(--hairline);
 }
 
-.assistant-fields .agent-welcome-prompt {
+.agent-suggestions > li + li { border-block-start: 1px solid var(--hairline); }
+
+.assistant-fields .agent-suggestion {
   inline-size: 100%;
-  min-block-size: 40px;
+  min-block-size: 36px;
   justify-content: flex-start;
+  gap: 10px;
   padding-inline: 8px;
-  border-radius: var(--mw-radius-3);
+  border-radius: var(--mw-radius-2);
+  color: var(--muted);
+  font-size: var(--mw-font-size-5);
   font-weight: 500;
   white-space: normal;
   text-align: start;
 }
 
-.agent-welcome-prompt > svg { color: var(--dim); }
-.agent-welcome-prompt:hover:not(:disabled) > svg { color: var(--accent); }
+.assistant-fields .agent-suggestion:hover:not(:disabled) { color: var(--text); }
+.agent-suggestion > svg { flex: none; color: var(--dim); }
+
+.assistant-history > .agent-suggestions { margin-block-start: 4px; }
 
 /* Composer card. */
 .assistant-composer-frame {
@@ -182,7 +184,7 @@
 .assistant-context-actions > .button:hover:not(:disabled) { background: var(--tonal-fill); color: var(--text); }
 
 /* Conversation. */
-.assistant-requests { gap: 10px; }
+.assistant-requests { gap: 20px; }
 
 .assistant-requests > li {
   gap: 8px;
@@ -195,7 +197,7 @@
 .assistant-requests > li > :not(.assistant-request-summary, .assistant-request-references) {
   order: 1;
   justify-self: end;
-  max-inline-size: 88%;
+  max-inline-size: 85%;
   padding: 10px 14px;
   border-radius: var(--card-radius) var(--card-radius) var(--mw-radius-1) var(--card-radius);
   background: var(--surface-3);
@@ -224,9 +226,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--success);
+  color: var(--text);
   font-size: var(--mw-font-size-4);
-  font-weight: 560;
+  font-weight: var(--mw-weight-medium);
 }
 
 .assistant-request-state::before {
@@ -234,12 +236,23 @@
   inline-size: 6px;
   block-size: 6px;
   border-radius: 50%;
-  background: currentColor;
+  /* Prepared and waiting for review: information, not success. Nothing has been applied yet. */
+  background: var(--info);
 }
 
 .assistant-request-scope strong { color: var(--text); font-weight: 600; }
-.assistant-request-details { color: var(--dim); font-variant-numeric: tabular-nums; }
+.assistant-request-details { color: var(--dim); font-size: var(--mw-font-size-3); font-variant-numeric: tabular-nums; }
 .assistant-request-text { color: var(--text); font-size: var(--mw-font-size-5); line-height: 1.5; }
 
 /* Floating Agent gets the popover shadow. */
 .app-shell[data-assistant-placement="floating"] .assistant-dock { box-shadow: var(--shadow-popover); border-radius: var(--panel-radius); }
+
+/* A new request settles in with a short fade and rise. */
+@keyframes mw-receipt-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.assistant-requests > li:last-child { animation: mw-receipt-in 180ms var(--mw-ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-requests > li:last-child { animation: none; }
+}

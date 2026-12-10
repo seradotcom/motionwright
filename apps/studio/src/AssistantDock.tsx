@@ -12,7 +12,7 @@ import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPi
 import AgentConversationPin from "./AgentConversationPin";
 import AgentRecentProjects from "./AgentRecentProjects";
 import AgentRequestText from "./AgentRequestText";
-import AgentWelcome from "./AgentWelcome";
+import AgentWelcome, { AgentSuggestions, agentFollowUps } from "./AgentWelcome";
 import AssistantPlanningReview from "./AssistantPlanningReview";
 import { useAgentConversations, type AgentConversationLink, type AgentConversations, type AssistantComposer } from "./agentConversations";
 import { timelineSelectionScope } from "./timelineSelection";
@@ -231,6 +231,16 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     const next = { ...composer, ...fields };
     onComposerChange(next);
     setComposer(next);
+  };
+  /** A suggestion only fills the composer; the user still sends it. */
+  const fillComposer = (prompt: string) => {
+    updateComposer({ intention: prompt, requests, references });
+    requestAnimationFrame(() => {
+      const input = instructionInput.current;
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(prompt.length, prompt.length);
+    });
   };
   const filesDialog = useRef<HTMLDialogElement>(null);
   const filesHeading = useRef<HTMLHeadingElement>(null);
@@ -704,6 +714,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           </ul>}
         </li>)}
         </ol>
+        {requests.length > 0 && hasEditingContext && !intention.trim() &&
+          <AgentSuggestions label="Follow-ups" prompts={agentFollowUps(scopeLabel)}
+            disabled={Boolean(conversations?.loading)} onPick={fillComposer} />}
         {onUsePlanning && planningProposals && planningProposals.length > 0 && <ul className="assistant-retained-plans" aria-label="Saved planning proposals">
           {planningProposals.map(({ id, proposal }) => <li key={id}>
             <Button size="compact" className="button compact" aria-describedby={id + "-revision"} onClick={event => {
@@ -746,15 +759,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
       {hasEditingContext && !conversationPlanVisible && requests.length === 0 && !intention.trim() && mediaReferences.length === 0
         && <AgentWelcome sceneName={scopeSource ?? project.title} scopeLabel={scopeLabel} revision={project.revision}
-          disabled={Boolean(conversations?.loading)} onPick={prompt => {
-            updateComposer({ intention: prompt, requests, references });
-            requestAnimationFrame(() => {
-              const input = instructionInput.current;
-              if (!input) return;
-              input.focus({ preventScroll: true });
-              input.setSelectionRange(prompt.length, prompt.length);
-            });
-          }} />}
+          disabled={Boolean(conversations?.loading)} onPick={fillComposer} />}
       {hasEditingContext && !conversationPlanVisible && <>
         <form className="assistant-composer-frame" data-reference-drop={referenceDrop || undefined}
           onDragOver={event => {

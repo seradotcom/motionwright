@@ -530,6 +530,10 @@ export const MoveRight = /* @__PURE__ */ icon("arrow-narrow-right", [
   ["path",{"d":"M15 8l4 4"}],
 ]);
 
+export const CornerDownRight = /* @__PURE__ */ icon("corner-down-right", [
+  ["path",{"d":"M6 6v6a3 3 0 0 0 3 3h10l-4 -4m0 8l4 -4"}],
+]);
+
 export const Package = /* @__PURE__ */ icon("package", [
   ["path",{"d":"M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5"}],
   ["path",{"d":"M12 12l8 -4.5"}],
