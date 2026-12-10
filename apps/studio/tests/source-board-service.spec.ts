@@ -189,6 +189,7 @@ test("Two original CAS capture fixtures survive source board authoring, ordered 
     await page.goto("/");
     const projectSearch=page.getByRole("searchbox",{name:"Find in project",exact:true});
     const assets=page.locator(".project-asset-row");
+    await button(page,"Show media list").click();
     await expect(button(page,"Preview original capture.png (Initial state)")).toBeVisible();
     await expect(button(page,"Preview original capture.png (Later state)")).toBeVisible();
     await projectSearch.fill("later state");

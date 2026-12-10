@@ -21,7 +21,6 @@ test("scene explorer, timeline and structure icon buttons share a centered round
 
   const rail = page.locator("#studio-project-rail");
   await expectCenteredRoundIcon(rail.getByRole("button", { name: "Add scene", exact: true }));
-  await expectCenteredRoundIcon(rail.getByRole("button", { name: "Import local asset", exact: true }));
 
   const playback = page.getByRole("group", { name: "Editorial playback" }).first();
   await expectCenteredRoundIcon(playback.getByRole("button", { name: "Step back one frame", exact: true }));

@@ -43,6 +43,7 @@ test("Assets plays original MP4 and WAV from real CAS after input deletion and S
       await route.fulfill({status:response.status,headers,body:Buffer.from(response.body)});
     });
     await service.attachFixturePage(page,project.id);await page.goto("/");
+    await page.getByRole("button",{name:"Show media list",exact:true}).click();
     const inspect=async(name:string,kind:"video"|"audio",original:Buffer,duration:number)=>{
       await page.getByRole("button",{name:"Preview original "+name,exact:true}).click();
       const dialog=page.getByRole("dialog",{name:"Original imported media",exact:true});

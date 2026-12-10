@@ -2238,6 +2238,7 @@ function ProjectRail({
   agentOrderReceiver,
   ingestAsset,
   onInspectAsset,
+  onOpenMedia,
   desktopMode,
   collapsed,
   setCollapsed,
@@ -2261,6 +2262,7 @@ function ProjectRail({
   agentOrderReceiver: RefObject<((sceneIds: string[]) => void) | null>;
   ingestAsset: (path: string) => Promise<ImportedMedia | undefined>;
   onInspectAsset: (assetId: string) => void;
+  onOpenMedia: () => void;
   desktopMode: boolean;
   collapsed: boolean;
   setCollapsed: (value: boolean) => void;
@@ -2287,6 +2289,7 @@ function ProjectRail({
   const sceneSubmitting = useRef(false);
   const [sceneError, setSceneError] = useState<string | null>(null);
   const railScope = timelineSelectionScope(project);
+  const mediaListId = useId();
   const sceneFocus = useRef<{ scope: string; sceneId: string | null } | null>(null);
 
   useLayoutEffect(() => {
@@ -2303,6 +2306,14 @@ function ProjectRail({
   }
   const [assetImport, setAssetImport] = useState<{ scope: string } | null>(null);
   const addingAsset = assetImport?.scope === railScope;
+  const mediaListKey = "motionwright.rail.media." + project.id;
+  const [mediaListOpen, setMediaListOpen] = useState(() => {
+    try { return localStorage.getItem(mediaListKey) === "open"; } catch { return false; }
+  });
+  const toggleMediaList = () => setMediaListOpen(open => {
+    try { localStorage.setItem(mediaListKey, open ? "closed" : "open"); } catch { /* storage unavailable */ }
+    return !open;
+  });
   const [projectSearch, setProjectSearch] = useState("");
   const assetImportButton = useRef<HTMLButtonElement>(null);
   const importFocus = useRef<{ scope: string; assetId: string | null } | null>(null);
@@ -2323,6 +2334,7 @@ function ProjectRail({
       branches: project.branches.filter(branch => matches(branch.name)),
     };
   }, [projectSearch, project.scenes, describedAssets, project.branches, captureScenes]);
+  const mediaListVisible = mediaListOpen || addingAsset || searchResults.active;
   const rail = useRef<HTMLElement>(null);
   const returnToToggle = useRef(false);
   useLayoutEffect(() => {
@@ -2529,10 +2541,16 @@ function ProjectRail({
       </div>
 
       <div className="rail-section">
-        <div className="rail-section-title">
-          <span>Assets</span>
-          <div className="rail-section-actions">
-            <span>{searchResults.assets.length}</span>
+        <div className="rail-section-title rail-media-title">
+          <Button variant="ghost" size="compact" className="rail-media-toggle" aria-expanded={mediaListVisible} aria-controls={mediaListId}
+            aria-label={mediaListVisible ? "Hide media list" : "Show media list"} disabled={searchResults.active || addingAsset}
+            onClick={toggleMediaList}>
+            <ChevronRight size={14} aria-hidden="true" />
+          </Button>
+          <Button variant="ghost" size="compact" className="rail-media-open" onClick={onOpenMedia} data-studio-tooltip="Open the Media workspace">
+            <span>Media</span><span className="rail-media-count">{searchResults.assets.length}</span>
+          </Button>
+          {desktopMode && <div className="rail-section-actions">
             <SharedIconButton
               shape="round"
               size="sm"
@@ -2540,11 +2558,10 @@ function ProjectRail({
               icon={addingAsset ? X : Plus}
               label="Import local asset"
               aria-expanded={addingAsset}
-              disabled={!desktopMode}
-              data-studio-tooltip={desktopMode ? "Import a local file into the content-addressed project store" : "Asset import requires the desktop runtime"}
+              data-studio-tooltip="Import a local file into the content-addressed project store"
               onClick={() => setAssetImport(addingAsset ? null : { scope: railScope })}
             />
-          </div>
+          </div>}
         </div>
         {addingAsset && (
           <ProjectAssetImportForm key={railScope} ingestAsset={ingestAsset} onImported={(asset, formActive) => {
@@ -2552,10 +2569,10 @@ function ProjectRail({
             setAssetImport(current => current === assetImport ? null : current);
           }} />
         )}
-        {searchResults.assets.length === 0 && <p className="rail-empty-assets">
+        {mediaListVisible && searchResults.assets.length === 0 && <p className="rail-empty-assets">
           {searchResults.active ? "No matching assets." : "Import media or source files for this project."}
         </p>}
-        <ul className="asset-list" aria-label="Project assets">
+        <ul className="asset-list" aria-label="Project assets" id={mediaListId} hidden={!mediaListVisible}>
           {searchResults.assets.map(({ asset, qualifier }) => {
             const [category, subtype] = asset.media_type.split(";")[0].split("/");
             const AssetIcon = category === "image" ? Image
@@ -2569,14 +2586,12 @@ function ProjectRail({
                 <span className="project-asset-icon" data-kind={category}><AssetIcon size={16} aria-hidden="true" /></span>
                 <span className="asset-row-copy">
                   <span data-studio-tooltip={displayName}>{asset.name}</span>
-                  <small data-studio-tooltip={qualifier || asset.media_type} data-context={qualifier ? "" : undefined}>
-                    {qualifier || format}
-                  </small>
+                  {qualifier && <small data-studio-tooltip={qualifier} data-context="">{qualifier}</small>}
                 </span>
               </button>
               <div className="project-asset-actions">
-                <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
-                  project={project} asset={asset} displayName={displayName} disabled={!desktopMode}/>
+                {desktopMode && <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
+                  project={project} asset={asset} displayName={displayName} disabled={false} />}
                 <SharedIconButton
                   className="plain-icon asset-remove"
                   size="sm"
@@ -2589,9 +2604,6 @@ function ProjectRail({
             </li>;
           })}
         </ul>
-        {!desktopMode && (
-          <span className="rail-runtime-note">Local asset import is available in the desktop runtime.</span>
-        )}
       </div>
 
       <div className="rail-section">
@@ -5897,6 +5909,7 @@ export default function App() {
           }}
           ingestAsset={ingestAsset}
           onInspectAsset={inspectExplorerAsset}
+          onOpenMedia={() => { if (compactRail) setRailCollapsed(true); setPlaying(false); setWorkspace("Media"); }}
           desktopMode={boot.native_sdk.mode === "tauri"}
           collapsed={railCollapsed}
           setCollapsed={setRailCollapsed}
