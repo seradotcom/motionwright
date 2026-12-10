@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
-import { IconButton } from "./ui";
+import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
 import { createPortal } from "react-dom";
@@ -85,10 +85,10 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
   return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
     role="group" aria-label="Editorial playback">
     <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} />
-    {inProgram ? <button type="button" className="button button-primary program-play-button"
+    {inProgram ? <Button variant="primary" className="button button-primary program-play-button"
       aria-label={playLabel} data-studio-tooltip={playLabel} onClick={togglePlayback}>
       {playbackIcon}
-    </button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} />}
+    </Button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} />}
     <PlaybackButton label="Step forward one frame" icon={SkipForward} onClick={() => stepFrame(1)} />
   </div>;
 }
@@ -191,10 +191,10 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
         value={draft} maxLength={96} autoComplete="off" spellCheck={false}
         aria-invalid={!!error} aria-describedby={id + "-hint" + (error ? " " + id + "-error" : "")}
         onChange={event => { setDraft(event.target.value); setError(""); }} />
-      <button type="submit" className="button button-primary compact">Go</button>
+      <Button variant="primary" size="compact" type="submit" className="button button-primary compact">Go</Button>
       <span id={id + "-hint"} className="timeline-seek-hint">Preview clock at {timebaseLabel(rate, mode)}. Try 2.5s or 60f.</span>
-      {onOpenOutputFormat && <button type="button" className="button compact timeline-output-format"
-        onClick={() => { close(false); onOpenOutputFormat(); }}>Edit output frame rate</button>}
+      {onOpenOutputFormat && <Button size="compact" className="button compact timeline-output-format"
+        onClick={() => { close(false); onOpenOutputFormat(); }}>Edit output frame rate</Button>}
       {error && <span id={id + "-error"} role="alert" className="timeline-seek-error">{error}</span>}
     </form>}
   </div>;
@@ -1212,8 +1212,7 @@ export default function Timeline({
         </div>
         <div className="timeline-transport">
           {!playbackInProgram && <EditorPlaybackControls playing={playing} stepFrame={stepFrame} togglePlayback={togglePlayback} />}
-          <button
-            type="button"
+          <Button size="compact"
             className="button compact timeline-add-marker" hidden={folded}
             onClick={() => commit({
               type: "add_marker",
@@ -1222,31 +1221,31 @@ export default function Timeline({
             })}
           >
             <Plus size={12} /> Marker
-          </button>
+          </Button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
             playhead={playhead} exactPlayhead={exactPlayhead} duration={duration} endTime={end.at} rate={rate} mode={mode}
             outside={folded ? null : outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
-          {foldable && <button type="button" className="button compact timeline-fold-toggle"
+          {foldable && <Button size="compact" className="button compact timeline-fold-toggle"
             aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
             aria-label={foldLabel} data-studio-tooltip={foldLabel}>
             <PanelDisclosureIcon edge="bottom" open={!folded} />
             {folded && <span>{foldLabel}</span>}
-          </button>}
+          </Button>}
         </div>
       </div>
       <div className="timeline-navigation" hidden={folded} aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
-          <button type="button" className="button compact" aria-label={timelineCopyEn.fit}
+          <Button size="compact" className="button compact" aria-label={timelineCopyEn.fit}
             onClick={() => fitWindow(1, 0)}>
             <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
             <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
-          </button>
-          <button type="button" className="button compact" aria-label={sizeLabel} aria-expanded={view.expanded} onClick={() =>
+          </Button>
+          <Button size="compact" className="button compact" aria-label={sizeLabel} aria-expanded={view.expanded} onClick={() =>
             setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
             <span className="timeline-layout-full">{sizeLabel}</span>
             <span className="timeline-layout-short" aria-hidden="true">{shortSizeLabel}</span>
-          </button>
+          </Button>
         </div>
         <div className="timeline-view-disclosure" onKeyDown={event => {
           if (!compact || !viewOptionsOpen || event.key !== "Escape") return;
@@ -1256,34 +1255,34 @@ export default function Timeline({
         }} onBlur={event => {
           if (compact && !event.currentTarget.contains(event.relatedTarget)) setViewOptionsOpen(false);
         }}>
-          {compact && <button ref={viewOptionsToggle} type="button" className="button compact timeline-view-toggle"
+          {compact && <Button size="compact" ref={viewOptionsToggle} className="button compact timeline-view-toggle"
             aria-label="View options" aria-expanded={viewOptionsOpen} aria-controls={viewOptionsId}
             onClick={() => { setEditToolsOpen(false); setPointsOpen(false); setViewOptionsOpen(current => !current); }}>
             <span className="timeline-view-full">View options</span><span className="timeline-view-short">View</span>
             <ChevronDown size={14} aria-hidden="true" />
-          </button>}
+          </Button>}
           <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
             <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
-              <button className="button compact" aria-label="Zoom out timeline" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></button>
+              <Button size="compact" className="button compact" aria-label="Zoom out timeline" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
               <label>Zoom <select aria-label="Timeline zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
                 {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
               </select></label>
-              <button className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></button>
-              <button className="button compact" disabled={!selectedSceneId} onClick={() => {
+              <Button size="compact" className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
+              <Button size="compact" className="button compact" disabled={!selectedSceneId} onClick={() => {
                 const scene = project.scenes.find(item => item.id === selectedSceneId);
                 if (scene) fitWindow(Math.max(1, Math.min(4096, duration / seconds(scene.duration))), seconds(scene.start));
-              }}>Fit scene</button>
+              }}>Fit scene</Button>
             </div>
             {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
-              <button className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></button>
+              <Button size="compact" className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></Button>
               <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - fittedWindow.span)} step="any"
                 value={fittedWindow.start} onChange={event => {
                   const start = Number(event.target.value);
                   stopFit();
                   setView(current => ({ ...current, start }));
                 }}/>
-              <button className="button compact" aria-label="Pan timeline later" disabled={fittedWindow.end >= duration} onClick={() => pan(fittedWindow.span / 2)}><ArrowRight size={14} aria-hidden="true" /></button>
-              <button className="button compact" onClick={revealPlayhead}>Show playhead</button>
+              <Button size="compact" className="button compact" aria-label="Pan timeline later" disabled={fittedWindow.end >= duration} onClick={() => pan(fittedWindow.span / 2)}><ArrowRight size={14} aria-hidden="true" /></Button>
+              <Button size="compact" className="button compact" onClick={revealPlayhead}>Show playhead</Button>
             </div>}
             <div className="timeline-tool-group" role="group" aria-label="View settings">
               <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
@@ -1291,10 +1290,10 @@ export default function Timeline({
               </select></label>
             </div>
             <div className="timeline-tool-group" role="group" aria-label="Track visibility">
-              <button type="button" className="button compact timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
+              <Button size="compact" className="button compact timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
                 onClick={() => setView(current => ({ ...current, hideEmptyTracks: current.hideEmptyTracks ? undefined : true }))}>
                 {timelineCopyEn.hideEmptyTracks}
-              </button>
+              </Button>
             </div>
             {view.zoom > 1 && <span className="timeline-window-label">{formatTime(fittedWindow.start,rate,mode)} to {formatTime(fittedWindow.end,rate,mode)}</span>}
           </div>
@@ -1308,12 +1307,12 @@ export default function Timeline({
         }} onBlur={event => {
           if (!event.currentTarget.contains(event.relatedTarget)) setPointsOpen(false);
         }}>
-          <button type="button" ref={pointToggle} className="button compact timeline-point-toggle"
+          <Button size="compact" ref={pointToggle} className="button compact timeline-point-toggle"
             aria-label="Cues and markers" data-studio-tooltip="Cues and markers"
             aria-controls={pointsId} aria-expanded={pointsOpen}
             onClick={() => { setEditToolsOpen(false); setViewOptionsOpen(false); setPointsOpen(open => !open); }}>
             <List size={14} aria-hidden="true" /><span>{compact ? "Cues" : "Cues and markers"}</span>
-          </button>
+          </Button>
           <section className="timeline-point-list" id={pointsId} ref={pointList}
             aria-label="Cues and markers" hidden={!pointsOpen}>
             {pointsOpen && <>
@@ -1333,9 +1332,9 @@ export default function Timeline({
                   </li>
                 ))}
               </ol>
-              {selection?.kind === "cue" && <button type="button" className="button compact" onClick={() => inspectSelection(true)}>
+              {selection?.kind === "cue" && <Button size="compact" className="button compact" onClick={() => inspectSelection(true)}>
                 Inspect selected cue
-              </button>}
+              </Button>}
             </>}
           </section>
         </div>}
@@ -1351,17 +1350,17 @@ export default function Timeline({
               setEditToolsOpen(false);
               editToolsToggle.current?.focus();
             }}>
-            {narrowEditToolbar && <button type="button" ref={editToolsToggle} className="button compact timeline-edit-toggle"
+            {narrowEditToolbar && <Button size="compact" ref={editToolsToggle} className="button compact timeline-edit-toggle"
               aria-label="Timeline editing actions" data-studio-tooltip="Timeline editing actions" aria-controls={editToolsId}
               aria-expanded={editToolsOpen} onClick={() => {
                 setViewOptionsOpen(false); setPointsOpen(false); setEditToolsOpen(current => !current);
-              }}><Scissors size={16} aria-hidden="true" /></button>}
+              }}><Scissors size={16} aria-hidden="true" /></Button>}
             <div id={editToolsId} className="timeline-edit-tools" role="group" aria-label="Edit selection"
               hidden={narrowEditToolbar && !editToolsOpen}>
               {selectedEditTarget && (
-                <button type="button" className="button compact" onClick={() => inspectSelection()}>
+                <Button size="compact" className="button compact" onClick={() => inspectSelection()}>
                   {selectedEditTarget.kind === "object" ? "Edit animation" : selectedEditTarget.kind === "camera" ? "Edit camera" : selectedEditTarget.kind === "review" ? "Open review" : selectedEditTarget.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
-                </button>
+                </Button>
               )}
               <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
                 commit={commitMarker} refresh={refreshMarkerProject} />

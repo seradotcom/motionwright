@@ -1,5 +1,5 @@
 import { Link2, Trash2 } from "./studioIcons";
-import { IconButton } from "./ui";
+import { IconButton, Button } from "./ui";
 import { useId, useMemo } from "react";
 import { resolveCanvasRelations } from "./canvasFollow";
 import { CANVAS_STYLE_FIELDS, CANVAS_HIERARCHY_FIELDS, CANVAS_TRANSFORM_FIELDS, CANVAS_FIELD_LABELS,
@@ -120,9 +120,9 @@ export default function CanvasStructureEditor({
         {draft.awaiting?.group === "hierarchy" && !draft.awaiting.reparent && <p className="semantic-footnote" role="status">
           This older retained submission has no recorded frame snapshot. Its original policy remains unspecified.
         </p>}
-        <button type="button" className="button full"
+        <Button className="button full"
           disabled={!hierarchyDirty || pending || parentLocked || orderLocked || hierarchyIssue !== null}
-          data-studio-tooltip={hierarchyIssue ?? undefined} onClick={() => saveHierarchy()}>Commit hierarchy</button>
+          data-studio-tooltip={hierarchyIssue ?? undefined} onClick={() => saveHierarchy()}>Commit hierarchy</Button>
         {hierarchyDirty && hierarchyIssue && <p className="semantic-footnote" role="status">{hierarchyIssue}</p>}
         <span className="semantic-footnote">
           Coordinate space: <strong>{node.coordinate_space.replaceAll("_", " ")}</strong>
@@ -178,9 +178,9 @@ export default function CanvasStructureEditor({
             </label>;
           })}
         </div>}
-        <button type="button" className="button full"
+        <Button className="button full"
           disabled={!styleDirty || styleLocked || pending || styleIssue !== null}
-          data-studio-tooltip={styleIssue ?? undefined} onClick={() => saveStyle()}>Commit style</button>
+          data-studio-tooltip={styleIssue ?? undefined} onClick={() => saveStyle()}>Commit style</Button>
         {styleDirty && styleIssue && <p className="semantic-footnote" role="status">{styleIssue}</p>}
       </div>
 
@@ -230,8 +230,7 @@ export default function CanvasStructureEditor({
       </div>
 
       <div className="canvas-editor-section destructive-section">
-        <button
-          type="button"
+        <Button variant="danger"
           className="button destructive"
           aria-describedby={conceptIssue ? conceptIssueId : removalErrorId}
           aria-disabled={removalDisabled}
@@ -240,11 +239,11 @@ export default function CanvasStructureEditor({
         >
           <Trash2 size={12} />
           Remove object
-        </button>
+        </Button>
         {conceptIssue ? <div className="canvas-concept-notice">
           <p id={conceptIssueId} role="status">{conceptIssue}</p>
-          {onOpenConceptLink && <button type="button" className="button compact" aria-describedby={conceptIssueId}
-            onClick={onOpenConceptLink}>Review linked concept</button>}
+          {onOpenConceptLink && <Button size="compact" className="button compact" aria-describedby={conceptIssueId}
+            onClick={onOpenConceptLink}>Review linked concept</Button>}
         </div> : <span>Removal is rejected while children or incoming relations still reference this object.</span>}
       </div>
     </div>

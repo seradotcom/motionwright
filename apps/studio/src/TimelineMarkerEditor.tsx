@@ -6,6 +6,7 @@ import type { MarkerAttempt } from "./timelineMarkerDraft";
 import type { TimecodeMode } from "./timecode";
 import type { Marker, MarkerChange, Project, RationalTime } from "./types";
 import { timelineSelectionScope } from "./timelineSelection";
+import { Button } from "./ui";
 
 type Pane = { kind: "edit"; marker: Marker; revision: number } | { kind: "recovery" };
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -164,12 +165,12 @@ export default function TimelineMarkerEditor({ marker, project, rate, mode, comm
   };
 
   return <>
-    {marker && <button type="button" className="button compact" disabled={!!storageError} onClick={() => openEditor(marker)}>
+    {marker && <Button size="compact" className="button compact" disabled={!!storageError} onClick={() => openEditor(marker)}>
       Edit marker
-    </button>}
-    {attempts.length > 0 && <button type="button" className="button compact" onClick={() => {
+    </Button>}
+    {attempts.length > 0 && <Button size="compact" className="button compact" onClick={() => {
       setNotice(""); setNotFound(undefined); setPane({ kind: "recovery" });
-    }}>Marker recovery</button>}
+    }}>Marker recovery</Button>}
     {storageError && <span role="status" className="timeline-view-warning">{storageError}</span>}
     <dialog ref={dialog} className="timeline-marker-dialog" aria-labelledby={titleId}
       onCancel={event => { if (running.current) event.preventDefault(); }}
@@ -185,14 +186,14 @@ export default function TimelineMarkerEditor({ marker, project, rate, mode, comm
         {labelLocked || timeLocked ? <p role="status">Locked: {labelLocked && timeLocked ? "name and position" : labelLocked ? "name" : "position"}.</p> : null}
         {confirmRemove && <p>Remove this marker from the current branch?</p>}
         <div className="sheet-actions">
-          <button className="button button-primary compact" type="submit" disabled={busy || stale || confirmRemove || (labelLocked && timeLocked)}>Save marker</button>
+          <Button variant="primary" size="compact" className="button button-primary compact" type="submit" disabled={busy || stale || confirmRemove || (labelLocked && timeLocked)}>Save marker</Button>
           {confirmRemove
-            ? <button className="button compact" type="button" disabled={busy || stale || removeLocked}
-              onClick={() => void send({ type: "remove_marker", expected: pane.marker })}>Confirm removal</button>
-            : <button className="button compact" type="button" disabled={busy || stale || removeLocked}
-              onClick={() => setConfirmRemove(true)}>Remove marker</button>}
-          {confirmRemove && <button className="button compact" type="button" disabled={busy}
-            onClick={() => setConfirmRemove(false)}>Keep marker</button>}
+            ? <Button size="compact" className="button compact" disabled={busy || stale || removeLocked}
+              onClick={() => void send({ type: "remove_marker", expected: pane.marker })}>Confirm removal</Button>
+            : <Button size="compact" className="button compact" disabled={busy || stale || removeLocked}
+              onClick={() => setConfirmRemove(true)}>Remove marker</Button>}
+          {confirmRemove && <Button size="compact" className="button compact" disabled={busy}
+            onClick={() => setConfirmRemove(false)}>Keep marker</Button>}
         </div>
       </form>}
       {pane?.kind === "recovery" && <div className="marker-recovery-list">
@@ -201,15 +202,15 @@ export default function TimelineMarkerEditor({ marker, project, rate, mode, comm
           <p>Original position {formatBeatTime(attempt.change.expected.at)} s at revision r{attempt.revision}</p>
           {attempt.change.type === "remove_marker" ? <p>Requested removal.</p>
             : <p>Requested {attempt.change.label || "unnamed marker"} at {formatBeatTime(attempt.change.at)} s.</p>}
-          <button className="button compact" type="button" disabled={busy}
-            onClick={() => void inspect(attempt)}>Inspect original request</button>
-          {notFound === attempt.requestId && <button className="button compact" type="button" disabled={busy}
-            onClick={() => void inspect(attempt, true)}>Keep original and start a separate edit</button>}
+          <Button size="compact" className="button compact" disabled={busy}
+            onClick={() => void inspect(attempt)}>Inspect original request</Button>
+          {notFound === attempt.requestId && <Button size="compact" className="button compact" disabled={busy}
+            onClick={() => void inspect(attempt, true)}>Keep original and start a separate edit</Button>}
         </section>)}
         {attempts.length === 0 && <p>No pending marker requests.</p>}
       </div>}
       {notice && <p role="status">{notice}</p>}
-      <button className="button compact" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Close</button>
+      <Button size="compact" className="button compact" disabled={busy} onClick={() => dialog.current?.close()}>Close</Button>
     </dialog>
   </>;
 }

@@ -11,6 +11,7 @@ import { timelineSelectionScope } from "./timelineSelection";
 import { validateSemanticSfx } from "./semanticSfx";
 import { seconds } from "./types";
 import type { Project, ProjectEvent, RationalTime, Scene, SceneTimingChange, SceneTrimReverseChange } from "./types";
+import { Button } from "./ui";
 
 export interface SavedSceneTiming {
   scope: string;
@@ -396,20 +397,20 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
   };
 
   const showingPreview = preview !== null && attempts.length === 0;
-  const closeButton = <button type="button" className="button compact scene-timing-close" disabled={actionBusy} onClick={() => {
+  const closeButton = <Button size="compact" className="button compact scene-timing-close" disabled={actionBusy} onClick={() => {
     closePositionRead();
     dialog.current?.close();
-  }}>Close</button>;
+  }}>Close</Button>;
 
   return <>
-    {attempts.length > 0 ? <button data-film-timing-entry type="button" className="button compact" onClick={() => open(operationFor(attempts[0].change))}>
+    {attempts.length > 0 ? <Button size="compact" data-film-timing-entry className="button compact" onClick={() => open(operationFor(attempts[0].change))}>
       Check scene {labelFor(operationFor(attempts[0].change))}
-    </button> : scene && <>
-      <button type="button" className="button compact" onClick={() => open("split")}>
+    </Button> : scene && <>
+      <Button size="compact" className="button compact" onClick={() => open("split")}>
         <Scissors size={13} aria-hidden="true" /> Split scene
-      </button>
-      <button data-film-timing-entry type="button" className="button compact" onClick={() => open("trim")}>Trim scene end</button>
-      <button type="button" className="button compact" onClick={() => open("history")}>Scene trim history</button>
+      </Button>
+      <Button size="compact" data-film-timing-entry className="button compact" onClick={() => open("trim")}>Trim scene end</Button>
+      <Button size="compact" className="button compact" onClick={() => open("history")}>Scene trim history</Button>
     </>}
     {notice && <span className="timeline-view-warning" role="status">{notice}</span>}
     <dialog ref={dialog} className="timeline-marker-dialog scene-timing-dialog" aria-labelledby="timeline-scene-timing-title"
@@ -438,30 +439,30 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
                 setFault(null);
               }} />
           </label>
-          <button ref={positionSubmit} type="submit" className="button compact" aria-disabled={busy || !position.trim()}>
+          <Button size="compact" ref={positionSubmit} type="submit" className="button compact" aria-disabled={busy || !position.trim()}>
             {operation === "split" ? "Preview cut" : "Preview trim"}
-          </button>
+          </Button>
         </form>
       )}
       {positionFault && <div className="scene-timing-position-advice">
         <p id="scene-timing-position-fault" className="scene-timing-position-fault" role="alert">{positionFault.message}</p>
-        {arrivalFrame !== undefined && <button type="button" className="button compact" disabled={busy}
+        {arrivalFrame !== undefined && <Button size="compact" className="button compact" disabled={busy}
           onClick={() => {
             const address = formatFrameTimecode(arrivalFrame, rate, mode);
             setPosition(address);
             positionField.current?.focus();
             manualPreview.current = true;
             void previewPosition("split", address);
-          }}>Preview fade end at {formatFrameTimecode(arrivalFrame, rate, mode)}</button>}
+          }}>Preview fade end at {formatFrameTimecode(arrivalFrame, rate, mode)}</Button>}
       </div>}
       {busy && <p role="status">Checking the saved scene…</p>}
       {fault && <p id="scene-timing-fault" role="alert">{fault}</p>}
       {attempts.map(attempt => <div key={attempt.requestId} className="marker-recovery-list">
         <span>Original scene {labelFor(operationFor(attempt.change))} from revision {attempt.revision}</span>
-        <button type="button" className="button compact" disabled={busy}
-          onClick={() => check(attempt)}>Check original {labelFor(operationFor(attempt.change))}</button>
-        {canSeparate === attempt.requestId && <button type="button" className="button compact" disabled={busy}
-          onClick={() => check(attempt, true)}>Keep original and close</button>}
+        <Button size="compact" className="button compact" disabled={busy}
+          onClick={() => check(attempt)}>Check original {labelFor(operationFor(attempt.change))}</Button>
+        {canSeparate === attempt.requestId && <Button size="compact" className="button compact" disabled={busy}
+          onClick={() => check(attempt, true)}>Keep original and close</Button>}
       </div>)}
       {operation === "history" && history && attempts.length === 0 && <div hidden={preview?.operation === "history"}>
         <div className="marker-recovery-list">
@@ -469,10 +470,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
           {history.slice(0, 8).map(event => {
             const action = trimHistoryAction(event);
             return <div className="scene-trim-history-row" key={event.revision}>
-              <button type="button" className="button compact" aria-label={`${action} at r${event.revision}`}
+              <Button size="compact" className="button compact" aria-label={`${action} at r${event.revision}`}
                 disabled={busy} onClick={click => inspectTrim(event, click.currentTarget)}>
                 <span>{action}</span><span className="scene-trim-revision">r{event.revision}</span>
-              </button>
+              </Button>
               {historyFault?.revision === event.revision && <div className="scene-trim-preview-failure"
                 role="group" aria-labelledby="trim-preview-unavailable" aria-describedby="trim-preview-reason"
                 ref={trimPreviewFailure} tabIndex={-1}>
@@ -536,10 +537,10 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
         </>}
         {!current && <p role="alert">The saved scene changed. Open a new preview to continue.</p>}
         <div className="scene-trim-preview-actions">
-          <button type="button" className="button button-primary compact" disabled={busy || !current}
-            onClick={save}>{confirmLabel}</button>
-          {preview.operation === "history" && <button type="button" className="button compact" disabled={busy}
-            onClick={returnToHistory}>Back to history</button>}
+          <Button variant="primary" size="compact" className="button button-primary compact" disabled={busy || !current}
+            onClick={save}>{confirmLabel}</Button>
+          {preview.operation === "history" && <Button size="compact" className="button compact" disabled={busy}
+            onClick={returnToHistory}>Back to history</Button>}
           {closeButton}
         </div>
       </section>}

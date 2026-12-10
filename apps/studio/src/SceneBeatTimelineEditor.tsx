@@ -13,6 +13,7 @@ import type { TimelineBeatTimingTarget, TimelineEditorRequest } from "./timeline
 import type { Beat,Change,Project,RationalTime,Scene } from "./types";
 import { seconds } from "./types";
 import "./scene-beat-timeline.css";
+import { Button } from "./ui";
 
 interface Props {
   project:Project;scene:Scene;commit:(change:Change)=>Promise<Project>;busy:boolean;
@@ -163,7 +164,7 @@ export default function SceneBeatTimelineEditor(props:Props) {
     {proposalError&&editor.draft.intent&&<p role="status" className="production-notice">{proposalError}</p>}
     {error&&<p role="alert" className="production-error">{error}</p>}
     <div className="beat-timing-actions"><button className="secondary-button" disabled={!proposal||editor.blocked||preparing} onClick={()=>void preview()}>Preview beat timing</button>
-      <button className="button button-primary" disabled={!ready} onClick={()=>{setComparison(null);void editor.send("save");}}>Apply beat timing as one revision</button></div>
+      <Button variant="primary" className="button button-primary" disabled={!ready} onClick={()=>{setComparison(null);void editor.send("save");}}>Apply beat timing as one revision</Button></div>
     <div className="beat-timing-comparisons">
       <BeatTable beats={scene.beats} label="Saved beat timing" sceneStart={seconds(scene.start)} onSeek={onSeek}/>
       {afterScene&&<BeatTable beats={afterScene.beats} label="Proposed beat timing" sceneStart={seconds(scene.start)} onSeek={onSeek}/>}

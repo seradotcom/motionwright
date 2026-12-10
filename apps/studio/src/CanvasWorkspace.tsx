@@ -56,6 +56,7 @@ import {
   acknowledgeCanvasReparent, canvasHierarchyReviewIssue, editCanvasReparentPolicy, reviewCanvasHierarchySubmission,
 } from "./canvasWorkspaceDraft";
 import type { CanvasDraftField, CanvasDraftGroup, CanvasRecoveryEntry, CanvasWorkspaceDraft } from "./canvasWorkspaceDraft";
+import { Button, IconButton } from "./ui";
 
 type Commit = (change: Change) => Promise<Project | void>;
 type CanvasOpacityPreview = { scope: string; value: number };
@@ -285,11 +286,11 @@ function CanvasRemovalRecovery({ project, sceneId }: { project: Project; sceneId
           : observation === "present" ? "The object is present in the saved project. The removal request outcome is unconfirmed."
           : "No later saved state for this exact object scope has been observed. The removal remains unconfirmed."}</p>
         {!copy.durable && <p role="status">The latest retained input is available in this session but its durable copy is not verified. Download it before reloading.</p>}
-        <button className="button compact" type="button" onClick={() => download(copy)}>Download removal recovery</button>
+        <Button size="compact" className="button compact" onClick={() => download(copy)}>Download removal recovery</Button>
         {observation === "absent" && <div>
           <p>Discarding removes only this local copy, including any later unsaved input. It does not cancel or undo a service operation.</p>
-          <button className="button compact" type="button" disabled={!copy.durable || copy.pending}
-            onClick={() => discard(copy)}>Discard local removal copy</button>
+          <Button size="compact" className="button compact" disabled={!copy.durable || copy.pending}
+            onClick={() => discard(copy)}>Discard local removal copy</Button>
         </div>}
       </div>;
     })}
@@ -626,8 +627,8 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
     {error && <p className="production-error" role="alert" id={"canvas-draft-error-" + node.id}>{error}</p>}
     {backupError && <section className="production-notice" role="alert" aria-label="Canvas draft backup warning">
       <p>{backupError}</p>
-      <button className="button compact" type="button" onClick={() => { backup(session.current.draft); refreshCopies(); }}>Retry Canvas draft backup</button>
-      <button className="button compact" type="button" disabled={pending} onClick={() => {
+      <Button size="compact" className="button compact" onClick={() => { backup(session.current.draft); refreshCopies(); }}>Retry Canvas draft backup</Button>
+      <Button size="compact" className="button compact" disabled={pending} onClick={() => {
         // A changed existing copy remains untouched. Forking is an explicit
         // recovery choice and never an implicit retry of the service mutation.
         session.current.writerId = crypto.randomUUID(); session.current.lastRaw = null;
@@ -635,24 +636,24 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
           setError(null); setNotice("Kept your current input in a new recovery copy. The existing copy was left unchanged.");
         }
         refreshCopies();
-      }}>Keep Canvas input in a new recovery copy</button>
-      <button className="button compact" type="button" onClick={() => download(JSON.stringify(session.current.draft, null, 2), "canvas-object-draft-" + node.id + ".json")}>Download Canvas draft</button>
+      }}>Keep Canvas input in a new recovery copy</Button>
+      <Button size="compact" className="button compact" onClick={() => download(JSON.stringify(session.current.draft, null, 2), "canvas-object-draft-" + node.id + ".json")}>Download Canvas draft</Button>
     </section>}
     {(earlier.length > 0 || copies.unreadable.length > 0 || copies.limited) && <details>
       <summary>Local Canvas recovery copies</summary>
       <p>Other windows' input stays separate until you explicitly restore a copy.</p>
-      <button className="button compact" type="button" onClick={refreshCopies}>Refresh Canvas recovery copies</button>
+      <Button size="compact" className="button compact" onClick={refreshCopies}>Refresh Canvas recovery copies</Button>
       {copies.limited && <p role="status">Only the first 128 copies for this object were inspected. Discard copies you no longer need to inspect more; none were removed automatically.</p>}
       {copies.unreadable.map(copy => <div key={copy.key}><p role="status">An unreadable Canvas copy was kept unchanged.</p>
-        <button className="button compact" type="button" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) download(copy.raw, "canvas-unreadable-" + copy.writerId + ".txt"); }} aria-label={"Download unreadable Canvas draft " + copy.writerId}>Download original copy</button>
-        <button className="button compact" type="button" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) discardCopy(copy.key, copy.raw); }} aria-label={"Discard unreadable Canvas draft " + copy.writerId}>Discard unreadable copy</button></div>)}
+        <Button size="compact" className="button compact" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) download(copy.raw, "canvas-unreadable-" + copy.writerId + ".txt"); }} aria-label={"Download unreadable Canvas draft " + copy.writerId}>Download original copy</Button>
+        <Button size="compact" className="button compact" disabled={copy.raw === null} onClick={() => { if (copy.raw !== null) discardCopy(copy.key, copy.raw); }} aria-label={"Discard unreadable Canvas draft " + copy.writerId}>Discard unreadable copy</Button></div>)}
       {earlier.map(entry => <div key={entry.key}>
         <p>{entry.value.draft ? "Local object input" : "Clean checkpoint"} ({new Date(entry.value.updatedAt).toLocaleString()})</p>
-        {entry.value.draft && <button className="button compact" type="button" disabled={pending} onClick={() => restore(entry)} aria-label={"Restore Canvas draft " + entry.value.writerId}>Restore copy</button>}
-        <button className="button compact" type="button" onClick={() => download(entry.raw, "canvas-recovery-" + entry.value.writerId + ".json")} aria-label={"Download Canvas draft " + entry.value.writerId}>Download copy</button>
-        <button className="button compact" type="button" disabled={pending || entry.value.draft?.awaiting?.group === "hierarchy"}
+        {entry.value.draft && <Button size="compact" className="button compact" disabled={pending} onClick={() => restore(entry)} aria-label={"Restore Canvas draft " + entry.value.writerId}>Restore copy</Button>}
+        <Button size="compact" className="button compact" onClick={() => download(entry.raw, "canvas-recovery-" + entry.value.writerId + ".json")} aria-label={"Download Canvas draft " + entry.value.writerId}>Download copy</Button>
+        <Button size="compact" className="button compact" disabled={pending || entry.value.draft?.awaiting?.group === "hierarchy"}
           data-studio-tooltip={entry.value.draft?.awaiting?.group === "hierarchy" ? "This original hierarchy outcome is still unconfirmed." : undefined}
-          onClick={() => discardCopy(entry.key, entry.raw)} aria-label={"Discard Canvas draft " + entry.value.writerId}>Discard copy</button>
+          onClick={() => discardCopy(entry.key, entry.raw)} aria-label={"Discard Canvas draft " + entry.value.writerId}>Discard copy</Button>
       </div>)}
     </details>}
     {draft.awaiting && !pending && <section className="production-notice" role="region" aria-label="Unconfirmed Canvas submission">
@@ -662,23 +663,23 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       {draft.awaiting.group === "hierarchy" ? <>
         <p>{canvasHierarchyReviewIssue(draft, project)
           ?? "A later saved revision is available. It does not identify the original outcome; a separate explicit draft keeps the original copy unchanged."}</p>
-        <button className="button compact" type="button" disabled={canvasHierarchyReviewIssue(draft, project) !== null}
-          onClick={separateHierarchyIntent}>Keep hierarchy input as a separate draft</button>
-      </> : <button className="button compact" type="button" onClick={() => {
+        <Button size="compact" className="button compact" disabled={canvasHierarchyReviewIssue(draft, project) !== null}
+          onClick={separateHierarchyIntent}>Keep hierarchy input as a separate draft</Button>
+      </> : <Button size="compact" className="button compact" onClick={() => {
         const current = session.current.draft;
         if (current.awaiting) replace(reconcileCanvasDraft(releaseCanvasSubmission(current, current.awaiting.id), projectRef.current));
         setNotice("Reviewed the retained Canvas input against the current saved revision. Resolve overlaps and commit explicitly.");
-      }}>Review Canvas draft on current revision</button>}
+      }}>Review Canvas draft on current revision</Button>}
     </section>}
     {contextConflicts.length > 0 && <section className="production-notice" role="region" aria-label="Canvas object context">
       <strong>Review the changed object context</strong>
       <p>The object's kind, parent, coordinate space or captured reparent frames changed. The retained {contextConflicts.join(" and ")} input needs your review even if its numbers still match.</p>
       <dl><dt>Original context</dt><dd style={{ overflowWrap: "anywhere" }}>{draft.baseContext.kind} under {draft.baseContext.parent_id ?? "scene root"} in {draft.baseContext.coordinate_space} space</dd>
         <dt>Saved context</dt><dd style={{ overflowWrap: "anywhere" }}>{node.kind} under {node.parent_id ?? "scene root"} in {node.coordinate_space} space</dd></dl>
-      <button className="button compact" type="button" disabled={pending || draft.awaiting?.group === "hierarchy"} onClick={() => {
+      <Button size="compact" className="button compact" disabled={pending || draft.awaiting?.group === "hierarchy"} onClick={() => {
         replace(reviewCanvasContext(session.current.draft, projectRef.current));
         setNotice("Kept the raw inputs in the current object context. Resolve any value overlaps and commit explicitly.");
-      }}>Review Canvas object context</button>
+      }}>Review Canvas object context</Button>
     </section>}
     {conflicts.length > 0 && <section className="production-notice" role="region" aria-label="Canvas conflicts">
       <strong>Review overlapping Canvas changes</strong><p>Your input is kept. Choosing a value does not commit it.</p>
@@ -688,8 +689,8 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
         <dl>{([["Original", conflict.before], ["Saved", conflict.current], ["Your draft", conflict.proposed]] as const).map(([label, value]) => <div key={label}>
           <dt>{label}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{value || "(empty)"}</dd>
         </div>)}</dl>
-        <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Keep saved {CANVAS_FIELD_LABELS[conflict.field]}</button>
-        <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {CANVAS_FIELD_LABELS[conflict.field]}</button>
+        <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Keep saved {CANVAS_FIELD_LABELS[conflict.field]}</Button>
+        <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {CANVAS_FIELD_LABELS[conflict.field]}</Button>
       </section>)}
     </section>}
     {scenePositionLocked && <p className="semantic-footnote" id={positionLockId}>Position is locked for this scene.</p>}
@@ -709,7 +710,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       {opacityIssue && <p id={fieldId("opacity") + "-error"} className="production-error">{opacityIssue}</p>}
       {drawable && opacityAnimated && <p id={fieldId("opacity") + "-motion"} className="inspector-note">Keyframes control playback opacity.</p>}
     </div>
-    <button className="button full" type="button" onClick={() => void save("transform")} disabled={pending || transformIssue !== null} data-studio-tooltip={transformIssue ?? undefined}>Commit transform</button>
+    <Button className="button full" onClick={() => void save("transform")} disabled={pending || transformIssue !== null} data-studio-tooltip={transformIssue ?? undefined}>Commit transform</Button>
     <label className="canvas-text-editor"><span className="field-label">Text</span>
       <textarea id={fieldId("text")} aria-label="Canvas text" rows={4} value={draft.fields.text.raw}
         disabled={sceneContentLocked || node.property_locks.includes("text")}
@@ -718,18 +719,18 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
         onChange={event => edit("text", event.target.value)}/>
       {canvasFieldIssue("text", draft.fields.text.raw) && <span id={fieldId("text") + "-error"} className="production-error">{canvasFieldIssue("text", draft.fields.text.raw)}</span>}
     </label>
-    <button className="button full" type="button" onClick={() => void save("text")} disabled={pending || textIssue !== null} data-studio-tooltip={textIssue ?? undefined}>Commit text</button>
+    <Button className="button full" onClick={() => void save("text")} disabled={pending || textIssue !== null} data-studio-tooltip={textIssue ?? undefined}>Commit text</Button>
     <CanvasStructureEditor project={project} scene={scene} node={node} remove={() => void removeObject()} onOpenConceptLink={onOpenConceptLink}
       removalErrorId={error ? "canvas-draft-error-" + node.id : undefined} draft={draft}
       edit={edit} editReparentPolicy={editReparentPolicy} saveStyle={() => void save("style")} styleIssue={canvasGroupIssue(draft,project,"style")}
       saveHierarchy={() => void save("hierarchy")} hierarchyIssue={canvasGroupIssue(draft,project,"hierarchy")}
       relation={(operation, id) => void changeRelation(operation, id)}
       relationIssue={canvasRelationIssue(draft,project,"add")} pending={pending}/>
-    {canvasDraftHasWork(draft) && <button className="button full" type="button" disabled={pending || draft.awaiting?.group === "hierarchy"}
+    {canvasDraftHasWork(draft) && <Button className="button full" disabled={pending || draft.awaiting?.group === "hierarchy"}
       data-studio-tooltip={draft.awaiting?.group === "hierarchy" ? "Keep the original unconfirmed hierarchy copy until its outcome is established." : undefined} onClick={() => {
       replace(createCanvasDraft(projectRef.current, scene.id, node.id));
       setError(null); setNotice("Discarded this object's local input. The saved project and other object drafts are unchanged.");
-    }}>Discard Canvas object draft</button>}
+    }}>Discard Canvas object draft</Button>}
   </section>;
 }
 
@@ -1055,10 +1056,10 @@ export default function CanvasWorkspace({
     const sceneTime = exactMotionTime ? seconds(exactMotionTime) : Math.max(0, Math.min(elapsed, lastTime));
     setVisualOrigin({ scope: creationScope, playhead, sceneTime });
   };
-  const visualSystemAction = <button type="button" className="button compact" ref={visualLauncher}
+  const visualSystemAction = <Button size="compact" className="button compact" ref={visualLauncher}
     disabled={busy || addBusy || gesturePending.current} onClick={openVisualSystem}>
     <Palette size={15} aria-hidden="true" /> Visual system
-  </button>;
+  </Button>;
 
   if (visualOrigin?.scope === creationScope) {
     return <div className="workspace-scroll visual-system-view">
@@ -1076,7 +1077,7 @@ export default function CanvasWorkspace({
       <div className="empty-workspace">
         <strong>{project.scenes.length ? "Select a scene" : "No scenes yet"}</strong>
         {!project.scenes.length && onAddScene && (
-          <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>
+          <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</Button>
         )}
         {craftContext && <CraftSourceBar context={craftContext} />}
         {visualSystemAction}
@@ -1509,53 +1510,53 @@ export default function CanvasWorkspace({
         </div>
         <div className="canvas-toolbar-state">
           {visualSystemAction}
-          {hasChangeHistory && <button type="button" className="icon-button" ref={historyButton}
-            aria-label="Canvas change history" data-studio-tooltip="Canvas change history" disabled={arrangingDisabled}
+          {hasChangeHistory && <IconButton icon={Clock3} className="icon-button" ref={historyButton}
+            label="Canvas change history" disabled={arrangingDisabled}
             onClick={() => {
               cancelDrag("Canvas gesture canceled before opening change history.");
               setScopedToolMode("history");
               setScopedToolScope(creationScope);
-            }}><Clock3 size={16} aria-hidden="true" /></button>}
-          {onReturnToEvaluation && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</button>}
-          {onReturnToComponent && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToComponent}><ArrowLeft size={14} aria-hidden="true" /> Back to Components</button>}
-          {onReturnToStage && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToStage}><ArrowLeft size={14} aria-hidden="true" /> Back to ProductStage</button>}
-          {onReturnToMeasured && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToMeasured}><ArrowLeft size={14} aria-hidden="true" /> Back to Measured data</button>}
-          {onReturnToProcedural && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToProcedural}><ArrowLeft size={14} aria-hidden="true" /> Back to procedural field</button>}
-          {onReturnToDistillation && <button type="button" className="button compact" disabled={arrangingDisabled}
-            onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</button>}
-          {onReturnToCombination && <button type="button" className="button compact"
+            }} />}
+          {onReturnToEvaluation && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToEvaluation}><ArrowLeft size={14} aria-hidden="true" /> Back to Creative evaluation</Button>}
+          {onReturnToComponent && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToComponent}><ArrowLeft size={14} aria-hidden="true" /> Back to Components</Button>}
+          {onReturnToStage && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToStage}><ArrowLeft size={14} aria-hidden="true" /> Back to ProductStage</Button>}
+          {onReturnToMeasured && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToMeasured}><ArrowLeft size={14} aria-hidden="true" /> Back to Measured data</Button>}
+          {onReturnToProcedural && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToProcedural}><ArrowLeft size={14} aria-hidden="true" /> Back to procedural field</Button>}
+          {onReturnToDistillation && <Button size="compact" className="button compact" disabled={arrangingDisabled}
+            onClick={onReturnToDistillation}><ArrowLeft size={14} aria-hidden="true" /> Back to Distillation</Button>}
+          {onReturnToCombination && <Button size="compact" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToCombination}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to combination
-          </button>}
-          {onReturnToReview && <button type="button" className="button compact"
+          </Button>}
+          {onReturnToReview && <Button size="compact" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToReview}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to review
-          </button>}
-          {onReturnToComparison && <button type="button" className="button compact"
+          </Button>}
+          {onReturnToComparison && <Button size="compact" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToComparison}>
             <ArrowLeft size={14} aria-hidden="true" /> Back to comparison
-          </button>}
-          {onReturnToRender && !savedOpacityRepair && <button type="button" className="button compact"
+          </Button>}
+          {onReturnToRender && !savedOpacityRepair && <Button size="compact" className="button compact"
             disabled={arrangingDisabled} onClick={onReturnToRender}>
             <ArrowLeft size={14} aria-hidden="true" />Back to Render
-          </button>}
+          </Button>}
           {!selecting && (scene.nodes.length === 0 ? (
-            <button type="button" className="button button-primary canvas-first-text"
+            <Button variant="primary" className="button button-primary canvas-first-text"
               disabled={sceneContentLocked || scenePositionLocked || addBusy}
               onClick={() => {
                 canvasToolbar.current?.focus({ preventScroll: true });
                 void addNode("text");
               }}>
               <Type size={15} aria-hidden="true" /> Add text
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="button compact" ref={arrangementButton}
-              disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</button>
+            <Button size="compact" className="button compact" ref={arrangementButton}
+              disabled={arrangingDisabled || scene.nodes.length < 2} onClick={openArrangement}>Arrange objects</Button>
           ))}
           <label className="motion-playhead">
             <span className="scene-playhead-value">
@@ -1627,7 +1628,7 @@ export default function CanvasWorkspace({
             {captureSources.error && (
               <div>
                 <p className="production-error" role="status">Original capture preview unavailable. {captureSources.error}</p>
-                <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
+                <Button size="compact" className="button compact" onClick={captureSources.retry}>Retry original images</Button>
               </div>
             )}
           </div>
@@ -1793,8 +1794,8 @@ export default function CanvasWorkspace({
             <strong role="status">{arrangementCount} {arrangementCount === 1 ? "object" : "objects"} selected</strong>
             {arrangementCount < 2 && <p>Choose at least two objects in the list or on the canvas.</p>}
             {arrangementCount === MAX_ARRANGEMENT_FRAMES && <p>Selection limit reached.</p>}
-            <button type="button" className="button button-primary"
-              disabled={arrangingDisabled || arrangementCount < 2} onClick={openArrangement}>Arrange selected</button>
+            <Button variant="primary" className="button button-primary"
+              disabled={arrangingDisabled || arrangementCount < 2} onClick={openArrangement}>Arrange selected</Button>
           </div>}
           <div className="canvas-object-inspector" hidden={selecting}>
           {gestureStatus && <p className="canvas-empty-note" role="status" aria-live="polite">{gestureStatus}</p>}
@@ -1830,9 +1831,9 @@ export default function CanvasWorkspace({
                 {profileRate && framePlacement && !framePlacement.aligned && (
                   <div className="motion-frame-alignment">
                     <span role="status">Between frames</span>
-                    <button className="button compact" type="button" onClick={alignKeyframeTime}>
+                    <Button size="compact" className="button compact" onClick={alignKeyframeTime}>
                       Use frame {formatFrameTimecode(framePlacement.index, profileRate, timecodeMode)}
-                    </button>
+                    </Button>
                   </div>
                 )}
                 <details className="motion-keyframe-context" open={exactKeyTime !== null}>
@@ -1901,9 +1902,8 @@ export default function CanvasWorkspace({
                     </select>
                   </label>}
                 </div>
-                <button
+                <Button
                   className="button full"
-                  type="button"
                   disabled={(!editingFilmOpacityKey && busy) || scenePositionLocked
                     || ((editingSceneEndKey || editingFilmOpacityKey) && !savedMotionKey)
                     || (editingFilmOpacityKey && motionValue !== 0 && motionValue !== 1)
@@ -1915,20 +1915,20 @@ export default function CanvasWorkspace({
                 >
                   {opacitySaving ? "Saving opacity key" : editingFilmOpacityKey ? "Save opacity key"
                     : editingSceneEndKey ? "Save scene-end keyframe" : "Add or replace keyframe at playhead"}
-                </button>
+                </Button>
                 {activeOpacitySave?.kind === "error" && <p className="production-error" role="alert">{activeOpacitySave.message}</p>}
                 {savedOpacityRepair && <div className="canvas-opacity-save-result">
                   <p id={opacitySaveMessage} role="status">
                     <strong>Opacity key saved at r{savedOpacityRepair.revision}.</strong>
                     <span>Check Film again in Render.</span>
                   </p>
-                  {onReturnToRender && <button ref={focusOpacityReturn} type="button" className="button"
-                    aria-describedby={opacitySaveMessage} onClick={onReturnToRender}>Back to Render</button>}
+                  {onReturnToRender && <Button ref={focusOpacityReturn} className="button"
+                    aria-describedby={opacitySaveMessage} onClick={onReturnToRender}>Back to Render</Button>}
                 </div>}
                 {(editingSceneEndKey || editingFilmOpacityKey) && (
-                  <button className="button compact scene-end-return" type="button" onClick={returnToScenePlayhead}>
+                  <Button size="compact" className="button compact scene-end-return" onClick={returnToScenePlayhead}>
                     {canvasPlayheadCopy.backToPlayhead}
-                  </button>
+                  </Button>
                 )}
                 <div className="motion-keyframe-list">
                   {selectedNode.keyframes.length === 0 ? (
@@ -2011,7 +2011,7 @@ export default function CanvasWorkspace({
                     ? "Ends at " + nativeMoveTime.toFixed(3) + " s." : "End frame unsupported.")
                     : "Select a saved delivery profile with a valid frame rate."}
                 </div>
-                <button className="button full" type="button"
+                <Button className="button full"
                   aria-label={nativeMotionCurve==="linear"?"Create native linear move":"Create native ease-out cubic move"}
                   disabled={!nativeMoveAllowed}
                   onClick={() => {
@@ -2027,7 +2027,7 @@ export default function CanvasWorkspace({
                     });
                   }}>
                   {nativeMotionCurve==="linear"?"Create native linear move":"Create native ease-out cubic move"}
-                </button>
+                </Button>
                 <p className="inspector-note">
                   Existing keys and locked positions are not overwritten. Editorial beats keep the scene clock.
                   Film preflight still verifies native framing.
