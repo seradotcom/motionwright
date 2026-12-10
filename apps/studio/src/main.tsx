@@ -3,6 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+import "./ui/theme/shell.css";
+import "./ui/theme/timeline.css";
+import "./ui/theme/agent.css";
+import "./ui/theme/overlays.css";
 import { installStudioTooltips } from "./studioControlTooltips";
 
 let backdropPress: { dialog: HTMLDialogElement; pointer: number; released: boolean } | null = null;
