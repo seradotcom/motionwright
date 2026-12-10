@@ -5,6 +5,7 @@ import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { deliveryTextSourceConflict } from "./deliveryTextSources";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import type { DeliverableProfile, Project, Scene } from "./types";
+import { Button } from "./ui";
 
 /** This is a bounded source-Canvas representation, never a substitute for
  * the separately verified native PNG or AV review stages. */
@@ -56,7 +57,7 @@ export default function ProgramDesignStudy({
         {captureSources.status === "loading" && <span role="status">Loading source images…</span>}
         {captureSources.error && <>
           <span role="status">Original capture preview unavailable. {captureSources.error}</span>
-          <button type="button" className="button compact" onClick={captureSources.retry}>Retry original images</button>
+          <Button size="compact" className="button compact" onClick={captureSources.retry}>Retry original images</Button>
         </>}
       </div>
     )}

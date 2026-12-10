@@ -2,6 +2,7 @@ import { ChevronRight } from "./studioIcons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { conceptContinuity } from "./narrativeEditing";
 import type { ConceptAppearance, ConceptContinuity, Project } from "./types";
+import { Button } from "./ui";
 
 export type CanvasConceptEntry = { appearanceId: string; onReturn: () => void };
 
@@ -108,15 +109,15 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
     <p>Link the same idea to different Canvas objects across scenes.</p>
     {canvasEntry && !enteredAppearance && <div className="concept-canvas-entry">
       <p role="status">This saved link is no longer available.</p>
-      <button type="button" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</button>
+      <Button size="compact" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</Button>
     </div>}
     {input("New concept meaning", "concept.new.meaning")}
-    <button type="button" className="button compact" disabled={blocked || !validText(newMeaning, 1024)} onClick={() => {
+    <Button size="compact" className="button compact" disabled={blocked || !validText(newMeaning, 1024)} onClick={() => {
       const next = { id: crypto.randomUUID(), meaning: newMeaning };
       setConcept(next.id);
       setLinkVisit(null);
       save({ ...saved, concepts: [...saved.concepts, next] }, ["concept.new.meaning"]);
-    }}>Add concept</button>
+    }}>Add concept</Button>
     {concept && <>
       <label>Saved concept<select aria-label="Saved concept" value={concept.id} onChange={event => {
         setConcept(event.target.value);
@@ -130,16 +131,16 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
         <code>{concept.id}</code>
       </details>
       {input("Concept meaning", meaningKey, concept.meaning)}
-      <button type="button" className="button compact" disabled={blocked || !validText(revisedMeaning, 1024) || revisedMeaning === concept.meaning
+      <Button size="compact" className="button compact" disabled={blocked || !validText(revisedMeaning, 1024) || revisedMeaning === concept.meaning
         || appearances.some(entry => locked(entry.scene_id))} onClick={() => {
           save({ ...saved, concepts: saved.concepts.map(entry => entry.id === concept.id
             ? { ...entry, meaning: revisedMeaning } : entry) }, [meaningKey]);
-        }}>Save concept meaning</button>
+        }}>Save concept meaning</Button>
       {input("New representation label", newRepresentationKey)}
-      <button type="button" className="button compact" disabled={blocked || !validText(newRepresentation, 256)} onClick={() => {
+      <Button size="compact" className="button compact" disabled={blocked || !validText(newRepresentation, 256)} onClick={() => {
         const next = { id: crypto.randomUUID(), concept_id: concept.id, label: newRepresentation };
         save({ ...saved, representations: [...saved.representations, next] }, [newRepresentationKey]);
-      }}>Add representation</button>
+      }}>Add representation</Button>
       {representations.length > 0 && <details className="concept-details">
         <summary ref={linksSummary}><ChevronRight size={15} aria-hidden="true" />Saved concept appearances</summary>
         {appearances.length > 0 ? <ul className="concept-appearances" aria-label="Saved concept appearances">
@@ -154,14 +155,14 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
                 <div><dt>Representation</dt><dd dir="auto">{label}</dd></div>
                 <div><dt>Canvas object</dt><dd dir="auto">{name}</dd></div>
               </dl>
-              <button type="button" className="button compact" disabled={!owner}
+              <Button size="compact" className="button compact" disabled={!owner}
                 aria-label={action + " in " + (owner?.name ?? "unavailable scene") + " for " + name}
                 onClick={event => {
                   focusOpenedLink.current = true;
                   setScene(entry.scene_id);
                   setAppearance(entry.id);
                   setLinkVisit({ appearanceId: entry.id, launcher: event.currentTarget });
-                }}>{action}</button>
+                }}>{action}</Button>
             </li>;
           })}
         </ul> : <p>No saved links.</p>}
@@ -169,9 +170,9 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
       {scene && representations.length > 0 && <fieldset className="concept-appearance-form">
         <legend ref={appearanceHeading} tabIndex={-1}>Scene appearance</legend>
         {canvasEntry && enteredAppearance && <div className="concept-canvas-entry">
-          <button type="button" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</button>
+          <Button size="compact" className="button compact" ref={canvasReturn} onClick={canvasEntry.onReturn}>Back to Canvas</Button>
         </div>}
-        {linkVisit && <button type="button" className="button compact" onClick={returnToSavedLinks}>Back to saved links</button>}
+        {linkVisit && <Button size="compact" className="button compact" onClick={returnToSavedLinks}>Back to saved links</Button>}
         <label>Appearance scene<select aria-label="Appearance scene" value={scene.id} onChange={event => {
           setScene(event.target.value);
           setAppearance("");
@@ -202,12 +203,12 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
           ? "Add a Canvas object before linking this scene."
           : "All Canvas objects in this scene are linked."}</p>}
         {sceneLocked && <p>This scene has a content lock.</p>}
-        <button type="button" className="button compact" disabled={blocked || !canSaveAppearance} onClick={saveAppearance}>
+        <Button size="compact" className="button compact" disabled={blocked || !canSaveAppearance} onClick={saveAppearance}>
           {appearance ? "Save appearance representation" : "Add scene appearance"}
-        </button>
-        {appearance && <button type="button" className="button compact" disabled={blocked || appearanceLocked} onClick={() => {
+        </Button>
+        {appearance && <Button size="compact" className="button compact" disabled={blocked || appearanceLocked} onClick={() => {
           save({ ...saved, appearances: saved.appearances.filter(entry => entry.id !== appearance.id) }, [representationKey, nodeKey]);
-        }}>Remove scene appearance</button>}
+        }}>Remove scene appearance</Button>}
       </fieldset>}
       {representations.length > 0 && <details className="concept-details">
         <summary><ChevronRight size={15} aria-hidden="true" />Saved representations</summary>

@@ -4,6 +4,7 @@ import { MAX_POSE_WAYPOINTS, nativePoseEdit, type NativePoseDraft } from "./nati
 import { bootstrap, projectHistory } from "./api";
 import { acknowledgePose, decodePoseRecovery, freshPoseRecovery, parsePoseRaw, poseConflict,
   poseRecoveryKey, poseScope, preparePose, rebasePose, writePoseRecovery, inspectPoseOutcome, poseReviewMatches, retainSeparatePose, type PoseOutcomeReview, type PoseRaw, type PoseRecovery, type PoseWaypointRaw } from "./nativePoseRecovery";
+import { Button } from "./ui";
 
 type Props = {
   project: Project; scene: Scene; node: CanvasNode;
@@ -250,37 +251,37 @@ export default function NativePoseMotion(props: Props) {
         onChange={event => changeWaypoint(index, "curve", event.target.value)}>
         <option value="linear">Linear</option><option value="ease_out_cubic">Cubic ease-out</option><option value="hold">Hold then cut</option>
       </select></label>
-      <button className="button" type="button" disabled={fieldsLocked} onClick={() => removeWaypoint(index)}
-        aria-label={"Remove intermediate pose " + (index + 1)}>Remove pose</button>
+      <Button className="button" disabled={fieldsLocked} onClick={() => removeWaypoint(index)}
+        aria-label={"Remove intermediate pose " + (index + 1)}>Remove pose</Button>
     </fieldset>)}
-    <button className="button full" type="button" disabled={fieldsLocked || (draft.raw.waypoints?.length ?? 0) >= MAX_POSE_WAYPOINTS}
-      onClick={addWaypoint}>Add intermediate pose</button>
+    <Button className="button full" disabled={fieldsLocked || (draft.raw.waypoints?.length ?? 0) >= MAX_POSE_WAYPOINTS}
+      onClick={addWaypoint}>Add intermediate pose</Button>
     {draft.dirty && !backupError && <p className="inspector-note">Pose draft retained locally, based on revision {draft.authority.revision}. It is not saved project content.</p>}
     {issue && <p className="inspector-note">{issue}</p>}
     {stale && draft.dirty && !unresolved && <div role="alert">
       <p>The saved project, selected object, parent Clip or output context changed. Your exact draft remains.</p>
-      <button className="button" type="button" disabled={busy || !!backupError || corrupt || project.revision < draft.authority.revision} onClick={useSaved}>Use saved pose</button>
-      <button className="button" type="button" disabled={busy || !!backupError || corrupt || project.revision < draft.authority.revision} onClick={rebase}>Keep draft on reviewed source</button>
+      <Button className="button" disabled={busy || !!backupError || corrupt || project.revision < draft.authority.revision} onClick={useSaved}>Use saved pose</Button>
+      <Button className="button" disabled={busy || !!backupError || corrupt || project.revision < draft.authority.revision} onClick={rebase}>Keep draft on reviewed source</Button>
     </div>}
     {backupError && <div role="alert">
       <p>Pose recovery is blocked: {backupError} No automatic mutation will be sent.</p>
-      {!corrupt && !busy && <button className="button" type="button" onClick={() => backup(session, session.draft)}>Retry local backup only</button>}
+      {!corrupt && !busy && <Button className="button" onClick={() => backup(session, session.draft)}>Retry local backup only</Button>}
       <details><summary>Copy retained input</summary><textarea aria-label="Pose recovery copy" readOnly value={JSON.stringify(draft, null, 2)} /></details>
     </div>}
     {error && <p role="alert">{error}</p>}
     {unresolved && <div role="alert">
       <p>The original pose save at revision {draft.authority.revision} has an unresolved result. The submitted values are preserved. A reload or matching saved pose does not acknowledge it; no mutation will be retried.</p>
       <p>Current visible project revision: {project.revision}. Saved motion keys: {node.keyframes.length}.</p>
-      <button className="button" type="button" disabled={busy || !!backupError} onClick={() => window.location.reload()}>Reload project to inspect saved pose</button>
-      <button className="button" type="button" disabled={busy || !!backupError} onClick={() => void reviewOutcome()}>Read saved pose history</button>
+      <Button className="button" disabled={busy || !!backupError} onClick={() => window.location.reload()}>Reload project to inspect saved pose</Button>
+      <Button className="button" disabled={busy || !!backupError} onClick={() => void reviewOutcome()}>Read saved pose history</Button>
       {reviewCurrent && <div>
         <p>Readback found {session.review!.matchingValueRevisions.length} matching change(s) in the saved journal. This is evidence of values, not acknowledgement of the original attempt.</p>
-        <button className="button" type="button" disabled={busy || !!backupError || profile?.id !== draft.authority.profileId} onClick={separate}>Retain unknown attempt and start a distinct edit</button>
+        <Button className="button" disabled={busy || !!backupError || profile?.id !== draft.authority.profileId} onClick={separate}>Retain unknown attempt and start a distinct edit</Button>
       </div>}
     </div>}
-    <button className="button full" type="button" disabled={busy || stale || unresolved || !!backupError || corrupt || !!issue} onClick={() => void save()}>
+    <Button className="button full" disabled={busy || stale || unresolved || !!backupError || corrupt || !!issue} onClick={() => void save()}>
       {busy ? "Saving pose animation..." : node.keyframes.length ? "Save native pose animation" : "Create native pose animation"}
-    </button>
+    </Button>
     <p className="inspector-note">A static root Group keeps its local frame; a Clip keeps its clipping plane during this motion. Camera framing and the selected output are checked before rendering.</p>
   </section>;
 }

@@ -3,6 +3,7 @@ import { Film } from "./studioIcons";
 import { addTimelineTime, projectTimelineDuration, sceneAtTimelineTime, subtractTimelineTime } from "./timelineNavigation";
 import { formatEditorTimecode, type TimecodeMode } from "./timecode";
 import { seconds, type Project, type RationalTime, type Scene, type SceneOrderChange } from "./types";
+import { Button } from "./ui";
 
 type DraftScene = { scene: Scene; start: RationalTime };
 
@@ -70,8 +71,8 @@ export default function SceneOrderTimelinePreview({
       <h2 ref={heading} tabIndex={-1}><Film size={16} aria-hidden="true" /> Draft timeline</h2>
       <output role="timer" aria-label="Draft timecode">{clock(time, exact)}</output>
       <div>
-        {onCanvas && <button className="button compact" type="button" onClick={onCanvas}>Open in Canvas</button>}
-        <button className="button compact" type="button" onClick={onClose}>Show saved cut</button>
+        {onCanvas && <Button size="compact" className="button compact" onClick={onCanvas}>Open in Canvas</Button>}
+        <Button size="compact" className="button compact" onClick={onClose}>Show saved cut</Button>
       </div>
     </header>
     {!planned ? <p role="alert">The draft timeline could not be displayed at its exact saved times.</p> : <>

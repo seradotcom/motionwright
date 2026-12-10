@@ -10,6 +10,7 @@ import {
   resolveIntegrationDraft, retainIntegrationFailure, retainReviewedIntegrationIntent, settleIntegrationFailure, writeIntegrationCopy, integrationReviewOrigins, recoverIntegrationSource, repairIntegrationPointer, hasInterruptedIntegrationIntent, retryRetainedIntegrationIntent,
 } from "./integrationAuthoringDraft";
 import type { IntegrationCustody, IntegrationDraft, IntegrationField, IntegrationInput, IntegrationOutcomeReview, IntegrationAction, IntegrationRecoveryEntry, IntegrationRecoveryObservation } from "./integrationAuthoringDraft";
+import { Button } from "./ui";
 
 type IntegrationSession = { draft: IntegrationDraft; custody: IntegrationCustody; preparing: boolean; inFlight: boolean;
   error: string | null; backupError: string | null; recoveryProblem: string | null; notice: string | null;
@@ -263,22 +264,22 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
       {session.error&&<p role="alert">{session.error}</p>}
       {session.backupError&&<div role="alert">
         <p>{session.backupError}</p>
-        <button type="button" className="button secondary" disabled={editor.busy} onClick={editor.retry}>Retry integration recovery</button>
-        <button type="button" className="button secondary" disabled={editor.busy} onClick={editor.freshCopy}>Keep separate integration copy</button>
+        <Button className="button secondary" disabled={editor.busy} onClick={editor.retry}>Retry integration recovery</Button>
+        <Button className="button secondary" disabled={editor.busy} onClick={editor.freshCopy}>Keep separate integration copy</Button>
       </div>}
-      {editor.hasInput && <button type="button" className="button secondary compact" onClick={()=>editor.download()}>Download integration input</button>}
+      {editor.hasInput && <Button size="compact" className="button secondary compact" onClick={()=>editor.download()}>Download integration input</Button>}
       {integrationUnknown(draft)&&<section aria-label="Unconfirmed integration submission">
         <h3>Unconfirmed integration submission</h3>
         <p>The earlier result is unknown. No descriptor, binding, toggle or removal is repeated automatically.
           Your current input is retained. Reload the saved project before inspecting if its revision changed.</p>
-        <button type="button" className="button secondary" disabled={editor.busy||editor.reviewing}
-          onClick={()=>void editor.readOutcome()}>{editor.reviewing?"Reading saved integration outcome…":"Read saved integration outcome"}</button>
+        <Button className="button secondary" disabled={editor.busy||editor.reviewing}
+          onClick={()=>void editor.readOutcome()}>{editor.reviewing?"Reading saved integration outcome…":"Read saved integration outcome"}</Button>
         {editor.review&&<>
           <p>Read saved revision r{editor.review.project.revision} and {editor.review.events.length} consecutive journal entries.
             Matching value revisions: {editor.review.matchingValueRevisions.join(", ")||"none"}.
             A matching value does not acknowledge the earlier request.</p>
-          <button type="button" className="button secondary" disabled={editor.busy}
-            onClick={editor.continueEditing}>Keep integration input and continue separately</button>
+          <Button className="button secondary" disabled={editor.busy}
+            onClick={editor.continueEditing}>Keep integration input and continue separately</Button>
         </>}
       </section>}
       {editor.conflict&&!integrationUnknown(draft)&&<section aria-label="Integration source conflict">
@@ -289,10 +290,10 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
           <h4>Earlier source</h4><pre>{JSON.stringify(draft.base,null,2)}</pre>
           <h4>Current source</h4><pre>{JSON.stringify(current,null,2)}</pre>
         </details>
-        <button type="button" className="button secondary" disabled={editor.busy}
-          onClick={()=>editor.choose("draft")}>Keep integration input on reviewed source</button>
-        <button type="button" className="button secondary" disabled={editor.busy}
-          onClick={()=>editor.choose("empty")}>Start separate empty integration input</button>
+        <Button className="button secondary" disabled={editor.busy}
+          onClick={()=>editor.choose("draft")}>Keep integration input on reviewed source</Button>
+        <Button className="button secondary" disabled={editor.busy}
+          onClick={()=>editor.choose("empty")}>Start separate empty integration input</Button>
       </section>}
       <details>
         <summary>Local integration copies ({session.copies.length}{session.limited?"+":""})</summary>
@@ -300,11 +301,11 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
         {session.copies.map(copy=><article key={copy.key}>
           <strong>{copy.value?"Retained input":"Unreadable original bytes"} (copy {copy.writerId.slice(0,8)})</strong>
           {copy.value&&<span>Source revision r{copy.value.draft.baseRevision}{integrationUnknown(copy.value.draft)?", outcome unknown":""}</span>}
-          <button type="button" className="button secondary compact" onClick={()=>editor.download(copy)}>Download copy {copy.writerId.slice(0,8)}</button>
-          <button type="button" className="button secondary compact" disabled={editor.busy||integrationUnknown(draft)||!copy.value}
-            onClick={()=>editor.restore(copy)}>Restore copy {copy.writerId.slice(0,8)}</button>
-          <button type="button" className="button secondary compact" disabled={editor.busy||copy.writerId===session.custody.writerId||copy.writerId===session.recoveryObservation?.pointer}
-            onClick={()=>editor.discard(copy)}>Discard copy {copy.writerId.slice(0,8)}</button>
+          <Button size="compact" className="button secondary compact" onClick={()=>editor.download(copy)}>Download copy {copy.writerId.slice(0,8)}</Button>
+          <Button size="compact" className="button secondary compact" disabled={editor.busy||integrationUnknown(draft)||!copy.value}
+            onClick={()=>editor.restore(copy)}>Restore copy {copy.writerId.slice(0,8)}</Button>
+          <Button size="compact" className="button secondary compact" disabled={editor.busy||copy.writerId===session.custody.writerId||copy.writerId===session.recoveryObservation?.pointer}
+            onClick={()=>editor.discard(copy)}>Discard copy {copy.writerId.slice(0,8)}</Button>
         </article>)}
       </details>
     </div>

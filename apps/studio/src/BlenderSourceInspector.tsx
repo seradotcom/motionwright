@@ -7,6 +7,7 @@ import {
   type BlenderSourceSnapshot, type BlenderAttemptProjection,
 } from "./blenderSourceApi";
 import type { Project } from "./types";
+import { Button } from "./ui";
 
 interface Props { project: Project; sceneId: string; capsuleId: string; busy: boolean;
   refreshProject?: () => Promise<Project>; executionBlocked?: boolean; }
@@ -139,9 +140,9 @@ export default function BlenderSourceInspector({ project, sceneId, capsuleId, bu
       <h4>Saved Blender source</h4>
     </div></div>
     {!desktop && <p className="production-help">Open this project in Desktop to inspect its saved Blender source.</p>}
-    <button type="button" className="button" disabled={!desktop || busy || reading === "attempt"}
+    <Button className="button" disabled={!desktop || busy || reading === "attempt"}
       aria-busy={reading === "source"} aria-disabled={reading === "source"}
-      onClick={event => void inspect("source", event.currentTarget)}>Read saved Blender source</button>
+      onClick={event => void inspect("source", event.currentTarget)}>Read saved Blender source</Button>
     {reading && <p role="status">Reading {reading === "source" ? "saved Blender source" : "original Blender attempt"}…</p>}
     {error && <p ref={readError} tabIndex={-1} role="alert" className="production-error">{error}</p>}
     {source && <section className="blender-source-result" aria-label="Verified saved Blender source">
@@ -171,9 +172,9 @@ export default function BlenderSourceInspector({ project, sceneId, capsuleId, bu
       <label className="production-field" htmlFor={id + "-receipt"}><span>Receipt ID (optional)</span>
         <input id={id + "-receipt"} value={receiptId} maxLength={36} autoComplete="off" spellCheck={false} disabled={reading === "attempt"}
           onChange={event => { setReceiptId(event.target.value); setObservation(null); }}/></label>
-      <button type="button" className="button" disabled={!/^[A-Za-z0-9_-]{1,48}$/.test(requestId.trim())}
+      <Button className="button" disabled={!/^[A-Za-z0-9_-]{1,48}$/.test(requestId.trim())}
         aria-busy={reading === "attempt"} aria-disabled={reading === "attempt"}
-        onClick={event => void inspect("attempt", event.currentTarget)}>Read original Blender attempt</button>
+        onClick={event => void inspect("attempt", event.currentTarget)}>Read original Blender attempt</Button>
     </fieldset>
     {observation && <section className="blender-source-result" aria-label="Observed original Blender attempt">
       <Attempt value={observation.attempt} headingRef={resultHeading}/>

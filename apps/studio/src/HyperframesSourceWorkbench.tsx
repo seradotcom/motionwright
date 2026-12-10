@@ -4,6 +4,7 @@ import HyperframesRenderPanel from "./HyperframesRenderPanel";
 import type { Project } from "./types";
 import { exportHyperframesSource, readHyperframesSource,
   type HyperframesSourceFormat, type HyperframesSourceSnapshot } from "./hyperframesSourceApi";
+import { Button } from "./ui";
 
 export default function HyperframesSourceWorkbench({ project, desktopMode }: { project: Project; desktopMode: boolean }) {
   const id = useId();
@@ -64,8 +65,8 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
           {!project.deliverables.length && <option value="">No saved profile</option>}
           {project.deliverables.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
         </select></label>
-      <button type="button" className="button" disabled={!selected}
-        onClick={() => void run("inspect")}>Inspect saved HyperFrames source</button>
+      <Button className="button" disabled={!selected}
+        onClick={() => void run("inspect")}>Inspect saved HyperFrames source</Button>
     </fieldset>
     {inspected && <div className="portable-plan" aria-label="Inspected HyperFrames source">
       <div><span>Saved revision</span><strong>r{inspected.project.revision}</strong></div>
@@ -85,8 +86,8 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
       <label className="production-field" htmlFor={id + "-path"}><span>Full destination path ending in {filename}</span>
         <input id={id + "-path"} value={path} autoComplete="off" spellCheck={false}
           onChange={event => { setPath(event.target.value); setStatus(null); setError(null); }}/></label>
-      <button type="button" className="button" disabled={!path.trim()}
-        onClick={() => void run("export")}>Export {format === "html" ? "native HTML" : "editable JSON"}</button>
+      <Button className="button" disabled={!path.trim()}
+        onClick={() => void run("export")}>Export {format === "html" ? "native HTML" : "editable JSON"}</Button>
       <p className="production-help">Choose an existing directory and a new file. To save both formats, export each into the same directory.
         The saved Motionwright project remains unchanged; opening an editor or rendering is a separate action.</p>
     </fieldset>

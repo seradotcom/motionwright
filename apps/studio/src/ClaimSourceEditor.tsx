@@ -7,6 +7,7 @@ import { useClaimSourceDraft } from "./useClaimSourceDraft";
 import { useReviewDraft } from "./reviewDraft";
 import { ReviewRecoveryStatus, ReviewResolution } from "./ReviewWorkspace";
 import "./claim-source-editor.css";
+import { Button } from "./ui";
 
 type Commit = (change: Change | ClaimSourceChange) => Promise<Project>;
 export type ClaimReviewEntry = {
@@ -82,12 +83,12 @@ export default function ClaimSourceEditor({ project, commit, headingRef, reviewE
   return <section ref={workbench} className="claims-workbench" aria-label="Claims and sources">
     <div className="section-title-row">
       <h3 ref={headingRef} tabIndex={-1} data-claims-heading>Claims and sources</h3>
-      {reviewEntry && !currentEntry && <button className="button compact" type="button"
-        onClick={reviewEntry.onReturn}><ArrowLeft size={14} aria-hidden="true" /> Back to Review</button>}
+      {reviewEntry && !currentEntry && <Button size="compact" className="button compact"
+        onClick={reviewEntry.onReturn}><ArrowLeft size={14} aria-hidden="true" /> Back to Review</Button>}
     </div>
     <div className="claim-editor-layout">
       <nav className="claim-list" aria-label="Claim selection">
-        <button className="button compact" type="button" aria-pressed={target === "new"} onClick={() => chooseClaim("new")}>New claim</button>
+        <Button size="compact" className="button compact" aria-pressed={target === "new"} onClick={() => chooseClaim("new")}>New claim</Button>
         {project.brief.claims.map((claim, index) => <button className="claim-choice" type="button" key={claim.id}
           aria-pressed={target === claim.id} aria-label={"Edit claim " + (index + 1) + ": " + claim.text}
           onClick={() => chooseClaim(claim.id)}>
@@ -164,49 +165,49 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
     </div>}
     {editor.conflict && <div role="status"><p>The saved project changed. Compare the current claim before choosing this draft's next base.</p>
       <div className="sheet-actions">
-        <button className="button compact" type="button" disabled={editor.saving || editor.unknown} onClick={() => editor.choose("saved")}>Keep saved claim</button>
-        <button className="button compact" type="button" disabled={editor.saving || editor.unknown} onClick={() => editor.choose("draft")}>Use current claim as edit base</button>
+        <Button size="compact" className="button compact" disabled={editor.saving || editor.unknown} onClick={() => editor.choose("saved")}>Keep saved claim</Button>
+        <Button size="compact" className="button compact" disabled={editor.saving || editor.unknown} onClick={() => editor.choose("draft")}>Use current claim as edit base</Button>
       </div></div>}
     {editor.unknown && <section role="status" aria-label="Unconfirmed claim save">
       <p>Original claim outcome UNKNOWN. {editor.saving ? "Waiting for its original response." : "The attempt and your input are retained; nothing will be resent automatically."}</p>
-      <button className="button compact" type="button" disabled={editor.saving || editor.reviewing} onClick={() => void editor.readOutcome()}>Read saved claim and history</button>
+      <Button size="compact" className="button compact" disabled={editor.saving || editor.reviewing} onClick={() => void editor.readOutcome()}>Read saved claim and history</Button>
       {editor.outcome && <div><p>Read r{editor.outcome.project.revision} and {editor.outcome.events.length} complete history entries.
         Matching values at revisions {editor.outcome.matchingValueRevisions.join(", ") || "none"} do not acknowledge the original request.</p>
         {editor.outcome.project.revision <= draft.pending!.revision && <p>The original request could still commit on this base. Keep it unconfirmed until a later saved revision makes the earlier base obsolete.</p>}
-        <button className="button compact" type="button" disabled={editor.saving || editor.outcome.project.revision <= draft.pending!.revision}
-          onClick={editor.separateIntent}>Keep original attempt and start a separate edit</button>
+        <Button size="compact" className="button compact" disabled={editor.saving || editor.outcome.project.revision <= draft.pending!.revision}
+          onClick={editor.separateIntent}>Keep original attempt and start a separate edit</Button>
       </div>}
     </section>}
     {draft.pending?.outcome === "NOT_SENT" && <div role="status"><p>This attempt was not sent because its local copy could not be confirmed.</p>
-      <button className="button compact" type="button" disabled={editor.saving || !!session.storageError}
-        onClick={() => editor.choose("draft")}>Keep draft for an explicit new save</button></div>}
+      <Button size="compact" className="button compact" disabled={editor.saving || !!session.storageError}
+        onClick={() => editor.choose("draft")}>Keep draft for an explicit new save</Button></div>}
     {session.storageError && <div role="alert"><p>{session.storageError}</p>
-      <div className="sheet-actions"><button className="button compact" type="button" disabled={editor.saving} onClick={editor.retryBackup}>Retry claim recovery copy</button>
-        <button className="button compact" type="button" disabled={editor.saving} onClick={editor.freshCopy}>Keep input in a new local copy</button></div></div>}
+      <div className="sheet-actions"><Button size="compact" className="button compact" disabled={editor.saving} onClick={editor.retryBackup}>Retry claim recovery copy</Button>
+        <Button size="compact" className="button compact" disabled={editor.saving} onClick={editor.freshCopy}>Keep input in a new local copy</Button></div></div>}
     {session.error && <p role="alert">{session.error}</p>}
     {session.notice && <p role="status">{session.notice}</p>}
     {draft.intent && editor.validation && !editor.unknown && <p className="claim-help" role="status">{editor.validation}</p>}
     <div className="sheet-actions">
       <span>{session.custody.expectedRaw && !session.storageError ? "Recoverable in this browser" : "Local input"}
         {" · "}Saving a content change makes resolved reviews on this branch need recheck.</span>
-      <button className="button button-primary" type="button" disabled={editor.blocked} onClick={() => void editor.save()}>
-        {target === "new" ? "Add claim" : "Save claim changes"}</button>
+      <Button variant="primary" className="button button-primary" disabled={editor.blocked} onClick={() => void editor.save()}>
+        {target === "new" ? "Add claim" : "Save claim changes"}</Button>
     </div>
     <details className="claim-recovery"><summary>Claim draft recovery · {session.copies.length} copies</summary>
       <p>Copies retain complete raw input and uncertain attempts. They do not carry permission to change a project.</p>
-      <div className="sheet-actions"><button className="button compact" type="button" onClick={() => editor.download()}>Export claim draft</button>
+      <div className="sheet-actions"><Button size="compact" className="button compact" onClick={() => editor.download()}>Export claim draft</Button>
         <label className="button compact">Import claim draft<input type="file" aria-label="Import claim draft" accept="application/json,.json"
           disabled={editor.saving || !!draft.pending} onChange={event => { const file = event.target.files?.[0]; if (file) void editor.importCopy(file); event.currentTarget.value = ""; }} /></label>
-        <button className="button compact" type="button" onClick={editor.refresh}>Refresh claim copies</button></div>
+        <Button size="compact" className="button compact" onClick={editor.refresh}>Refresh claim copies</Button></div>
       {session.limited && <p role="alert">Only the first 4096 storage keys could be inspected. No hidden copy was removed.</p>}
       {session.copies.map(copy => <article className="claim-copy" key={copy.key}>
         <span>{copy.value ? copy.value.draft.pending ? "Unconfirmed attempt" : "Raw author input" : "Unreadable original copy"} · {copy.writerId.slice(0, 8)}</span>
         {copy.error && <p>{copy.error}</p>}
-        <div className="sheet-actions"><button className="button compact" type="button" disabled={editor.saving || !!draft.pending || !copy.value}
-          onClick={() => editor.restore(copy)}>Restore claim copy</button>
-          <button className="button compact" type="button" onClick={() => editor.download(copy.raw)}>Export original copy</button>
-          <button className="button compact" type="button" disabled={editor.saving || copy.writerId === session.custody.writerId}
-            onClick={() => editor.discard(copy)}>Remove this local copy</button></div>
+        <div className="sheet-actions"><Button size="compact" className="button compact" disabled={editor.saving || !!draft.pending || !copy.value}
+          onClick={() => editor.restore(copy)}>Restore claim copy</Button>
+          <Button size="compact" className="button compact" onClick={() => editor.download(copy.raw)}>Export original copy</Button>
+          <Button size="compact" className="button compact" disabled={editor.saving || copy.writerId === session.custody.writerId}
+            onClick={() => editor.discard(copy)}>Remove this local copy</Button></div>
       </article>)}
     </details>
     {saved && <ClaimReviews project={project} claim={saved} commit={commit} disabled={editor.saving} reviewEntry={reviewEntry} />}
@@ -224,9 +225,9 @@ function ClaimReviews({ project, claim, commit, disabled, reviewEntry }: {
   return <section className="claim-reviews" aria-label="Claim reviews">
     <div className="section-title-row claim-editorial-heading">
       <h4 tabIndex={-1} data-claim-editorial-heading>Review this claim</h4>
-      {reviewEntry && <button className="button compact" type="button" onClick={reviewEntry.onReturn}>
+      {reviewEntry && <Button size="compact" className="button compact" onClick={reviewEntry.onReturn}>
         <ArrowLeft size={14} aria-hidden="true" /> Back to Review
-      </button>}
+      </Button>}
     </div>
     {reviewEntry && <ClaimReviewSource project={project} claim={claim} note={reviewEntry.note}
       onOpenSavedAsset={reviewEntry.onOpenSavedAsset} />}
@@ -234,9 +235,9 @@ function ClaimReviews({ project, claim, commit, disabled, reviewEntry }: {
     <ReviewRecoveryStatus editor={editor} />
     <label><span className="field-label">Claim review comment</span><textarea aria-label="Claim review comment" rows={3}
       value={editor.draft.raw.body} onChange={event => editor.edit("body", event.target.value)} /></label>
-    <button className="button compact" type="button" disabled={disabled || editor.blocked || !editor.draft.raw.body.trim()}
+    <Button size="compact" className="button compact" disabled={disabled || editor.blocked || !editor.draft.raw.body.trim()}
       onClick={() => void editor.submit({ type: "add_review", kind: editor.draft.raw.kind, resource,
-        body: editor.draft.raw.body.trim(), start: null, end: null, locale: null, profile_id: null })}>Add claim review at r{project.revision}</button>
+        body: editor.draft.raw.body.trim(), start: null, end: null, locale: null, profile_id: null })}>Add claim review at r{project.revision}</Button>
     {reviews.map(review => <article className="claim-review" key={review.id} data-review-id={review.id}>
       <div className="section-title-row"><strong>{review.status.replaceAll("_", " ").toUpperCase()}</strong><span>Anchored at r{review.anchor.revision}</span></div>
       <p>{review.body}</p>{review.resolution && <p>Resolution: {review.resolution}</p>}
@@ -266,10 +267,10 @@ function ClaimReviewSource({ project, claim, note, onOpenSavedAsset }: {
       <div><dt>{raw.sourceKind === "none" ? "Source" : sourceNames[raw.sourceKind]}</dt><dd id={sourceId} dir="auto">{value ?? "No source attached"}</dd></div>
       {claim.source_revision && <div><dt>Source version</dt><dd>{claim.source_revision}</dd></div>}
     </dl>
-    {asset && onOpenSavedAsset && <button type="button" className="button claim-saved-source-action"
+    {asset && onOpenSavedAsset && <Button className="button claim-saved-source-action"
       data-claim-open-saved-asset={asset.id} aria-describedby={sourceId} onClick={() => onOpenSavedAsset(asset.id)}>
       Open saved source in Media
-    </button>}
+    </Button>}
     <details className="claim-origin-note" onToggle={event => {
       const disclosure = event.currentTarget;
       const summary = disclosure.firstElementChild;

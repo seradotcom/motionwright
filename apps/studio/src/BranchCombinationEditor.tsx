@@ -9,6 +9,7 @@ import { branchUnknown } from "./branchDraft";
 import { unavailableBranchCombination } from "./branchCombinationDraft";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import type { BranchCombinationField, CanvasNode, Change, Project } from "./types";
+import { Button } from "./ui";
 
 export interface CombinationCanvasTarget {
   sceneId: string;
@@ -128,17 +129,17 @@ export default function BranchCombinationEditor({
         <h3 ref={heading} tabIndex={-1}>Combine alternatives</h3>
         <p>Bring selected fields from a saved branch into a new candidate.</p>
       </div>
-      {expanded ? <button type="button" className="button compact" onClick={() => {
+      {expanded ? <Button size="compact" className="button compact" onClick={() => {
         focusAfterToggle.current = "launcher";
         setCollapsed(true);
-      }}><ArrowLeft size={14} aria-hidden="true" /> Back to alternatives</button>
-      : <button ref={launcher} type="button" className="button compact"
+      }}><ArrowLeft size={14} aria-hidden="true" /> Back to alternatives</Button>
+      : <Button size="compact" ref={launcher} className="button compact"
         disabled={!raw && (editor.busy || branchUnknown(draft) || !!editor.session.backupError)}
         onClick={() => {
           focusAfterToggle.current = "heading";
           if (raw) setCollapsed(false);
           else editor.startCombination();
-        }}>{raw ? "Resume combination draft" : "Start a combination draft"}</button>}
+        }}>{raw ? "Resume combination draft" : "Start a combination draft"}</Button>}
     </header>
     {!raw || !expanded ? <>
       {((!raw && draft.name) || editor.session.recoveryProblem || editor.session.backupError || branchUnknown(draft)) &&
@@ -179,8 +180,8 @@ export default function BranchCombinationEditor({
             <h4>Saved compositions</h4>
             <p>Authored 1920 × 1080 stage with profile text overrides. Native frames are verified separately.</p>
           </div>
-          {other && <button type="button" className="button compact" aria-pressed={comparing}
-            onClick={() => setComparing(!comparing)}><GitCompareArrows size={14} aria-hidden="true" /> Compare</button>}
+          {other && <Button size="compact" className="button compact" aria-pressed={comparing}
+            onClick={() => setComparing(!comparing)}><GitCompareArrows size={14} aria-hidden="true" /> Compare</Button>}
         </header>
         <div className="branch-combination-controls branch-combination-clock">
           <label><span className="field-label">Comparison profile</span>
@@ -217,11 +218,11 @@ export default function BranchCombinationEditor({
           return <div className="branch-combination-object" key={node.id}>
             <div className="branch-combination-object-heading"><strong>{node.name}</strong>
               {other && !inDonor && <small>Missing from donor</small>}
-              {profile && navigation && <button type="button" className="button compact branch-combination-inspect"
+              {profile && navigation && <Button size="compact" className="button compact branch-combination-inspect"
                 data-combination-object={node.id} aria-label={"Open base " + node.name + " in Canvas"}
                 onClick={() => navigation.open({
                   nodeId: node.id, sceneId: scene.id, sceneTime: time, profileId: profile.id, comparing, page: safePage,
-                })}><ArrowUpRight size={14} aria-hidden="true" /> Base in Canvas</button>}
+                })}><ArrowUpRight size={14} aria-hidden="true" /> Base in Canvas</Button>}
             </div>
             <div className="branch-combination-field-options">
               {choices.map(field => {
@@ -235,8 +236,8 @@ export default function BranchCombinationEditor({
         })}
         <p role="status">Objects {count ? safePage * PAGE_SIZE + 1 : 0}–{Math.min((safePage + 1) * PAGE_SIZE, count)} of {count}. {raw.picks.length} retained field choices.</p>
         {pages > 1 && <div className="branch-combination-actions">
-          <button type="button" className="button compact" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Previous objects</button>
-          <button type="button" className="button compact" disabled={safePage === pages - 1} onClick={() => setPage(safePage + 1)}>Next objects</button>
+          <Button size="compact" className="button compact" disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>Previous objects</Button>
+          <Button size="compact" className="button compact" disabled={safePage === pages - 1} onClick={() => setPage(safePage + 1)}>Next objects</Button>
         </div>}
       </fieldset>}
       {!!raw.picks.length&&!preview&&<div className="branch-combination-fields" aria-label="Combination source fields">
@@ -245,7 +246,7 @@ export default function BranchCombinationEditor({
           return <details key={pick.node_id+pick.field+index}><summary>{current?.name ?? pick.node_id} ({labels[pick.field]})</summary>
             <h4>Current base</h4><FieldValue node={current} field={pick.field}/>
             <h4>Saved donor</h4><FieldValue node={donated} field={pick.field}/>
-            <button type="button" className="button compact" onClick={()=>editor.editCombination({picks:raw.picks.filter((_,i)=>i!==index)})}>Remove this retained choice</button>
+            <Button size="compact" className="button compact" onClick={()=>editor.editCombination({picks:raw.picks.filter((_,i)=>i!==index)})}>Remove this retained choice</Button>
           </details>;
         })}
       </div>}
@@ -257,9 +258,9 @@ export default function BranchCombinationEditor({
             onChange={event=>editor.editCombination({rationale:event.target.value})}/></label>
       </div>
       <div className="branch-combination-actions">
-        <button type="button" className="button compact"
+        <Button size="compact" className="button compact"
           disabled={editor.busy || editor.previewingCombination || !editor.combinationAvailable || branchUnknown(draft) || !!raw.completed || editor.conflict}
-          onClick={()=>void editor.previewCombination()}>{editor.previewingCombination ? "Reading source preview…" : "Read canonical combination preview"}</button>
+          onClick={()=>void editor.previewCombination()}>{editor.previewingCombination ? "Reading source preview…" : "Read canonical combination preview"}</Button>
         {unavailable && <p role="status">Canonical preview requires Desktop. Your draft is kept here.</p>}
       </div>
       {preview && <section className="branch-combination-preview" aria-label="Canonical combination preview">
@@ -291,17 +292,17 @@ export default function BranchCombinationEditor({
         </div>
       </section>}
       <div className="branch-combination-actions">
-        <button type="button" className="button button-primary" disabled={!editor.canSaveCombination}
-          onClick={()=>void editor.saveCombination()}>Create inactive combined candidate</button>
+        <Button variant="primary" className="button button-primary" disabled={!editor.canSaveCombination}
+          onClick={()=>void editor.saveCombination()}>Create inactive combined candidate</Button>
       </div>
       {candidate&&<section aria-label="Saved combined candidate"><p>Saved branch: <strong>{candidate.name}</strong>. The current source branch remains active.</p>
         {takeLocked&&<p role="status">The recorded narration currently blocks branch checkout. The candidate remains saved; its source has not been activated.</p>}
-        <button type="button" className="button compact" disabled={editor.busy||takeLocked||branchUnknown(draft)} onClick={()=>void openCandidate()}>Open saved combined candidate</button>
-        <button type="button" className="button compact" disabled={editor.busy||branchUnknown(draft)} onClick={() => {
+        <Button size="compact" className="button compact" disabled={editor.busy||takeLocked||branchUnknown(draft)} onClick={()=>void openCandidate()}>Open saved combined candidate</Button>
+        <Button size="compact" className="button compact" disabled={editor.busy||branchUnknown(draft)} onClick={() => {
           editor.startCombination();
           setPage(0);
           heading.current?.focus();
-        }}>Keep this copy and start another candidate</button>
+        }}>Keep this copy and start another candidate</Button>
       </section>}
       {openError&&<p role="alert">{openError}</p>}
       <BranchRecovery editor={editor}/>

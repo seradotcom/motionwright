@@ -4,6 +4,7 @@ import { revealDeliverySection } from "./deliveryNavigation";
 import type { Change, Project } from "./types";
 import { fontCopyCandidates, fontCopyHasClearedRights, fontCopyRightsRequired, prepareFontCopyChange, savedFontCopyRaw, type FontCopyRaw } from "./fontPortableCopyDraft";
 import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringDraft";
+import { Button } from "./ui";
 
 const reviewCopyEn = {
   title: "Review original font",
@@ -48,13 +49,13 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
       <h4 ref={reviewHeading} id={reviewHeadingId} tabIndex={-1}>{reviewCopyEn.title}</h4>
       {reviewSources.length > 1 && <p>{reviewCopyEn.shared}</p>}
       {reviewSources.length ? <ul>{reviewSources.map(asset => <li key={asset.id}>
-        <button type="button" className="button" aria-label={reviewCopyEn.edit(asset.name)} disabled={editor.working}
+        <Button className="button" aria-label={reviewCopyEn.edit(asset.name)} disabled={editor.working}
           onClick={() => {
             if (raw.assetId !== asset.id) choose(asset.id);
             if (originalField.current) revealDeliverySection(originalField.current);
-          }}>{asset.name}</button>
+          }}>{asset.name}</Button>
       </li>)}</ul> : <p>{reviewCopyEn.missing}</p>}
-      <button type="button" className="button compact" onClick={onBackToExport}>{reviewCopyEn.back}</button>
+      <Button size="compact" className="button compact" onClick={onBackToExport}>{reviewCopyEn.back}</Button>
     </section>}
     <BrandDraftFeedback editor={editor} project={project} compactRecovery />
     {!sources.length && <p className="portable-runtime-note">Import a font in Assets to start. Record cleared use rights in Visual language to allow its copy.</p>}
@@ -97,8 +98,8 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
         onChange={event => patch({ confirmed: event.target.checked })} /> I confirm this font-copy declaration for these original bytes</label>
       {invalid && (raw.confirmed || !hasSource) && (!needsUseRights || invalid !== fontCopyRightsRequired) &&
         <p className="font-copy-validation" role="status">{invalid}</p>}
-      <button type="button" className="button button-primary" disabled={editor.blocked || !!invalid}
-        onClick={() => void editor.submit("font-copy")}>Save font copy declaration</button>
+      <Button variant="primary" className="button button-primary" disabled={editor.blocked || !!invalid}
+        onClick={() => void editor.submit("font-copy")}>Save font copy declaration</Button>
     </div>}
     {(sources.length > 0 || saved.length > 0) && <section className="font-copy-records" aria-label="Saved font copy declarations">
       <header>
@@ -136,10 +137,10 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
           {needsRights && !(needsUseRights && raw.assetId === copy.asset_id) &&
             <p className="portable-runtime-note">Record cleared use rights in Visual language to include this font.</p>}
           <div className="font-copy-record-actions">
-            {current && <button type="button" className="button compact" disabled={editor.working}
-              onClick={() => { choose(copy.asset_id); originalField.current?.focus(); }}>Edit font declaration</button>}
-            <button type="button" className="button compact" disabled={editor.blocked}
-              onClick={() => void editor.submit({ removeFont: copy.asset_id })}>Remove font declaration</button>
+            {current && <Button size="compact" className="button compact" disabled={editor.working}
+              onClick={() => { choose(copy.asset_id); originalField.current?.focus(); }}>Edit font declaration</Button>}
+            <Button size="compact" className="button compact" disabled={editor.blocked}
+              onClick={() => void editor.submit({ removeFont: copy.asset_id })}>Remove font declaration</Button>
           </div>
         </div>;
       })}

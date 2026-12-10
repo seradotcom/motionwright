@@ -4,6 +4,7 @@ import { revealDeliverySection } from "./deliveryNavigation";
 import { createNativeAvReadGuard } from "./nativeAvAudioQc";
 import type { SavedMotionCaptureHandoff, SavedMotionCaptureHint, SavedMotionCaptureInventory, SavedMotionContinuationHint } from "./savedMotionCapture";
 import type { Project } from "./types";
+import { Button } from "./ui";
 
 type Discovery = { kind: "idle" | "loading" | "error" | "changed" }
   | { kind: "ready"; inventory: SavedMotionCaptureInventory };
@@ -175,11 +176,11 @@ export default function SavedMotionCapture({
     aria-label="Saved Motion Canvas capture">
     <header><div><strong>Saved Motion Canvas capture</strong>
       {requestedRender && state.kind !== "ready" && <span>{captureCopy.handoff}</span>}</div></header>
-    <button type="button" className="button compact" ref={findButton} disabled={blocked || busy || reopening}
+    <Button size="compact" className="button compact" ref={findButton} disabled={blocked || busy || reopening}
       aria-disabled={loading} aria-busy={loading} aria-describedby={showReadResult ? readId : undefined}
       onClick={event => { void discover(event.currentTarget); }}>
       {loading ? "Reading saved capture…" : requestedRender ? captureCopy.findRender : "Find saved capture"}
-    </button>
+    </Button>
     {showReadResult && <div id={readId} ref={readResult} className="saved-capture-feedback" tabIndex={-1}
       role={state.kind === "error" || state.kind === "changed" ? "alert" : continuation ? undefined : "status"}>
       {state.kind === "changed" ? captureCopy.changed
@@ -197,12 +198,12 @@ export default function SavedMotionCapture({
         : "No saved capture is available for this profile."}
     </div>}
     {capture && <div className="saved-capture-step">
-      <button type="button" className="button button-primary compact"
+      <Button variant="primary" size="compact" className="button button-primary compact"
         disabled={blocked || (busy && !reopening) || loading} aria-disabled={reopening} aria-busy={reopening}
         aria-describedby={readId + (showReopenResult ? " " + reopenId : "")}
         onClick={event => { void reopen(capture, event.currentTarget); }}>
         {reopening ? "Verifying saved frames…" : "Reopen saved capture"}
-      </button>
+      </Button>
       {showReopenResult && <p id={reopenId} ref={reopenResult} className="saved-capture-feedback" tabIndex={-1}
         role={reopenState === "unavailable" ? "alert" : "status"}>
         {reopenState === "reopened"
@@ -210,18 +211,18 @@ export default function SavedMotionCapture({
           : captureCopy.reopenError}
       </p>}
     </div>}
-    {differentRender && !continuing && <button type="button" className="button button-primary compact"
+    {differentRender && !continuing && <Button variant="primary" size="compact" className="button button-primary compact"
       disabled={busy || loading} aria-describedby={readId} onClick={differentRender.openJobs}>
       {captureCopy.inspectBlocker}
-    </button>}
+    </Button>}
     {continuation && (!differentRender || continuing) && <div className="saved-capture-step" ref={continuationStep}>
-      <button type="button" className="button button-primary compact" ref={continuationButton}
+      <Button variant="primary" size="compact" className="button button-primary compact" ref={continuationButton}
         disabled={blocked || ((busy || !canContinue) && !continuing) || loading}
         aria-busy={continuing} aria-disabled={continuing}
         aria-describedby={readId + (continuationError ? " " + continueErrorId : "")}
         onClick={() => { if (canContinue && !busy && !active.current) onContinue(continuation); }}>
         {continuing ? "Continuing render…" : "Continue render"}
-      </button>
+      </Button>
       {continuationError && <p className="saved-capture-feedback" id={continueErrorId} role="alert">
         {continuationError}
       </p>}

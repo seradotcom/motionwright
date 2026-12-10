@@ -5,6 +5,7 @@ import { acknowledgeRuntimeProfileResult, chooseRuntimeProfile, discardUnsentRun
   RUNTIME_RETENTION_EVENT, type RuntimeInstallation, type RuntimeInventory, type RuntimePlan, type RuntimeRetention } from "./runtimeProfileApi";
 import type { Project } from "./types";
 import "./runtime-profiles.css";
+import { Button } from "./ui";
 const size=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1024**2?`${(bytes/1024).toFixed(2)} KiB`:`${(bytes/1024**2).toFixed(2)} MiB`;
 const stateLabel: Record<RuntimeInstallation["state"], string> = {
   installed: "Installed. Original files verified.",
@@ -87,10 +88,10 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
     <p>A package contains an already prepared Motion Canvas or HyperFrames runtime. Inspection shows its actual file size and fixed destination.
       Installing copies those files without executing them. Provider configuration and render permission remain separate.</p>
     <div className="integration-runtime-actions">
-      <button type="button" className="button" disabled={!desktop||!!busy||!inventory?.supported||effectBlocked}
-        onClick={()=>void choose()}><FolderOpen size={14} aria-hidden="true"/>Choose offline runtime package</button>
-      <button type="button" className="button secondary" disabled={!desktop||!!busy} onClick={()=>void refresh()}>
-        <RefreshCw size={14} aria-hidden="true"/>Read installed profile inventory</button>
+      <Button className="button" disabled={!desktop||!!busy||!inventory?.supported||effectBlocked}
+        onClick={()=>void choose()}><FolderOpen size={14} aria-hidden="true"/>Choose offline runtime package</Button>
+      <Button className="button secondary" disabled={!desktop||!!busy} onClick={()=>void refresh()}>
+        <RefreshCw size={14} aria-hidden="true"/>Read installed profile inventory</Button>
     </div>
     {!desktop&&<p className="runtime-profile-note">Use Motionwright Desktop to inspect local packages. Editing, saving and portable project work remain available here.</p>}
     {inventory?.platform==="macos-aarch64"&&<p className="runtime-profile-note">Use a Motion Canvas package prepared for Apple Silicon. Packages with extended permissions or attributes cannot be copied here; their original security metadata is preserved. HyperFrames offline installation is not available on this Mac.</p>}
@@ -103,10 +104,10 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
       <strong>{row.kind==="install"?"Installation":"Rollback"} awaiting its original result</strong>
       <code>{row.install_id}</code>
       <p>{row.state==="prepared"?"The browser retained this preparation before dispatch. It can be discarded only while it remains unsent.":"The request may have completed. Read the original operation before another local effect."}</p>
-      <button type="button" className="button secondary" disabled={!!busy||!desktop} onClick={()=>void read(row)}>Read original runtime outcome</button>
-      {row.state==="prepared"&&<button type="button" className="button secondary" disabled={!!busy} onClick={()=>{
+      <Button className="button secondary" disabled={!!busy||!desktop} onClick={()=>void read(row)}>Read original runtime outcome</Button>
+      {row.state==="prepared"&&<Button className="button secondary" disabled={!!busy} onClick={()=>{
         try{epoch.current+=1;discardUnsentRuntimePreparation(project,row);setRetained(readRuntimeRetention(project));setPlan(null);setNote("The unsent preparation was discarded. No runtime effect was repeated.");}catch(e){setError(e instanceof Error?e.message:"Preparation could not be discarded.");}
-      }}>Discard unsent preparation</button>}
+      }}>Discard unsent preparation</Button>}
     </article>)}
     {plan&&<article className="runtime-profile-plan" aria-label="Reviewed runtime installation">
       <h4>{plan.label} {plan.version}</h4>
@@ -119,7 +120,7 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
         <div><dt>Destination</dt><dd><code>{plan.destination}</code></dd></div></dl>
       <p>The reviewed entry and lock match the supported profile. Node {plan.declared_node_version} is declared by the package; this inspection does not execute a version probe.
         The inspection expires after 15 minutes. Rollback preserves this copy in a disabled folder.</p>
-      <button type="button" className="button" disabled={!!busy||effectBlocked} onClick={()=>void install()}>Install reviewed local copy</button>
+      <Button className="button" disabled={!!busy||effectBlocked} onClick={()=>void install()}>Install reviewed local copy</Button>
     </article>}
     {!!inventory?.profiles.length&&<div className="runtime-profile-list" aria-label="Original runtime installations">{inventory.profiles.map(item=><article key={item.install_id}>
       <div className="runtime-profile-title"><h4>{item.label} {item.version}</h4><span>{stateLabel[item.state]}</span></div>
@@ -129,11 +130,11 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
         <div><dt>Installation ID</dt><dd><code>{item.install_id}</code></dd></div>
         <div><dt>{item.state==="rolled_back"?"Preserved files":"Installation destination"}</dt><dd><code>{item.state==="rolled_back"?item.disabled_destination:item.destination}</code></dd></div>
       </dl>
-      <div className="integration-runtime-actions"><button type="button" className="button secondary" disabled={!!busy} onClick={()=>void read(item)}>Read original files</button>
-        <button type="button" className="button secondary" disabled={!!busy||!item.rollback_available||effectBlocked} onClick={()=>void rollback(item)}><ArchiveRestore size={14} aria-hidden="true"/>Roll back and keep files</button></div>
+      <div className="integration-runtime-actions"><Button className="button secondary" disabled={!!busy} onClick={()=>void read(item)}>Read original files</Button>
+        <Button className="button secondary" disabled={!!busy||!item.rollback_available||effectBlocked} onClick={()=>void rollback(item)}><ArchiveRestore size={14} aria-hidden="true"/>Roll back and keep files</Button></div>
       {item.state==="installed"&&<details><summary>Paths for the separately authorized provider</summary>
         <dl>{[["Node",item.node_path],["Runtime entry",item.entry_path],["Runtime lock",item.lock_path],["Runtime lock SHA-256",item.lock_sha256]].map(([label,value])=>
-          <div key={label}><dt>{label}</dt><dd><code>{value}</code><button type="button" className="button secondary" disabled={!!busy} aria-label={`Copy ${label}`} onClick={()=>void copy(value)}><ClipboardCopy size={12} aria-hidden="true"/></button></dd></div>)}</dl>
+          <div key={label}><dt>{label}</dt><dd><code>{value}</code><Button className="button secondary" disabled={!!busy} aria-label={`Copy ${label}`} onClick={()=>void copy(value)}><ClipboardCopy size={12} aria-hidden="true"/></Button></dd></div>)}</dl>
         <p>These paths identify verified local files. They do not start a Host, change its policy or supply a session credential.</p>
       </details>}
     </article>)}</div>}

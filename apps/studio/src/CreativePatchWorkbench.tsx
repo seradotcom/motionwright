@@ -31,6 +31,7 @@ import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scope
 import type { CanvasNode, DeliverableProfile, Project, Scene, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
 import "./production-design.css";
+import { Button } from "./ui";
 
 type Preview = Awaited<ReturnType<typeof previewCreativePatch>>;
 type Review = ReviewedScopedChange & { preview: Preview };
@@ -478,9 +479,9 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       {assistantReview && <div className="assistant-comparison-heading">
         <p className="production-help">Editable source study at the shared playhead. Native frames are verified separately.</p>
         {preview && <div className="production-button-row" role="group" aria-label="Comparison view">
-          <button type="button" className="button compact" aria-pressed={shownFrames === "saved"} onClick={() => setComparisonView("saved")}>Saved</button>
-          <button type="button" className="button compact" aria-pressed={shownFrames === "proposed"} onClick={() => setComparisonView("proposed")}>{proposedLabel}</button>
-          <button type="button" className="button compact" aria-pressed={shownFrames === "compare"} onClick={() => setComparisonView("compare")}>Compare</button>
+          <Button size="compact" className="button compact" aria-pressed={shownFrames === "saved"} onClick={() => setComparisonView("saved")}>Saved</Button>
+          <Button size="compact" className="button compact" aria-pressed={shownFrames === "proposed"} onClick={() => setComparisonView("proposed")}>{proposedLabel}</Button>
+          <Button size="compact" className="button compact" aria-pressed={shownFrames === "compare"} onClick={() => setComparisonView("compare")}>Compare</Button>
         </div>}
       </div>}
       <div className="production-compare-grid scoped-comparison-frames">

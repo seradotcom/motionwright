@@ -13,6 +13,7 @@ import {
   otioHasAbsoluteAnchors, reconcileOtioMediaBindings,
   type OtioEditPreview, type OtioOwnerCutReview,
 } from "./otioCutReview";
+import { Button } from "./ui";
 
 type ProposalOrigin = "json" | "file" | "bundle";
 type BridgeReadState = "reading" | "ready" | "unavailable";
@@ -363,10 +364,10 @@ export default function OtioCutReviewWorkbench({
     </header>
     <div className="portable-operation">
     {desktopMode&&<>
-      <button type="button" className="button" disabled={operationBusy}
+      <Button className="button" disabled={operationBusy}
         onClick={()=>void checkRuntime()}>
         {checkingRuntime?"Checking OTIO runtime files…":"Check OTIO runtime files"}
-      </button>
+      </Button>
       <div ref={bridgeNotice} className="otio-bridge-status">
         <p id="otio-bridge-readiness" role="status" className={bridgeState==="ready"&&pendingBridge.length?"sr-only":undefined}>
           {bridgeStatusCopy[bridgeState==="ready"&&pendingBridge.length?"blocked":bridgeState]}
@@ -385,11 +386,11 @@ export default function OtioCutReviewWorkbench({
             </dl>
           </details>
         </div>)}
-        <button ref={bridgeRefresh} type="button" className="button" disabled={operationBusy}
+        <Button ref={bridgeRefresh} className="button" disabled={operationBusy}
           aria-disabled={bridgeState==="reading"} aria-busy={bridgeState==="reading"}
           onClick={checkRetainedBridge}>
           {bridgeStatusCopy.refresh}
-        </button>
+        </Button>
       </div>
       {runtimeCheck&&(runtimeCheck.ok
         ? <p role="status">{runtimeCheck.message}</p>
@@ -412,8 +413,8 @@ export default function OtioCutReviewWorkbench({
             disabled={operationBusy}
             onChange={event=>{fileAttempt.current++;changeExportDestination(event.target.value);}}/>
         </label>
-        {desktopMode&&<button type="button" className="button" disabled={operationBusy}
-          onClick={()=>void chooseBundlePath("destination")}>Choose OTIO export destination</button>}
+        {desktopMode&&<Button className="button" disabled={operationBusy}
+          onClick={()=>void chooseBundlePath("destination")}>Choose OTIO export destination</Button>}
       </div>
       <label>
         <span className="field-label">Original source reviewer declaration</span>
@@ -483,13 +484,13 @@ export default function OtioCutReviewWorkbench({
               source_start_frame:Number(event.target.value),
             })}/>
         </label>
-        {exportBindings.length>1&&<button type="button" className="button"
+        {exportBindings.length>1&&<Button className="button"
           disabled={busy||exportingBundle||bridgeInspecting}
           onClick={()=>{setExportRights(false);setExportBindings(current=>current.filter((_,position)=>position!==index));}}>
           Remove media mapping
-        </button>}
+        </Button>}
       </fieldset>)}
-      {exportBindings.length<Math.min(32,project.scenes.length)&&<button type="button"
+      {exportBindings.length<Math.min(32,project.scenes.length)&&<Button
         className="button" disabled={busy||exportingBundle||bridgeInspecting}
         onClick={()=>{
           const next=project.scenes.find(scene=>!exportBindings.some(binding=>binding.scene_id===scene.id));
@@ -497,7 +498,7 @@ export default function OtioCutReviewWorkbench({
             setExportRights(false);
             setExportBindings(current=>[...current,emptyOtioMediaBinding(next.id)]);
           }
-        }}>Bind another original scene</button>}
+        }}>Bind another original scene</Button>}
       <label className="otio-cut-check">
         <input type="checkbox" checked={exportRights}
           disabled={busy||exportingBundle||bridgeInspecting}
@@ -511,7 +512,7 @@ export default function OtioCutReviewWorkbench({
           onChange={event=>setAllowSynthetic(event.target.checked)}/>
         Explicitly permit synthetic or test-origin video inputs.
       </label>
-      <button type="button" className="button button-primary"
+      <Button variant="primary" className="button button-primary"
         disabled={!exportingBundle&&(!desktopMode||operationBusy||bridgeState!=="ready"||exportAttempted||exportBlocked||!exportRights
           ||!exportDestination.trim()||!exportReviewer.trim()
           ||!mediaOwner.trim()||!mediaLicense.trim()||videoAssets.length===0
@@ -523,7 +524,7 @@ export default function OtioCutReviewWorkbench({
         aria-describedby={exportBlocked?"otio-paused-export":bridgeState!=="ready"?"otio-bridge-readiness":undefined}
         onClick={event=>void exportOriginalMediaBundle(event.currentTarget)}>
         {exportingBundle?"Verifying and exporting original media…":"Export original media-bound OTIO bundle"}
-      </button>
+      </Button>
       {exportAttempted&&!exportingBundle&&<p className="portable-runtime-note">
         This destination has already had one export attempt. Inspect the folder before
         choosing a new destination; this operation is never retried automatically.
@@ -547,10 +548,10 @@ export default function OtioCutReviewWorkbench({
             disabled={operationBusy}
             onChange={event=>{fileAttempt.current++;changeBundlePath(event.target.value);}}/>
         </label>
-        {desktopMode&&<button type="button" className="button" disabled={operationBusy}
+        {desktopMode&&<Button className="button" disabled={operationBusy}
           onClick={()=>void chooseBundlePath("source")}>
           Choose OTIO bundle folder
-        </button>}
+        </Button>}
       </div>
       <label>
         <span className="field-label">How the cut was exported</span>
@@ -597,7 +598,7 @@ export default function OtioCutReviewWorkbench({
       </label>
       {discarded?.scope===scope&&discarded.origin==="bundle"&&
         <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
-      <button type="button" className="button"
+      <Button className="button"
         disabled={!bridgeInspecting&&(!desktopMode||operationBusy||bridgeState!=="ready"
           ||!bundlePath.trim()||!editedCut.trim()
           ||(cutOrigin==="kdenlive"&&!receivedCut.trim())||inspectionAttempted||previewBlocked)}
@@ -606,7 +607,7 @@ export default function OtioCutReviewWorkbench({
         onClick={event=>void previewOwnerMediaCut(event.currentTarget)}>
         <FileCheck2 size={14} aria-hidden="true"/>
         {bridgeInspecting?"Verifying original OTIO media…":"Preview edited OTIO with verified media"}
-      </button>
+      </Button>
       {inspectionAttempted&&!bridgeInspecting&&<p className="portable-runtime-note">
         This source selection has already had one inspection attempt and will not be dispatched
         again. Check its original outcome before selecting a different cut for a new inspection.
@@ -641,8 +642,8 @@ export default function OtioCutReviewWorkbench({
             resetApproval();setError(null);setStatus(null);
           }}/>
       </label>
-      <button ref={jsonTrigger} type="button" className="button" disabled={!raw.trim()||operationBusy}
-        onClick={inspect}><FileCheck2 size={14} aria-hidden="true"/> {fileLoading?"Reading original proposal…":"Review bounded changes"}</button>
+      <Button ref={jsonTrigger} className="button" disabled={!raw.trim()||operationBusy}
+        onClick={inspect}><FileCheck2 size={14} aria-hidden="true"/> {fileLoading?"Reading original proposal…":"Review bounded changes"}</Button>
       {discarded?.scope===scope&&discarded.origin==="json"&&
         <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
     </div>
@@ -713,10 +714,10 @@ export default function OtioCutReviewWorkbench({
           I accept that audio, transcript and marker times stay fixed and may need adjustments.
         </label>}
         <div className="portable-actions">
-          <button className="button button-primary" type="button" disabled={!approved}
-            onClick={()=>void apply()}>{working?"Committing…":"Commit reviewed OTIO cut"}</button>
-          <button className="button" type="button" disabled={operationBusy}
-            onClick={discard}>Discard proposal</button>
+          <Button variant="primary" className="button button-primary" disabled={!approved}
+            onClick={()=>void apply()}>{working?"Committing…":"Commit reviewed OTIO cut"}</Button>
+          <Button className="button" disabled={operationBusy}
+            onClick={discard}>Discard proposal</Button>
         </div>
       </div>
     </section>}

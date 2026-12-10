@@ -25,6 +25,7 @@ import type {
   WorkflowActionResult,
   WorkflowOverview,
 } from "./types";
+import { Button } from "./ui";
 
 type Row = Record<string, unknown>;
 
@@ -407,15 +408,14 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
           <span className={"status-pill " + (available ? "status-current" : "status-unknown")}>
             {statusLabel}
           </span>
-          <button
+          <Button size="compact"
             className="button compact"
-            type="button"
             disabled={loading}
             onClick={() => setRefresh((value) => value + 1)}
           >
             <RefreshCw size={13} aria-hidden="true" />
             Refresh
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -438,9 +438,9 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
               connection {short(overview.connection_identity, 54)}
             </code>
           ) : null}
-          {onOpenRuntime && <button type="button" ref={runtimeButton} className="button compact workflow-runtime-link" onClick={onOpenRuntime}>
+          {onOpenRuntime && <Button size="compact" ref={runtimeButton} className="button compact workflow-runtime-link" onClick={onOpenRuntime}>
             Open runtime settings
-          </button>}
+          </Button>}
         </div>
       </div>
 
@@ -548,9 +548,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                 <div className="workflow-form-actions">
                   {recording ? (
                     <>
-                      <button
+                      <Button size="compact"
                         className="button compact primary"
-                        type="button"
                         disabled={!writesEnabled || actionBlocked}
                         onClick={() =>
                           void runAction("record_stop", { successful: true })
@@ -558,22 +557,20 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                       >
                         <Square size={12} aria-hidden="true" />
                         Stop & keep
-                      </button>
-                      <button
+                      </Button>
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         disabled={!writesEnabled || actionBlocked}
                         onClick={() =>
                           void runAction("record_stop", { successful: false })
                         }
                       >
                         Stop as failed
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
+                    <Button size="compact"
                       className="button compact primary"
-                      type="button"
                       disabled={!writesEnabled || actionBlocked || !recordName.trim()}
                       onClick={() =>
                         void runAction(
@@ -588,7 +585,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                     >
                       <Play size={12} aria-hidden="true" />
                       Start explicit recording
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -646,9 +643,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                     onChange={(event) => setCompileDescription(event.target.value)}
                   />
                 </label>
-                <button
+                <Button size="compact"
                   className="button compact primary"
-                  type="button"
                   disabled={
                     !writesEnabled ||
                     actionBlocked ||
@@ -668,7 +664,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                 >
                   <Check size={12} aria-hidden="true" />
                   Compile candidate
-                </button>
+                </Button>
               </div>
             </section>
           </div>
@@ -688,9 +684,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                   if (!proposalId) return null;
                   return (
                     <>
-                      <button
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         disabled={actionBlocked}
                         onClick={() =>
                           void runAction("proposal_plan", {
@@ -700,17 +695,16 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                         }
                       >
                         Plan only
-                      </button>
-                      <button
+                      </Button>
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         disabled={!writesEnabled || actionBlocked}
                         onClick={() =>
                           void runAction("proposal_accept", { proposal_id: proposalId })
                         }
                       >
                         Accept exact proposal
-                      </button>
+                      </Button>
                     </>
                   );
                 }
@@ -728,9 +722,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                   const suggestionId = text(item.suggestion_id);
                   if (!suggestionId) return null;
                   return (
-                    <button
+                    <Button size="compact"
                       className="button compact"
-                      type="button"
                       disabled={!writesEnabled || actionBlocked}
                       onClick={() =>
                         void runAction("suggestion_compile", {
@@ -739,7 +732,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                       }
                     >
                       Compile suggestion
-                    </button>
+                    </Button>
                   );
                 }
               : undefined
@@ -756,14 +749,13 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                   const index = data.candidates.indexOf(item);
                   const candidateId = identityFor(item, "candidate-" + index);
                   return (
-                    <button
+                    <Button size="compact"
                       className="button compact"
-                      type="button"
                       disabled={Boolean(busy)}
                       onClick={() => selectCandidate(item, index)}
                     >
                       {selectedCandidateId === candidateId ? "Selected" : "Inspect gates"}
-                    </button>
+                    </Button>
                   );
                 }
               : undefined
@@ -803,9 +795,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
             Promotion does not make creative output deterministic.
           </p>
           <div className="workflow-candidate-actions">
-            <button
+            <Button size="compact"
               className="button compact"
-              type="button"
               disabled={!writesEnabled || actionBlocked}
               onClick={() =>
                 void runAction("verify", {
@@ -814,7 +805,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
               }
             >
               Verify current descriptors
-            </button>
+            </Button>
             <label>
               <span>Replay inputs JSON</span>
               <textarea
@@ -824,15 +815,14 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                 onChange={(event) => setReplayInputs(event.target.value)}
               />
             </label>
-            <button
+            <Button size="compact"
               className="button compact primary"
-              type="button"
               disabled={!writesEnabled || actionBlocked}
               onClick={replaySelected}
             >
               <Play size={12} aria-hidden="true" />
               Replay through Broker
-            </button>
+            </Button>
             <label>
               <span>Promotion slug</span>
               <input
@@ -842,9 +832,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
                 placeholder="my-workflow"
               />
             </label>
-            <button
+            <Button size="compact"
               className="button compact"
-              type="button"
               disabled={
                 !writesEnabled ||
                 actionBlocked ||
@@ -858,7 +847,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
               }
             >
               Promote after replay
-            </button>
+            </Button>
           </div>
         </section>
       ) : null}

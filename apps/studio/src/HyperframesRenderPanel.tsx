@@ -12,6 +12,7 @@ import {
   readHyperframesRenderAdmission, readHyperframesRenderHistory,
   type HyperframesRenderAdmission, type HyperframesRenderHistory, type HyperframesRenderIntent, type HyperframesRenderResponse,
 } from "./hyperframesRenderApi";
+import { Button } from "./ui";
 
 const hyperframesRenderCopyEn = {
   savedProject: "Saved project revision",
@@ -254,20 +255,20 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
         {!savedBlocker && admissionReady && <p>{hyperframesRenderCopyEn.noBlocker}</p>}
       </div>
       <div className="portable-actions">
-        {blockingOriginal && <button type="button" className="button"
-          disabled={phase !== null} onClick={() => reviewBlockingOriginal(blockingOriginal)}>Review blocking render</button>}
-        <button type="button" className="button" aria-disabled={checkingAdmission || phase !== null}
+        {blockingOriginal && <Button className="button"
+          disabled={phase !== null} onClick={() => reviewBlockingOriginal(blockingOriginal)}>Review blocking render</Button>}
+        <Button className="button" aria-disabled={checkingAdmission || phase !== null}
           onClick={recheckSavedRenders}>
           {checkingAdmission ? "Checking saved renders…" : "Recheck saved renders"}
-        </button>
+        </Button>
       </div>
     </div>}
     {desktopMode && checkingAdmission && admission === null && <p role="status">Checking saved HyperFrames renders…</p>}
     <p className="production-help">Use HyperFrames 0.8.181 and the Semwright connection selected in Integrations.</p>
     <fieldset disabled={!desktopMode || phase !== null || checkingAdmission || !!storageError}>
       <legend>Installed runtime</legend>
-      <button type="button" className="button" onClick={() => void perform("profiles")}>
-        Read installed HyperFrames profiles</button>
+      <Button className="button" onClick={() => void perform("profiles")}>
+        Read installed HyperFrames profiles</Button>
       {profiles.length > 0 && <>
         <label className="production-field" htmlFor={id + "-profile"}><span>Local HyperFrames installation</span>
           <select id={id + "-profile"} value={selectedProfile} onChange={event => {
@@ -276,8 +277,8 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
             {item.label + " " + item.version + ", " + item.state.replaceAll("_", " ") + " (" + item.install_id.slice(-8) + ")"}
           </option>)}</select></label>
         {currentProfile && <p className="production-help">Installed folder: {currentProfile.destination}</p>}
-        <button type="button" className="button" disabled={!currentProfile}
-          onClick={() => void perform("runtime")}>Use selected HyperFrames profile</button>
+        <Button className="button" disabled={!currentProfile}
+          onClick={() => void perform("runtime")}>Use selected HyperFrames profile</Button>
       </>}
       {verifiedProfile && <p role="status">Installed HyperFrames files verified for this selection.
         The selected provider connection must use this same runtime and still requires its own permission.</p>}
@@ -287,18 +288,18 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
             onChange={event => { setRuntime(event.target.value); setVerifiedProfile(null); }}/></label>
         <p className="production-help">Use the digest of the owner's installed runtime-lock.json. A different runtime is rejected before rendering.</p>
       </details>
-      <button type="button" className="button"
+      <Button className="button"
         disabled={!source || !hyperframesRuntimeDigest(runtime) || pending || !admissionReady}
         aria-describedby={showAdmission ? id + "-admission" : undefined}
-        onClick={() => void perform("render")}>Render saved HyperFrames source</button>
+        onClick={() => void perform("render")}>Render saved HyperFrames source</Button>
     </fieldset>
     {pending && !savedBlocker && <p role="status">An original request is retained and has not been confirmed.
       Read that operation before starting another render.</p>}
     <div className="portable-actions">
-      <button type="button" className="button" disabled={!desktopMode || phase !== null}
-        onClick={() => void perform("history")}>Find saved HyperFrames renders</button>
-      {history?.next && <button type="button" className="button" disabled={phase !== null}
-        onClick={() => void perform("older")}>Show older operations</button>}
+      <Button className="button" disabled={!desktopMode || phase !== null}
+        onClick={() => void perform("history")}>Find saved HyperFrames renders</Button>
+      {history?.next && <Button className="button" disabled={phase !== null}
+        onClick={() => void perform("older")}>Show older operations</Button>}
     </div>
     {history && history.items.length === 0 && <p role="status">This page has no saved HyperFrames renders.</p>}
     {(attempts.length > 0 || savedAttempts.length > 0) && <fieldset disabled={!desktopMode || phase !== null}>
@@ -311,12 +312,12 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
             ? "Saved render" : item.retention.replaceAll("_", " "))
             + " at r" + item.source.revision + " (" + item.request_id.slice(-8) + ")"}
         </option>)}</select></label>
-      <button type="button" className="button" disabled={!currentAttempt}
-        onClick={() => void perform("read")}>Read original HyperFrames result</button>
+      <Button className="button" disabled={!currentAttempt}
+        onClick={() => void perform("read")}>Read original HyperFrames result</Button>
       <p className="production-help">Reads the saved operation and original PNG files. This never restarts a render.</p>
-      <button type="button" className="button"
+      <Button className="button"
         disabled={!canObserve}
-        onClick={() => void perform("observe")}>Check original native job</button>
+        onClick={() => void perform("observe")}>Check original native job</Button>
       <p className="production-help">For a pending operation, use its original owner connection to read the native job's status
         and finished result. This does not apply source, start another render or cancel the original job.</p>
     </fieldset>}

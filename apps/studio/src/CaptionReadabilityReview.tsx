@@ -4,6 +4,7 @@ import { captionReadingVerdict, type CaptionReadabilityReport } from "./captionR
 import { deliveryCaptionCue, revealDeliverySection, sameDeliveryCaptionCue, type DeliveryCaptionTarget, type DeliveryCaptionResume } from "./deliveryNavigation";
 import type { DeliverableProfile, Project, TranscriptSegment } from "./types";
 import "./caption-readability.css";
+import { Button } from "./ui";
 
 const LABEL:Record<string,string>={
   SELECT_VOICE:"Select voice", NO_TRANSCRIPT:"Transcript needed",
@@ -95,9 +96,9 @@ export default function CaptionReadabilityReview({
         {reviewedInTake && !stillFlagged && <div className="caption-reading-finding">
           <strong>Reviewed cue</strong>
           <p>{reviewedCue.text}</p>
-          <button type="button" className="button compact"
+          <Button size="compact" className="button compact"
             data-caption-cue={reviewedCue.id} data-caption-code={reviewed?.code}
-            onClick={() => openCue(reviewedCue, reviewed?.code ?? "")}>Edit cue in Audio</button>
+            onClick={() => openCue(reviewedCue, reviewed?.code ?? "")}>Edit cue in Audio</Button>
         </div>}
         {report===null ? <>
           <div className="caption-reading-empty" role="status">
@@ -128,10 +129,10 @@ export default function CaptionReadabilityReview({
                     {finding.excerpt && <blockquote>{finding.excerpt}</blockquote>}
                     {finding.sourceStartMs!==null &&
                       <small className="mono">Source {Math.floor(finding.sourceStartMs/1000)}.{String(finding.sourceStartMs%1000).padStart(3,"0")}s</small>}
-                    {segment && <button type="button" className="button compact"
+                    {segment && <Button size="compact" className="button compact"
                       data-caption-cue={segment.id} data-caption-code={finding.code}
                       aria-label={"Edit cue in Audio: " + (finding.excerpt ?? segment.text.slice(0, 100))}
-                      onClick={() => openCue(segment, finding.code)}>Edit cue in Audio</button>}
+                      onClick={() => openCue(segment, finding.code)}>Edit cue in Audio</Button>}
                   </li>;
                 })}
               </ol>}
@@ -144,10 +145,10 @@ export default function CaptionReadabilityReview({
             </div>
           </>}
           {!reviewedInTake && <div className="caption-reading-foot">
-            <button type="button" className="button" data-caption-transcript onClick={() =>
+            <Button className="button" data-caption-transcript onClick={() =>
               onOpenAudio({ kind: "transcript", profileId: profile.id, takeId: take?.id ?? null })}>
               <FileText size={13} aria-hidden="true"/> Review transcript in Audio
-            </button>
+            </Button>
           </div>}
           {report.verdict !== "CAPTIONS_DISABLED" && <div className="caption-reading-truth">
             <ShieldAlert size={15} aria-hidden="true"/>

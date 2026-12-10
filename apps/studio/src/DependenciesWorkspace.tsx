@@ -6,6 +6,7 @@ import { normalizeEditorSearch } from "./editorCommandSearch";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
 } from "./types";
+import { Button } from "./ui";
 
 const descriptions: Record<AssetIntegrityStatus, string> = {
   verified: "SHA-256 verified",
@@ -192,9 +193,9 @@ export default function DependenciesWorkspace({
     </ul>;
   }
 
-  const backToMedia = onReturnToMedia ? <button type="button" className="button dependency-file-back" onClick={onReturnToMedia}>
+  const backToMedia = onReturnToMedia ? <Button className="button dependency-file-back" onClick={onReturnToMedia}>
     <ArrowLeft size={14} aria-hidden="true" /> Back to Media
-  </button> : null;
+  </Button> : null;
   const header = <header className="workspace-heading">
     <div><h2 ref={heading} tabIndex={-1}>Dependencies</h2></div>
     {!focusedAsset && (backToMedia ?? <span className="status-pill status-unknown">Graph status unknown</span>)}
@@ -233,11 +234,11 @@ export default function DependenciesWorkspace({
             <div><strong>{state.title}</strong><p>{state.note}</p></div>
           </div>}
           <div className="dependency-file-actions">
-            <button className="button dependency-file-check" type="button"
+            <Button className="button dependency-file-check"
               onClick={() => void inspect(null)} disabled={!desktopMode} aria-disabled={busy || undefined}>
               <RefreshCw size={13} aria-hidden="true" />
               {busy ? copy.checking : error ? copy.retry : result ? copy.again : copy.check}
-            </button>
+            </Button>
             {backToMedia}
           </div>
           <details className="dependency-file-details">
@@ -273,11 +274,11 @@ export default function DependenciesWorkspace({
     <section className="asset-audit" aria-label="Local asset SHA-256 integrity">
       <div className="asset-audit-head">
         <div><strong>Local asset integrity</strong><p>Verify local files against revision r{project.revision}.</p></div>
-        <button className="button compact" type="button" onClick={() => void inspect(null)}
+        <Button size="compact" className="button compact" onClick={() => void inspect(null)}
           disabled={!desktopMode} aria-disabled={busy || undefined}>
           <RefreshCw size={13} aria-hidden="true" />
           {busy ? "Checking…" : total === null ? "Check local assets" : "Restart integrity check"}
-        </button>
+        </Button>
       </div>
       <div className="asset-audit-summary" role="status">
         {total === null ? <>
@@ -300,8 +301,8 @@ export default function DependenciesWorkspace({
       </div>}
       {total !== null && !complete && <div className="asset-audit-more">
         <span>Version-bound SHA-256 results; individual large files can remain unverified.</span>
-        <button className="button compact" type="button" aria-label="Check next local asset page"
-          disabled={busy || next === null || error !== null} onClick={() => void inspect(next)}>Check next assets</button>
+        <Button size="compact" className="button compact" aria-label="Check next local asset page"
+          disabled={busy || next === null || error !== null} onClick={() => void inspect(next)}>Check next assets</Button>
       </div>}
     </section>
   );
@@ -315,8 +316,8 @@ export default function DependenciesWorkspace({
           <input type="search" aria-label="Find dependencies" placeholder="Find dependencies" value={query}
             onChange={event => setQuery(event.target.value)} />
         </label>
-        {(rows.length > 0 || onlyIssues) && <button type="button" className="button compact" aria-pressed={onlyIssues}
-          onClick={() => setOnlyIssues(value => !value)}>Integrity issues</button>}
+        {(rows.length > 0 || onlyIssues) && <Button size="compact" className="button compact" aria-pressed={onlyIssues}
+          onClick={() => setOnlyIssues(value => !value)}>Integrity issues</Button>}
       </div>}
       <div className="data-table" role="table" aria-label="Project asset dependencies and integrity">
         <div className="data-row dependency-row data-head" role="row">
