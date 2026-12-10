@@ -12,6 +12,7 @@ import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPi
 import AgentConversationPin from "./AgentConversationPin";
 import AgentRecentProjects from "./AgentRecentProjects";
 import AgentRequestText from "./AgentRequestText";
+import AgentWelcome from "./AgentWelcome";
 import AssistantPlanningReview from "./AssistantPlanningReview";
 import { useAgentConversations, type AgentConversationLink, type AgentConversations, type AssistantComposer } from "./agentConversations";
 import { timelineSelectionScope } from "./timelineSelection";
@@ -743,6 +744,17 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </li>)}
       </ul>}
       {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
+      {hasEditingContext && !conversationPlanVisible && requests.length === 0 && !intention.trim() && mediaReferences.length === 0
+        && <AgentWelcome sceneName={scopeSource ?? project.title} scopeLabel={scopeLabel} revision={project.revision}
+          disabled={Boolean(conversations?.loading)} onPick={prompt => {
+            updateComposer({ intention: prompt, requests, references });
+            requestAnimationFrame(() => {
+              const input = instructionInput.current;
+              if (!input) return;
+              input.focus({ preventScroll: true });
+              input.setSelectionRange(prompt.length, prompt.length);
+            });
+          }} />}
       {hasEditingContext && !conversationPlanVisible && <>
         <form className="assistant-composer-frame" data-reference-drop={referenceDrop || undefined}
           onDragOver={event => {
@@ -1054,8 +1066,11 @@ export function useAssistantBounds(shellRef: RefObject<HTMLElement | null>, enab
       shell.style.setProperty("--assistant-room", Math.max(0, bottom - editorRect.top) + "px");
       const wide = window.innerWidth >= 1180;
       const rails = [...editor.querySelectorAll<HTMLElement>(":scope > :is(.project-rail, .workspace-bar)")];
-      const occupied = rails.reduce((total, rail) => total + rail.offsetWidth, 0);
       const pixels = (value: string) => Number.parseFloat(value) || 0;
+      const occupied = rails.reduce((total, rail) => {
+        const style = getComputedStyle(rail);
+        return total + rail.offsetWidth + pixels(style.marginInlineStart) + pixels(style.marginInlineEnd);
+      }, 0);
       const layout = getComputedStyle(editor);
       const padding = pixels(layout.paddingInlineStart) + pixels(layout.paddingInlineEnd);
       const center = editor.querySelector(":scope > .center-stack");
