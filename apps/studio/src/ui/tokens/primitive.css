@@ -21,14 +21,14 @@
   --mw-graphite-13: #f4f3ef;
 
   /* paper: the light studio, steps descend in lightness */
-  --mw-paper-1: #fdfcfa;
-  --mw-paper-2: #f6f5f1;
-  --mw-paper-3: #efede8;
-  --mw-paper-4: #e6e3dd;
-  --mw-paper-5: #dad6cf;
-  --mw-paper-6: #c3beb6;
-  --mw-paper-7: #8f8a82;
-  --mw-paper-8: #6a665f;
+  --mw-paper-1: #fdfdfc;
+  --mw-paper-2: #f6f6f4;
+  --mw-paper-3: #efeeeb;
+  --mw-paper-4: #e8e7e3;
+  --mw-paper-5: #dbdad5;
+  --mw-paper-6: #c4c2bc;
+  --mw-paper-7: #8d8a84;
+  --mw-paper-8: #686660;
   --mw-paper-9: #4a4742;
   --mw-paper-10: #1d1c1a;
 
@@ -37,6 +37,12 @@
   --mw-safelight-2: #ffd699;
   --mw-safelight-3: #97590c;
   --mw-safelight-4: #74430a;
+  /* Three weights only. */
+  --mw-weight-regular: 450;
+  --mw-weight-medium: 540;
+  --mw-weight-strong: 620;
+  /* Graphic safelight on paper: playhead, rings and glyphs, never text. */
+  --mw-safelight-5: #b4690a;
 
   /* status hues, a dark-theme and a light-theme step each */
   --mw-blue-1: #8ab8ff;

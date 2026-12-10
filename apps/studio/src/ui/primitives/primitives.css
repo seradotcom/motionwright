@@ -53,7 +53,7 @@
 
   /*
    * Button: a capsule. primary = paper commit action (one per surface),
-   * secondary = tonal with a hairline, ghost = text that brightens,
+   * secondary = tonal (plus a hairline on paper), ghost = text that brightens,
    * danger = tonal with danger ink. Legacy .primary-button/.secondary-button/
    * .text-button markup reads the same rules until it moves to <Button>.
    */
@@ -64,7 +64,7 @@
     justify-content: center;
     gap: var(--button-gap);
     padding: 0 var(--button-padding-inline);
-    border: 1px solid var(--hairline-strong);
+    border: 1px solid var(--button-edge);
     border-radius: var(--button-radius);
     background: var(--tonal-fill);
     color: var(--text);
@@ -82,6 +82,7 @@
   }
 
   :is(.mw-button, .primary-button, .secondary-button):active:not(:disabled) {
+    background: var(--tonal-active);
     transform: scale(0.98);
   }
 
@@ -98,6 +99,11 @@
   :is(.mw-button[data-variant="primary"], .primary-button) {
     color: var(--primary-ink);
     border-color: transparent;
+    background: var(--primary-fill);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--mw-ink) 30%, transparent);
+  }
+
+  :is(.mw-button[data-variant="primary"], .primary-button):active:not(:disabled) {
     background: var(--primary-fill);
   }
 
