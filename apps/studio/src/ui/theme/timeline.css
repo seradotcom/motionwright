@@ -90,31 +90,39 @@
 
 .timeline-empty-lane { color: var(--dim); font-size: var(--mw-font-size-4); }
 
-/* Clips: tinted lanes with a 2px visual gap kept inside each clip's geometry. */
+/* Time surfaces keep the safelight for legacy accent names. */
+:is(.track-area, .ruler, .program-scrub, .program-frame-annotation-layer, .otio-cut-position, .take-state, .waveform-proxy-bars) {
+  --accent: var(--safelight);
+  --accent-strong: var(--safelight);
+  --accent-foreground: var(--mw-graphite-1);
+}
+
+/* Clips: colour means lane kind, so scene clips stay neutral and the selection ring is the only amber. */
 .timeline-clip {
-  --lane: var(--lane-1);
   inset-block: 4px;
   padding: 0 9px;
   border: 1px solid transparent;
   border-radius: var(--mw-radius-2);
-  background: color-mix(in srgb, var(--lane) var(--lane-mix), var(--surface-2));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lane) 28%, transparent);
+  background: var(--lane-scene);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mw-white) 7%, transparent), inset 0 0 0 1px var(--hairline);
   background-clip: padding-box;
-  transition: box-shadow var(--motion-fast), filter var(--motion-fast);
+  transition: box-shadow var(--motion-fast), background-color var(--motion-fast);
 }
 
-.timeline-clip.clip-1 { --lane: var(--lane-2); }
-.timeline-clip.clip-2 { --lane: var(--lane-3); }
-.timeline-clip.clip-3 { --lane: var(--lane-4); }
+:root[data-theme="light"] .timeline-clip {
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 1px 1px color-mix(in srgb, var(--mw-ink) 5%, transparent);
+}
 
 .timeline-clip:hover {
   border-color: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lane) 55%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, var(--lane-scene));
 }
 
-.timeline-clip.selected {
+.timeline-clip.selected,
+:root[data-theme="light"] .timeline-clip.selected {
   border-color: transparent;
-  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent-graphic);
 }
 
 .timeline-clip span {
@@ -125,8 +133,8 @@
 
 .audio-presence {
   border-radius: var(--mw-radius-2);
-  border-color: color-mix(in srgb, var(--info) 22%, transparent);
-  background: color-mix(in srgb, var(--info) 8%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--lane-voice) 24%, transparent);
+  background: color-mix(in srgb, var(--lane-voice) var(--lane-mix), var(--surface-2));
   font-size: var(--mw-font-size-3);
 }
 
@@ -142,7 +150,6 @@
 .splice-line {
   width: 2px;
   border-radius: 1px;
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--timeline-playhead) 40%, transparent);
 }
 
 @media (forced-colors: active) {

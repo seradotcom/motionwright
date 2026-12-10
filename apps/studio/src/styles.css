@@ -2998,7 +2998,7 @@ select:focus {
   justify-content: center;
   gap: var(--button-gap);
   padding: 0 var(--button-padding-inline);
-  border: 1px solid var(--hairline-strong);
+  border: 1px solid var(--button-edge);
   border-radius: var(--button-radius);
   background: var(--tonal-fill);
   color: var(--text);
@@ -3079,7 +3079,7 @@ select:focus {
 .project-library-button {
   min-block-size: 40px;
   padding: 0 var(--button-padding-inline);
-  border: 1px solid var(--hairline-strong);
+  border: 1px solid var(--button-edge);
   border-radius: var(--button-radius);
   background: var(--tonal-fill);
   color: var(--text);

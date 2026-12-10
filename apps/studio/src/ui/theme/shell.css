@@ -16,7 +16,6 @@ body {
   background: var(--canvas);
   font-size: var(--mw-font-size-6);
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "ss01", "cv11";
 }
 
 .app-shell {
@@ -25,8 +24,7 @@ body {
 }
 
 ::selection {
-  color: var(--accent-foreground);
-  background: var(--accent);
+  background: color-mix(in srgb, var(--focus) 32%, transparent);
 }
 
 ::-webkit-scrollbar-track { background: transparent; }
@@ -136,7 +134,18 @@ body {
 .status-needs_work { background: color-mix(in srgb, var(--danger) 13%, transparent); }
 .status-unknown,
 .status-draft { background: color-mix(in srgb, var(--unknown) 13%, transparent); }
-.status-review { background: color-mix(in srgb, var(--warning) 13%, transparent); }
+.status-review { color: var(--info); background: color-mix(in srgb, var(--info) 13%, transparent); }
+
+/* Quiet when healthy: a current project is a dot and a word, not a badge. */
+.command-bar :is(.status-current, .status-approved) {
+  padding-inline: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0.06em;
+}
+.command-bar :is(.status-current, .status-approved)::before { background: var(--success); }
 
 @media (forced-colors: active) {
   .status-pill { border: 1px solid CanvasText; }
@@ -149,7 +158,7 @@ body {
   padding: 3px;
   border-radius: var(--mw-radius-round);
   background: var(--tonal-fill);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: var(--island-edge);
 }
 
 .primary-workspaces button {
@@ -241,10 +250,15 @@ body {
 .project-format-notice {
   margin: 0 var(--shell-gutter) var(--shell-gutter) calc(var(--tool-rail-width));
   padding: 4px 6px 4px 12px;
-  border: 1px solid color-mix(in srgb, var(--warning) 22%, transparent);
-  border-radius: var(--mw-radius-3);
-  background: color-mix(in srgb, var(--warning) 7%, var(--surface-1));
+  border: 0;
+  border-radius: var(--mw-radius-4);
+  background: var(--surface-1);
+  box-shadow: var(--island-edge);
+  color: var(--muted);
 }
+
+/* Warnings are told by form (icon and label), never by a tinted region: the hue sits too close to the safelight. */
+.project-format-notice > svg { color: var(--warning); }
 
 .project-format-notice .button { min-block-size: var(--button-height-compact); }
 
@@ -293,11 +307,11 @@ body {
 }
 
 .assistant-entry-icon {
-  inline-size: 28px;
-  block-size: 28px;
-  border-radius: var(--mw-radius-2);
-  color: var(--accent-foreground);
-  background: var(--accent);
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--mw-radius-3);
+  color: var(--accent-graphic);
+  background: var(--tonal-fill);
 }
 
 /* ---------- Islands ---------- */
@@ -307,7 +321,7 @@ body {
 }
 
 :root[data-theme="light"] .app-shell[data-editor-desk] {
-  --editor-monitor-well: var(--mw-paper-4);
+  --editor-monitor-well: var(--mw-graphite-1);
 }
 
 [data-editor-desk] :is(.project-rail, .workspace-inspector.scene-inspector-panel, .preview-wrap, .timeline-panel),
@@ -316,7 +330,7 @@ body {
   border: 0;
   border-radius: var(--panel-radius);
   background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: var(--island-edge);
 }
 
 .app-shell .workspace-inspector:not([hidden]) {
@@ -332,7 +346,7 @@ body {
   margin: 0 var(--shell-gutter) var(--shell-gutter);
   border-radius: var(--panel-radius);
   background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: var(--island-edge);
 }
 
 .app-shell:not([data-editor-desk]) .editor-grid > .center-stack > .workspace-stage {
@@ -359,10 +373,11 @@ body {
   padding: 0 8px 0 14px;
   border-bottom: 0;
   background: transparent;
-  color: var(--dim);
-  font-size: var(--mw-font-size-2);
-  font-weight: 650;
-  letter-spacing: 0.08em;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .rail-search {
@@ -386,10 +401,11 @@ body {
 .rail-section-title {
   min-height: 34px;
   padding: 0 8px 0 14px;
-  color: var(--dim);
-  font-size: var(--mw-font-size-2);
-  font-weight: 650;
-  letter-spacing: 0.08em;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .tree-row {
@@ -484,4 +500,39 @@ kbd {
   border: 0;
   border-radius: var(--panel-radius);
   box-shadow: var(--shadow-popover);
+}
+
+/* Nothing clips at an island's bottom edge: content ends above the radius. */
+.app-shell .project-rail { padding-block-end: 12px; }
+[data-editor-desk] .preview-footer { padding-block-end: 8px; }
+
+/* On Deliver itself the bar's Deliver yields to the page's commit action. */
+.command-bar .workspace-deliver.active:not(:hover) {
+  background: var(--tonal-active);
+  color: var(--text);
+  box-shadow: none;
+}
+
+/* Workspace pages share one heading size. */
+.deliver-view .workspace-heading h2 {
+  font-size: var(--mw-font-size-8);
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: -0.015em;
+}
+
+/* Capsules are for single-line controls; taller, two-line tiles use the card radius. */
+.delivery-profile-checks :is(.mw-button, .button) { border-radius: var(--card-radius); }
+
+/* The timeline is an island in every workspace, not only in the editor. */
+.app-shell:not([data-editor-desk]) > .timeline-panel {
+  background: var(--surface-1);
+  box-shadow: var(--island-edge);
+  overflow: hidden;
+}
+:where(.app-shell:not([data-editor-desk], [data-assistant-placement="left"])) > .timeline-panel {
+  margin-inline-start: var(--tool-rail-width);
+}
+:where(.app-shell:not([data-editor-desk])) > .timeline-panel {
+  margin-block-end: var(--shell-gutter);
+  margin-inline-end: var(--shell-gutter);
 }

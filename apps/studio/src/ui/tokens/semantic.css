@@ -25,12 +25,14 @@
   --muted: var(--mw-graphite-11);
   --dim: var(--mw-graphite-10);
 
-  /* Safelight: current time, selected edit intent, links. */
-  --accent: var(--mw-safelight-1);
+  /* Safelight: current time and the selected clip. A line, ring or glyph, never a large fill. */
+  --safelight: var(--mw-safelight-1);
+  /* Legacy "accent" names now mean emphasis in ink, so selection and active states stay neutral. */
+  --accent: var(--mw-graphite-13);
   --accent-foreground: var(--mw-graphite-1);
-  --accent-strong: var(--mw-safelight-2);
+  --accent-strong: var(--mw-white);
   /* Selected-row wash: tonal with only a hint of safelight, so selection never reads as a warning. */
-  --accent-wash: color-mix(in srgb, var(--mw-safelight-1) 6%, var(--mw-graphite-5));
+  --accent-wash: var(--tonal-active);
 
   /* Paper: the primary commit action. */
   --primary-fill: var(--mw-graphite-13);
@@ -38,9 +40,9 @@
   --primary-ink: var(--mw-graphite-1);
 
   /* Tonal: selected rows, active navigation, secondary buttons. */
-  --tonal-fill: color-mix(in srgb, var(--mw-white) 7%, transparent);
-  --tonal-hover: color-mix(in srgb, var(--mw-white) 11%, transparent);
-  --tonal-active: color-mix(in srgb, var(--mw-white) 15%, transparent);
+  --tonal-fill: color-mix(in srgb, var(--mw-white) 8%, transparent);
+  --tonal-hover: color-mix(in srgb, var(--mw-white) 12%, transparent);
+  --tonal-active: color-mix(in srgb, var(--mw-white) 16%, transparent);
 
   --info: var(--mw-blue-1);
   --success: var(--mw-green-1);
@@ -61,19 +63,27 @@
   --tool-hover: var(--mw-graphite-4);
   --button-fill: var(--mw-graphite-4);
 
-  --scrim: color-mix(in srgb, var(--mw-ink) 58%, transparent);
+  --scrim: color-mix(in srgb, var(--mw-ink) 46%, transparent);
+  --scrim-filter: blur(16px) saturate(0.85);
+  /* Dark buttons are told apart by fill alone; on paper they also get a hairline. */
+  --button-edge: transparent;
+  /* Islands catch a little light on their top edge (dark only). */
+  --island-edge: inset 0 0 0 1px var(--hairline), inset 0 1px 0 color-mix(in srgb, var(--mw-white) 5%, transparent);
+  --dialog-edge: inset 0 1px 0 color-mix(in srgb, var(--mw-white) 8%, transparent);
   --shadow-popover: 0 18px 40px -12px color-mix(in srgb, var(--mw-ink) 70%, transparent),
     0 0 0 1px var(--hairline-strong);
   --shadow-dialog: 0 40px 90px -24px color-mix(in srgb, var(--mw-ink) 80%, transparent),
     0 0 0 1px var(--hairline-strong);
-  --canvas-glow: radial-gradient(120% 70% at 50% -20%, color-mix(in srgb, var(--mw-white) 5%, transparent), transparent 60%);
+  /* The one ambient light: a faint safelight spill from the top-left corner. */
+  --canvas-glow: radial-gradient(60% 50% at 0% 0%, color-mix(in srgb, var(--mw-safelight-1) 4%, transparent), transparent 70%);
 
-  /* Timeline lanes: four quiet scene hues; identity comes from the label, not the hue. */
-  --lane-1: var(--mw-blue-1);
-  --lane-2: var(--mw-violet-1);
-  --lane-3: var(--mw-green-1);
-  --lane-4: var(--mw-safelight-1);
-  --lane-mix: 16%;
+  /* Timeline: colour means lane kind. Scene clips stay neutral; media lanes get one quiet hue each. */
+  --lane-scene: var(--surface-3);
+  --lane-voice: var(--info);
+  --lane-music: var(--unknown);
+  --lane-sfx: var(--success);
+  --lane-mix: 18%;
+  --accent-graphic: var(--safelight);
 }
 
 :root[data-theme="light"] {
@@ -90,10 +100,11 @@
   --text: var(--mw-paper-10);
   --muted: var(--mw-paper-9);
   --dim: var(--mw-paper-8);
-  --accent: var(--mw-safelight-3);
+  --safelight: var(--mw-safelight-5);
+  --accent: var(--mw-paper-10);
   --accent-foreground: var(--mw-paper-1);
-  --accent-strong: var(--mw-safelight-4);
-  --accent-wash: color-mix(in srgb, var(--mw-safelight-1) 12%, var(--mw-paper-3));
+  --accent-strong: var(--mw-ink);
+  --accent-wash: var(--tonal-active);
   --primary-fill: var(--mw-paper-10);
   --primary-hover: var(--mw-paper-9);
   --primary-ink: var(--mw-paper-1);
@@ -106,7 +117,7 @@
   --danger: var(--mw-red-2);
   --unknown: var(--mw-violet-2);
   --focus: var(--mw-blue-2);
-  --timeline-playhead: var(--mw-safelight-3);
+  --timeline-playhead: var(--mw-safelight-5);
   --timeline-ruler: var(--surface-3);
   --field-fill: var(--mw-paper-2);
   --field-hover: var(--mw-paper-3);
@@ -116,16 +127,16 @@
   --disabled-ink: var(--mw-paper-7);
   --tool-hover: var(--mw-paper-3);
   --button-fill: var(--mw-paper-3);
-  --scrim: color-mix(in srgb, var(--mw-paper-10) 28%, transparent);
+  --scrim: color-mix(in srgb, var(--mw-ink) 22%, transparent);
+  --island-edge: inset 0 0 0 1px var(--hairline), 0 1px 2px color-mix(in srgb, var(--mw-ink) 4%, transparent);
+  --dialog-edge: inset 0 0 0 0 transparent;
+  --button-edge: var(--hairline-strong);
   --shadow-popover: 0 16px 36px -14px color-mix(in srgb, var(--mw-paper-10) 28%, transparent),
     0 0 0 1px var(--hairline-strong);
   --shadow-dialog: 0 36px 80px -24px color-mix(in srgb, var(--mw-paper-10) 34%, transparent),
     0 0 0 1px var(--hairline-strong);
-  --canvas-glow: radial-gradient(120% 70% at 50% -20%, color-mix(in srgb, var(--mw-white) 55%, transparent), transparent 60%);
-  --lane-1: var(--mw-blue-2);
-  --lane-2: var(--mw-violet-2);
-  --lane-3: var(--mw-green-2);
-  --lane-4: var(--mw-safelight-3);
-  --lane-mix: 13%;
+  --canvas-glow: linear-gradient(transparent, transparent);
+  --lane-mix: 14%;
+  --accent-graphic: var(--safelight);
 }
 }
