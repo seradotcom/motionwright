@@ -1,4 +1,4 @@
-import { Circle, Diamond } from "./studioIcons";
+import { Flag } from "./studioIcons";
 import { useMemo } from "react";
 import { formatFrameTimecode, validEditorRate, type TimecodeMode } from "./timecode";
 import type { TimelineSelection } from "./timelineSelection";
@@ -25,8 +25,7 @@ export function pointTimeLabel(at: RationalTime, rate: RationalTime, mode: Timec
 }
 
 export function TimelinePointGlyph({ kind }: { kind: TimelinePoint["kind"] }) {
-  const Icon = kind === "marker" ? Diamond : Circle;
-  return <Icon size={10} fill="currentColor" aria-hidden="true" />;
+  return kind === "marker" ? <Flag size={11} aria-hidden="true" /> : <span className="timeline-cue-glyph" aria-hidden="true" />;
 }
 
 const hitWidth = 24;
@@ -87,11 +86,12 @@ export function TimelinePointLane({ points, selection, start, end, span, width, 
     };
   }, [points, start, end, span, width]);
   const selected = (point: TimelinePoint) => selection?.kind === point.kind && selection.id === point.id;
-  return <div className="track review-track">
+  return <div className="track review-track" data-lane="cues" data-lane-group-start>
     {visible.map(({ point }) => <span key={pointKey(point)}
       className={"timeline-point-anchor " + point.kind + (selected(point) ? " selected" : "")}
       style={{ left: anchors.get(pointKey(point)) }} aria-hidden="true" />)}
-    {controls.map(({ x, points: members }) => {
+    {controls.map(({ x, points: members }, index) => {
+      const room = (controls[index + 1]?.x ?? width) - x;
       const point = members[0];
       const key = pointKey(point);
       if (members.length > 1) return (
@@ -113,6 +113,8 @@ export function TimelinePointLane({ points, selection, start, end, span, width, 
           data-marker-id={point.kind === "marker" ? point.id : undefined} aria-pressed={selected(point)}
           onPointerDown={event => event.stopPropagation()} onClick={() => onSelect(point)}>
           <TimelinePointGlyph kind={point.kind} />
+          {point.kind === "marker" && room >= 72 && <span className="timeline-marker-label" aria-hidden="true"
+            style={{ maxInlineSize: Math.min(room - 34, 120) }}>{point.label}</span>}
         </button>
       </div>;
     })}

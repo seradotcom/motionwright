@@ -793,6 +793,11 @@ export const Volume2 = /* @__PURE__ */ icon("volume", [
   ["path",{"d":"M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"}],
 ]);
 
+export const Magnet = /* @__PURE__ */ icon("magnet", [
+  ["path",{"d":"M4 13v-8a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v8a2 2 0 0 0 6 0v-8a2 2 0 0 1 2 -2h1a2 2 0 0 1 2 2v8a8 8 0 0 1 -16 0"}],
+  ["path",{"d":"M4 8l5 0"}],
+  ["path",{"d":"M15 8l4 0"}],
+]);
 export const Route = /* @__PURE__ */ icon("route", [
   ["path",{"d":"M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"}],
   ["path",{"d":"M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z"}],

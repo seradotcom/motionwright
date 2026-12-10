@@ -43,6 +43,14 @@
   --mw-weight-strong: 620;
   /* Graphic safelight on paper: playhead, rings and glyphs, never text. */
   --mw-safelight-5: #b4690a;
+  /* Lane hues: timeline structure only, never status. No hue between 20 and 70 degrees (safelight territory). */
+  --mw-lane-indigo-1: #9ba6f2; --mw-lane-indigo-2: #4a57b8;
+  --mw-lane-sky-1: #7db9ea; --mw-lane-sky-2: #2c6fae;
+  --mw-lane-violet-1: #bba4f0; --mw-lane-violet-2: #6e4fb5;
+  --mw-lane-teal-1: #68cbbe; --mw-lane-teal-2: #1f7f74;
+  --mw-lane-moss-1: #a9c08a; --mw-lane-moss-2: #5c7a33;
+  --mw-lane-rose-1: #e89bb7; --mw-lane-rose-2: #a8456a;
+  --mw-lane-orchid-1: #d79ce3; --mw-lane-orchid-2: #8a479a;
 
   /* status hues, a dark-theme and a light-theme step each */
   --mw-blue-1: #8ab8ff;

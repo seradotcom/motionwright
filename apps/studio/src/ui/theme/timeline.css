@@ -189,3 +189,112 @@
 @media (max-width: 430px) {
   :root .timeline-navigation .timeline-icon-tool { min-inline-size: 44px; inline-size: 44px; }
 }
+
+/* Selectors as pills. The native select stays (keyboard, forms, tests); only its chrome changes. */
+:root .timeline-zoom-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  block-size: 32px;
+  padding: 2px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+}
+:root .timeline-zoom-stepper > .button {
+  inline-size: 28px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+:root .timeline-zoom-stepper > .button:hover:not(:disabled) { background: var(--tonal-hover); color: var(--text); }
+:root .timeline-zoom-stepper > .button:disabled { opacity: 0.4; }
+:root .app-shell .timeline-zoom-stepper select {
+  appearance: none;
+  inline-size: 48px;
+  min-inline-size: 48px;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
+}
+:root .app-shell .timeline-zoom-stepper select:hover { background: var(--tonal-hover); }
+
+:root :is(.timeline-snap-pill, .timeline-timebase) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+:root .timeline-snap-pill > svg {
+  position: absolute;
+  inset-inline-start: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+:root .timeline-snap-pill[data-snap="off"] > svg { color: var(--dim); }
+:root .app-shell :is(.timeline-snap-pill, .timeline-timebase) select {
+  appearance: none;
+  block-size: 32px;
+  min-block-size: 32px;
+  padding: 0 34px 0 12px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background-color: var(--tonal-fill);
+  --select-chevron: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-medium);
+  cursor: pointer;
+  field-sizing: content;
+  transition: background-color var(--motion-fast);
+}
+:root .app-shell .timeline-snap-pill select { padding-inline-start: 32px; }
+:root .app-shell .timeline-snap-pill[data-snap="off"] select { color: var(--dim); }
+:root .app-shell :is(.timeline-snap-pill, .timeline-timebase) select:hover:not(:disabled) { background-color: var(--tonal-hover); }
+:root .timeline-timebase > label { color: var(--dim); font-size: var(--mw-font-size-4); }
+@supports (appearance: base-select) {
+  :root :is(.timeline-snap-pill, .timeline-timebase, .timeline-zoom-stepper) select::picker(select) {
+    appearance: base-select;
+  }
+}
+
+/* Toolbar buttons: one height, capsules or circles, a hairline on secondary. */
+:root .timeline-navigation :is(.timeline-point-toggle, .timeline-view-toggle) {
+  min-block-size: 32px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--tonal-fill);
+}
+:root .timeline-header :is(.timeline-add-marker, .timeline-marker-add) { box-shadow: inset 0 0 0 1px var(--hairline); }
+@media (max-width: 430px) {
+  :root .app-shell .timeline-timebase select { font-size: var(--mw-font-size-4); }
+}
+
+/* Timecode as a capsule, same edge as Marker. */
+:root .timeline-header .timecode {
+  min-block-size: 32px;
+  padding-inline: 12px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
