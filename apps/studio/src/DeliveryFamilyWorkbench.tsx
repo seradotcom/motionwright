@@ -6,6 +6,7 @@ import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { buildDeliverySettingPropagation, deliveryFamilyRows, displayDeliverySetting,
   readDeliverySetting, SHARED_DELIVERY_FIELDS, type SharedDeliveryField } from "./deliveryFamily";
+import { Button } from "./ui";
 
 type Retained = { raw: string | null; error: string | null };
 const custodyEvent="motionwright:delivery-family-custody";
@@ -130,9 +131,9 @@ export default function DeliveryFamilyWorkbench({project,source,blocked,currentP
     {(retained.raw!==null||retained.error)&&<section aria-label="Retained delivery family attempt">
       <p role="status">{retained.error??"An exact previous update is retained. It will not be replayed automatically."}</p>
       {retained.raw!==null&&<><details><summary>Review original attempted values</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{retained.raw.slice(0,256000)}</pre></details>
-        <button type="button" className="button" disabled={pending} onClick={()=>void inspect()}>Inspect saved family history</button>
+        <Button className="button" disabled={pending} onClick={()=>void inspect()}>Inspect saved family history</Button>
         {inspection&&<><p>{inspection.matched?"The exact change is present at its original next revision.":"No exact matching change was found at its original next revision."} The saved project has advanced; the original attempt cannot newly commit at that earlier revision. This is a history comparison, not a native render or independent receipt.</p>
-          <button type="button" className="button" disabled={pending||blocked} onClick={separate}>Release reviewed attempt and start separate selection</button></>}
+          <Button className="button" disabled={pending||blocked} onClick={separate}>Release reviewed attempt and start separate selection</Button></>}
       </>}
     </section>}
     {rows.length>0&&<>
@@ -152,9 +153,9 @@ export default function DeliveryFamilyWorkbench({project,source,blocked,currentP
             {row.reason&&<small>{row.reason}</small>}</span>
         </label>)}
       </div>
-      <button type="button" className="button" disabled={disabled||!selection.length} onClick={()=>void submit()}>
+      <Button className="button" disabled={disabled||!selection.length} onClick={()=>void submit()}>
         {pending?"Saving selected profiles…":"Apply to "+selection.length+" selected profiles"}
-      </button>
+      </Button>
       <p className="production-help">One saved project revision. Native preflight and rendered media review remain separate.</p>
     </>}
     {failure&&<p className="portable-message error" role="alert">{failure}</p>}

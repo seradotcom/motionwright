@@ -6,6 +6,7 @@ import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import { seconds, type DeliverableProfile, type Project, type Scene } from "./types";
 import "./delivery-framing-comparison.css";
+import { Button } from "./ui";
 
 type Props = {
   project: Project;
@@ -141,7 +142,7 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
     {images.status === "loading" && <p className="production-help" role="status">Loading original captures…</p>}
     {images.error && <div className="framing-images-error">
       <p className="production-error" role="status">Original captures unavailable. {images.error}</p>
-      <button type="button" className="button compact" onClick={images.retry}>Retry original captures</button>
+      <Button size="compact" className="button compact" onClick={images.retry}>Retry original captures</Button>
     </div>}
     {!images.error && images.status !== "loading" && <div className="framing-previews">
       {[active, comparison].map(profile => <div key={profile.id} className="framing-profile">
@@ -152,8 +153,8 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
             label={profile.name + " framing"} imageSources={images.images} compact/>}
       </div>)}
     </div>}
-    <button type="button" className="button framing-open-canvas" onClick={() => onOpenCanvas({
+    <Button className="button framing-open-canvas" onClick={() => onOpenCanvas({
       sceneId: scene.id, sceneTime: time, profileId: active.id, comparisonProfileId: comparison.id,
-    })}>Open in Canvas</button>
+    })}>Open in Canvas</Button>
   </section>;
 }

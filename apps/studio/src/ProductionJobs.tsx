@@ -32,6 +32,7 @@ import type {
   ProductionJobState,
   Project,
 } from "./types";
+import { Button } from "./ui";
 
 const receiptStateLabelsEn: Record<ProductionJobState, string> = {
   queued: "Queued",
@@ -295,13 +296,13 @@ function JobRow({
           </header>
           {job.cancellation_requested && job.state !== "cancelled" && <p>Cancellation is not confirmed.</p>}
           {localWait && <p id={detailId + "-local-wait"}>Studio stopped waiting. The original result is still unconfirmed.</p>}
-          {checkOriginal && !continuation && <button type="button" ref={statusButton}
+          {checkOriginal && !continuation && <Button variant={canVerifyWait ? "secondary" : "primary"} ref={statusButton}
             className={canVerifyWait ? "button job-check-original" : "button button-primary job-check-original"}
             aria-describedby={localWait ? detailId + "-local-wait" : undefined}
             aria-label="Check original native job status" aria-busy={readingOriginal} aria-disabled={originalReadUnavailable || previewPending}
             onClick={event => onReadOriginalStatus(job, event.currentTarget)}>
             {readingOriginal ? "Reading original status…" : "Check original status"}
-          </button>}
+          </Button>}
           {originalRead && !continuation && <div ref={statusResult} tabIndex={-1} className="job-original-result"
             role={originalRead.error ? "alert" : "status"}
             aria-label={originalRead.error ? "Original native status read not confirmed" : "Original native job status observation"}>
@@ -316,14 +317,14 @@ function JobRow({
             </>}
           </div>}
           {canVerifyWait && <div className="job-verification-step" ref={verificationStep}>
-            <button type="button" className="button button-primary job-check-original" ref={previewButtonRef}
+            <Button variant="primary" className="button button-primary job-check-original" ref={previewButtonRef}
               aria-disabled={previewBusy} aria-busy={previewPending}
               aria-describedby={previewIssue ? detailId + "-preview-issue" : undefined}
               onClick={() => { if (!previewBusy) onOpenPreview(job, true); }}>
               {job.full_motion_render === "segment"
                 ? previewPending ? "Verifying segment…" : "Verify finished segment"
                 : previewPending ? savedRenderCopy.verifying : savedRenderCopy.verify}
-            </button>
+            </Button>
             {previewIssue && <p id={detailId + "-preview-issue"} className="job-verification-feedback"
               role={previewIssue.kind === "error" ? "alert" : "status"}>{previewIssue.message}</p>}
           </div>}
@@ -332,9 +333,9 @@ function JobRow({
               <strong>{savedRenderCopy.progress(continuation.completed_segments, continuation.segment_count)}</strong>
               <p>{savedRenderCopy.help}</p>
             </div>
-            {onOpenContinuation && <button type="button" ref={continuationButtonRef}
+            {onOpenContinuation && <Button variant="primary" ref={continuationButtonRef}
               className="button button-primary job-check-original" aria-describedby={detailId + "-verified"}
-              onClick={onOpenContinuation}>{savedRenderCopy.open}</button>}
+              onClick={onOpenContinuation}>{savedRenderCopy.open}</Button>}
           </>}
           <dl className="job-detail-facts">
             <div><dt>Provider</dt><dd>{providerLabel(job.provider)}</dd></div>
@@ -358,17 +359,17 @@ function JobRow({
             </dl>
           </details>
           <div className="job-detail-actions">
-            <button type="button" className="button compact" onClick={closeReceipt}><ArrowLeft size={14} aria-hidden="true" /> Back to receipts</button>
-            {onOpenProfile && <button type="button" className="button compact" ref={profileButtonRef}
-              onClick={onOpenProfile}>Open source profile</button>}
-            {!continuation && desktopMode && canOpenOriginalPreview(job) && <button type="button" className="button compact"
+            <Button size="compact" className="button compact" onClick={closeReceipt}><ArrowLeft size={14} aria-hidden="true" /> Back to receipts</Button>
+            {onOpenProfile && <Button size="compact" className="button compact" ref={profileButtonRef}
+              onClick={onOpenProfile}>Open source profile</Button>}
+            {!continuation && desktopMode && canOpenOriginalPreview(job) && <Button size="compact" className="button compact"
               ref={previewButtonRef} aria-disabled={previewBusy} aria-busy={previewPending}
               onClick={() => { if (!previewBusy) onOpenPreview(job); }}>
               {previewPending ? "Verifying original preview…" : "Open original preview"}
-            </button>}
-            {desktopMode && onCloseMlt && canCloseMlt(job) && <button type="button" className="button compact"
+            </Button>}
+            {desktopMode && onCloseMlt && canCloseMlt(job) && <Button size="compact" className="button compact"
               disabled={closeBusy || (closure !== undefined && closure !== "confirmation_unavailable")}
-              onClick={() => onCloseMlt(job)}>{closePending ? "Waiting for Broker…" : "Request MLT project closure"}</button>}
+              onClick={() => onCloseMlt(job)}>{closePending ? "Waiting for Broker…" : "Request MLT project closure"}</Button>}
           </div>
           {!canVerifyWait && previewIssue && <p className="job-secondary-state"
             role={previewIssue.kind === "error" ? "alert" : "status"}>{previewIssue.message}</p>}
@@ -910,11 +911,11 @@ export default function ProductionJobsWorkspace({
         </div>
         <div className="jobs-heading-actions">
           {onReturnToDelivery && (
-            <button type="button" className="button compact" onClick={onReturnToDelivery}>
+            <Button size="compact" className="button compact" onClick={onReturnToDelivery}>
               <ArrowLeft size={13} aria-hidden="true" /> {originalMotionRequestId ? "Back to Render" : "Back to hybrid master"}
-            </button>
+            </Button>
           )}
-          {sourceProfile && <button type="button" className="button compact" onClick={() => {
+          {sourceProfile && <Button size="compact" className="button compact" onClick={() => {
             if (originalMotionRequestId) {
               // A receipt snapshot restored after returning from Deliver only
               // belongs to the scope that was active when it was read.
@@ -926,7 +927,7 @@ export default function ProductionJobsWorkspace({
             }
             setUnfilteredScope(filterByProfile ? sourceScope : undefined);
             heading.current?.focus();
-          }}>{filterByProfile ? jobsScopeText.all : originalMotionRequestId ? "Show original render jobs" : jobsScopeText.profile}</button>}
+          }}>{filterByProfile ? jobsScopeText.all : originalMotionRequestId ? "Show original render jobs" : jobsScopeText.profile}</Button>}
           {desktopMode && !receiptListUnavailable && <span className="count-label" aria-live="polite">
             {historyOpen
               ? historicalLoading && historicalJobs.length === 0
@@ -935,8 +936,7 @@ export default function ProductionJobsWorkspace({
               : loading ? "Reading receipts…" : profileReceipts.length + (profileReceipts.length === 1 ? " job" : " jobs")}
           </span>}
           {desktopMode && lastReadAt && <span className="jobs-read-at">Last refresh {observedAt(lastReadAt)}</span>}
-          <button
-            type="button"
+          <Button size="compact"
             className="button compact"
             aria-label={historyOpen ? "Back to recent jobs" : "Browse full production history"}
             disabled={!desktopMode}
@@ -946,15 +946,16 @@ export default function ProductionJobsWorkspace({
             onClick={openHistory}
           >
             {historyOpen ? "Recent jobs" : "Full history"}
-          </button>
-          <button type="button" className="button compact"
+          </Button>
+          <Button size="compact" className="button compact"
             aria-label="Inspect MLT receipt inventory"
             disabled={!desktopMode || mltInventoryBusy}
             onClick={() => { void readMltInventory(); }}>
             {mltInventoryBusy ? "Inspecting…" : "MLT inventory"}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={!historyOpen && receiptListUnavailable ? "primary" : "secondary"}
+            size="compact"
             className={"button compact" + (!historyOpen && receiptListUnavailable ? " button-primary" : "")}
             aria-label="Refresh production receipts"
             disabled={!desktopMode}
@@ -966,7 +967,7 @@ export default function ProductionJobsWorkspace({
           >
             <RefreshCw size={13} aria-hidden="true" />
             {refreshing ? "Reading…" : "Refresh receipts"}
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -1004,8 +1005,8 @@ export default function ProductionJobsWorkspace({
                 {recovery.affectedJobs === 1 ? "" : "s"} need owner reconciliation.</span>
               <span>Do not automatically start a replacement render. Verify the original result and its media. If the original provider is unavailable, leave the original result UNKNOWN.</span>
             </>}
-            {uniqueWait && <button type="button" className="button compact job-review-wait"
-              onClick={() => reviewOriginalWait(uniqueWait)}>Review original wait</button>}
+            {uniqueWait && <Button size="compact" className="button compact job-review-wait"
+              onClick={() => reviewOriginalWait(uniqueWait)}>Review original wait</Button>}
           </div>
         </div>
       )}
@@ -1018,9 +1019,10 @@ export default function ProductionJobsWorkspace({
             <span>Restart history to include newer receipts.</span>
             {historicalReadAt && <span>Snapshot read {observedAt(historicalReadAt)}</span>}
           </div>
-          <button type="button" className={"button compact" + (receiptListUnavailable ? " button-primary" : "")}
+          <Button variant={receiptListUnavailable ? "primary" : "secondary"} size="compact"
+            className={"button compact" + (receiptListUnavailable ? " button-primary" : "")}
             aria-disabled={historicalLoading || undefined}
-            onClick={() => { if (!historicalLoading) restartHistory(); }}>Restart history</button>
+            onClick={() => { if (!historicalLoading) restartHistory(); }}>Restart history</Button>
         </div>
       )}
       {historyOpen && historicalError && (
@@ -1135,14 +1137,14 @@ export default function ProductionJobsWorkspace({
             <span className="mono">{historicalJobs.length} of {historicalTotal} persisted jobs</span>
             <span>{historicalComplete ? "Verified snapshot complete" : "More jobs may remain"}</span>
           </div>
-          <button type="button" className="button compact"
+          <Button size="compact" className="button compact"
             aria-label="Load older production jobs"
             aria-disabled={historicalLoading || historicalError !== null || historicalCursor === null}
             onClick={() => {
               if (!historicalLoading && !historicalError && historicalCursor) void readHistory(historicalCursor, historyEpochRef.current);
             }}>
             {historicalLoading ? "Reading…" : "Load older jobs"}
-          </button>
+          </Button>
         </div>
       )}
     </section>
