@@ -319,3 +319,99 @@
   font-variant-numeric: tabular-nums;
 }
 .agent-welcome-steps strong { color: var(--text); font-weight: var(--mw-weight-medium); }
+
+/* Composer: what goes with the request sits as chips on top; the scope is the first chip. */
+.assistant-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  padding: 2px 2px 0;
+}
+.assistant-chip-row > .production-help { flex-basis: 100%; margin: 0; }
+.assistant-chip-row > .assistant-project-references { display: contents; }
+.assistant-chip-row .assistant-edit-scope { position: relative; }
+:root .assistant-edit-scope > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  padding-inline: 8px 8px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-active);
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+:root .assistant-edit-scope > summary > span { color: var(--muted); font-weight: var(--mw-weight-regular); }
+:root .assistant-edit-scope > summary > svg { color: var(--muted); }
+:root .assistant-edit-scope > summary:hover,
+:root .assistant-edit-scope[open] > summary { background: color-mix(in srgb, var(--text) 16%, transparent); }
+:root .assistant-chip-row .assistant-project-references > li,
+:root .assistant-chip-row .assistant-brand-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  max-inline-size: 22ch;
+  margin: 0;
+  padding-inline: 8px 2px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  font-size: var(--mw-font-size-4);
+}
+:root .assistant-chip-row .assistant-brand-context { padding-inline-end: 10px; }
+:root .assistant-chip-row .assistant-project-references .button.compact {
+  inline-size: 24px;
+  min-inline-size: 24px;
+  block-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+:root .assistant-chip-row .assistant-project-references .button.compact:hover { background: var(--tonal-hover); color: var(--text); }
+@media (pointer: coarse) {
+  :root .assistant-chip-row .assistant-project-references .button.compact { inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px; }
+}
+
+/* "+" opens the attach menu: a 32px circle. */
+:root .assistant-composer-actions > .button.compact[popovertarget] {
+  inline-size: 36px;
+  min-inline-size: 36px;
+  block-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root .assistant-composer-actions > .button.compact[popovertarget] > span {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* Attach menu: grouped rows. */
+:root .agent-attachment-picker { inline-size: min(320px, calc(100vw - 16px)); max-block-size: min(380px, var(--attachment-picker-space, calc(100dvh - 16px))); border: 0; border-radius: var(--popover-radius); box-shadow: var(--shadow-popover); }
+.agent-attachment-group { display: grid; }
+:is(.agent-attachment-group > h4, .agent-attachment-heading) {
+  margin: 8px 8px 2px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+}
+:root .agent-attachment-picker .button { min-block-size: 36px; border-radius: var(--mw-radius-3); gap: 10px; }
+:root .agent-attachment-picker .button:hover:not(:disabled) { background: var(--tonal-fill); }
+:root .agent-attachment-picker .button > svg:first-child { color: var(--muted); }
+.agent-attachment-footer { margin: 0; padding: 6px 8px 2px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
+@media (pointer: coarse) { :root .agent-attachment-picker .button { min-block-size: 44px; } }
+
+/* One line per row: name left, kind right. */
+:root .agent-attachment-picker .button > span { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+:root .agent-attachment-picker .button > span > bdi { font-size: var(--mw-font-size-5); }
+:root .agent-attachment-picker .button small { flex: none; color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .agent-attachment-search > input { border: 0; box-shadow: none; background: var(--tonal-fill); border-radius: var(--mw-radius-3); }
+:root .agent-attachment-search > input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }

@@ -2,22 +2,26 @@ import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { AssistantAssetReference } from "./assistantExchange";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import { assetKind, type AssetDescription } from "./MediaWorkspace";
-import { Check, FileText, Plus, Search } from "./studioIcons";
+import { AudioLines, Check, Film, FileText, Image, Layers, Plus, Search } from "./studioIcons";
 import type { Asset } from "./types";
 import { Button } from "./ui";
 
 type AttachedAsset = Asset & { content_sha256: string };
 export type AttachableMedia = AssetDescription & { asset: AttachedAsset };
+/** A scene or object that can go with the next request as a reference. */
+export type AttachableProjectItem = { id: string; label: string; detail?: string; attached: boolean; attach: () => void };
 
 const visibleResultLimit = 12;
 
-export default function AgentAttachmentPicker({ trigger, popup, media, attached, selection, disabled, onAttach, onDismiss, onClose }: {
+export default function AgentAttachmentPicker({ trigger, popup, media, attached, selection, scenes = [], objects = [], disabled, onAttach, onDismiss, onClose }: {
   trigger: RefObject<HTMLButtonElement | null>;
   popup: RefObject<HTMLDivElement | null>;
   media: readonly AttachableMedia[];
   attached: readonly AssistantAssetReference[];
   disabled: boolean;
   selection?: { label: string; attach: () => void };
+  scenes?: readonly AttachableProjectItem[];
+  objects?: readonly AttachableProjectItem[];
   onAttach: (asset: AttachedAsset) => void;
   onDismiss: () => void;
   onClose: () => void;
@@ -32,6 +36,12 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
     return terms.every(term => searchable.includes(term));
   }) : [];
   const visible = matching.slice(0, visibleResultLimit);
+  const matchItems = (items: readonly AttachableProjectItem[]) => open
+    ? items.filter(item => terms.every(term => normalizeEditorSearch(item.label + " " + (item.detail ?? "")).includes(term))).slice(0, 6) : [];
+  const visibleScenes = matchItems(scenes);
+  const visibleObjects = matchItems(objects);
+  const mediaIcon = (type: string) => type.startsWith("image/") ? Image : type.startsWith("audio/") ? AudioLines
+    : type.startsWith("video/") ? Film : FileText;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -69,7 +79,7 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
 
   return <>
     <Button size="compact" className="button compact" ref={trigger} disabled={disabled}
-      aria-label="Attach references" data-studio-tooltip="Attach references" popoverTarget={popupId}
+      aria-label="Attach references" data-studio-tooltip="Attach scenes, objects or media" popoverTarget={popupId}
       aria-controls={popupId} aria-expanded={open}>
       <Plus size={15} aria-hidden="true" /><span>Attach</span>
     </Button>
@@ -108,9 +118,9 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
         buttons[next].focus();
       }}>
       <label className="agent-attachment-search">
-        <span className="sr-only">Find project media</span>
+        <span className="sr-only">Find scenes, objects and media</span>
         <Search size={15} aria-hidden="true" />
-        <input ref={search} type="search" value={query} placeholder="Find project media"
+        <input ref={search} type="search" value={query} placeholder="Find scenes, objects and media"
           onChange={event => setQuery(event.target.value)} />
       </label>
       <div className="agent-attachment-scroll">
@@ -119,6 +129,24 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
           <Plus size={15} aria-hidden="true" />
           <span><bdi>{selection.label}</bdi><small>Editor selection</small></span>
         </Button>}
+        {[["Scenes", visibleScenes, Film], ["Objects in this scene", visibleObjects, Layers]].map(([title, items, Icon]) => {
+          const list = items as AttachableProjectItem[];
+          const GroupIcon = Icon as typeof Film;
+          return list.length > 0 && <section key={title as string} className="agent-attachment-group" aria-label={title as string}>
+            <h4>{title as string}</h4>
+            <ul className="agent-attachment-results">
+              {list.map(item => <li key={item.id}>
+                <Button size="compact" className="button compact" aria-label={"Attach " + item.label} disabled={item.attached}
+                  onClick={() => select(item.attach)}>
+                  <GroupIcon size={15} aria-hidden="true" />
+                  <span><bdi>{item.label}</bdi>{item.detail && <small className="agent-attachment-meta"><span>{item.detail}</span></small>}</span>
+                  {item.attached && <Check size={15} aria-hidden="true" />}
+                </Button>
+              </li>)}
+            </ul>
+          </section>;
+        })}
+        {visible.length > 0 && <h4 className="agent-attachment-heading">Media</h4>}
         {visible.length ? <ul className="agent-attachment-results" aria-label="Project media">
           {visible.map(({ asset, context, qualifier }) => {
             const alreadyAttached = attached.some(item => item.id === asset.id && item.sha256 === asset.content_sha256);
@@ -126,7 +154,7 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
             return <li key={asset.id}>
               <Button size="compact" className="button compact" aria-label={qualifier ? asset.name + ", " + qualifier : asset.name}
                 disabled={alreadyAttached} onClick={() => select(() => onAttach(asset))}>
-                <FileText size={15} aria-hidden="true" />
+                {(() => { const KindIcon = mediaIcon(asset.media_type); return <KindIcon size={15} aria-hidden="true" />; })()}
                 <span>
                   <bdi>{asset.name}</bdi>
                   <small className="agent-attachment-meta">
@@ -137,9 +165,10 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
               </Button>
             </li>;
           })}
-        </ul> : open && <p className="agent-attachment-note" role="status">No matching media.</p>}
+        </ul> : open && !visibleScenes.length && !visibleObjects.length && <p className="agent-attachment-note" role="status">Nothing matches.</p>}
         {matching.length > visibleResultLimit && <p className="agent-attachment-note">Refine your search to see more files.</p>}
       </div>
+      <p className="agent-attachment-footer">Attachments go with your next request.</p>
     </div>
   </>;
 }

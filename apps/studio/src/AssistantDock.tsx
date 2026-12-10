@@ -791,6 +791,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             addReference(readAssistantReferenceDrag(event.dataTransfer, project));
           }} onSubmit={event => { event.preventDefault(); prepare(); }}>
           {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
+          <div className="assistant-chip-row">
           {editableSceneScope && <details className="assistant-edit-scope" onKeyDown={event => {
             if (event.key !== "Escape" || !event.currentTarget.open || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -799,7 +800,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             event.currentTarget.querySelector("summary")?.focus();
           }}>
             <summary data-studio-tooltip={scopeLabel}>
-              <span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={15} aria-hidden="true" />
+              <AssistantAI size={14} aria-hidden="true" /><span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={13} aria-hidden="true" />
             </summary>
             <div className="assistant-edit-scope-options">
               <p className="assistant-scope-source">
@@ -829,6 +830,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <IconButton icon={X} iconSize={14} className="icon-button" label="Remove unavailable brand profile"
               onClick={() => updateComposer({ brand: undefined })} />
           </div>}
+          </div>
           <div className="production-field">
             <label className="sr-only" htmlFor={instructionId}>Editing instruction</label>
             <textarea className="assistant-instruction" id={instructionId} ref={instructionInput} rows={2} enterKeyHint="done" value={intention}
@@ -859,10 +861,20 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           <p id={instructionHelpId} className="sr-only">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions" ref={instructionActions}>
-            {conversations && attachableMedia.length > 0
-              ? <AgentAttachmentPicker key={composerId} trigger={addReferenceButton} popup={attachmentPicker}
-                media={attachableMedia} attached={assetReferences}
-                disabled={conversations.loading || !composerId || composerOwner !== composerId}
+            {scene
+              ? <AgentAttachmentPicker key={composerId ?? "composer"} trigger={addReferenceButton} popup={attachmentPicker}
+                media={conversations ? attachableMedia : []} attached={assetReferences}
+                scenes={project.scenes.map(item => ({
+                  id: item.id, label: item.name,
+                  attached: references.some(reference => !reference.frameAnnotation && reference.sceneId === item.id && reference.nodeId === null),
+                  attach: () => { acceptAttachment(next => addReference({ sceneId: item.id, nodeId: null }, next)); },
+                }))}
+                objects={scene.nodes.map(node => ({
+                  id: node.id, label: node.name, detail: node.kind,
+                  attached: references.some(reference => !reference.frameAnnotation && reference.sceneId === scene.id && reference.nodeId === node.id),
+                  attach: () => { acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: node.id }, next)); },
+                }))}
+                disabled={conversations ? conversations.loading || !composerId || composerOwner !== composerId : false}
                 selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () =>
                   acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null }, next)),
                 } : undefined}
@@ -873,11 +885,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 onClose={() => { attachmentShortcut.current = null; }}
                 onAttach={asset => acceptAttachment(next =>
                   addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name }, next))} />
-              : scene && <Button size="compact" className="button compact" ref={addReferenceButton}
-                aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
-                aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
-                <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
-              </Button>}
+              : null}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
             {savedBrand && <Button size="compact" className="button compact assistant-brand-toggle"
               aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}
