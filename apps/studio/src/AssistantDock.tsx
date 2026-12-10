@@ -17,6 +17,7 @@ import { useAgentConversations, type AgentConversationLink, type AgentConversati
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
+import { Button, IconButton } from "./ui";
 
 interface Props {
   project: Project;
@@ -620,25 +621,24 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </span>
       </h2>}
       <div className="assistant-header-actions">
-        {conversations && <button type="button" className="icon-button" aria-label="New conversation"
-          data-studio-tooltip="New conversation" disabled={conversations.loading} onClick={() => {
+        {conversations && <IconButton icon={Pencil} className="icon-button" label="New conversation" disabled={conversations.loading} onClick={() => {
             setConversationHistoryOpen(false);
             conversationFocus.current = true;
             conversations.start();
-          }}><Pencil size={16} aria-hidden="true" /></button>}
-        {conversations ? <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
-          aria-label="Conversation history" aria-expanded={conversationHistoryOpen} aria-controls={conversationHistoryId}
+          }} />}
+        {conversations ? <IconButton icon={PanelLeft} ref={historyButton} className="icon-button assistant-history-toggle"
+          label="Conversation history" aria-expanded={conversationHistoryOpen} aria-controls={conversationHistoryId}
           data-studio-tooltip={conversationHistoryOpen ? "Hide conversations" : "Show conversations"}
           disabled={conversations.loading}
-          onClick={() => setConversationHistoryOpen(value => !value)}><PanelLeft size={16} aria-hidden="true" /></button>
-          : requests.length > 0 && <button ref={historyButton} type="button" className="icon-button assistant-history-toggle"
-            aria-label="Request history" aria-expanded={historyOpen && !conversationPlanVisible} aria-controls={requestHistoryId}
+          onClick={() => setConversationHistoryOpen(value => !value)} />
+          : requests.length > 0 && <IconButton icon={Clock3} ref={historyButton} className="icon-button assistant-history-toggle"
+            label="Request history" aria-expanded={historyOpen && !conversationPlanVisible} aria-controls={requestHistoryId}
             data-studio-tooltip={historyOpen && !conversationPlanVisible ? "Hide request history" : "Show request history"}
             onClick={() => {
               setShowConversationPlan(false);
               updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
-            }}><Clock3 size={16} aria-hidden="true" /></button>}
-        <button type="button" className="icon-button assistant-close" onClick={onClose} aria-label="Close agent"><X size={16} aria-hidden="true" /></button>
+            }} />}
+        <IconButton icon={X} className="icon-button assistant-close" onClick={onClose} label="Close agent" />
       </div>
     </header>
     <div className="assistant-conversation-layout" data-history-open={conversationHistoryOpen || undefined}>
@@ -646,15 +646,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       aria-label="Conversations" hidden={!conversationHistoryOpen}>
       <div className="assistant-conversation-index">
         <h3 ref={conversationHistoryHeading} tabIndex={-1}>Conversations</h3>
-        <button type="button" className="button compact assistant-conversation-project"
+        <Button size="compact" className="button compact assistant-conversation-project"
           aria-controls={currentProjectConversationsId} aria-expanded={currentProjectConversationsOpen}
           onClick={() => setCurrentProjectConversationsOpen(value => !value)}>
           <bdi>{project.title}</bdi><ChevronDown size={14} aria-hidden="true" />
-        </button>
+        </Button>
         <ul id={currentProjectConversationsId} aria-label="Current project conversations" hidden={!currentProjectConversationsOpen}>
           {conversations.index.map(item => <li className="assistant-conversation-row" key={item.id}>
-            <button type="button" className="button compact assistant-conversation-open" aria-current={item.id === composerId ? "true" : undefined}
-              onClick={() => selectConversation(item.id)}><bdi>{item.title}</bdi></button>
+            <Button size="compact" className="button compact assistant-conversation-open" aria-current={item.id === composerId ? "true" : undefined}
+              onClick={() => selectConversation(item.id)}><bdi>{item.title}</bdi></Button>
             {item.saved && <AgentConversationPin title={item.title} pinned={item.pinned}
               onPin={pinned => conversations.setPinned(item.id, pinned)} />}
           </li>)}
@@ -672,13 +672,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         <div className="assistant-conversation-notice" role="status">
           {conversations.writeStatus === "conflict" ? <>
             <span>This conversation changed in another window.</span>
-            <button type="button" className="button compact" onClick={() => {
+            <Button size="compact" className="button compact" onClick={() => {
               conversationFocus.current = true;
               conversations.start(true);
-            }}>Keep as new conversation</button>
+            }}>Keep as new conversation</Button>
           </> : <>
             <span>This conversation could not be saved.</span>
-            <button type="button" className="button compact" onClick={conversations.retry}>Retry save</button>
+            <Button size="compact" className="button compact" onClick={conversations.retry}>Retry save</Button>
           </>}
         </div>}
       <div id={requestHistoryId} className="assistant-history" hidden={!showRequests || conversationPlanVisible}>
@@ -694,10 +694,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               </div>
               <span className="assistant-request-state">Prepared locally</span>
             </div>
-            <button className="icon-button assistant-request-download" type="button" data-studio-tooltip="Download request"
-              aria-label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)}>
-              <Download size={15} aria-hidden="true" />
-            </button>
+            <IconButton icon={Download} iconSize={15} className="icon-button assistant-request-download" data-studio-tooltip="Download request"
+              label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)} />
           </div>
           <AgentRequestText text={request.text} />
           {request.references.length > 0 && <ul className="assistant-request-references" aria-label="Attached project references">
@@ -707,11 +705,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </ol>
         {onUsePlanning && planningProposals && planningProposals.length > 0 && <ul className="assistant-retained-plans" aria-label="Saved planning proposals">
           {planningProposals.map(({ id, proposal }) => <li key={id}>
-            <button type="button" className="button compact" aria-describedby={id + "-revision"} onClick={event => {
+            <Button size="compact" className="button compact" aria-describedby={id + "-revision"} onClick={event => {
               conversationPlanLauncher.current = event.currentTarget;
               setConversationPlanId(id);
               setShowConversationPlan(true);
-            }}>{proposal.kind === "scene-order" ? "Review saved scene order" : "Review " + proposal.name}</button>
+            }}>{proposal.kind === "scene-order" ? "Review saved scene order" : "Review " + proposal.name}</Button>
             <span id={id + "-revision"}>r{proposal.source.revision}</span>
           </li>)}
         </ul>}
@@ -735,13 +733,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         {mediaReferences.map(({ reference, asset }) => <li key={reference.id + ":" + reference.sha256}>
           <Link2 size={14} aria-hidden="true" />
           <span><bdi>{asset?.name ?? reference.label}</bdi>{!asset && <small>Unavailable</small>}</span>
-          <button type="button" className="button compact" aria-label={"Remove media reference " + (asset?.name ?? reference.label)}
+          <Button size="compact" className="button compact" aria-label={"Remove media reference " + (asset?.name ?? reference.label)}
             onClick={() => {
               updateComposer({ assetReferences: assetReferences.filter(item => item !== reference) });
               setReferenceNotice({ text: "Removed " + (asset?.name ?? reference.label) + "." });
               const target = instructionInput.current ?? historyButton.current;
               target?.focus();
-            }}><X size={15} aria-hidden="true" /></button>
+            }}><X size={15} aria-hidden="true" /></Button>
         </li>)}
       </ul>}
       {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
@@ -788,16 +786,16 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.frameAnnotation?.id ?? reference.sceneId + ":" + reference.nodeId}>
               {reference.nodeId ? <Layers size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
               <span><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</span>
-              <button type="button" className="button compact" aria-label={"Remove reference " + label} onClick={() => removeReference(index)}>
+              <Button size="compact" className="button compact" aria-label={"Remove reference " + label} onClick={() => removeReference(index)}>
                 <X size={15} aria-hidden="true" />
-              </button>
+              </Button>
             </li>)}
           </ul>}
           {attachedBrand && <p className="assistant-brand-context"><Palette size={14} aria-hidden="true" /> <bdi>{attachedBrand.label}</bdi></p>}
           {brand && !attachedBrand && <div className="assistant-brand-context">
             <p role="status">The saved brand profile changed.</p>
-            <button type="button" className="icon-button" aria-label="Remove unavailable brand profile"
-              onClick={() => updateComposer({ brand: undefined })}><X size={14} aria-hidden="true" /></button>
+            <IconButton icon={X} iconSize={14} className="icon-button" label="Remove unavailable brand profile"
+              onClick={() => updateComposer({ brand: undefined })} />
           </div>}
           <div className="production-field">
             <label className="sr-only" htmlFor={instructionId}>Editing instruction</label>
@@ -843,31 +841,31 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 onClose={() => { attachmentShortcut.current = null; }}
                 onAttach={asset => acceptAttachment(next =>
                   addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name }, next))} />
-              : scene && <button type="button" className="button compact" ref={addReferenceButton}
+              : scene && <Button size="compact" className="button compact" ref={addReferenceButton}
                 aria-label={assistantPrepareCopy.attachSelection} data-studio-tooltip={assistantPrepareCopy.attachSelection}
                 aria-describedby={referenceHelpId} onClick={() => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null })}>
                 <Plus size={15} aria-hidden="true" /><span>{assistantPrepareCopy.attach}</span>
-              </button>}
+              </Button>}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
-            {savedBrand && <button type="button" className="button compact assistant-brand-toggle"
+            {savedBrand && <Button size="compact" className="button compact assistant-brand-toggle"
               aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}
               data-studio-tooltip="Include saved brand rules"
               onClick={() => updateComposer({ brand: attachedBrand ? undefined : { id: savedBrand.id, version: savedBrand.version } })}>
               <Palette size={15} aria-hidden="true" /><span>Brand</span>
-            </button>}
-            <button type="submit" className="button button-primary assistant-prepare-request"
+            </Button>}
+            <Button variant="primary" type="submit" className="button button-primary assistant-prepare-request"
               aria-label={assistantPrepareCopy.action} disabled={conversations?.loading || !scopeAvailable || !intention.trim() || unavailableMedia || Boolean(brand && !attachedBrand)}>
               <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
-            </button>
+            </Button>
           </div>
         </form>
         <div className="production-button-row assistant-context-actions">
-          {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <button type="button" className="button compact" aria-haspopup="dialog"
-            onClick={event => onOpenFiles(event.currentTarget)}><FileDiff size={15} aria-hidden="true" /> Change files</button>}
-          {scene && exchangeTarget === "objects" && <button type="button" className="button compact" disabled={busy || reviewing}
-            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}><Layers size={15} aria-hidden="true" /> Open scoped changes</button>}
-          {scene && <button type="button" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
-            onClick={() => onOpenReview(nodeId)}><MessageSquare size={15} aria-hidden="true" /> Review comments</button>}
+          {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <Button size="compact" className="button compact" aria-haspopup="dialog"
+            onClick={event => onOpenFiles(event.currentTarget)}><FileDiff size={15} aria-hidden="true" /> Change files</Button>}
+          {scene && exchangeTarget === "objects" && <Button size="compact" className="button compact" disabled={busy || reviewing}
+            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}><Layers size={15} aria-hidden="true" /> Open scoped changes</Button>}
+          {scene && <Button size="compact" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
+            onClick={() => onOpenReview(nodeId)}><MessageSquare size={15} aria-hidden="true" /> Review comments</Button>}
         </div>
       </>}
       <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
@@ -879,7 +877,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       onCancel={event => { event.preventDefault(); closeFiles(); }}>
       <header>
         <h2 ref={filesHeading} id={filesTitleId} tabIndex={-1}>Change files</h2>
-        <button type="button" className="button compact" onClick={closeFiles}>Done</button>
+        <Button size="compact" className="button compact" onClick={closeFiles}>Done</Button>
       </header>
       <div className="assistant-change-file-body">
         {scene || planningTarget ? <div className="assistant-change-scope">
@@ -910,21 +908,21 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             {objectiveError && <p className="production-error" role="alert">{objectiveError}</p>}
             {!objectiveCurrent && <p className="production-help">The project changed. Review the current objective before using this draft.</p>}
             <div className="assistant-planning-actions">
-              {objectiveCurrent ? <button type="button" className="button button-primary" disabled={busy}
+              {objectiveCurrent ? <Button variant="primary" className="button button-primary" disabled={busy}
                 onClick={() => {
                   try {
                     onUseObjective(objectiveReview.proposal);
                     setObjectiveReview(null);
                   } catch (reason) { setObjectiveError(reason instanceof Error ? reason.message : String(reason)); }
-                }}>Use as objective draft</button> : <button type="button" className="button button-primary" disabled={busy}
+                }}>Use as objective draft</Button> : <Button variant="primary" className="button button-primary" disabled={busy}
                 onClick={() => {
                   try {
                     const proposal = reviewAssistantObjectiveAgain(project, scene, objectiveReview.proposal);
                     setObjectiveError(null);
                     setObjectiveReview({ proposal, saved: scene.objective });
                   } catch (reason) { setObjectiveError(reason instanceof Error ? reason.message : String(reason)); }
-                }}>Review current objective</button>}
-              <button type="button" className="button compact" onClick={returnToPlanningInput}>Back to change files</button>
+                }}>Review current objective</Button>}
+              <Button size="compact" className="button compact" onClick={returnToPlanningInput}>Back to change files</Button>
             </div>
           </section>
         )}
@@ -936,12 +934,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 event.currentTarget.value = "";
                 if (file) void loadProposalFile(file);
               }} />
-            <button ref={proposalFileButton} type="button" className="button"
+            <Button ref={proposalFileButton} className="button"
               disabled={!scopeAvailable || reviewing} aria-busy={readingFile !== null}
               aria-describedby={proposalFileError ? fileErrorId : undefined}
               onClick={() => proposalFileInput.current?.click()}>
               <FileUp size={14} aria-hidden="true" /> Open change file
-            </button>
+            </Button>
             <p className={readingFile === null ? "sr-only" : "production-help"} role="status">
               {readingFile === null ? "" : "Opening " + readingFile + "…"}
             </p>
@@ -953,9 +951,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                   ? "Select its editing scope to review this file."
                   : "Open a file for the current saved revision."}</span>}
               </p>
-              <button ref={fileReviewButton} type="button" className="button button-primary"
+              <Button variant="primary" ref={fileReviewButton} className="button button-primary"
                 aria-describedby={fileStatusId} disabled={busy || reviewing || !scopeAvailable || !currentFile}
-                onClick={event => review(event.currentTarget, "file")}>Review file changes</button>
+                onClick={event => review(event.currentTarget, "file")}>Review file changes</Button>
             </div>}
           </div>
           <details className="assistant-paste-exchange">
@@ -975,9 +973,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                   placeholder="Paste the JSON from your change file." />
               </div>
               {error?.field === "proposal" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
-              <button type="button" className={currentFile ? "button" : "button button-primary"}
+              <Button variant={currentFile ? "secondary" : "primary"} className={currentFile ? "button" : "button button-primary"}
                 disabled={busy || reviewing || !scopeAvailable || !rawProposal.trim()}
-                onClick={event => review(event.currentTarget, "paste")}>Review pasted changes</button>
+                onClick={event => review(event.currentTarget, "paste")}>Review pasted changes</Button>
             </div>
           </details>
         </section>

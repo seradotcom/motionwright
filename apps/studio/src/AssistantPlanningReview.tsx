@@ -2,6 +2,7 @@ import { useState, type Ref } from "react";
 import { ArrowDown, ArrowUp } from "./studioIcons";
 import { assistantPlanningMatches, type AssistantPlanningProposal } from "./assistantExchange";
 import type { Project } from "./types";
+import { Button, IconButton } from "./ui";
 
 export default function AssistantPlanningReview({ project, proposal, busy, inConversation = false, headingRef, onUse, onBack }: {
   project: Project;
@@ -57,16 +58,16 @@ export default function AssistantPlanningReview({ project, proposal, busy, inCon
         return <tr key={index}>
           <th scope="row">{index + 1}</th>
           <td>{project.scenes[index]?.name ?? "No scene"}</td>
-          <td>{canEdit && id ? <button type="button" className="button compact assistant-order-scene"
-            aria-pressed={selected === id} onClick={() => setSelected(id)}>{proposedName}</button> : proposedName}</td>
+          <td>{canEdit && id ? <Button size="compact" className="button compact assistant-order-scene"
+            aria-pressed={selected === id} onClick={() => setSelected(id)}>{proposedName}</Button> : proposedName}</td>
         </tr>;
       })}</tbody>
     </table>}
     {canEdit && <div className="assistant-order-actions" role="group" aria-label="Move selected scene">
-      <button type="button" className="icon-button" aria-label="Move selected scene up"
-        aria-disabled={selectedIndex <= 0} onClick={() => move(-1)}><ArrowUp size={17} aria-hidden="true" /></button>
-      <button type="button" className="icon-button" aria-label="Move selected scene down"
-        aria-disabled={selectedIndex < 0 || selectedIndex >= order.length - 1} onClick={() => move(1)}><ArrowDown size={17} aria-hidden="true" /></button>
+      <IconButton icon={ArrowUp} iconSize={17} className="icon-button" label="Move selected scene up"
+        aria-disabled={selectedIndex <= 0} onClick={() => move(-1)} />
+      <IconButton icon={ArrowDown} iconSize={17} className="icon-button" label="Move selected scene down"
+        aria-disabled={selectedIndex < 0 || selectedIndex >= order.length - 1} onClick={() => move(1)} />
       {selectedIndex >= 0 && <span role="status" className="sr-only">{sceneNames?.get(selected ?? "")} is at position {selectedIndex + 1}</span>}
     </div>}
     {!foldReason && <dl className="editor-compare-values">
@@ -77,9 +78,9 @@ export default function AssistantPlanningReview({ project, proposal, busy, inCon
     {!current && <p className="production-help">The project changed. Prepare a new request before using this proposal.</p>}
     {unchanged && current && <p className="production-help">The proposed order matches the saved cut.</p>}
     <div className="assistant-planning-actions">
-      {current && <button type="button" className="button button-primary" disabled={busy || unchanged} onClick={useDraft}>
-        {order ? "Use as order draft" : "Continue to add scene"}</button>}
-      <button type="button" className="button compact" onClick={onBack}>{inConversation ? "Back to conversation" : "Back to change files"}</button>
+      {current && <Button variant="primary" className="button button-primary" disabled={busy || unchanged} onClick={useDraft}>
+        {order ? "Use as order draft" : "Continue to add scene"}</Button>}
+      <Button size="compact" className="button compact" onClick={onBack}>{inConversation ? "Back to conversation" : "Back to change files"}</Button>
     </div>
     {foldReason && <details className="assistant-paste-exchange">
       <summary>Proposal reason</summary>
