@@ -1,0 +1,224 @@
+/*
+ * Overlays, Darkroom direction.
+ * One family for every dialog, palette, popover and menu: the island surface,
+ * a hairline, a deep soft shadow, a blurred scrim, and a short settle-in.
+ */
+
+/* Every modal dialog in the Studio shares the scrim. */
+dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(6px) saturate(0.9);
+}
+
+:is(.studio-settings-dialog, .assistant-change-files, .timeline-marker-dialog, .project-library-dialog, .production-expanded-study, .original-asset-preview)::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(6px) saturate(0.9);
+}
+
+:is(.studio-settings-dialog, .assistant-change-files, .timeline-marker-dialog) {
+  border: 0;
+  border-radius: var(--dialog-radius);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-dialog);
+}
+
+:is(.studio-settings-dialog, .assistant-change-files, .timeline-marker-dialog)[open] {
+  animation: mw-dialog-in var(--mw-duration-3) var(--mw-ease-out);
+}
+
+/* Opacity only: geometry is final from the first frame, so focus and layout never jump. */
+@keyframes mw-dialog-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:is(.studio-settings-dialog, .assistant-change-files) > header {
+  min-block-size: 60px;
+  padding: 10px 12px 10px 22px;
+  border-block-end: 1px solid var(--hairline);
+  background: transparent;
+}
+
+:is(.studio-settings-dialog h2, .assistant-change-files h2) {
+  font-size: var(--mw-font-size-7);
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.timeline-marker-dialog { padding: 22px; }
+.timeline-marker-dialog h2 { font-size: var(--mw-font-size-7); font-weight: 620; }
+
+/* Settings: sidebar on the canvas tone, rows of title + description + control. */
+.studio-settings-navigation {
+  padding: 14px 10px;
+  border-inline-end: 1px solid var(--hairline);
+  background: transparent;
+}
+
+.studio-settings-search {
+  min-block-size: 38px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--mw-radius-3);
+  background: var(--tonal-fill);
+}
+
+.studio-settings-search:focus-within { outline: 0; box-shadow: 0 0 0 2px var(--focus); }
+
+.studio-settings-navigation button {
+  min-block-size: 40px;
+  padding-inline: 10px;
+  border-radius: var(--mw-radius-3);
+}
+
+.studio-settings-navigation button:hover { background: var(--tonal-fill); }
+
+.studio-settings-navigation button[aria-pressed="true"] {
+  background: var(--tonal-active);
+  font-weight: 600;
+}
+
+.studio-settings-content h3 {
+  font-size: var(--mw-font-size-8);
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+
+.studio-settings-action { border-block-start-color: var(--hairline); }
+
+.studio-settings-action .button {
+  min-block-size: 36px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--tonal-fill);
+}
+
+.studio-settings-action .button:hover:not(:disabled) { background: var(--tonal-hover); }
+
+.appearance-theme-surface {
+  padding: 10px;
+  border-radius: var(--card-radius);
+  background: var(--tonal-fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: box-shadow var(--motion-fast), background-color var(--motion-fast);
+}
+
+.appearance-theme-preview { border-radius: var(--mw-radius-2); background: var(--mw-graphite-1); color: var(--mw-graphite-5); }
+.appearance-theme-preview[data-preview-theme="light"] { background: var(--mw-paper-3); color: var(--mw-paper-5); }
+
+.appearance-theme-choices input:checked + .appearance-theme-surface {
+  background: var(--tonal-fill);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+
+/* Command palette. */
+.command-palette-scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(6px) saturate(0.9);
+}
+
+.command-palette-panel {
+  border: 0;
+  border-radius: var(--dialog-radius);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-dialog);
+  animation: mw-dialog-in var(--mw-duration-3) var(--mw-ease-out);
+}
+
+.command-palette-header {
+  align-items: center;
+  padding: 14px 14px 10px 22px;
+  border-bottom: 0;
+}
+
+.command-palette-header h2 { font-size: var(--mw-font-size-7); font-weight: 620; letter-spacing: -0.01em; }
+
+.command-palette-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.command-palette-close:hover { background: var(--tonal-fill); color: var(--text); }
+
+.command-palette-search {
+  min-height: 52px;
+  margin: 0 12px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--card-radius);
+  background: var(--tonal-fill);
+}
+
+.command-palette-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.command-palette-search input:focus-visible { box-shadow: none; }
+
+.command-palette-group-label {
+  color: var(--dim);
+  font-size: var(--mw-font-size-2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.command-palette-option {
+  border: 0;
+  border-radius: var(--mw-radius-3);
+  transition: background-color var(--motion-fast);
+}
+
+.command-palette-option:hover:not(:disabled) { background: var(--tonal-fill); }
+
+.command-palette-option[data-active="true"] {
+  border-color: transparent;
+  background: var(--tonal-active);
+  color: var(--text);
+}
+
+.command-palette-guide-toggle {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+}
+
+/* Popovers and menus. */
+:is(.studio-options-panel, .agent-attachment-picker, .assistant-placement-choices) {
+  border: 0;
+  border-radius: var(--popover-radius);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-popover);
+}
+
+.studio-options-panel { padding: 6px; }
+
+.studio-options-panel button {
+  min-block-size: 38px;
+  border-radius: var(--mw-radius-2);
+}
+
+.studio-options-panel button:hover:not(:disabled) { background: var(--tonal-fill); }
+
+.studio-options-project-tools { border-block-start-color: var(--hairline); }
+
+/* Studio tooltips. */
+.studio-control-tooltip {
+  border-radius: var(--mw-radius-2);
+  background: var(--primary-fill);
+  color: var(--primary-ink);
+  box-shadow: var(--shadow-popover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.studio-settings-dialog, .assistant-change-files, .timeline-marker-dialog)[open],
+  .command-palette-panel { animation: none; }
+}
+
+/* Search fields that live inside a styled wrapper keep the wrapper's surface. */
+:is(.command-palette-search, .rail-search, .studio-settings-search) input:is(input, :hover, :focus) {
+  border-color: transparent;
+  background-color: transparent;
+}
