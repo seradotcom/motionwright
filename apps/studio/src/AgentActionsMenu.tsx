@@ -48,7 +48,7 @@ export default function AgentActionsMenu({ actions }: { actions: AgentAction[] }
     <IconButton ref={toggle} icon={Ellipsis} className="icon-button agent-actions-toggle" label="More Agent actions"
       aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(value => !value)} />
     <div id={menuId} ref={menu} className="agent-actions-menu" role="group" aria-label="Agent actions" hidden={!open}>
-      {actions.map(({ label, description, icon, disabled, onSelect }) =>
+      {open && actions.map(({ label, description, icon, disabled, onSelect }) =>
         <Button key={label} variant="ghost" className="agent-action" icon={icon} disabled={disabled} aria-label={label}
           onClick={() => {
             setOpen(false);
