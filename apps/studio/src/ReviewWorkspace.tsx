@@ -8,6 +8,7 @@ import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewS
 import { seconds } from "./types";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
 import { canvasReviewResource, isCanvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
+import { Button } from "./ui";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -120,10 +121,10 @@ export default function ReviewWorkspace({
           <h2 ref={heading} tabIndex={-1}>Review</h2>
         </div>
         <div className="review-heading-actions">
-          <button type="button" className="button compact review-delivery-launcher" ref={deliveryLauncher}
+          <Button size="compact" className="button compact review-delivery-launcher" ref={deliveryLauncher}
             onClick={() => onOpenDelivery(anchorScope)}>
             {project.deliverables.length ? "Open Export" : "Open delivery profiles"} <ArrowRight size={14} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -242,9 +243,8 @@ export default function ReviewWorkspace({
                 <span>{project.branches.find(branch => branch.id === project.active_branch)?.name ?? "Unknown branch"}</span>
                 <span>r{project.revision}</span>
               </span>
-              <button
+              <Button variant="primary"
                 className="button button-primary"
-                type="button"
                 disabled={editor.blocked || graphUnavailable || objectUnavailable || !profileAnchor || !times || !body.trim() || (timeMode === "range" && !rangeValid) || (timeMode === "playhead" && !pointValid)}
                 onClick={() => {
                   if (!times || !profileAnchor) return;
@@ -255,7 +255,7 @@ export default function ReviewWorkspace({
                 }}
               >
                 <MessageSquareText size={13} /> Add anchored review
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -272,11 +272,11 @@ export default function ReviewWorkspace({
             <div className="review-history-tools">
               {project.reviews.length > 0 && <span className="review-count">{project.reviews.length} {project.reviews.length === 1 ? "review" : "reviews"}</span>}
               {project.branch_workspaces.some(snapshot => snapshot.branch_id !== project.active_branch) && <>
-                <button type="button" className="button compact"
-                  onClick={() => alternativesHeading.current?.focus()}>Creative alternatives</button>
-                <button type="button" className="button compact" onClick={() => combinationHeading.current?.focus()}>
+                <Button size="compact" className="button compact"
+                  onClick={() => alternativesHeading.current?.focus()}>Creative alternatives</Button>
+                <Button size="compact" className="button compact" onClick={() => combinationHeading.current?.focus()}>
                   Combine alternatives <ArrowRight size={14} aria-hidden="true"/>
-                </button>
+                </Button>
               </>}
             </div>
           </div>
@@ -337,27 +337,26 @@ export default function ReviewWorkspace({
                     : "The original branch for this " + targetKind + " is unavailable."}</p>}
                 {(claim || destination || review.anchor.start) && (
                   <div className="review-time-actions">
-                    {claim && <button type="button" className="button compact review-open-claim" data-review-open
+                    {claim && <Button size="compact" className="button compact review-open-claim" data-review-open
                       aria-describedby={claimContextId} onClick={() => onOpenAnchor(review)}>
                       Open claim in Brief
-                    </button>}
+                    </Button>}
                     {destination && (
-                      <button type="button" className="button compact" data-review-open
+                      <Button size="compact" className="button compact" data-review-open
                         aria-label={destination.node ? "Open object " + destination.node.name : "Open scene " + destination.scene.name}
                         aria-describedby={[destinationId, destination.node && destinationId + "-scene",
                           opensAtSceneStart && destinationId + "-time"].filter(Boolean).join(" ")}
                         onClick={() => onOpenAnchor(review)}>
                         {destination.node ? "Open object" : "Open scene"}
-                      </button>
+                      </Button>
                     )}
                     {review.anchor.start && <>
                       <span className="mono">
                         {seconds(review.anchor.start).toFixed(3)}s
                         {review.anchor.end ? " – " + seconds(review.anchor.end).toFixed(3) + "s" : ""}
                       </span>
-                      <button
+                      <Button size="compact"
                         className="button compact"
-                        type="button"
                         aria-label={"Jump to time: " + review.body.slice(0, 60)}
                         disabled={!sameBranch}
                         data-studio-tooltip={sameBranch
@@ -366,7 +365,7 @@ export default function ReviewWorkspace({
                         onClick={() => onSeekAnchor(review)}
                       >
                         <Clock3 size={13} aria-hidden="true" /> Jump to time
-                      </button>
+                      </Button>
                     </>}
                   </div>
                 )}
@@ -402,8 +401,8 @@ export function ReviewRecoveryStatus({ editor }: { editor: ReturnType<typeof use
   return <div role="group" aria-label="Review draft recovery">
     {editor.unknown && <p role="status">Original review outcome UNKNOWN. {editor.saving
       ? "Waiting for the original response." : "The input was retained and this request will not be replayed."}</p>}
-    {editor.unknown && <button type="button" className="button compact" disabled={editor.saving || editor.reviewing}
-      onClick={() => void editor.readOutcome()}>Read saved review and history</button>}
+    {editor.unknown && <Button size="compact" className="button compact" disabled={editor.saving || editor.reviewing}
+      onClick={() => void editor.readOutcome()}>Read saved review and history</Button>}
     {editor.outcome && <section role="region" aria-label="Saved review outcome">
       <p>Read saved revision r{editor.outcome.project.revision} and {editor.outcome.events.length} contiguous history entries.</p>
       <p>Matching authored values at revisions {editor.outcome.matchingValueRevisions.join(", ") || "none"} do not identify or acknowledge the original request.</p>
@@ -411,21 +410,21 @@ export function ReviewRecoveryStatus({ editor }: { editor: ReturnType<typeof use
       {editor.outcome.project.revision <= editor.outcome.pending.revision && <p role="status">
         The original request can still commit on this revision. Keep it UNKNOWN and inspect again after the saved revision advances.
       </p>}
-      <button type="button" className="button compact" disabled={editor.saving || editor.reviewing
+      <Button size="compact" className="button compact" disabled={editor.saving || editor.reviewing
         || editor.outcome.project.revision <= editor.outcome.pending.revision}
-        onClick={editor.separateIntent}>Keep original attempt and start a separate review</button>
+        onClick={editor.separateIntent}>Keep original attempt and start a separate review</Button>
     </section>}
     {editor.storageError && <div role="alert"><p>{editor.storageError}</p>
-      <button type="button" className="button compact" onClick={editor.retryBackup}>Retry review recovery copy</button></div>}
+      <Button size="compact" className="button compact" onClick={editor.retryBackup}>Retry review recovery copy</Button></div>}
     {editor.stale && !editor.unknown && <div role="status">
       <p>This draft was authored at r{editor.draft.baseRevision}. Compare the current source before keeping it for this revision.</p>
-      <button type="button" className="button compact" disabled={editor.saving || editor.unknown}
-        onClick={editor.advance}>Review draft on current revision</button>
+      <Button size="compact" className="button compact" disabled={editor.saving || editor.unknown}
+        onClick={editor.advance}>Review draft on current revision</Button>
     </div>}
     {editor.error && <p role="alert">{editor.error}</p>}
     {editor.notice && <p role="status">{editor.notice}</p>}
-    {reviewHasWork(editor.draft) && <button type="button" className="button compact"
-      onClick={editor.download}>Export review recovery copy</button>}
+    {reviewHasWork(editor.draft) && <Button size="compact" className="button compact"
+      onClick={editor.download}>Export review recovery copy</Button>}
   </div>;
 }
 export function ReviewResolution({ project, review, commit }: {
@@ -439,13 +438,13 @@ export function ReviewResolution({ project, review, commit }: {
       <input aria-label={"Resolution for review " + review.id} maxLength={4000}
         placeholder="Resolution notes" value={resolution}
         onChange={event => editor.edit("resolution", event.target.value)} />
-      <button className="button compact" type="button"
+      <Button size="compact" className="button compact"
         disabled={editor.blocked || review.status === "resolved" || !resolution.trim()}
         onClick={() => void editor.submit({ type: "resolve_review", review_id: review.id, resolution: resolution.trim() })}>
         Resolve
-      </button>
+      </Button>
     </div>}
-    {review.status === "resolved" && <button className="button compact" type="button" disabled={editor.blocked}
-      onClick={() => void editor.submit({ type: "reopen_review", review_id: review.id })}>Reopen for recheck</button>}
+    {review.status === "resolved" && <Button size="compact" className="button compact" disabled={editor.blocked}
+      onClick={() => void editor.submit({ type: "reopen_review", review_id: review.id })}>Reopen for recheck</Button>}
   </div>;
 }

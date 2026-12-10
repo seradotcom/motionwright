@@ -16,6 +16,7 @@ import {
 import { sfxLiveTargets, useSemanticSfxDraft } from "./useSemanticSfxDraft";
 import type { CraftSoundPreset } from "./craftLibrary";
 import "./semantic-sfx-editor.css";
+import { Button } from "./ui";
 
 type Props = {
   project: Project;
@@ -266,10 +267,10 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
           <h3 id={editorId + "-title"} tabIndex={-1} data-craft-audio-target="sound-events">Sound events</h3>
           {targets.length === 0 && <p className="sfx-help">0 saved sound events</p>}
         </div>
-        <button className="button" type="button" onClick={() => select("new")}
+        <Button className="button" onClick={() => select("new")}
           aria-pressed={target === "new"} aria-controls={editorId + "-workspace"}>
           New sound event
-        </button>
+        </Button>
       </div>
       <div className="sfx-editor-layout">
         {targets.length > 0 && <aside className="sfx-sidebar" aria-label="Saved sounds and recovered edits">
@@ -296,7 +297,7 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
               const startLabel = start ? displaySoundStart(start, timingRate, timingMode) : null;
               return (
                 <li key={id} className="sfx-target">
-                  <button className="button sfx-target-button" type="button" data-sfx-target={id}
+                  <Button className="button sfx-target-button" data-sfx-target={id}
                     ref={requestedCue?.id === id ? requestedButton : undefined}
                     onClick={() => select(id)} aria-pressed={target === id}
                     aria-controls={editorId + "-workspace"}>
@@ -304,14 +305,14 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
                     {sourceName && <span className="sfx-help">{label}</span>}
                     <span className="sfx-help">{sceneName || sceneId || "Source scene unavailable"}</span>
                     {!cue && <><span className="sfx-id">{id}</span><span className="sfx-help">No saved event with this ID</span></>}
-                  </button>
+                  </Button>
                   {cue && (
                     <div className="sfx-target-actions">
                       {startLabel && <span className="sfx-project-start">
                         <span>{savedSoundCopy.projectStart}</span>
                         <span className="sfx-mono">{startLabel}</span>
                       </span>}
-                      <button className="button compact" type="button"
+                      <Button size="compact" className="button compact"
                         aria-label={startLabel ? savedSoundCopy.goToSoundStart(sourceName || label, startLabel) : undefined}
                         disabled={start === null}
                         onClick={() => {
@@ -324,7 +325,7 @@ function SfxOwnerEditor({ project, commit, onSeek, timingRate, timingMode, craft
                           }
                         }}>
                         {savedSoundCopy.goToStart}
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {placementError && <p className="sfx-error">{placementError}</p>}
@@ -414,7 +415,7 @@ function UnavailableSfxDraft({ target, catalogue, select, refreshCatalogue, open
       {catalogue.limited && <p className="sfx-help">The recovery catalogue is limited; more retained copies may exist.</p>}
       {exportError && <p className="sfx-error" role="alert">{exportError}</p>}
       <div className="sheet-actions sfx-actions">
-        <button className="button" type="button" onClick={refreshCatalogue}>Refresh sound recovery copies</button>
+        <Button className="button" onClick={refreshCatalogue}>Refresh sound recovery copies</Button>
       </div>
       <p className="sfx-help">These copies belong to the current project generation and branch. An unreadable copy cannot be assigned to a sound ID.</p>
       <ul className="sfx-copy-list" aria-label="Retained sound recovery copies">
@@ -424,9 +425,9 @@ function UnavailableSfxDraft({ target, catalogue, select, refreshCatalogue, open
             <p className="sfx-id">{copy.key}</p>
             {copy.error && <p className="sfx-error">{message(copy.error)}</p>}
             <div className="sheet-actions sfx-actions">
-              {copy.value && !copy.error && <button className="button compact" type="button"
-                onClick={() => { if (copy.value) select(copy.value.draft.target); }}>Open this sound edit</button>}
-              <button className="button compact" type="button" onClick={() => exportCopy(copy)}>Export sound recovery copy</button>
+              {copy.value && !copy.error && <Button size="compact" className="button compact"
+                onClick={() => { if (copy.value) select(copy.value.draft.target); }}>Open this sound edit</Button>}
+              <Button size="compact" className="button compact" onClick={() => exportCopy(copy)}>Export sound recovery copy</Button>
             </div>
             <details className="sfx-details">
               <summary>Raw recovery copy</summary>
@@ -534,12 +535,12 @@ function SfxDraftEditor({
   return (
     <section className="sfx-draft" aria-labelledby={id + "-heading"}>
       <h4 id={id + "-heading"}>{isNew ? "New sound event draft" : "Edit sound event"}</h4>
-      {isNew && craftPreset && <button type="button" className="button compact" disabled={draftActionBlocked}
+      {isNew && craftPreset && <Button size="compact" className="button compact" disabled={draftActionBlocked}
         onClick={() => edit(craftPreset === "focus-hit"
           ? {event:"ui_focus", tailPolicy:"within_scene"}
           : {event:"transition", tailPolicy:"continue_across_cuts"})}>
         {craftPreset === "focus-hit" ? "Apply Focus hit to draft" : "Apply Transition tail to draft"}
-      </button>}
+      </Button>}
       {missing && (
         <p className="sfx-error" role="alert">
           This sound ID is absent from the current saved project. The raw draft is available below
@@ -557,14 +558,14 @@ function SfxDraftEditor({
           {proposedOffset !== null && " Offset " + proposedOffset + " frames at 30 fps."}</p>
         {soundMoveWarning && <p ref={moveWarning} tabIndex={-1} className="sfx-status" role="status">{soundMoveWarning}</p>}
         <div className="sheet-actions sfx-actions">
-          <button type="button" className="button compact" onClick={() => {
+          <Button size="compact" className="button compact" onClick={() => {
             onSoundMoveDone(); offsetField.current?.focus();
-          }}>Keep this draft</button>
-          {proposedOffset !== null && <button ref={proposedOffsetButton} type="button" className="button compact button-primary"
+          }}>Keep this draft</Button>
+          {proposedOffset !== null && <Button variant="primary" size="compact" ref={proposedOffsetButton} className="button compact button-primary"
             onClick={() => void act(() => {
               if (!api.edit({ offsetFrames: String(proposedOffset) })) return;
               onSoundMoveDone(); offsetField.current?.focus();
-            })}>Use proposed offset</button>}
+            })}>Use proposed offset</Button>}
         </div>
       </section>}
 
@@ -681,10 +682,10 @@ function SfxDraftEditor({
           <p className="sfx-help">Choose the values for your next edit after reviewing the base and current saved project.</p>
           {comparison}
           <div className="sheet-actions sfx-actions">
-            <button className="button" type="button" disabled={choiceDisabled}
-              onClick={() => void act(() => api.choose("saved"))}>Use saved sound values</button>
-            <button className="button" type="button" disabled={choiceDisabled}
-              onClick={() => void act(() => api.choose("draft"))}>Keep my sound draft</button>
+            <Button className="button" disabled={choiceDisabled}
+              onClick={() => void act(() => api.choose("saved"))}>Use saved sound values</Button>
+            <Button className="button" disabled={choiceDisabled}
+              onClick={() => void act(() => api.choose("draft"))}>Keep my sound draft</Button>
           </div>
         </section>
       ) : (
@@ -709,8 +710,8 @@ function SfxDraftEditor({
             </dl>
           )}
           <div className="sheet-actions sfx-actions">
-            <button className="button" type="button" disabled={saving || reviewing}
-              onClick={() => void act(() => api.inspect())}>Read saved sound and history</button>
+            <Button className="button" disabled={saving || reviewing}
+              onClick={() => void act(() => api.inspect())}>Read saved sound and history</Button>
           </div>
           {reviewing && <p className="sfx-status" role="status">Reading the saved project and sound history…</p>}
           {outcome && (
@@ -738,22 +739,22 @@ function SfxDraftEditor({
             </div>
           )}
           <div className="sheet-actions sfx-actions">
-            <button className="button" type="button" disabled={!canSeparate}
+            <Button className="button" disabled={!canSeparate}
               onClick={() => void act(() => api.separate())}>
               Keep original attempt and start a separate sound edit
-            </button>
+            </Button>
           </div>
         </section>
       )}
 
       <div className="sheet-actions sfx-actions">
-        <button className="button button-primary" type="button" disabled={saveDisabled}
+        <Button variant="primary" className="button button-primary" disabled={saveDisabled}
           onClick={() => void act(() => api.save())}>
           {isNew ? "Add sound event" : "Save sound event"}
-        </button>
+        </Button>
         {!isNew && (
-          <button className="button" type="button" disabled={removeDisabled}
-            onClick={() => void act(() => api.remove())}>Remove sound event</button>
+          <Button className="button" disabled={removeDisabled}
+            onClick={() => void act(() => api.remove())}>Remove sound event</Button>
         )}
       </div>
       {saving && <p className="sfx-status" role="status">Saving the sound change…</p>}
@@ -776,17 +777,17 @@ function SfxDraftEditor({
         {catalogue.error && <p className="sfx-error" role="alert">Recovery catalogue: {catalogue.error}</p>}
         {catalogue.limited && <p className="sfx-help">The recovery catalogue is limited; this list may not include every retained copy.</p>}
         <div className="sheet-actions sfx-actions">
-          <button className="button" type="button" disabled={saving || reviewing}
+          <Button className="button" disabled={saving || reviewing}
             onClick={() => void act(async () => { await api.retry(); refreshCatalogue(); })}>
             Retry sound recovery copy
-          </button>
-          <button className="button" type="button" onClick={() => void act(() => api.download())}>
+          </Button>
+          <Button className="button" onClick={() => void act(() => api.download())}>
             Export sound draft
-          </button>
-          <button className="button" type="button" disabled={saving || reviewing}
+          </Button>
+          <Button className="button" disabled={saving || reviewing}
             onClick={() => void act(async () => { await api.refresh(); refreshCatalogue(); })}>
             Refresh sound recovery copies
-          </button>
+          </Button>
         </div>
         {copies.length === 0 ? (
           <p className="sfx-help">No retained copies are listed for this project generation and branch.</p>
@@ -810,19 +811,19 @@ function SfxDraftEditor({
                   {copy.error && <p className="sfx-error">{message(copy.error)}</p>}
                   <div className="sheet-actions sfx-actions">
                     {copyTarget && !sameTarget && (
-                      <button className="button compact" type="button" onClick={() => select(copyTarget)}>
+                      <Button size="compact" className="button compact" onClick={() => select(copyTarget)}>
                         Open this sound edit
-                      </button>
+                      </Button>
                     )}
                     {sameTarget && (
-                      <button className="button compact" type="button"
+                      <Button size="compact" className="button compact"
                         disabled={!readable || saving || reviewing || Boolean(draft.pending)}
                         onClick={() => void act(async () => { await api.restore(copy); refreshCatalogue(); })}>
                         Restore sound recovery copy
-                      </button>
+                      </Button>
                     )}
-                    <button className="button compact" type="button"
-                      onClick={() => void act(() => api.download(copy.raw))}>Export sound recovery copy</button>
+                    <Button size="compact" className="button compact"
+                      onClick={() => void act(() => api.download(copy.raw))}>Export sound recovery copy</Button>
                   </div>
                   <details className="sfx-details">
                     <summary>Raw recovery copy</summary>

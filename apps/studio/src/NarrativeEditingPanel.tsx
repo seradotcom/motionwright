@@ -10,6 +10,7 @@ import { acknowledgeEditorialSubmission, adoptEditorialFile, compareEditorialFie
   rebaseReviewedEditorialFields, restoreEditorialCopy, retainEditorialFailure, retryEditorialCustody, EDITORIAL_COPY_PREFIX } from "./narrativeEditingDraft";
 import type { EditorialDraft, EditorialOutcomeReview, EditorialOutcomeTransport, EditorialSession } from "./narrativeEditingDraft";
 import type { Change, Project } from "./types";
+import { Button } from "./ui";
 
 type Props = { project: Project; commit: (change: Change) => Promise<Project>; outcomeTransport?: EditorialOutcomeTransport; canvasConcept?: CanvasConceptEntry };
 type Live = EditorialSession & { inFlight: boolean; error: string | null; backupError: string | null; notice: string | null; notify?: () => void };
@@ -123,12 +124,12 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
   function conflict(key: string) {
     if (!fieldConflict(key)) return null;
     return <div role="alert">The saved value changed for {key}. Your input is retained.
-      <button type="button" className="button compact" disabled={!!pending || session.inFlight} onClick={() => attempt(() => {
+      <Button size="compact" className="button compact" disabled={!!pending || session.inFlight} onClick={() => attempt(() => {
         if (!backup(session)) return; forkEditorialWriter(session); compareEditorialField(session, projectRef.current, key, false); invalidateFileRead(); backup(session);
-      })}>Keep typed value against current saved base</button>
-      <button type="button" className="button compact" disabled={!!pending || session.inFlight} onClick={() => attempt(() => {
+      })}>Keep typed value against current saved base</Button>
+      <Button size="compact" className="button compact" disabled={!!pending || session.inFlight} onClick={() => attempt(() => {
         if (!backup(session)) return; forkEditorialWriter(session); compareEditorialField(session, projectRef.current, key, true); invalidateFileRead(); backup(session);
-      })}>Use saved value for {key}</button></div>;
+      })}>Use saved value for {key}</Button></div>;
   }
   function input(label: string, key: string, fallback = "", multiline = false) {
     return <label>{label}{multiline
@@ -200,11 +201,11 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       </details>
       {proposal.decision ? <p>Recorded decision: {proposal.decision.decision} at source r{proposal.decision.source.base_revision}. {proposal.decision.reason}</p>
         : <>{input("Timing decision reason " + proposal.id, reasonKey)}
-          <button type="button" className="button compact" disabled={blocked || !value(reasonKey).trim()} onClick={() => edit({ kind: "decide_duration", proposal_id: proposal.id, decision: "keep_current", reason: value(reasonKey) }, [reasonKey])}>Keep current timing for {proposal.id}</button>
-          <button type="button" className="button compact" disabled={blocked || !fresh || !proposal.feasibility.command_allowed || !value(reasonKey).trim()} onClick={() => edit({ kind: "decide_duration", proposal_id: proposal.id, decision: "apply_duration", reason: value(reasonKey) }, [reasonKey])}>Apply reviewed duration for {proposal.id}</button>
+          <Button size="compact" className="button compact" disabled={blocked || !value(reasonKey).trim()} onClick={() => edit({ kind: "decide_duration", proposal_id: proposal.id, decision: "keep_current", reason: value(reasonKey) }, [reasonKey])}>Keep current timing for {proposal.id}</Button>
+          <Button size="compact" className="button compact" disabled={blocked || !fresh || !proposal.feasibility.command_allowed || !value(reasonKey).trim()} onClick={() => edit({ kind: "decide_duration", proposal_id: proposal.id, decision: "apply_duration", reason: value(reasonKey) }, [reasonKey])}>Apply reviewed duration for {proposal.id}</Button>
           {!fresh && <p>This proposal is retained for comparison. A later revision requires a fresh assessment.</p>}
-          <button type="button" className="button compact" disabled={blocked} onClick={() => edit({ kind: "propose_duration", proposal_id: crypto.randomUUID(), scene_id: proposal.scene_id,
-            requested_duration: proposal.requested_duration, reason: "Reassess retained proposal " + proposal.id + ": " + proposal.reason })}>Reassess without applying {proposal.id}</button></>}
+          <Button size="compact" className="button compact" disabled={blocked} onClick={() => edit({ kind: "propose_duration", proposal_id: crypto.randomUUID(), scene_id: proposal.scene_id,
+            requested_duration: proposal.requested_duration, reason: "Reassess retained proposal " + proposal.id + ": " + proposal.reason })}>Reassess without applying {proposal.id}</Button></>}
     </article>;
   }
 
@@ -213,24 +214,24 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
     <p>Arrange editorial beats, map them to scenes, and approve the script.</p>
     {session.notice && <p role="status">{session.notice}</p>}
     {session.error && <p role="alert">{session.error}</p>}
-    {session.backupError && <div role="alert">{session.backupError}<button type="button" className="button compact" onClick={() => attempt(() => {
+    {session.backupError && <div role="alert">{session.backupError}<Button size="compact" className="button compact" onClick={() => attempt(() => {
       retryEditorialCustody(session, window.localStorage, window.sessionStorage); session.backupError = null; invalidateFileRead(); setReviewConfirmed(false);
-    })}>Retry editorial recovery</button></div>}
+    })}>Retry editorial recovery</Button></div>}
     {pending && <section aria-label="Unconfirmed editorial operation">
       <h4>{pending.outcome}: editorial operation {pending.id}</h4>
       <p>The original response is unconfirmed. This editor never automatically resends it. A saved value or history entry is an observation, not its original acknowledgement.</p>
-      <button type="button" className="button compact" disabled={session.inFlight || reviewing} onClick={() => void inspectOutcome()}>Inspect current editorial project and history</button>
+      <Button size="compact" className="button compact" disabled={session.inFlight || reviewing} onClick={() => void inspectOutcome()}>Inspect current editorial project and history</Button>
       {review && editorialReviewCurrent(session, project, review) && <>
         <p>Read r{review.observed.revision}; {review.events.length} contiguous later revisions. Matching command observations: {review.matchingRevisions.join(", ") || "none"}.</p>
         <details><summary>Inspect retained operation and current saved narrative</summary><pre>{pending.changeJson}</pre><pre>{JSON.stringify(review.observed.narrative, null, 2)}</pre></details>
-        <button type="button" className="button compact" disabled={session.inFlight || !!session.backupError} onClick={() => attempt(() => {
+        <Button size="compact" className="button compact" disabled={session.inFlight || !!session.backupError} onClick={() => attempt(() => {
           const next = rebaseReviewedEditorialFields(session, projectRef.current, review, window.localStorage, window.sessionStorage);
           invalidateFileRead(); setReview(next); setReviewConfirmed(true);
-        })}>Keep typed input for a separate explicit intent</button>
-        <button type="button" className="button compact" disabled={session.inFlight || !!session.backupError} onClick={() => attempt(() => {
+        })}>Keep typed input for a separate explicit intent</Button>
+        <Button size="compact" className="button compact" disabled={session.inFlight || !!session.backupError} onClick={() => attempt(() => {
           const next = rebaseReviewedEditorialFields(session, projectRef.current, review, window.localStorage, window.sessionStorage, true);
           invalidateFileRead(); setReview(next); setReviewConfirmed(true);
-        })}>Use reviewed saved inputs for a separate intent</button>
+        })}>Use reviewed saved inputs for a separate intent</Button>
         {reviewReady && <p>The next save is a new explicit operation. The original UNKNOWN record remains retained.</p>}
       </>}
     </section>}
@@ -238,36 +239,36 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       input={input} conflict={conflict} save={(continuity, fields) => edit({ kind: "set_concept_continuity", continuity }, fields)} />
     <fieldset><legend>Ordered editorial beats</legend>
       <ol>{ordered.map((id, index) => { const beat = project.narrative.beats.find(beat => beat.id === id); return <li key={id}>
-        <button type="button" className="button compact" onClick={() => setSelectedBeat(id)}>{beat?.label ?? "Missing editorial beat"}</button> <code>{id}</code>
-        <button type="button" className="button compact" aria-label={"Move editorial beat " + (beat?.label ?? id) + " earlier"} disabled={index === 0} onClick={() => move(id, -1)}>Earlier</button>
-        <button type="button" className="button compact" aria-label={"Move editorial beat " + (beat?.label ?? id) + " later"} disabled={index === ordered.length - 1} onClick={() => move(id, 1)}>Later</button>
+        <Button size="compact" className="button compact" onClick={() => setSelectedBeat(id)}>{beat?.label ?? "Missing editorial beat"}</Button> <code>{id}</code>
+        <Button size="compact" className="button compact" aria-label={"Move editorial beat " + (beat?.label ?? id) + " earlier"} disabled={index === 0} onClick={() => move(id, -1)}>Earlier</Button>
+        <Button size="compact" className="button compact" aria-label={"Move editorial beat " + (beat?.label ?? id) + " later"} disabled={index === ordered.length - 1} onClick={() => move(id, 1)}>Later</Button>
       </li>; })}</ol>
       {orderError && <p role="alert">{orderError}</p>}{conflict("order")}
       {reorderImpact && <p>{reorderImpact.affected_relations.length} declared relationships change; {reorderImpact.conflicting_relation_ids.length} continuity/order conflicts; {reorderImpact.unbound_moved_beat_ids.length} moved beats have no realization binding. Renderer dependencies remain unassessed.</p>}
-      <button type="button" className="button compact" disabled={blocked || !!orderError || fieldConflict("order") || sameEditorialValue(ordered, project.narrative.beats.map(beat => beat.id))}
-        onClick={() => edit({ kind: "reorder", expected_order: project.narrative.beats.map(beat => beat.id), ordered_ids: ordered }, ["order"])}>Save editorial beat order</button>
+      <Button size="compact" className="button compact" disabled={blocked || !!orderError || fieldConflict("order") || sameEditorialValue(ordered, project.narrative.beats.map(beat => beat.id))}
+        onClick={() => edit({ kind: "reorder", expected_order: project.narrative.beats.map(beat => beat.id), ordered_ids: ordered }, ["order"])}>Save editorial beat order</Button>
       {state.last_reorder && <details><summary>Saved reorder impact and exact affected IDs</summary><pre>{JSON.stringify(state.last_reorder, null, 2)}</pre></details>}
     </fieldset>
     <fieldset><legend>Add an editorial beat</legend>
       {input("New editorial beat label", newKeys[0])}{input("New editorial objective", newKeys[1], "", true)}
       {input("New audience takeaway", newKeys[2], "", true)}{input("New preferred duration (seconds, optional)", newKeys[3])}
-      <button type="button" className="button compact" disabled={blocked || !value(newKeys[0]).trim() || !value(newKeys[1]).trim()} onClick={() => attempt(() => {
+      <Button size="compact" className="button compact" disabled={blocked || !value(newKeys[0]).trim() || !value(newKeys[1]).trim()} onClick={() => attempt(() => {
         void save({ type: "add_narrative_beat", label: value(newKeys[0]), objective: value(newKeys[1]), audience_takeaway: value(newKeys[2]), claim_ids: [], preferred_duration: parseEditorialDuration(value(newKeys[3]), true) }, newKeys);
-      })}>Add editorial beat</button>
+      })}>Add editorial beat</Button>
     </fieldset>
     {currentBeat && <fieldset><legend>Edit editorial beat {currentBeat.label}</legend>
       {input("Editorial beat label", beatKeys[0])}{input("Editorial beat objective", beatKeys[1], "", true)}
       {input("Editorial audience takeaway", beatKeys[2], "", true)}{input("Preferred editorial duration (seconds, optional)", beatKeys[3])}
       <p>Claim IDs are retained: {currentBeat.claim_ids.join(", ") || "none"}.</p>
-      <button type="button" className="button compact" disabled={blocked || beatKeys.some(fieldConflict)} onClick={() => attempt(() => edit({ kind: "update_beat", beat: { ...currentBeat,
-        label: value(beatKeys[0]), objective: value(beatKeys[1]), audience_takeaway: value(beatKeys[2]), preferred_duration: parseEditorialDuration(value(beatKeys[3]), true) } }, beatKeys))}>Save editorial beat</button>
+      <Button size="compact" className="button compact" disabled={blocked || beatKeys.some(fieldConflict)} onClick={() => attempt(() => edit({ kind: "update_beat", beat: { ...currentBeat,
+        label: value(beatKeys[0]), objective: value(beatKeys[1]), audience_takeaway: value(beatKeys[2]), preferred_duration: parseEditorialDuration(value(beatKeys[3]), true) } }, beatKeys))}>Save editorial beat</Button>
       {input("Minimum editorial hold (seconds, optional)", `beat:${currentBeat.id}:minimum`)}
-      <button type="button" className="button compact" disabled={blocked || fieldConflict(`beat:${currentBeat.id}:minimum`)} onClick={() => attempt(() => edit({ kind: "set_minimum_hold", beat_id: currentBeat.id,
-        duration: parseEditorialDuration(value(`beat:${currentBeat.id}:minimum`), true) }, [`beat:${currentBeat.id}:minimum`]))}>Save minimum editorial hold</button>
+      <Button size="compact" className="button compact" disabled={blocked || fieldConflict(`beat:${currentBeat.id}:minimum`)} onClick={() => attempt(() => edit({ kind: "set_minimum_hold", beat_id: currentBeat.id,
+        duration: parseEditorialDuration(value(`beat:${currentBeat.id}:minimum`), true) }, [`beat:${currentBeat.id}:minimum`]))}>Save minimum editorial hold</Button>
       {input("Beat protection decision reason", `protection:${currentBeat.id}:reason`)}
-      <button type="button" className="button compact" disabled={blocked || !value(`protection:${currentBeat.id}:reason`).trim()} onClick={() => edit({ kind: "set_beat_protection", beat_id: currentBeat.id,
+      <Button size="compact" className="button compact" disabled={blocked || !value(`protection:${currentBeat.id}:reason`).trim()} onClick={() => edit({ kind: "set_beat_protection", beat_id: currentBeat.id,
         protected: !project.narrative.protected_sections.some(section => section.beat_id === currentBeat.id), reason: value(`protection:${currentBeat.id}:reason`) }, [`protection:${currentBeat.id}:reason`])}>
-        {project.narrative.protected_sections.some(section => section.beat_id === currentBeat.id) ? "Release editorial beat protection" : "Protect editorial beat wording"}</button>
+        {project.narrative.protected_sections.some(section => section.beat_id === currentBeat.id) ? "Release editorial beat protection" : "Protect editorial beat wording"}</Button>
     </fieldset>}
     <fieldset><legend>Realization bindings and declared relationships</legend>
       <p>Bindings refer to existing authored scenes or SceneBeats. They allocate dwell; they do not prove visual continuity or speech timing.</p>
@@ -277,24 +278,24 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
         <option value="">Select scene</option>{project.scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}</select></label>
       <label>Realization interval<select value={value("binding.target", "scene")} onChange={event => authored("binding.target", event.target.value)}>
         <option value="scene">Whole authored scene</option>{project.scenes.find(scene => scene.id === value("binding.scene", project.scenes[0]?.id ?? ""))?.beats.map(beat => <option key={beat.id} value={beat.id}>{beat.label}</option>)}</select></label>
-      <button type="button" className="button compact" disabled={blocked || !value("binding.beat", selectedBeat) || !value("binding.scene", project.scenes[0]?.id ?? "")} onClick={() => {
+      <Button size="compact" className="button compact" disabled={blocked || !value("binding.beat", selectedBeat) || !value("binding.scene", project.scenes[0]?.id ?? "")} onClick={() => {
         const sceneId = value("binding.scene", project.scenes[0]?.id ?? ""), interval = value("binding.target", "scene");
         edit({ kind: "upsert_binding", binding: { id: crypto.randomUUID(), beat_id: value("binding.beat", selectedBeat),
           target: interval === "scene" ? { kind: "scene", scene_id: sceneId } : { kind: "scene_beat", scene_id: sceneId, scene_beat_id: interval } } }, ["binding.beat", "binding.scene", "binding.target"]);
-      }}>Bind editorial realization</button>
+      }}>Bind editorial realization</Button>
       <ul>{state.bindings.map(binding => <li key={binding.id}>{binding.beat_id} → {binding.target.scene_id}{binding.target.kind === "scene_beat" ? " / " + binding.target.scene_beat_id : " (whole scene)"}
-        <button type="button" className="button compact" disabled={blocked} onClick={() => edit({ kind: "remove_binding", binding_id: binding.id })}>Remove binding {binding.id}</button></li>)}</ul>
+        <Button size="compact" className="button compact" disabled={blocked} onClick={() => edit({ kind: "remove_binding", binding_id: binding.id })}>Remove binding {binding.id}</Button></li>)}</ul>
       <label>Relation source beat<select value={value("relation.from", selectedBeat)} onChange={event => authored("relation.from", event.target.value)}>
         <option value="">Select source</option>{project.narrative.beats.map(beat => <option key={beat.id} value={beat.id}>{beat.label}</option>)}</select></label>
       <label>Relation target beat<select value={value("relation.to")} onChange={event => authored("relation.to", event.target.value)}>
         <option value="">Select target</option>{project.narrative.beats.map(beat => <option key={beat.id} value={beat.id}>{beat.label}</option>)}</select></label>
       <label>Editorial relationship<select value={value("relation.kind", "precedes")} onChange={event => authored("relation.kind", event.target.value)}><option value="precedes">Source precedes target</option><option value="adjacent">Target follows source directly</option></select></label>
       {input("Editorial relationship reason", "relation.reason")}
-      <button type="button" className="button compact" disabled={blocked || !value("relation.from", selectedBeat) || !value("relation.to") || !value("relation.reason").trim()} onClick={() => edit({ kind: "upsert_relation",
+      <Button size="compact" className="button compact" disabled={blocked || !value("relation.from", selectedBeat) || !value("relation.to") || !value("relation.reason").trim()} onClick={() => edit({ kind: "upsert_relation",
         relation: { id: crypto.randomUUID(), from_beat_id: value("relation.from", selectedBeat), to_beat_id: value("relation.to"),
-          kind: value("relation.kind", "precedes") === "adjacent" ? "adjacent" : "precedes", reason: value("relation.reason") } }, ["relation.from", "relation.to", "relation.kind", "relation.reason"])}>Save editorial relationship</button>
+          kind: value("relation.kind", "precedes") === "adjacent" ? "adjacent" : "precedes", reason: value("relation.reason") } }, ["relation.from", "relation.to", "relation.kind", "relation.reason"])}>Save editorial relationship</Button>
       <ul>{state.relations.map(relation => <li key={relation.id}>{relation.from_beat_id} {relation.kind} {relation.to_beat_id}: {relation.reason}
-        <button type="button" className="button compact" disabled={blocked} onClick={() => edit({ kind: "remove_relation", relation_id: relation.id })}>Remove relationship {relation.id}</button></li>)}</ul>
+        <Button size="compact" className="button compact" disabled={blocked} onClick={() => edit({ kind: "remove_relation", relation_id: relation.id })}>Remove relationship {relation.id}</Button></li>)}</ul>
       {assessmentError && <p role="alert">{assessmentError}</p>}
       {assessments.length > 0 && <div className="narrative-allocation">
         <h4 id="studio-editorial-timing-title">Editorial timing allocation</h4>
@@ -313,41 +314,41 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
     <fieldset><legend>Editorial script and explicit content approval</legend>
       {input("Editorial script", "script.text", "", true)}
       <p>Saved script {script?.id ?? "not created"}; version {script?.version ?? 0}. {script?.approval ? "Exact text is approved; explicit release is required before editing the saved wording." : "No editorial content approval is recorded."}</p>
-      <button type="button" className="button button-primary" disabled={blocked || !!script?.approval || fieldConflict("script.text") || scriptUntyped} onClick={() => edit({ kind: "set_script", script_id: script?.id ?? crypto.randomUUID(), expected_version: script?.version ?? null, text: value("script.text") }, ["script.text"])}>Save editorial script</button>
+      <Button variant="primary" className="button button-primary" disabled={blocked || !!script?.approval || fieldConflict("script.text") || scriptUntyped} onClick={() => edit({ kind: "set_script", script_id: script?.id ?? crypto.randomUUID(), expected_version: script?.version ?? null, text: value("script.text") }, ["script.text"])}>Save editorial script</Button>
       {input("Editorial reviewer label", "decision.reviewer")}{input("Editorial approval or release reason", "decision.reason")}
-      <button type="button" className="button compact" disabled={blocked || !script || !!script.approval || !script.text.trim() || !scriptUntyped || !value("decision.reviewer").trim() || !value("decision.reason").trim()}
+      <Button size="compact" className="button compact" disabled={blocked || !script || !!script.approval || !script.text.trim() || !scriptUntyped || !value("decision.reviewer").trim() || !value("decision.reason").trim()}
         onClick={() => { if (script) edit({ kind: "approve_script", approval_id: crypto.randomUUID(), script_id: script.id, expected_version: script.version,
-          expected_sha256: script.sha256, reviewer: value("decision.reviewer"), reason: value("decision.reason") }, ["decision.reviewer", "decision.reason"]); }}>Approve exact editorial text</button>
-      <button type="button" className="button compact" disabled={blocked || !script?.approval || !value("decision.reviewer").trim() || !value("decision.reason").trim()} onClick={() => {
+          expected_sha256: script.sha256, reviewer: value("decision.reviewer"), reason: value("decision.reason") }, ["decision.reviewer", "decision.reason"]); }}>Approve exact editorial text</Button>
+      <Button size="compact" className="button compact" disabled={blocked || !script?.approval || !value("decision.reviewer").trim() || !value("decision.reason").trim()} onClick={() => {
         if (script?.approval) edit({ kind: "release_script_approval", approval_id: script.approval.id, expected_sha256: script.sha256,
           reviewer: value("decision.reviewer"), reason: value("decision.reason") }, ["decision.reviewer", "decision.reason"]);
-      }}>Release exact editorial approval</button>
+      }}>Release exact editorial approval</Button>
       <p>These are recorded content decisions. They do not authenticate reviewer identity, align voice audio, or grant publication acceptance.</p>
     </fieldset>
     <fieldset><legend>Retained duration proposals</legend>
       <label>Proposal scene<select value={value("proposal.scene", project.scenes[0]?.id ?? "")} onChange={event => authored("proposal.scene", event.target.value)}>
         <option value="">Select scene</option>{project.scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.name}</option>)}</select></label>
       {input("Proposed scene duration (exact seconds)", "proposal.duration")}{input("Duration proposal reason", "proposal.reason", "", true)}
-      <button type="button" className="button compact" disabled={blocked || !value("proposal.scene", project.scenes[0]?.id ?? "") || !value("proposal.reason").trim()} onClick={() => attempt(() => {
+      <Button size="compact" className="button compact" disabled={blocked || !value("proposal.scene", project.scenes[0]?.id ?? "") || !value("proposal.reason").trim()} onClick={() => attempt(() => {
         const duration = parseEditorialDuration(value("proposal.duration")); if (!duration) throw new Error("Enter a complete exact duration.");
         edit({ kind: "propose_duration", proposal_id: crypto.randomUUID(), scene_id: value("proposal.scene", project.scenes[0]?.id ?? ""), requested_duration: duration, reason: value("proposal.reason") }, ["proposal.scene", "proposal.duration", "proposal.reason"]);
-      })}>Retain duration proposal without applying</button>
+      })}>Retain duration proposal without applying</Button>
       <p>No script shortening, audio speed change or native generation is performed. A hard conflict is retained as a reviewable result.</p>
       {state.timing_proposals.map(durationProposal)}
     </fieldset>
     <details><summary>Editorial recovery and portable author input</summary>
-      <button type="button" className="button compact" onClick={() => attempt(exportInput)}>Export editorial author input</button>
+      <Button size="compact" className="button compact" onClick={() => attempt(exportInput)}>Export editorial author input</Button>
       <label>Import editorial author input<input type="file" accept="application/json,.json" disabled={readingFile} onChange={event => void readFile(event.target.files?.[0])} /></label>
       {fileCandidate && <div>Candidate: {fileCandidate.name}. No input has been replaced.
-        <button type="button" className="button compact" disabled={session.inFlight || !!pending} onClick={() => attempt(() => { adoptEditorialFile(session, fileCandidate.draft, window.localStorage, window.sessionStorage); invalidateFileRead(); setReviewConfirmed(false); session.backupError = null; })}>Preserve current input and import candidate</button></div>}
+        <Button size="compact" className="button compact" disabled={session.inFlight || !!pending} onClick={() => attempt(() => { adoptEditorialFile(session, fileCandidate.draft, window.localStorage, window.sessionStorage); invalidateFileRead(); setReviewConfirmed(false); session.backupError = null; })}>Preserve current input and import candidate</Button></div>}
       {copiesError && <p role="alert">{copiesError}</p>}
       <ul>{copies.map(entry => <li key={entry.key}><code>{entry.key}</code> {entry.copy
         ? entry.copy.draft.pending ? "Retained UNKNOWN operation" : editorialHasInput(entry.copy.draft) ? "Retained author input" : "Clean checkpoint; no pending author input"
         : "Unreadable copy retained; not permission to save"}
-        <button type="button" className="button compact" onClick={() => attempt(() => exportCopy(entry))}>Download editorial copy {entry.copy?.writer ?? entry.key}</button>
-        <button type="button" className="button compact" disabled={session.inFlight || !!pending || !entry.copy || (!editorialHasInput(entry.copy.draft) && !entry.copy.draft.pending)} onClick={() => attempt(() => {
+        <Button size="compact" className="button compact" onClick={() => attempt(() => exportCopy(entry))}>Download editorial copy {entry.copy?.writer ?? entry.key}</Button>
+        <Button size="compact" className="button compact" disabled={session.inFlight || !!pending || !entry.copy || (!editorialHasInput(entry.copy.draft) && !entry.copy.draft.pending)} onClick={() => attempt(() => {
           if (!entry.copy) return; restoreEditorialCopy(session, entry.raw, entry.copy.writer, window.localStorage, window.sessionStorage); invalidateFileRead(); setReviewConfirmed(false); session.backupError = null;
-        })}>Recover editorial copy {entry.copy?.writer ?? entry.key}</button></li>)}</ul>
+        })}>Recover editorial copy {entry.copy?.writer ?? entry.key}</Button></li>)}</ul>
     </details>
   </section>;
 }

@@ -6,6 +6,7 @@ import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
 import "./media-workspace.css";
+import { Button } from "./ui";
 
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
 export type MediaBrowseState = Omit<MediaFileSelection, "assetId"> & { assetId: string | null };
@@ -218,21 +219,21 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
         <span className="workspace-heading-icon" aria-hidden="true"><Image size={18} /></span>{"Media"}
       </h2>
       {(showHeaderImport || onReturnToExplorer || onReturnToCapture || returnToOrigin || onBrowseComponents) && <div className="media-header-actions">
-        {onReturnToExplorer && <button type="button" className="button" onClick={onReturnToExplorer}>
+        {onReturnToExplorer && <Button className="button" onClick={onReturnToExplorer}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to project explorer
-        </button>}
-        {onBrowseComponents && <button type="button" ref={componentsLauncher} className="button media-components-action"
+        </Button>}
+        {onBrowseComponents && <Button ref={componentsLauncher} className="button media-components-action"
           disabled={busy || importOpen} onClick={() => onBrowseComponents({ query, assetType: currentType, assetId: selected?.asset.id ?? selectedId })}>
           <Shapes size={16} aria-hidden="true" /> Browse components
-        </button>}
+        </Button>}
         {showHeaderImport && importButton}
-        {returnToOrigin && <button type="button" className="button media-origin-return" ref={returnLauncher} disabled={busy}
+        {returnToOrigin && <Button className="button media-origin-return" ref={returnLauncher} disabled={busy}
           onClick={() => returnToOrigin.action(lastImported.current)}>
           <ArrowLeft size={15} aria-hidden="true" /> {returnToOrigin.label}
-        </button>}
-        {onReturnToCapture && <button type="button" className="button" disabled={busy} onClick={onReturnToCapture}>
+        </Button>}
+        {onReturnToCapture && <Button className="button" disabled={busy} onClick={onReturnToCapture}>
           <ArrowLeft size={15} aria-hidden="true" /> Back to Capture sources
-        </button>}
+        </Button>}
       </div>}
     </header>
     {desktopMode && importOpen && <div ref={importer} className="media-import">
@@ -260,11 +261,11 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
       </div>
       {visible.length === 0 ? <div className="media-empty-results">
         <p className="media-note" role="status">{mediaResultsCopyEn.empty}</p>
-        <button type="button" className="button" onClick={() => {
+        <Button className="button" onClick={() => {
           setQuery("");
           setType("");
           searchInput.current?.focus();
-        }}>{mediaResultsCopyEn.reset}</button>
+        }}>{mediaResultsCopyEn.reset}</Button>
       </div> :
         <div className="media-layout" ref={layout}>
           <ul className="media-assets" role="list" aria-label="Saved assets">
@@ -338,31 +339,31 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               ? <p className="media-note">Preview unavailable for this file type.</p>
               : <div className="media-missing-original">
                 <p className="media-note">Original file unavailable.</p>
-                <button type="button" className="button" ref={dependencyLauncher}
+                <Button className="button" ref={dependencyLauncher}
                   onClick={() => inspectSelectedDependencies("details")}>
                   Inspect saved dependency <ArrowUpRight size={14} aria-hidden="true" />
-                </button>
+                </Button>
               </div>)}
-            {selected.asset.content_sha256 && <button type="button" className="button media-dependency-launcher"
+            {selected.asset.content_sha256 && <Button className="button media-dependency-launcher"
               ref={dependencyLauncher} disabled={busy} onClick={() => inspectSelectedDependencies("details")}>
               View dependencies <ArrowUpRight size={14} aria-hidden="true" />
-            </button>}
-            {onAttachToAgent && selected.asset.content_sha256 && <button type="button" className="button"
+            </Button>}
+            {onAttachToAgent && selected.asset.content_sha256 && <Button className="button"
               disabled={busy} onClick={event => onAttachToAgent(selected.asset, event.currentTarget)}>
               <AssistantAI size={15} aria-hidden="true" /> Add to Agent
-            </button>}
+            </Button>}
             {sourceCapsules.length > 0 && <div className="media-source-links" aria-label="Editable sources">
-              {sourceCapsules.map(capsule => <button type="button" key={capsule.id} className="button"
+              {sourceCapsules.map(capsule => <Button key={capsule.id} className="button"
                 ref={capsule.id === restoredSource?.capsuleId ? restoredLauncher : undefined}
                 aria-label={"Open native source " + capsule.label} disabled={busy}
                 onClick={() => onOpenNativeSource?.({ query, assetType: currentType, assetId: selected.asset.id, capsuleId: capsule.id })}>
                 <FolderOpen size={15} aria-hidden="true"/> {sourceCapsules.length === 1 ? "Open native source" : capsule.label}
-              </button>)}
+              </Button>)}
             </div>}
-            <button type="button" className="button media-back" onClick={() => {
+            <Button className="button media-back" onClick={() => {
               selectedRow.current?.focus({ preventScroll: true });
               selectedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-            }}><ArrowUp size={14} aria-hidden="true" /> Back to selected file</button>
+            }}><ArrowUp size={14} aria-hidden="true" /> Back to selected file</Button>
             {selected.asset.content_sha256 && <details className="detail-disclosure media-digest">
               <summary><ChevronRight size={14} aria-hidden="true" /> Source digest</summary>
               <code>{selected.asset.content_sha256}</code>
