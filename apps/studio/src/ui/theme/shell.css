@@ -46,10 +46,15 @@ body {
 /* ---------- Command bar ---------- */
 .command-bar {
   min-height: 56px;
-  flex: 0 0 56px;
-  padding: 0 12px 0 10px;
+  flex: 0 0 auto;
   border-bottom: 0;
   background: transparent;
+}
+@media (min-width: 661px) {
+  .command-bar { padding: 0 12px 0 10px; }
+}
+@media (min-width: 661px) and (max-height: 720px) {
+  .command-bar { min-height: 50px; }
 }
 
 .brand-mark {
@@ -224,6 +229,10 @@ body {
   .command-bar .sdk-chip { display: none; }
 }
 
+@media (max-width: 430px) {
+  .primary-workspaces button { min-height: 44px; padding-inline: 8px; }
+}
+
 @media (min-width: 1280px) and (max-height: 700px) {
   .command-bar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 }
@@ -238,6 +247,10 @@ body {
 }
 
 .project-format-notice .button { min-block-size: var(--button-height-compact); }
+
+@media (max-width: 660px) {
+  :is(.project-format-notice, .error-banner) { margin-inline: var(--shell-gutter); }
+}
 
 .error-banner {
   margin: 0 var(--shell-gutter) var(--shell-gutter) calc(var(--tool-rail-width));
@@ -411,6 +424,15 @@ kbd {
 }
 
 [data-editor-desk] :is(.preview-toolbar, .preview-footer) { background: transparent; }
+
+@media (max-width: 430px) {
+  [data-editor-desk] .preview-stage { margin-inline: 0; }
+  .program-gap-actions { gap: 6px; }
+  .program-gap-actions .mw-button {
+    padding-inline: 7px;
+    font-size: var(--mw-font-size-2);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .app-shell * { transition-duration: 0ms !important; }
