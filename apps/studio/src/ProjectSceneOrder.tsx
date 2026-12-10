@@ -10,6 +10,7 @@ import {
 import { rulerTime } from "./timecode";
 import { timelineSelectionScope } from "./timelineSelection";
 import { seconds, type Project, type Scene, type SceneOrderChange } from "./types";
+import { Button } from "./ui";
 
 type OrderDrag = { pointerId: number; sceneId: string; x: number; y: number; original: string[] };
 type Lift = { sceneId: string; x: number; y: number; width: number; order: string[]; draggingOverComposer: boolean };
@@ -355,27 +356,27 @@ export function useProjectSceneOrder({
   const controls = (draft || attempt || issue || recovery?.error || draftStorageIssue) && <div className="scene-order-controls" ref={controlsRef} role="group" aria-label="Scene order draft">
     {attempt ? <>
       <p>Check the saved result before applying another order.</p>
-      <button type="button" className="button compact" disabled={working} data-scene-order-next={!mayArchive || undefined} onClick={check}>Check saved attempt</button>
-      {mayArchive && <button type="button" className="button compact" disabled={working} data-scene-order-next onClick={archive}>Keep attempt and review saved order</button>}
+      <Button size="compact" className="button compact" disabled={working} data-scene-order-next={!mayArchive || undefined} onClick={check}>Check saved attempt</Button>
+      {mayArchive && <Button size="compact" className="button compact" disabled={working} data-scene-order-next onClick={archive}>Keep attempt and review saved order</Button>}
     </> : draft && <>
       {!stale && hasAbsoluteReferences && <p>Markers, reviews, and audio with absolute times keep their saved positions.</p>}
       {stale ? <>
         <p>The saved cut changed after this draft.</p>
-        {!reviewSaved && <button type="button" className="button compact" data-scene-order-next onClick={event => {
+        {!reviewSaved && <Button size="compact" className="button compact" data-scene-order-next onClick={event => {
           restoreControls.current = event.currentTarget;
           setReviewSaved(true);
-        }}>Review saved order</button>}
-        {reviewSaved && complete && <button type="button" className="button compact" data-scene-order-next onClick={event => {
+        }}>Review saved order</Button>}
+        {reviewSaved && complete && <Button size="compact" className="button compact" data-scene-order-next onClick={event => {
           restoreControls.current = event.currentTarget;
           updateDraft({ ...draft, expected: narrativeEditingSource(project) });
           setReviewSaved(false);
-        }}>Keep draft order</button>}
+        }}>Keep draft order</Button>}
       </> : <>
-        <button type="button" className="button button-primary compact" data-scene-order-next disabled={working || Boolean(blocked)} onClick={save}>Save order</button>
-        {complete && <button type="button" className="button compact" data-scene-order-preview-trigger disabled={working}
-          onClick={event => onPreview(draft, event.currentTarget)}>Preview draft in Timeline</button>}
+        <Button variant="primary" size="compact" className="button button-primary compact" data-scene-order-next disabled={working || Boolean(blocked)} onClick={save}>Save order</Button>
+        {complete && <Button size="compact" className="button compact" data-scene-order-preview-trigger disabled={working}
+          onClick={event => onPreview(draft, event.currentTarget)}>Preview draft in Timeline</Button>}
       </>}
-      <button type="button" className="button compact" data-scene-order-next={reviewSaved && !complete || undefined} disabled={working} onClick={discard}>Discard draft</button>
+      <Button size="compact" className="button compact" data-scene-order-next={reviewSaved && !complete || undefined} disabled={working} onClick={discard}>Discard draft</Button>
     </>}
     {(issue || blocked || recovery?.error) && <p role="alert" tabIndex={-1}>{issue || blocked || recovery?.error}</p>}
     {draftStorageIssue && <p role="status">{draftStorageIssue}</p>}
