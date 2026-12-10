@@ -251,6 +251,9 @@ for path in iter_source_files(ROOT):
             # modification to that reviewed source invalidates this SHA gate.
             "crates/storage/src/read_only.rs":
                 "42434ea40a84c7dd5a12859232fac0b18810eff90ff94f81cd23b3f5eedabf84",
+            # cfg(test) save-outcome reader: re-executes this test binary with a fixed --exact name to read SQLite read-only.
+            "crates/native/src/apply_receipt_completion_tests.rs":
+                "895dc433950591fc80dd44a11c10f9d9fa4e4b93647a0bde5550d130251c2f27",
             # N83 acceptance CLI, not cfg(test): fixed Git identity reads and
             # the committed preview helper under the admitted runner's owned
             # process group/deadline; no shell or project-selected executable.
