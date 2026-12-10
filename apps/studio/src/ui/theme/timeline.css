@@ -1,0 +1,152 @@
+/*
+ * Timeline, Darkroom direction.
+ * Lanes, not cards: a shared ruler, quiet tinted clips with rounded ends and a
+ * 2px gap, the safelight splice line as the only saturated element.
+ */
+.timeline-header {
+  min-height: 48px;
+  gap: 12px;
+  padding: 0 10px 0 14px;
+  border-bottom: 0;
+}
+
+.timeline-title { color: var(--muted); font-size: var(--mw-font-size-4); }
+
+.timeline-selection-context { font-size: var(--mw-font-size-3); }
+.timeline-selection-context strong { color: var(--text); font-weight: 600; }
+
+.timeline-timebase label,
+.timeline-navigation label {
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+}
+
+:is(.timeline-timebase, .timeline-navigation) select {
+  min-height: 28px;
+  padding-block: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--mw-radius-2);
+  background-color: var(--tonal-fill);
+  font-size: var(--mw-font-size-4);
+}
+
+.timeline-navigation {
+  gap: 6px 8px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.timeline-tool-group + .timeline-tool-group {
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--hairline);
+}
+
+.timeline-navigation .button {
+  font-weight: 520;
+  color: var(--muted);
+}
+
+.timeline-navigation .button:hover:not(:disabled) { color: var(--text); }
+
+.timeline-tool-group .button:not(:hover):not(:focus-visible):not([aria-pressed="true"]) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.timeline-navigation .button[aria-pressed="true"],
+.timeline-navigation .button[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--tonal-active);
+  border-color: transparent;
+}
+
+.timeline-seek-trigger,
+.timecode {
+  border-radius: var(--mw-radius-2);
+}
+
+.timeline-body { border-end-start-radius: var(--panel-radius); border-end-end-radius: var(--panel-radius); }
+
+.track-labels,
+.track-area,
+.ruler { background: transparent; }
+
+.track-labels { border-right: 1px solid var(--hairline); }
+
+.track-labels > div {
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: 520;
+}
+
+.ruler,
+.track { border-bottom: 1px solid var(--hairline); }
+
+.ruler span { color: var(--dim); font-size: var(--mw-font-size-2); }
+
+.timeline-ruler-tick { border-inline-start-color: var(--hairline-strong); }
+
+.timeline-empty-lane { color: var(--dim); font-size: var(--mw-font-size-4); }
+
+/* Clips: tinted lanes with a 2px visual gap kept inside each clip's geometry. */
+.timeline-clip {
+  --lane: var(--lane-1);
+  inset-block: 4px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--mw-radius-2);
+  background: color-mix(in srgb, var(--lane) var(--lane-mix), var(--surface-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lane) 28%, transparent);
+  background-clip: padding-box;
+  transition: box-shadow var(--motion-fast), filter var(--motion-fast);
+}
+
+.timeline-clip.clip-1 { --lane: var(--lane-2); }
+.timeline-clip.clip-2 { --lane: var(--lane-3); }
+.timeline-clip.clip-3 { --lane: var(--lane-4); }
+
+.timeline-clip:hover {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lane) 55%, transparent);
+}
+
+.timeline-clip.selected {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.timeline-clip span {
+  font-size: var(--mw-font-size-4);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.audio-presence {
+  border-radius: var(--mw-radius-2);
+  border-color: color-mix(in srgb, var(--info) 22%, transparent);
+  background: color-mix(in srgb, var(--info) 8%, var(--surface-2));
+  font-size: var(--mw-font-size-3);
+}
+
+.audio-presence small { font-size: var(--mw-font-size-2); }
+
+:is(.timeline-transcript, .timeline-beat) {
+  border-color: var(--hairline-strong);
+  border-radius: var(--mw-radius-1);
+  background: var(--surface-2);
+}
+
+/* Splice line: the signature. The ruler flag marks its head. */
+.splice-line {
+  width: 2px;
+  border-radius: 1px;
+  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--timeline-playhead) 40%, transparent);
+}
+
+@media (forced-colors: active) {
+  .timeline-clip { border: 1px solid CanvasText; }
+  .timeline-clip.selected { outline: 2px solid Highlight; }
+  .splice-line { forced-color-adjust: none; background: Highlight; }
+}
