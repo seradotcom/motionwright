@@ -17,6 +17,7 @@
     background: transparent;
     color: var(--muted);
     cursor: pointer;
+    transition: background-color var(--motion-fast), color var(--motion-fast), transform var(--motion-fast);
   }
 
   .mw-icon-button[data-size="sm"] {
@@ -25,36 +26,24 @@
     border-radius: var(--icon-button-radius-sm);
   }
 
-
-  .mw-icon-button:hover:not(:disabled) {
-    color: var(--text);
-    background: var(--surface-3);
-  }
-
-  .mw-icon-button[data-shape="round"]:hover:not(:disabled) {
-    background: var(--tool-hover);
-  }
-
-  .mw-icon-button:active:not(:disabled) {
-    background: var(--surface-4);
-  }
-
   /* Round shape: the Agent control style, a circular surface on interaction. */
   .mw-icon-button[data-shape="round"] {
     border-radius: var(--mw-radius-round);
   }
 
-  .mw-icon-button[data-shape="round"]:is(:hover, [aria-expanded="true"]):not(:disabled) {
-    background: var(--tool-hover);
+  .mw-icon-button:is(:hover, [aria-expanded="true"]):not(:disabled) {
+    color: var(--text);
+    background: var(--tonal-fill);
   }
 
-  .mw-icon-button[data-shape="round"]:active:not(:disabled) {
-    background: var(--surface-4);
+  .mw-icon-button:active:not(:disabled) {
+    background: var(--tonal-active);
+    transform: scale(0.96);
   }
 
   .mw-icon-button[aria-pressed="true"] {
     color: var(--text);
-    background: var(--accent-wash);
+    background: var(--tonal-active);
   }
 
   .mw-icon-button:disabled {
@@ -62,29 +51,38 @@
     cursor: default;
   }
 
-  .mw-button {
+  /*
+   * Button: a capsule. primary = paper commit action (one per surface),
+   * secondary = tonal with a hairline, ghost = text that brightens,
+   * danger = tonal with danger ink. Legacy .primary-button/.secondary-button/
+   * .text-button markup reads the same rules until it moves to <Button>.
+   */
+  :is(.mw-button, .primary-button, .secondary-button) {
     min-height: var(--button-height);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: var(--button-gap);
     padding: 0 var(--button-padding-inline);
-    border: 1px solid transparent;
+    border: 1px solid var(--hairline-strong);
     border-radius: var(--button-radius);
-    background: var(--button-fill);
+    background: var(--tonal-fill);
     color: var(--text);
     font-size: var(--button-font-size);
-    font-weight: 650;
+    font-weight: var(--button-font-weight);
+    line-height: 1.2;
+    white-space: nowrap;
     cursor: pointer;
+    transition: background-color var(--motion-fast), border-color var(--motion-fast),
+      color var(--motion-fast), transform var(--motion-fast);
   }
 
-  .mw-button:hover:not(:disabled) {
-    background: var(--tool-hover);
-    border-color: var(--field-edge);
+  :is(.mw-button, .primary-button, .secondary-button):hover:not(:disabled) {
+    background: var(--tonal-hover);
   }
 
-  .mw-button:active:not(:disabled) {
-    transform: translateY(1px);
+  :is(.mw-button, .primary-button, .secondary-button):active:not(:disabled) {
+    transform: scale(0.98);
   }
 
   .mw-button[data-size="compact"] {
@@ -97,38 +95,57 @@
     width: 100%;
   }
 
-  .mw-button[data-variant="primary"] {
-    color: var(--accent-foreground);
-    border-color: var(--accent);
-    background: var(--accent);
+  :is(.mw-button[data-variant="primary"], .primary-button) {
+    color: var(--primary-ink);
+    border-color: transparent;
+    background: var(--primary-fill);
   }
 
-  .mw-button[data-variant="primary"]:hover:not(:disabled) {
-    background: var(--accent-strong);
-    border-color: var(--accent-strong);
+  :is(.mw-button[data-variant="primary"], .primary-button):hover:not(:disabled) {
+    background: var(--primary-hover);
   }
 
-  .mw-button[data-variant="ghost"] {
+  .text-button {
+    min-height: var(--button-height-compact);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--button-gap);
+    padding: 0 var(--button-padding-inline-compact);
+    border: 1px solid transparent;
+    border-radius: var(--button-radius);
+    font-size: var(--button-font-size-compact);
+    font-weight: var(--button-font-weight);
+    cursor: pointer;
+    transition: background-color var(--motion-fast), color var(--motion-fast);
+  }
+
+  .text-button:disabled {
+    color: var(--disabled-ink);
+    cursor: default;
+  }
+
+  :is(.mw-button[data-variant="ghost"], .text-button) {
     border-color: transparent;
     background: transparent;
     color: var(--muted);
   }
 
-  .mw-button[data-variant="ghost"]:hover:not(:disabled) {
-    border-color: transparent;
+  :is(.mw-button[data-variant="ghost"], .text-button):hover:not(:disabled) {
     color: var(--text);
+    background: var(--tonal-fill);
   }
 
   .mw-button[data-variant="danger"] {
-    border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
     color: var(--danger);
   }
 
   .mw-button[data-variant="danger"]:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--danger) 70%, transparent);
+    background: color-mix(in srgb, var(--danger) 15%, transparent);
   }
 
-  .mw-button:disabled {
+  :is(.mw-button, .primary-button, .secondary-button):disabled {
     color: var(--disabled-ink);
     border-color: transparent;
     background: var(--disabled-fill);

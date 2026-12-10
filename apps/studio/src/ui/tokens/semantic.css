@@ -1,74 +1,131 @@
 /*
  * Semantic tokens: the names features use. Each one aliases a primitive so a
- * palette change happens in one place; the values match the shipped Studio.
+ * palette change happens in one place. Dark is the default studio; light keeps
+ * the same hierarchy on warm paper instead of inverting it.
  */
 @layer tokens {
 :root {
   --font-ui: var(--mw-font-sans);
   --font-mono: var(--mw-font-mono);
-  --bg: var(--mw-slate-1);
-  --surface-1: var(--mw-slate-2);
-  --surface-2: var(--mw-slate-4);
-  --surface-3: var(--mw-slate-9);
-  --surface-4: var(--mw-slate-12);
-  --border: var(--mw-slate-11);
-  --border-soft: var(--mw-slate-6);
-  --text: var(--mw-slate-18);
-  --muted: var(--mw-slate-17);
-  --dim: var(--mw-slate-15);
-  --accent: var(--mw-blue-8);
-  --accent-foreground: var(--mw-blue-1);
-  --accent-strong: var(--mw-blue-10);
-  --accent-wash: var(--mw-blue-3);
-  --info: var(--mw-blue-7);
-  --success: var(--mw-green-2);
-  --warning: var(--mw-amber-2);
-  --danger: var(--mw-red-2);
-  --unknown: var(--mw-violet-2);
-  --focus: var(--mw-blue-9);
+
+  /* Depth: canvas < island < raised < pressed. */
+  --bg: var(--mw-graphite-1);
+  --canvas: var(--mw-graphite-0);
+  --surface-1: var(--mw-graphite-2);
+  --surface-2: var(--mw-graphite-3);
+  --surface-3: var(--mw-graphite-5);
+  --surface-4: var(--mw-graphite-7);
+  --border: var(--mw-graphite-6);
+  --border-soft: var(--mw-graphite-4);
+  --hairline: color-mix(in srgb, var(--mw-white) 7%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--mw-white) 12%, transparent);
+
+  /* Ink. */
+  --text: var(--mw-graphite-13);
+  --muted: var(--mw-graphite-11);
+  --dim: var(--mw-graphite-10);
+
+  /* Safelight: current time, selected edit intent, links. */
+  --accent: var(--mw-safelight-1);
+  --accent-foreground: var(--mw-graphite-1);
+  --accent-strong: var(--mw-safelight-2);
+  /* Selected-row wash: tonal with only a hint of safelight, so selection never reads as a warning. */
+  --accent-wash: color-mix(in srgb, var(--mw-safelight-1) 6%, var(--mw-graphite-5));
+
+  /* Paper: the primary commit action. */
+  --primary-fill: var(--mw-graphite-13);
+  --primary-hover: var(--mw-white);
+  --primary-ink: var(--mw-graphite-1);
+
+  /* Tonal: selected rows, active navigation, secondary buttons. */
+  --tonal-fill: color-mix(in srgb, var(--mw-white) 7%, transparent);
+  --tonal-hover: color-mix(in srgb, var(--mw-white) 11%, transparent);
+  --tonal-active: color-mix(in srgb, var(--mw-white) 15%, transparent);
+
+  --info: var(--mw-blue-1);
+  --success: var(--mw-green-1);
+  --warning: var(--mw-yellow-1);
+  --danger: var(--mw-red-1);
+  --unknown: var(--mw-violet-1);
+  --focus: var(--mw-blue-1);
+
   --control-radius: var(--mw-radius-3);
   --timeline-label: clamp(108px, 14vw, 202px);
-  --timeline-playhead: var(--mw-orange-2);
-  --field-fill: var(--mw-slate-5);
-  --field-hover: var(--mw-slate-7);
-  --field-edge: var(--mw-slate-13);
-  --field-border: var(--mw-slate-14);
-  --disabled-fill: var(--mw-slate-3);
-  --disabled-ink: var(--mw-slate-16);
-  --tool-hover: var(--mw-slate-8);
-  --button-fill: var(--mw-slate-10);
+  --timeline-playhead: var(--mw-safelight-1);
+  --field-fill: var(--mw-graphite-3);
+  --field-hover: var(--mw-graphite-4);
+  --field-edge: var(--mw-graphite-7);
+  --field-border: var(--mw-graphite-5);
+  --disabled-fill: var(--mw-graphite-3);
+  --disabled-ink: var(--mw-graphite-9);
+  --tool-hover: var(--mw-graphite-4);
+  --button-fill: var(--mw-graphite-4);
+
+  --scrim: color-mix(in srgb, var(--mw-ink) 58%, transparent);
+  --shadow-popover: 0 18px 40px -12px color-mix(in srgb, var(--mw-ink) 70%, transparent),
+    0 0 0 1px var(--hairline-strong);
+  --shadow-dialog: 0 40px 90px -24px color-mix(in srgb, var(--mw-ink) 80%, transparent),
+    0 0 0 1px var(--hairline-strong);
+  --canvas-glow: radial-gradient(120% 70% at 50% -20%, color-mix(in srgb, var(--mw-white) 5%, transparent), transparent 60%);
+
+  /* Timeline lanes: four quiet scene hues; identity comes from the label, not the hue. */
+  --lane-1: var(--mw-blue-1);
+  --lane-2: var(--mw-violet-1);
+  --lane-3: var(--mw-green-1);
+  --lane-4: var(--mw-safelight-1);
+  --lane-mix: 16%;
 }
 
 :root[data-theme="light"] {
-  --bg: var(--mw-sage-12);
-  --surface-1: var(--mw-sage-17);
-  --surface-2: var(--mw-sage-13);
-  --surface-3: var(--mw-sage-10);
-  --surface-4: var(--mw-sage-8);
-  --border: var(--mw-sage-7);
-  --border-soft: var(--mw-sage-9);
-  --text: var(--mw-sage-1);
-  --muted: var(--mw-sage-2);
-  --dim: var(--mw-sage-3);
-  --accent: var(--mw-blue-4);
-  --accent-foreground: var(--mw-blue-12);
-  --accent-strong: var(--mw-blue-2);
-  --accent-wash: var(--mw-blue-11);
-  --info: var(--mw-blue-5);
-  --success: var(--mw-green-1);
-  --warning: var(--mw-amber-1);
-  --danger: var(--mw-red-1);
-  --unknown: var(--mw-violet-1);
-  --focus: var(--mw-blue-6);
-  --timeline-playhead: var(--mw-orange-1);
+  --bg: var(--mw-paper-3);
+  --canvas: var(--mw-paper-4);
+  --surface-1: var(--mw-paper-1);
+  --surface-2: var(--mw-paper-2);
+  --surface-3: var(--mw-paper-4);
+  --surface-4: var(--mw-paper-5);
+  --border: var(--mw-paper-5);
+  --border-soft: var(--mw-paper-4);
+  --hairline: color-mix(in srgb, var(--mw-ink) 8%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--mw-ink) 13%, transparent);
+  --text: var(--mw-paper-10);
+  --muted: var(--mw-paper-9);
+  --dim: var(--mw-paper-8);
+  --accent: var(--mw-safelight-3);
+  --accent-foreground: var(--mw-paper-1);
+  --accent-strong: var(--mw-safelight-4);
+  --accent-wash: color-mix(in srgb, var(--mw-safelight-1) 12%, var(--mw-paper-3));
+  --primary-fill: var(--mw-paper-10);
+  --primary-hover: var(--mw-paper-9);
+  --primary-ink: var(--mw-paper-1);
+  --tonal-fill: color-mix(in srgb, var(--mw-ink) 5%, transparent);
+  --tonal-hover: color-mix(in srgb, var(--mw-ink) 8%, transparent);
+  --tonal-active: color-mix(in srgb, var(--mw-ink) 12%, transparent);
+  --info: var(--mw-blue-2);
+  --success: var(--mw-green-2);
+  --warning: var(--mw-yellow-2);
+  --danger: var(--mw-red-2);
+  --unknown: var(--mw-violet-2);
+  --focus: var(--mw-blue-2);
+  --timeline-playhead: var(--mw-safelight-3);
   --timeline-ruler: var(--surface-3);
-  --field-fill: var(--mw-sage-18);
-  --field-hover: var(--mw-sage-16);
-  --field-edge: var(--mw-sage-6);
-  --field-border: var(--mw-sage-5);
-  --disabled-fill: var(--mw-sage-15);
-  --disabled-ink: var(--mw-sage-4);
-  --tool-hover: var(--mw-sage-11);
-  --button-fill: var(--mw-sage-14);
+  --field-fill: var(--mw-paper-2);
+  --field-hover: var(--mw-paper-3);
+  --field-edge: var(--mw-paper-6);
+  --field-border: var(--mw-paper-5);
+  --disabled-fill: var(--mw-paper-3);
+  --disabled-ink: var(--mw-paper-7);
+  --tool-hover: var(--mw-paper-3);
+  --button-fill: var(--mw-paper-3);
+  --scrim: color-mix(in srgb, var(--mw-paper-10) 28%, transparent);
+  --shadow-popover: 0 16px 36px -14px color-mix(in srgb, var(--mw-paper-10) 28%, transparent),
+    0 0 0 1px var(--hairline-strong);
+  --shadow-dialog: 0 36px 80px -24px color-mix(in srgb, var(--mw-paper-10) 34%, transparent),
+    0 0 0 1px var(--hairline-strong);
+  --canvas-glow: radial-gradient(120% 70% at 50% -20%, color-mix(in srgb, var(--mw-white) 55%, transparent), transparent 60%);
+  --lane-1: var(--mw-blue-2);
+  --lane-2: var(--mw-violet-2);
+  --lane-3: var(--mw-green-2);
+  --lane-4: var(--mw-safelight-3);
+  --lane-mix: 13%;
 }
 }

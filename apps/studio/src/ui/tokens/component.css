@@ -4,19 +4,25 @@
  */
 @layer tokens {
 :root {
-  --panel-radius: var(--mw-radius-4);
+  --panel-radius: var(--mw-radius-5);
+  --card-radius: var(--mw-radius-4);
+  --popover-radius: var(--mw-radius-4);
+  --dialog-radius: var(--mw-radius-6);
+  --shell-gutter: 8px;
 
+  /* Buttons are capsules and icon buttons are circles: one radius token drives both. */
   --button-height: 32px;
-  --button-height-compact: 26px;
-  --button-radius: var(--control-radius);
-  --button-padding-inline: 10px;
-  --button-padding-inline-compact: 7px;
+  --button-height-compact: 28px;
+  --button-radius: var(--mw-radius-round);
+  --button-padding-inline: 14px;
+  --button-padding-inline-compact: 11px;
   --button-gap: 6px;
-  --button-font-size: var(--mw-font-size-4);
-  --button-font-size-compact: var(--mw-font-size-2);
+  --button-font-size: var(--mw-font-size-5);
+  --button-font-size-compact: var(--mw-font-size-4);
+  --button-font-weight: 560;
 
-  --icon-button-size: 30px;
-  --icon-button-size-sm: 24px;
+  --icon-button-size: 32px;
+  --icon-button-size-sm: 26px;
   --icon-button-radius: var(--button-radius);
   --icon-button-radius-sm: calc(var(--button-radius) - 1px);
 
@@ -25,9 +31,15 @@
   --icon-size-lg: 20px;
 
   --field-height: 32px;
-  --field-radius: var(--control-radius);
+  --field-radius: var(--mw-radius-3);
+
+  --chip-height: 22px;
+  --chip-radius: var(--mw-radius-round);
 
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
+
+  --motion-fast: var(--mw-duration-1) var(--mw-ease-out);
+  --motion-base: var(--mw-duration-2) var(--mw-ease-out);
 }
 }
