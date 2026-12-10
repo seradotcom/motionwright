@@ -150,3 +150,15 @@
   .timeline-clip.selected { outline: 2px solid Highlight; }
   .splice-line { forced-color-adjust: none; background: Highlight; }
 }
+
+/* Phones: the toolbar stays on as few rows as possible so the first track stays in view. */
+@media (max-width: 660px) {
+  .timeline-header { min-height: 40px; gap: 8px; padding-inline: 8px 6px; }
+  .timeline-navigation { gap: 4px 6px; padding: 2px 6px 6px; }
+  .timeline-tool-group + .timeline-tool-group { padding-inline-start: 4px; }
+  .timeline-navigation :is(.button, .mw-button) {
+    min-block-size: var(--button-height-compact);
+    padding-inline: 9px;
+    font-size: var(--button-font-size-compact);
+  }
+}
