@@ -5,6 +5,7 @@ import type { AssistantPosition } from "./AssistantDock";
 import { studioShortcuts } from "./studioShortcuts";
 import type { ProductionRuntimeStatus, Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
+import { Button, IconButton } from "./ui";
 
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
@@ -70,11 +71,11 @@ function SettingsAccessCheck({ project, desktopRuntime, kind, onOpenIntegrations
       </> : <p>Available in Motionwright Studio Desktop.</p>}
     </div>
     {desktopRuntime && <div className="studio-settings-action-controls">
-      <button type="button" className="button" aria-disabled={reading || undefined}
-        onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</button>
-      {connectionIssue && onOpenIntegrations && <button type="button" className="button" onClick={onOpenIntegrations}>
+      <Button className="button" aria-disabled={reading || undefined}
+        onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</Button>
+      {connectionIssue && onOpenIntegrations && <Button className="button" onClick={onOpenIntegrations}>
         Open Integrations <ArrowUpRight size={15} aria-hidden="true" />
-      </button>}
+      </Button>}
     </div>}
   </div>;
 }
@@ -253,8 +254,8 @@ export default function StudioOptions({
       }}>
       <header>
         <h2 id={settingsId}>Settings</h2>
-        <button type="button" className="icon-button studio-settings-close" aria-label="Close settings" data-studio-tooltip="Close settings"
-          onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+        <IconButton className="icon-button studio-settings-close" icon={X} iconSize={18} label="Close settings"
+          onClick={() => dialog.current?.close()} />
       </header>
       <div className="studio-settings-layout" data-agent-open={agent?.open || undefined}>
         <div className="studio-settings-navigation">
@@ -309,11 +310,11 @@ export default function StudioOptions({
                 </label>)}
               </div>
             </fieldset>
-            {agent && <button type="button" ref={settingsAgentLauncher} className="button"
+            {agent && <Button ref={settingsAgentLauncher} className="button"
               aria-expanded={agent.open} aria-controls={settingsId + "-agent"}
               onClick={() => agent.setOpen(!agent.open)}>
               <AssistantAI size={16} aria-hidden="true" />{agent.open ? "Hide Agent" : "Open Agent"}
-            </button>}
+            </Button>}
           </>}
           {activeSection.id === "permissions" && <>
             {settingsEntry && <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="workflow" />}
@@ -329,15 +330,15 @@ export default function StudioOptions({
               <div><h4>Saved projects</h4><p>{projectLibraryAvailable
                 ? "Browse, create or import projects in your local library."
                 : "The local project library is available in Studio Desktop."}</p></div>
-              {projectLibraryAvailable && <button type="button" className="button" disabled={busy} onClick={() => openDestination("Library")}>
+              {projectLibraryAvailable && <Button className="button" disabled={busy} onClick={() => openDestination("Library")}>
                 Open project library <ArrowUpRight size={15} aria-hidden="true" />
-              </button>}
+              </Button>}
             </div>
             <div className="studio-settings-action">
               <div><h4>Portable copies</h4><p>Back up or restore a project with its history and original assets.</p></div>
-              <button type="button" className="button" disabled={busy} onClick={() => openDestination("Portable project")}>
+              <Button className="button" disabled={busy} onClick={() => openDestination("Portable project")}>
                 Open Portable project <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
+              </Button>
             </div>
           </>}
           {activeSection.id === "connections" && settingsEntry &&

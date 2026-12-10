@@ -27,7 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
-import { IconButton as SharedIconButton } from "./ui";
+import { Button, IconButton as SharedIconButton } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
@@ -360,40 +360,6 @@ function StatusPill({ state }: { state: ProjectState | Scene["status"] }) {
 
 function AssistantEntryIcon() {
   return <span className="assistant-entry-icon" aria-hidden="true"><AssistantAI size={17} /></span>;
-}
-
-function IconButton({
-  id,
-  label,
-  onClick,
-  children,
-  disabled = false,
-  expanded,
-  controls,
-}: {
-  id?: string;
-  label: string;
-  onClick?: () => void;
-  children: React.ReactNode;
-  disabled?: boolean;
-  expanded?: boolean;
-  controls?: string;
-}) {
-  return (
-    <button
-      id={id}
-      className="icon-button"
-      aria-label={label}
-      aria-expanded={expanded}
-      aria-controls={controls}
-      data-studio-tooltip={label}
-      onClick={onClick}
-      disabled={disabled}
-      type="button"
-    >
-      {children}
-    </button>
-  );
 }
 
 interface NativeWindowEditorState {
@@ -853,9 +819,9 @@ export function PreviewSurface({
         )}
       </span>
       {(displayReceipt || showingHistorical) && (
-        <button className="button compact" type="button" onClick={() => onInspectRender()}>
+        <Button size="compact" className="button compact" onClick={() => onInspectRender()}>
           Inspect receipt in Deliver
-        </button>
+        </Button>
       )}
     </>}
   </>;
@@ -881,20 +847,20 @@ export function PreviewSurface({
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
           </span>
           {onOpenChangeFiles && <div className="program-file-actions">
-            <button type="button" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
+            <Button size="compact" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
               aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
               <FileDiff size={16} aria-hidden="true" />{!compactProgram && "Change files"}
-            </button>
+            </Button>
           </div>}
           {programSeek && <ProgramGuideOptions guides={guides} onChange={changeGuides}
             quality={desktopMode && onWindowEditors && scene && profile && selectedQuality
               ? { summary: selectedQuality.dimensions ?? selectedQuality.label, open: openWindowQuality } : undefined} />}
-          {compactProgram && <button type="button" className="button compact program-details-toggle" ref={detailsButton}
+          {compactProgram && <Button size="compact" className="button compact program-details-toggle" ref={detailsButton}
             aria-label="Program details" data-studio-tooltip="Program details" data-suppress-studio-tooltip={detailsOpen || undefined}
             aria-expanded={detailsOpen}
             aria-controls={metadataId + " " + sourceActionsId} onClick={() => setDetailsOpen(open => !open)}>
             <Info size={16} aria-hidden="true" />
-          </button>}
+          </Button>}
           <div className="program-preview-metadata" id={metadataId} hidden={detailsHidden}>
             {compactProgram && sourceDetail && <span className="preview-source-detail-expanded">{sourceDetail}</span>}
             <div className="preview-revisions" role="group" aria-label="Program revisions">
@@ -909,52 +875,52 @@ export function PreviewSurface({
           </div>
         </div>
         <div className="program-preview-actions" id={sourceActionsId} hidden={detailsHidden}>
-        {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>
+        {onReturnToJobs && <Button size="compact" className="button compact" onClick={onReturnToJobs}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to jobs
-        </button>}
-        {onReturnToDependencies && <button type="button" className="button compact" onClick={onReturnToDependencies}>
+        </Button>}
+        {onReturnToDependencies && <Button size="compact" className="button compact" onClick={onReturnToDependencies}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to dependencies
-        </button>}
-        {onReturnToReview && <button type="button" className="button compact" onClick={onReturnToReview}>
+        </Button>}
+        {onReturnToReview && <Button size="compact" className="button compact" onClick={onReturnToReview}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to review
-        </button>}
-        {onReturnToFilmTiming && <button type="button" className="button compact" onClick={onReturnToFilmTiming}>
+        </Button>}
+        {onReturnToFilmTiming && <Button size="compact" className="button compact" onClick={onReturnToFilmTiming}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to delivery check
-        </button>}
-        {onOpenNativeSources && <button type="button" className="button compact" ref={sourceLauncher} onClick={onOpenNativeSources}>
+        </Button>}
+        {onOpenNativeSources && <Button size="compact" className="button compact" ref={sourceLauncher} onClick={onOpenNativeSources}>
           <FolderOpen size={14} aria-hidden="true" /> Open native sources
-        </button>}
+        </Button>}
         {receipt?.kind === "current" && (
-          <button type="button" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
+          <Button size="compact" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
             disabled={!showingNative && nativeFrame === null}
             data-studio-tooltip={nativeFrame === null
               ? "No verified local frame grant was returned with this native render."
               : "Read-only sampled PNG preview. Does not alter project or certify live AV playback."}
             onClick={() => selectPreviewSource(showingNative ? "design" : "frames")}>
             {showingNative ? "Show design" : "Show native frames"}
-          </button>
+          </Button>
         )}
-        {recovery.frame && <button type="button" className={"button compact native-frame-toggle " + (showingHistorical ? "selected" : "")}
+        {recovery.frame && <Button size="compact" className={"button compact native-frame-toggle " + (showingHistorical ? "selected" : "")}
           onClick={() => selectPreviewSource(showingHistorical ? "design" : "recovery")}>
           {showingHistorical ? "Show design" : "Show retained preview"}
-        </button>}
+        </Button>}
         {nativeAv && (
-          <button type="button" className={"button compact native-frame-toggle " + (showingAv ? "selected" : "")}
+          <Button size="compact" className={"button compact native-frame-toggle " + (showingAv ? "selected" : "")}
             data-studio-tooltip="Review the exact source-bound native H.264/AAC master. This is not a general media import."
             onClick={() => {
               onPauseEditorial();
               selectPreviewSource(showingAv ? "design" : "av");
             }}>
             {showingAv ? "Show design" : "Review final AV"}
-          </button>
+          </Button>
         )}
-        {currentWindowReceipt && <button type="button" className={"button compact native-frame-toggle " + (showingWindow ? "selected" : "")}
+        {currentWindowReceipt && <Button size="compact" className={"button compact native-frame-toggle " + (showingWindow ? "selected" : "")}
           disabled={!showingWindow && windowFrame === null}
           data-studio-tooltip={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
             : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master."}
           onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
           {showingWindow ? "Show design" : "Show window frames"}
-        </button>}
+        </Button>}
         {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>}
         {onWindowEditors && <details ref={nativeWindowDetails} style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}
           onKeyDown={event => {
@@ -995,13 +961,13 @@ export function PreviewSurface({
                     <option key={scale} value={scale} disabled={unavailable}>{label}{dimensions ? " (" + dimensions + ")" : unavailable ? " (unavailable)" : ""}</option>)}
                 </select>
               </label>
-              <button type="button" className="button compact" disabled={!desktopMode || !scene || !profile || !windowRange || !windowOptions
+              <Button size="compact" className="button compact" disabled={!desktopMode || !scene || !profile || !windowRange || !windowOptions
                 || anyWindowPending || unresolvedWindows.length > 0 || windowCopyIssue !== null}
-                onClick={() => { void captureWindow(false); }}>Capture native window</button>
-              <button type="button" className="button compact" disabled={!desktopMode || (!currentWindowReceipt && !previousWindowReceipt) || anyWindowPending}
-                onClick={() => { void captureWindow(true); }}>{previousWindowReceipt ? "Reuse unchanged window" : "Reuse original window"}</button>
-              <button type="button" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</button>
-              {onInspectWindow && <button type="button" className="button compact" onClick={onInspectWindow}>Inspect original jobs</button>}
+                onClick={() => { void captureWindow(false); }}>Capture native window</Button>
+              <Button size="compact" className="button compact" disabled={!desktopMode || (!currentWindowReceipt && !previousWindowReceipt) || anyWindowPending}
+                onClick={() => { void captureWindow(true); }}>{previousWindowReceipt ? "Reuse unchanged window" : "Reuse original window"}</Button>
+              <Button size="compact" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</Button>
+              {onInspectWindow && <Button size="compact" className="button compact" onClick={onInspectWindow}>Inspect original jobs</Button>}
             </div>
             <p id={qualityHintId} className="production-help" style={{ margin: 0 }}>Choose the resolution for your next preview capture.</p>
             {!desktopMode && <p role="status" style={{ margin: 0 }}>Native window capture requires the installed desktop runtime.</p>}
@@ -1060,15 +1026,15 @@ export function PreviewSurface({
                   <span>{emptyCanvas ? "No Canvas objects yet" : canEditCanvas
                     ? "No Program preview for these objects" : "Preview requires a render"}</span>
                   {canEditCanvas ? onOpenSceneCanvas && (
-                    <button type="button" className="button compact" onClick={() => onOpenSceneCanvas(displayScene)}>Open Canvas</button>
+                    <Button size="compact" className="button compact" onClick={() => onOpenSceneCanvas(displayScene)}>Open Canvas</Button>
                   ) : (
-                    <button type="button" className="button compact" onClick={() => onInspectRender(displayScene)}>Open Render</button>
+                    <Button size="compact" className="button compact" onClick={() => onInspectRender(displayScene)}>Open Render</Button>
                   )}
                 </>
               ) : project.scenes.length === 0 ? (
                 <>
                   <h3>No scenes yet</h3>
-                  {onAddScene && <button type="button" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>}
+                  {onAddScene && <Button size="compact" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</Button>}
                 </>
               ) : (
                 <>
@@ -1077,10 +1043,10 @@ export function PreviewSurface({
                     ? <span>Next scene at {formatTime(nextSceneAt, rate, mode)}</span>
                     : project.scenes.length > 0 && <span>The playhead is past the last scene.</span>}
                   {(hasNextScene || showSelectedScene) && <div className="program-gap-actions">
-                    {hasNextScene && <button type="button" className="button button-primary compact"
-                      onClick={() => showSceneAt(nextSceneAt)}>Go to next scene</button>}
-                    {showSelectedScene && <button type="button" className={hasNextScene ? "button compact" : "button button-primary compact"}
-                      onClick={() => showSceneAt(selectedSceneAt)}>Go to selected scene</button>}
+                    {hasNextScene && <Button variant="primary" size="compact" className="button button-primary compact"
+                      onClick={() => showSceneAt(nextSceneAt)}>Go to next scene</Button>}
+                    {showSelectedScene && <Button variant={hasNextScene ? "secondary" : "primary"} size="compact" className={hasNextScene ? "button compact" : "button button-primary compact"}
+                      onClick={() => showSceneAt(selectedSceneAt)}>Go to selected scene</Button>}
                   </div>}
                 </>
               )}
@@ -1152,15 +1118,15 @@ export function PreviewSurface({
             : "Decoded preview is available in this session. Its recovery copy is not confirmed. Retry recovery before closing Studio."}</span>}
         {recovery.error && <p role="alert">{recovery.error}</p>}
         {showingHistorical && <p>No current render is shown. Inspect its status in Deliver to request a new authorized render.</p>}
-        {recovery.error && <button type="button" className="button compact" disabled={recovery.busy}
-          onClick={recovery.retry}>Retry preview recovery</button>}
+        {recovery.error && <Button size="compact" className="button compact" disabled={recovery.busy}
+          onClick={recovery.retry}>Retry preview recovery</Button>}
         {recovery.frame && recovery.confirmed && recovery.frame.writerId === recovery.writerId &&
-          <button type="button" className="button compact" disabled={recovery.busy}
-            onClick={() => void recovery.discard()}>Remove my retained preview</button>}
-        {recovery.canDiscardEarlier && <button type="button" className="button compact" disabled={recovery.busy}
-          onClick={() => void recovery.discardEarlier()}>Remove my earlier recovery copy</button>}
-        {recovery.damagedOwned.length > 0 && <button type="button" className="button compact" disabled={recovery.busy}
-          onClick={() => void recovery.discardDamaged()}>Remove my damaged recovery copy</button>}
+          <Button size="compact" className="button compact" disabled={recovery.busy}
+            onClick={() => void recovery.discard()}>Remove my retained preview</Button>}
+        {recovery.canDiscardEarlier && <Button size="compact" className="button compact" disabled={recovery.busy}
+          onClick={() => void recovery.discardEarlier()}>Remove my earlier recovery copy</Button>}
+        {recovery.damagedOwned.length > 0 && <Button size="compact" className="button compact" disabled={recovery.busy}
+          onClick={() => void recovery.discardDamaged()}>Remove my damaged recovery copy</Button>}
       </div>}
     </section>
   );
@@ -1208,17 +1174,17 @@ function StoryboardView({
         <h2 ref={heading} tabIndex={-1} data-scene-form-saved>Storyboard</h2>
         <div className="storyboard-actions">
           {selectedSceneId && <>
-            <button type="button" className="button" onClick={onEditObjective}>Edit objective</button>
-            <button type="button" className="button" onClick={onEditTiming}>Edit beat timeline</button>
-            <button type="button" className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></button>
+            <Button className="button" onClick={onEditObjective}>Edit objective</Button>
+            <Button className="button" onClick={onEditTiming}>Edit beat timeline</Button>
+            <Button className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></Button>
           </>}
-          {rows.length > 0 && <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</button>}
+          {rows.length > 0 && <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>}
         </div>
       </header>
       {!rows.length ? (
         <div className="storyboard-empty">
           <p>No scenes yet</p>
-          <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</button>
+          <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add a scene</Button>
         </div>
       ) : (
         <div className="storyboard-strip" role="group" aria-label="Scenes in storyboard order" ref={storyList}>
@@ -1275,14 +1241,13 @@ function BriefView({
           <label className="field-label" htmlFor="project-title">Project title</label>
           <div className="inline-save-field">
             <input id="project-title" value={title} onChange={(event) => setTitle(event.target.value)} />
-            <button
-              type="button"
+            <Button variant="primary"
               className="button button-primary"
               disabled={!dirty}
               onClick={() => commit({ type: "rename_project", title: title.trim() })}
             >
               Save title
-            </button>
+            </Button>
           </div>
 
           <h3>Production objective</h3>
@@ -1346,8 +1311,7 @@ function NarrativeView({
         />
         <div className="sheet-actions">
           <span>{objective.length} / 4000</span>
-          <button
-            type="button"
+          <Button variant="primary"
             className="button button-primary"
             disabled={!dirty}
             onClick={() => commit({
@@ -1357,7 +1321,7 @@ function NarrativeView({
             })}
           >
             Commit objective
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -1799,7 +1763,7 @@ function DeliverView({
               <li key={issue.kind + ":" + issue.id}>
                 {issue.kind === "font_copy_permission" ? <div className="portable-font-blocker">
                   <div><strong>{issue.label}</strong><span>{issue.reason}</span></div>
-                  <button type="button" className="button compact"
+                  <Button size="compact" className="button compact"
                     aria-label={portableExportCopy.reviewFontNamed(issue.label)}
                     disabled={portableBusy !== null}
                     onClick={event => {
@@ -1809,7 +1773,7 @@ function DeliverView({
                       setFontReview({ scope: portableScope, digest: issue.id, launcher: event.currentTarget, closeOnReturn });
                     }}>
                     {portableExportCopy.reviewFont}
-                  </button>
+                  </Button>
                 </div> : <><strong>{issue.label}</strong> — {issue.reason}</>}
               </li>
             ))}</ul>
@@ -1840,19 +1804,18 @@ function DeliverView({
           </label>
           <div className="portable-actions">
             {desktopMode && (
-              <button type="button" className={!exportPath.trim() && portableReport.blocking.length === 0
+              <Button variant={!exportPath.trim() && portableReport.blocking.length === 0 ? "primary" : "secondary"} className={!exportPath.trim() && portableReport.blocking.length === 0
                 ? "button button-primary" : "button"} aria-disabled={portableBusy !== null}
-                onClick={event => void chooseExportDestination(event.currentTarget)}>Choose portable bundle destination</button>
+                onClick={event => void chooseExportDestination(event.currentTarget)}>Choose portable bundle destination</Button>
             )}
-            <button
-              type="button"
+            <Button variant="primary"
               className="button button-primary"
               disabled={!desktopMode || !exportPath.trim() || portableReport.blocking.length > 0}
               aria-disabled={portableBusy !== null}
               onClick={event => void exportBundle(event.currentTarget)}
             >
               {portableBusy === "export" ? "Exporting…" : "Export bundle"}
-            </button>
+            </Button>
           </div>
           <div className="portable-export-feedback" data-has-result={Boolean(currentExportFeedback)}>
             <div role="status" aria-atomic="true"
@@ -1880,10 +1843,10 @@ function DeliverView({
                   <span>{currentExportFeedback.message}</span>
                 </div>
               </div>
-              {currentExportFeedback.changeDestination && <button type="button" className="button compact"
+              {currentExportFeedback.changeDestination && <Button size="compact" className="button compact"
                 disabled={portableBusy !== null} onClick={() => exportPathInput.current && revealDeliverySection(exportPathInput.current)}>
                 {portableExportCopy.changeDestination}
-              </button>}
+              </Button>}
             </>}
           </div>
         </div>
@@ -1891,8 +1854,8 @@ function DeliverView({
         {desktopMode && retainedImportPending && (
           <div className="portable-message portable-actions portable-source-actions">
             <span role="status">Check the retained import before importing another project.</span>
-            <button type="button" className="button" disabled={portableBusy !== null}
-              onClick={onReviewRetainedImport}>Review retained import</button>
+            <Button className="button" disabled={portableBusy !== null}
+              onClick={onReviewRetainedImport}>Review retained import</Button>
           </div>
         )}
         {portableImportError && (
@@ -1902,10 +1865,10 @@ function DeliverView({
                 portableImportError.stage === "import" ? "Import needs attention" : "Could not open the source picker"}</strong>
               <span>{portableImportError.message}</span>
             </div>
-            {portableImportError.stage === "inspect" && <button type="button" className="button compact"
+            {portableImportError.stage === "inspect" && <Button size="compact" className="button compact"
               onClick={() => importPathInput.current && revealDeliverySection(importPathInput.current)}>
               Change source
-            </button>}
+            </Button>}
           </div>
         )}
         {portableImportStatus && (
@@ -1939,20 +1902,19 @@ function DeliverView({
             </label>
             <div className="portable-actions portable-source-actions">
               {desktopMode && <>
-                <button type="button" className="button" disabled={portableBusy !== null}
-                  onClick={() => void chooseImportSource("folder")}>Choose project folder</button>
-                <button type="button" className="button" disabled={portableBusy !== null}
-                  onClick={() => void chooseImportSource("archive")}>Choose project archive</button>
+                <Button className="button" disabled={portableBusy !== null}
+                  onClick={() => void chooseImportSource("folder")}>Choose project folder</Button>
+                <Button className="button" disabled={portableBusy !== null}
+                  onClick={() => void chooseImportSource("archive")}>Choose project archive</Button>
               </>}
-              <button
-                type="button"
+              <Button
                 className="button"
                 disabled={!desktopMode || !importPath.trim() || (portableBusy !== null && portableBusy !== "inspect")}
                 aria-disabled={portableBusy === "inspect" || undefined}
                 onClick={event => void inspectBundle(event.currentTarget)}
               >
                 {portableBusy === "inspect" ? "Inspecting…" : "Inspect bundle"}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1972,14 +1934,13 @@ function DeliverView({
             </section>
           )}
           <div className="portable-actions portable-import-confirm">
-            <button
-              type="button"
+            <Button variant="primary"
               className="button button-primary"
               disabled={!desktopMode || retainedImportPending || !bundlePlan || portableBusy !== null}
               onClick={() => void importBundle()}
             >
               {portableBusy === "import" ? "Importing…" : "Import verified bundle"}
-            </button>
+            </Button>
           </div>
         </details>
         <details className="portable-scope-details detail-disclosure">
@@ -2001,10 +1962,10 @@ function DeliverView({
             </section>
           )}
           {desktopMode && (
-            <button type="button" className="button secondary" aria-disabled={portableBusy !== null}
+            <Button className="button secondary" aria-disabled={portableBusy !== null}
               onClick={event => void verifyExistingExport(event.currentTarget)}>
               {portableBusy === "verify_export" ? "Checking existing bundle…" : "Verify existing export"}
-            </button>
+            </Button>
           )}
         </details>
         <details ref={portableFontOptions} className="portable-scope-details detail-disclosure">
@@ -2122,16 +2083,16 @@ function ProjectAssetImportForm({ ingestAsset, onImported }: {
     }}>
       <input autoFocus aria-label="Local asset path" value={path} disabled={operation !== null}
         placeholder="File path" onChange={event => setPath(event.target.value)} />
-      <button type="button" className="button" disabled={operation !== null}
+      <Button className="button" disabled={operation !== null}
         onClick={() => void run("choose", async () => {
           const selected = await chooseAssetImportSource();
           if (selected !== null) setPath(selected);
         })}>
         <FolderOpen size={14} aria-hidden="true" /> {operation === "choose" ? "Choosing…" : "Choose file"}
-      </button>
-      <button type="submit" className="button button-primary" disabled={!path.trim() || operation !== null}>
+      </Button>
+      <Button variant="primary" type="submit" className="button button-primary" disabled={!path.trim() || operation !== null}>
         {operation === "import" ? "Importing…" : "Import"}
-      </button>
+      </Button>
       {error && <span className="asset-import-error" role="alert">{error}</span>}
     </form>
   );
@@ -2439,10 +2400,9 @@ function ProjectRail({
   if (collapsed) {
     return (
       <aside id="studio-project-rail" className="project-rail collapsed" ref={rail}>
-        <IconButton id="studio-project-rail-toggle" label="Open project rail" expanded={false}
-          controls="studio-project-rail" onClick={toggleRail}>
-          <PanelDisclosureIcon edge="left" open={false} motionKey="project-rail" />
-        </IconButton>
+        <SharedIconButton id="studio-project-rail-toggle" className="icon-button" label="Open project rail" aria-expanded={false}
+          aria-controls="studio-project-rail" onClick={toggleRail}
+          icon={<PanelDisclosureIcon edge="left" open={false} motionKey="project-rail" />} />
       </aside>
     );
   }
@@ -2453,10 +2413,9 @@ function ProjectRail({
     <aside id="studio-project-rail" className="project-rail" ref={rail}>
       <div className="rail-heading">
         <span>Project</span>
-        <IconButton id="studio-project-rail-toggle" label="Collapse project rail" expanded
-          controls="studio-project-rail" onClick={toggleRail}>
-          <PanelDisclosureIcon edge="left" open motionKey="project-rail" />
-        </IconButton>
+        <SharedIconButton id="studio-project-rail-toggle" className="icon-button" label="Collapse project rail" aria-expanded
+          aria-controls="studio-project-rail" onClick={toggleRail}
+          icon={<PanelDisclosureIcon edge="left" open motionKey="project-rail" />} />
       </div>
       <div className="rail-search">
         <Search size={14} aria-hidden="true" />
@@ -2518,17 +2477,17 @@ function ProjectRail({
             }}
           >
             <input ref={sceneName} value={newName} disabled={sceneBusy} onChange={(event) => setNewName(event.target.value)} aria-label="New scene name" />
-            <button className="button button-primary compact" type="submit" disabled={sceneBusy || !newName.trim()}>
+            <Button variant="primary" size="compact" className="button button-primary compact" type="submit" disabled={sceneBusy || !newName.trim()}>
               {sceneBusy ? "Adding…" : "Add"}
-            </button>
+            </Button>
             {sceneError && <span className="asset-import-error" role="alert">{sceneError}</span>}
           </form>
         )}
         {project.scenes.length === 0 && !addingScene && <div className="rail-empty-scene">
           <p>No scenes yet</p>
-          <button className="button compact" type="button" data-rail-add-scene onClick={() => onSceneFormChange(true)}>
+          <Button size="compact" className="button compact" data-rail-add-scene onClick={() => onSceneFormChange(true)}>
             <Plus size={14} aria-hidden="true" /> Add scene
-          </button>
+          </Button>
         </div>}
         <div className="tree-list" ref={sceneList} data-order-editable={!sceneOrder.disabled || undefined}
           onPointerMove={sceneOrder.update} onPointerUp={sceneOrder.end}
@@ -2613,15 +2572,14 @@ function ProjectRail({
               <div className="project-asset-actions">
                 <OriginalAssetPreviewButton key={JSON.stringify([project.id,project.generation,project.revision,asset.id])}
                   project={project} asset={asset} displayName={displayName} disabled={!desktopMode}/>
-                <button
-                  type="button"
+                <SharedIconButton
                   className="plain-icon asset-remove"
-                  aria-label={"Remove asset " + displayName}
+                  size="sm"
+                  icon={X}
+                  label={"Remove asset " + displayName}
                   data-studio-tooltip="Remove project reference"
                   onClick={() => void commit({ type: "remove_asset", asset_id: asset.id })}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
+                />
               </div>
             </li>;
           })}
@@ -4431,7 +4389,7 @@ export default function App() {
           <section className="boot-error" role="alert" aria-label="Project open error">
             <strong>Couldn’t open the selected project</strong>
             <span>{bootError}</span>
-            <button type="button" className="button button-primary" onClick={() => void loadProject()}>Retry selected project</button>
+            <Button variant="primary" className="button button-primary" onClick={() => void loadProject()}>Retry selected project</Button>
           </section>
         ) : bootReady ? (
           <section className="boot-loading" role="status"><strong>Choose a project</strong><span>Your saved projects are in the local library.</span></section>
@@ -4441,8 +4399,8 @@ export default function App() {
             <div className="boot-skeleton" aria-hidden="true"><i /><i /><i /></div>
           </section>
         )}
-        {desktopBridge && <button type="button" className="button button-primary"
-          onClick={() => setLibraryOpen(true)}>Open project library</button>}
+        {desktopBridge && <Button variant="primary" className="button button-primary"
+          onClick={() => setLibraryOpen(true)}>Open project library</Button>}
         {libraryDialog}
       </main>
     );
@@ -5718,16 +5676,15 @@ export default function App() {
         <div className="command-project">
           <div className="brand">
             <div className="brand-mark" aria-hidden="true">MW</div>
-            <button type="button" className="icon-button workspace-navigation-toggle" aria-label={navigationToggleLabel}
-              data-studio-tooltip={navigationToggleLabel} aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
+            <SharedIconButton className="icon-button workspace-navigation-toggle" label={navigationToggleLabel}
+              aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
+              icon={<PanelDisclosureIcon edge="left" open={workspaceNavigationExpanded} />}
               onClick={() => {
                 const expanded = !workspaceNavigationExpanded;
                 setWorkspaceNavigationExpanded(expanded);
                 try { window.localStorage.setItem(WORKSPACE_NAVIGATION_KEY, String(expanded)); }
                 catch { /* Keep the preference for this editor session. */ }
-              }}>
-              <PanelDisclosureIcon edge="left" open={workspaceNavigationExpanded} />
-            </button>
+              }} />
             <StudioOptions project={project} projectTitle={project.title} headingRef={projectTitleRef}
               theme={theme} onAppearance={setTheme} busy={busy} desktopRuntime={boot.native_sdk.mode === "tauri"}
               projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
@@ -5760,16 +5717,14 @@ export default function App() {
             </span>}
           </div>
           {(desktopBridge || optionalTimeline) && <div className="command-project-tools">
-            {desktopBridge && <button type="button" className="button compact command-library"
+            {desktopBridge && <Button size="compact" className="button compact command-library"
               aria-label="Open project library" data-studio-tooltip="Open project library"
-              disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></button>}
-            {optionalTimeline && !agentAsWorkspace && <button type="button" className="icon-button command-timeline-toggle"
+              disabled={busy} onClick={() => setLibraryOpen(true)}><FolderOpen size={16} aria-hidden="true" /><span>Library</span></Button>}
+            {optionalTimeline && !agentAsWorkspace && <SharedIconButton className="icon-button command-timeline-toggle"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
-              aria-label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              data-studio-tooltip={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              onClick={() => setOptionalTimelineOpen(open => !open)}>
-              <PanelDisclosureIcon edge="bottom" open={optionalTimelineOpen} />
-            </button>}
+              label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
+              icon={<PanelDisclosureIcon edge="bottom" open={optionalTimelineOpen} />}
+              onClick={() => setOptionalTimelineOpen(open => !open)} />}
           </div>}
         </div>
         <div className="command-navigation">
@@ -5789,25 +5744,23 @@ export default function App() {
         <div className="command-actions">
           {boot.native_sdk.mode !== "tauri" && <span className="sdk-chip">Browser preview</span>}
           {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <div className="command-utilities" role="group" aria-label="View controls">
-            <button type="button" className="icon-button"
+            <SharedIconButton className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
-              aria-label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
-              data-studio-tooltip={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              icon={<PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />}
               onClick={() => {
                 const opening = assistantOpen || !inspectorOpen;
                 if (opening) requestedPanelFocus.current = "inspector";
                 if (assistantOpen) setAssistantOpen(false);
                 setInspectorOpen(opening);
-              }}>
-              <PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />
-            </button>
+              }} />
           </div>}
-          <button type="button" className={"button button-primary workspace-deliver" + (workspace === "Deliver" && !agentAsWorkspace ? " active" : "")}
+          <Button variant="primary" className={"button button-primary workspace-deliver" + (workspace === "Deliver" && !agentAsWorkspace ? " active" : "")}
             aria-current={workspace === "Deliver" && !agentAsWorkspace ? "page" : undefined} aria-label="Deliver"
             onClick={() => chooseWorkspace("Deliver")}>
             <FileOutput size={15} aria-hidden="true" />
             <span>Deliver</span>
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -5834,7 +5787,7 @@ export default function App() {
       {libraryDialog}
       {libraryNotice && <div className="project-format-notice" role="status">
         <span>{libraryNotice}</span>
-        <button type="button" className="button compact" onClick={forgetRememberedSelection}>Forget remembered selection</button>
+        <Button size="compact" className="button compact" onClick={forgetRememberedSelection}>Forget remembered selection</Button>
       </div>}
 
       {desktopBridge && <FileImportRecovery key={JSON.stringify([project.id, project.generation])}
@@ -5855,8 +5808,8 @@ export default function App() {
       {project.schema_version === 1 && <div className="project-format-notice">
         <FileArchive size={16} aria-hidden="true" />
         <p role="status">Editing upgrades the project format.</p>
-        <button type="button" className="button compact" onClick={openPortableProject}
-          data-studio-tooltip="Keep a copy for earlier versions.">Back up project <MoveRight size={13} aria-hidden="true" /></button>
+        <Button size="compact" className="button compact" onClick={openPortableProject}
+          data-studio-tooltip="Keep a copy for earlier versions.">Back up project <MoveRight size={13} aria-hidden="true" /></Button>
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")
@@ -5966,30 +5919,30 @@ export default function App() {
           onPreview={setPreviewRailWidth} onResize={saveRailWidth} />}
         <div className={"center-stack" + (activeTimelineOrigin || activeHybridVoice || activeCaption && !activeCaption.returning ? " timeline-context-open" : "")}>
           {activeTimelineOrigin && <div className="timeline-source-return" role="region" aria-label="Timeline selection">
-            <button type="button" className="button compact" onClick={returnToTimeline}>
+            <Button size="compact" className="button compact" onClick={returnToTimeline}>
               <ArrowLeft size={14} aria-hidden="true" /> Back to selected item
-            </button>
+            </Button>
             {!resolveTimelineSelection(project, activeTimelineOrigin.position.selection)
               ? <span role="status">The selected item is no longer saved.</span>
               : activeTimelineOrigin.revision !== project.revision
                 ? <span role="status">The project changed since you opened this item.</span> : null}
           </div>}
           {activeHybridVoice && <div className="timeline-source-return" role="region" aria-label="Hybrid voice source">
-            <button type="button" className="button compact" onClick={() => {
+            <Button size="compact" className="button compact" onClick={() => {
               if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
               restoreProductionPosition(activeHybridVoice.position, activeHybridVoice.playhead);
               setAudioReviewSession(current => current?.request.kind === "voice"
                 && current.request.sourceId === activeHybridVoice.takeId ? null : current);
               setWorkspace("Deliver");
-            }}><ArrowLeft size={14} aria-hidden="true" /> Back to hybrid master</button>
+            }}><ArrowLeft size={14} aria-hidden="true" /> Back to hybrid master</Button>
           </div>}
           {activeCaption && !activeCaption.returning && <div className="timeline-source-return" role="region" aria-label="Caption source">
-            <button type="button" className="button compact" onClick={() => {
+            <Button size="compact" className="button compact" onClick={() => {
               restoreProductionPosition(activeCaption.position, activeCaption.playhead);
               setTimecodeMode(activeCaption.mode);
               setCaptionNavigation({ ...activeCaption, returning: true });
               setWorkspace("Deliver");
-            }}><ArrowLeft size={14} aria-hidden="true" /> Back to caption check</button>
+            }}><ArrowLeft size={14} aria-hidden="true" /> Back to caption check</Button>
             {activeCaptionCue && !project.audio.transcript.some(segment => sameDeliveryCaptionCue(segment, activeCaptionCue))
               && <span role="status">Recheck the cue against the current source.</span>}
           </div>}
@@ -5997,14 +5950,14 @@ export default function App() {
             ? <section className="production-workspace assistant-review" aria-label="Proposal review">
               <header className="assistant-review-heading">
                 <div className="assistant-review-actions">
-                  <button type="button" className="button compact" onClick={() => {
+                  <Button size="compact" className="button compact" onClick={() => {
                     setPlaying(false);
                     setPlayhead(activeProposalReview.playhead);
                     if (!activeProposalReview.fromFiles) requestedPanelFocus.current = "assistant-review-launcher";
                     setProposalReview(null);
                     setAssistantOpen(activeProposalReview.fromFiles ? activeProposalReview.assistantWasOpen : true);
-                  }}><ArrowLeft size={14} aria-hidden="true" /> {activeProposalReview.fromFiles ? "Back to Change files" : "Back to Agent"}</button>
-                  <button type="button" className="button compact" onClick={() => {
+                  }}><ArrowLeft size={14} aria-hidden="true" /> {activeProposalReview.fromFiles ? "Back to Change files" : "Back to Agent"}</Button>
+                  <Button size="compact" className="button compact" onClick={() => {
                     setProposalReview(null);
                     if (activeProposalReview.fromFiles) {
                       setPlaying(false);
@@ -6012,7 +5965,7 @@ export default function App() {
                       setAssistantOpen(activeProposalReview.assistantWasOpen);
                       returnToChangeFilesLauncher();
                     } else closeAssistantPanel();
-                  }}>Return to editor</button>
+                  }}>Return to editor</Button>
                 </div>
                 <h2 ref={proposalReviewHeading} tabIndex={-1}>Proposal review</h2>
                 <section aria-label="Agent review source">
