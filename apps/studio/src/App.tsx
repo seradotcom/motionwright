@@ -1178,7 +1178,7 @@ function StoryboardView({
             <Button className="button" onClick={onEditTiming}>Edit beat timeline</Button>
             <Button className="button" onClick={onOpenCanvas}>Open in Canvas <MoveRight size={14} aria-hidden="true" /></Button>
           </>}
-          {rows.length > 0 && <Button size="compact" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>}
+          {rows.length > 0 && <Button size="compact" className="button compact" icon={Plus} data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>}
         </div>
       </header>
       {!rows.length ? (

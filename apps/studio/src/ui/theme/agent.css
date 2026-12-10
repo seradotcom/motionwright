@@ -28,7 +28,10 @@
   padding: 0 4px 6px;
 }
 
-.agent-welcome + .assistant-composer-frame { margin-block-start: 0; }
+.agent-welcome + .assistant-composer-frame,
+:is(.editor-grid[data-agent-workspace], .app-shell[data-assistant-placement]) .agent-welcome + .assistant-composer-frame {
+  margin-block-start: 12px;
+}
 
 .agent-welcome-context {
   display: flex;

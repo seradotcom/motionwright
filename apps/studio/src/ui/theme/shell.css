@@ -503,7 +503,11 @@ kbd {
 }
 
 /* Nothing clips at an island's bottom edge: content ends above the radius. */
-.app-shell .project-rail { padding-block-end: 12px; }
+.app-shell .project-rail,
+.scene-inspector-panel > .inspector {
+  padding-block-end: 16px;
+  mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
+}
 [data-editor-desk] .preview-footer { padding-block-end: 8px; }
 
 /* On Deliver itself the bar's Deliver yields to the page's commit action. */
@@ -537,3 +541,14 @@ kbd {
   margin-inline-end: var(--shell-gutter);
 }
 .audio-workspace { scroll-padding-block-end: 12px; padding-block-end: 12px; }
+
+/* Review is information, not a warning. */
+.state-review { background: var(--info); }
+
+/* Deliver's commit action is the large paper capsule. */
+.delivery-overview-actions > .button-primary {
+  min-block-size: 40px;
+  padding-inline: 18px;
+  font-size: var(--mw-font-size-5);
+  font-weight: 600;
+}
