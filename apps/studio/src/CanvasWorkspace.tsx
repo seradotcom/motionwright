@@ -1823,7 +1823,7 @@ export default function CanvasWorkspace({
                     <span className="field-label">Motion</span>
                     <strong>{selectedNode.keyframes.length} keyframe{selectedNode.keyframes.length === 1 ? "" : "s"}</strong>
                   </div>
-                  <span className="mono" data-studio-tooltip={profile ? "Scene time for " + profile.name : undefined}>
+                  <span className="num" data-studio-tooltip={profile ? "Scene time for " + profile.name : undefined}>
                     {editingSceneEndKey && !editingFilmOpacityKey ? "Scene end" : profileRate && (framePlacement || editingFilmOpacityKey)
                       ? formatEditorTimecode(scenePlayhead, profileRate, timecodeMode) : scenePlayhead.toFixed(3) + " s"}
                   </span>
@@ -1945,7 +1945,7 @@ export default function CanvasWorkspace({
                           data-studio-tooltip={keyframe.at.num === scene.duration.num && keyframe.at.den === scene.duration.den
                             ? "Select scene-end keyframe" : "Select keyframe and move the playhead"}
                         >
-                          <span className="mono">{seconds(keyframe.at).toFixed(3)}s</span>
+                          <span className="num">{seconds(keyframe.at).toFixed(3)}s</span>
                           <strong>{keyframe.property.replace("_deg", "")}</strong>
                           <span>{keyframe.value}, {keyframe.interpolation.replaceAll("_", " ")}</span>
                         </button>

@@ -37,7 +37,7 @@ export default function RenderTailWorkbench({project}:{project:Project}){
   return <div className="production-split">
     <section className="production-inspector" aria-label="Render dependency source controls">
       <div className="production-section-title"><div>
-        <h2>Render dependency impact</h2><p>Source-timeline frame windows · preflight only</p>
+        <h2>Render dependency impact</h2><p>Source-timeline frame windows, preflight only</p>
       </div></div>
       <p className="production-help">
         Inspect which original scene intervals require re-review after an edit.
@@ -80,7 +80,7 @@ export default function RenderTailWorkbench({project}:{project:Project}){
             onChange={event=>setAsset(event.target.value)}>
             <option value="">Choose an existing source asset</option>
             {audio.map(item=><option key={item.id} value={item.id}>
-              {item.name} · {item.content_sha256?.slice(0,12)}…</option>)}
+              {item.name}, {item.content_sha256?.slice(0,12)}…</option>)}
           </select>
         </label>
         <p className="production-help">
@@ -89,7 +89,7 @@ export default function RenderTailWorkbench({project}:{project:Project}){
         </p>
       </>}
       <p className="production-help">
-        Project generation {project.generation.slice(0,12)}… · inspected revision {base}.
+        Project generation {project.generation.slice(0,12)}…, inspected revision {base}.
         Global mixing and timing ripple conservatively mark broad dependent windows.
       </p>
       {error&&<p role="alert" className="production-error">{error}</p>}
@@ -116,7 +116,7 @@ export default function RenderTailWorkbench({project}:{project:Project}){
                 "none in this delivery"}</p>
               <p className="mono" aria-label={"Dirty source frames "+(delivery?.name??profile.deliverable_id)}>
                 {profile.source_timeline_windows.length?
-                  profile.source_timeline_windows.map(range=>"["+range.start+", "+range.end+")").join(" · "):
+                  profile.source_timeline_windows.map(range=>"["+range.start+", "+range.end+")").join(", "):
                   "No source windows selected"}
               </p>
               {profile.is_scoped_selection&&<p>Scoped selection: output-cut frame mapping not verified.</p>}

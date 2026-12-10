@@ -129,7 +129,7 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     await expect(objective(page)).toHaveValue("  Exact Inspector objective\n  retained  ");
     await expect(duration(page)).toHaveValue("  1001/30  ");
     await expect(button(workspaces, "Canvas")).toHaveAttribute("aria-current", "page");
-    await button(page, "Commit objective").click(); await revision(page, baseline.revision + 1);
+    await button(page, "Save objective").click(); await revision(page, baseline.revision + 1);
     await expect(duration(page)).toHaveValue("  1001/30  ");
     await button(page, "Ripple").click(); await revision(page, baseline.revision + 2);
     const saved = await observe("two exact Inspector field commits"), scene = saved.scenes.find(item => item.id === sceneId)!;
@@ -157,7 +157,7 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     const storyboardObjective = "Storyboard-authored objective retained through a new service process";
     await objective(page).fill(storyboardObjective);
     await expect(button(workspaces, "Storyboard")).toHaveAttribute("aria-current", "page");
-    await button(page, "Commit objective").click(); await revision(page, baseline.revision + 3);
+    await button(page, "Save objective").click(); await revision(page, baseline.revision + 3);
     const storyboardSaved = await observe("Storyboard route original objective commit");
     expect(storyboardSaved.scenes.find(item => item.id === sceneId)!.objective).toBe(storyboardObjective);
     expect(applies(service)).toHaveLength(applyCount + 3);
@@ -247,13 +247,13 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
 test("held original Inspector reply retains later input before a separately granted save", async ({ page }, info) => {
   await withInspector(page, info, async ({ service, baseline, sceneId, applyCount, cleanup, observe, restart }) => {
     const held = holdReply(service, "update_scene_objective"); cleanup.push(() => held.dispose());
-    await objective(page).fill("Submitted Inspector A"); await button(page, "Commit objective").click();
+    await objective(page).fill("Submitted Inspector A"); await button(page, "Save objective").click();
     const originalSaved = await held.observed;
     expect(originalSaved.revision).toBe(baseline.revision + 1);
     await objective(page).fill("  Later Inspector B  "); await duration(page).fill("1e");
     held.release(); await revision(page, baseline.revision + 1);
     await expect(objective(page)).toHaveValue("  Later Inspector B  "); await expect(duration(page)).toHaveValue("1e");
-    await button(page, "Commit objective").click(); await revision(page, baseline.revision + 2);
+    await button(page, "Save objective").click(); await revision(page, baseline.revision + 2);
     const saved = await observe("distinct later objective"), actions = applies(service).slice(applyCount);
     expect(saved.scenes.find(item => item.id === sceneId)!.objective).toBe("Later Inspector B");
     expect(actions).toHaveLength(2); expect(actions[1].request.request_id).not.toBe(actions[0].request.request_id);
@@ -271,11 +271,11 @@ test("committed lost Inspector reply stays UNKNOWN through inspection and a dist
       armed = false; observations.originalReturnedProject = await original<Project>(command, args);
       throw new Error("Original Inspector reply delivery was lost after the actual commit");
     };
-    await objective(page).fill("Original uncertain scene"); await button(page, "Commit objective").click();
+    await objective(page).fill("Original uncertain scene"); await button(page, "Save objective").click();
     await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
     await objective(page).fill("  Distinct later scene intent  ");
     await page.reload(); await openInspector(page, sceneName);
-    await expect(objective(page)).toHaveValue("  Distinct later scene intent  "); await expect(button(page, "Commit objective")).toBeDisabled();
+    await expect(objective(page)).toHaveValue("  Distinct later scene intent  "); await expect(button(page, "Save objective")).toBeDisabled();
     const prior = await ownCopy(page, baseline, sceneId), before = await observe("original saved value is only an observation");
     expect(prior.value.draft.pending.outcome).toBe("UNKNOWN"); expect(before.revision).toBe(baseline.revision + 1);
     await button(page, "Read saved scene and history").click();
@@ -284,7 +284,7 @@ test("committed lost Inspector reply stays UNKNOWN through inspection and a dist
     await button(page, "Keep original attempt and start a separate scene edit").click();
     expect(await page.evaluate(key => localStorage.getItem(key), prior.key)).toBe(prior.raw);
     expect(await service.project(baseline.id)).toEqual(before); expect(applies(service)).toHaveLength(applyCount + 1);
-    await button(page, "Commit objective").click(); await revision(page, before.revision + 1);
+    await button(page, "Save objective").click(); await revision(page, before.revision + 1);
     const saved = await observe("separate explicit scene intent"), actions = applies(service).slice(applyCount);
     expect(actions).toHaveLength(2); expect(actions[1].request.request_id).not.toBe(actions[0].request.request_id);
     expect(actions[1].request.effect_grant).not.toBe(actions[0].request.effect_grant);
@@ -304,13 +304,13 @@ test("denied Inspector custody prevents SQLite mutation until verified recovery 
       window.__INSPECTOR_SERVICE_RESTORE__ = () => { Storage.prototype.setItem = original; };
     });
     cleanup.push(async () => { if (!page.isClosed()) await page.evaluate(() => window.__INSPECTOR_SERVICE_RESTORE__?.()); });
-    await objective(page).fill("  Stored before transport  "); await expect(button(page, "Commit objective")).toBeDisabled();
+    await objective(page).fill("  Stored before transport  "); await expect(button(page, "Save objective")).toBeDisabled();
     await button(page, "Brief").click(); await openInspector(page, sceneName);
     await expect(objective(page)).toHaveValue("  Stored before transport  ");
     expect(await observe("storage failure blocks transport")).toEqual(baseline); expect(applies(service)).toHaveLength(applyCount);
     await page.evaluate(() => window.__INSPECTOR_SERVICE_RESTORE__!()); await button(page, "Verify Inspector recovery copy").click();
     expect(applies(service)).toHaveLength(applyCount);
-    await button(page, "Commit objective").click(); await revision(page, baseline.revision + 1);
+    await button(page, "Save objective").click(); await revision(page, baseline.revision + 1);
     const saved = await observe("explicit save with verified custody");
     expect(saved.scenes.find(item => item.id === sceneId)!.objective).toBe("Stored before transport");
     expect(applies(service)).toHaveLength(applyCount + 1); await restart(saved);
@@ -332,11 +332,11 @@ test("Inspector stale input requires explicit retention against actual saved sou
     const updated = await service.apply(baseline, { type: "set_scene_status", scene_id: sceneId, status: "review" });
     await page.reload(); await revision(page, updated.revision); await openInspector(page, sceneName);
     await expect(objective(page)).toHaveValue("  Retained across unrelated source change  ");
-    await expect(button(page, "Commit objective")).toBeDisabled();
+    await expect(button(page, "Save objective")).toBeDisabled();
     await button(page, "Retain Inspector input against current revision").click();
     expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
     expect(await service.project(baseline.id)).toEqual(updated);
-    await button(page, "Commit objective").click(); await revision(page, updated.revision + 1);
+    await button(page, "Save objective").click(); await revision(page, updated.revision + 1);
     const saved = await observe("new revision explicitly reviewed");
     expect(saved.scenes.find(item => item.id === sceneId)!.objective).toBe("Retained across unrelated source change");
     expect(applies(service)).toHaveLength(applyCount + 2); await restart(saved);

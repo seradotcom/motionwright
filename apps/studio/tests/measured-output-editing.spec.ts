@@ -55,8 +55,8 @@ test("measured output editing retains independent formats and explicit axes on t
   await page.getByLabel("Measured axis minimum",{exact:true}).fill("0");
   await page.getByLabel("Measured datum row",{exact:true}).selectOption("duration");
   await expect(page.getByLabel("Measured output comparison",{exact:true})).toContainText("450 px wide");
-  await expect(page.getByRole("img",{name:"Measured output before · saved Canvas",exact:true})).toBeVisible();
-  await expect(page.getByRole("img",{name:"Measured output after · proposed Canvas",exact:true})).toBeVisible();
+  await expect(page.getByRole("img",{name:"Measured output before, saved Canvas",exact:true})).toBeVisible();
+  await expect(page.getByRole("img",{name:"Measured output after, proposed Canvas",exact:true})).toBeVisible();
   await page.getByRole("region",{name:"Measured output editorial study",exact:true}).screenshot({path:info.outputPath("measured-output-editorial-study.png")});
   await page.getByRole("button",{name:"Update measured output",exact:true}).click();
   await expect(page.getByRole("button",{name:"Update measured output",exact:true})).toBeDisabled();

@@ -194,7 +194,7 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   await expect(page.getByRole("heading", { name: "Scoped changes", exact: true })).toBeVisible();
   await expect(page.getByLabel("Patch target object")).toHaveValue(target!.id);
   await expect(page.getByLabel("Patch target object")).toBeDisabled();
-  await expect(page.getByText(/Native frame 0 · source r/)).toBeVisible();
+  await expect(page.getByText(/Native frame 0, source r/)).toBeVisible();
   const rationale = page.getByLabel("Patch rationale");
   await expect(rationale).toHaveValue(/Manual native-frame observation; repair NOT verified/);
   await expect(rationale).toHaveValue(/Legibility and continuity/);
@@ -233,6 +233,6 @@ test("a sampled native frame becomes a user-authored scoped repair, never an aut
   expect(commands).not.toContain("apply_change");
   expect(commands).not.toContain("preview_creative_patch");
   await page.getByRole("button", { name: "Discard proposal" }).click();
-  await expect(page.getByText(/Native frame 0 · source r/)).toHaveCount(0);
+  await expect(page.getByText(/Native frame 0, source r/)).toHaveCount(0);
   await expect(page.locator(".revision-chip")).toHaveText(revision);
 });

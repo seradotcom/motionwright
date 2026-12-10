@@ -284,7 +284,7 @@ test("two Studio clients reject a stale commit and let the author resolve only t
     await expect(page.getByRole("region", { name: "Original proposal save" })).toContainText("There is no verified receipt");
     await button(page, "Keep original and review current").click();
     const conflicts = page.getByRole("region", { name: "Proposal conflicts", exact: true });
-    await expect(conflicts).toContainText("text · value changed");
+    await expect(conflicts).toContainText("text, value changed");
     await expect(button(page, "Review on current revision")).toBeDisabled();
     await conflicts.getByText("Compare original, current and proposed values", { exact: true }).click();
     await expect(conflicts).toContainText("Client A's preserved draft.");
@@ -486,7 +486,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     expect(applyCount).toBe(1);
     await expect(page.getByRole("region", { name: "Proposed edits" })).toContainText("No edits queued.");
     const conflicts = page.getByRole("region", { name: "Proposal conflicts" });
-    await expect(conflicts).toContainText("text · value changed");
+    await expect(conflicts).toContainText("text, value changed");
     await expect(page.getByLabel("Patch replacement text")).toHaveValue("Keep this outside the submitted proposal.");
     expect(final.production_design.patches).toHaveLength(1);
 

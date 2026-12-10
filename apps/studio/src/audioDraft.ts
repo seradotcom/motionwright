@@ -422,7 +422,7 @@ export async function sendRetainedActiveVoiceSelection(
     const failures: string[] = [];
     try { preserve(retained); } catch (secondary) { failures.push(message(secondary)); }
     try { writeAudioRecovery(storage, retained); } catch (secondary) { failures.push(message(secondary)); }
-    return { outcome: "NOT_SENT", record: retained, diagnostic, custodyError: failures.length ? failures.join(" · ") : null };
+    return { outcome: "NOT_SENT", record: retained, diagnostic, custodyError: failures.length ? failures.join("; ") : null };
   }
   let outcome: "ACKNOWLEDGED" | "UNKNOWN", diagnostic: string | null = null;
   try { await commit(record.draft.awaiting!.change); outcome = "ACKNOWLEDGED"; }
@@ -433,7 +433,7 @@ export async function sendRetainedActiveVoiceSelection(
   // A notification or storage error cannot replace this original outcome.
   try { preserve(retained); } catch (error) { custody.push(message(error)); }
   try { writeAudioRecovery(storage, retained); } catch (error) { custody.push(message(error)); }
-  return { outcome, record: retained, diagnostic, custodyError: custody.length ? custody.join(" · ") : null };
+  return { outcome, record: retained, diagnostic, custodyError: custody.length ? custody.join("; ") : null };
 }
 export interface ActiveVoiceOutcomeTransport {
   readProject: (id: string) => Promise<Project>;

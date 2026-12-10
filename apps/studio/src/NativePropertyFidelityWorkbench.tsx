@@ -41,7 +41,7 @@ export default function NativePropertyFidelityWorkbench({
       <select aria-label="Native capsule for property negotiation" value={capsuleId ?? ""} disabled={busy} onChange={event => select(event.target.value)}>
         {!capsuleId && <option value="">Choose a preserved source</option>}
         {capsuleId && !selected && <option value={capsuleId}>Earlier source capsule unavailable</option>}
-        {capsules.map(capsule => <option key={capsule.id} value={capsule.id}>{capsule.label} · {capsule.scene_id.slice(0, 8)}</option>)}
+        {capsules.map(capsule => <option key={capsule.id} value={capsule.id}>{capsule.label}, {capsule.scene_id.slice(0, 8)}</option>)}
       </select>
     </label>
     {capsuleId && <>

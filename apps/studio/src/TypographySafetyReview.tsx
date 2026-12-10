@@ -42,7 +42,7 @@ export default function TypographySafetyReview({
         </p>
         <div className="canvas-type-source">
           <span>{profile?.name??"No delivery profile"}</span>
-          <span className="mono">{"r"+result.revision+" · t="+sceneTime.toFixed(2)+"s"}</span>
+          <span className="mono">{"r"+result.revision+", t="+sceneTime.toFixed(2)+"s"}</span>
         </div>
         {!result.formatCompatible && <p className="canvas-type-caution">
           Format-specific reframing cannot be inferred from the 1920 × 1080 semantic canvas.
@@ -69,7 +69,7 @@ export default function TypographySafetyReview({
                   <div className="canvas-type-result-footer">
                     <span className="mono">
                       {finding.sampledTimes===0 ? "Not sampled" : String(finding.sampledTimes)+" time samples"}
-                      {finding.firstRiskTime!==null ? " · first "+finding.firstRiskTime.toFixed(2)+"s" : ""}
+                      {finding.firstRiskTime!==null ? ", first "+finding.firstRiskTime.toFixed(2)+"s" : ""}
                     </span>
                     <button type="button" disabled={!node}
                       onClick={()=>{if(node) onSelectNode(node);}}

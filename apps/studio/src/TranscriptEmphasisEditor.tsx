@@ -33,6 +33,6 @@ export default function TranscriptEmphasisEditor({ id, text, raw, disabled, onCh
     {!sourceError && text.trim() && <p className="transcript-emphasis-preview" aria-label="Caption cue style preview">
       {runs.map((run, index) => run.emphasis ? <strong key={index}>{run.text}</strong> : <span key={index}>{run.text}</span>)}
     </p>}
-    <small>Source style study · native font layout remains a separate review. WebVTT keeps emphasis; SubRip requires an explicit plain-text choice.</small>
+    <small>Source style study, native font layout remains a separate review. WebVTT keeps emphasis; SubRip requires an explicit plain-text choice.</small>
   </fieldset>;
 }

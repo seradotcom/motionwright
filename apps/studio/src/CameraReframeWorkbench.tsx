@@ -418,7 +418,7 @@ export default function CameraReframeWorkbench({project,scene,busy,commitCamera,
           <p role="status">{detailMode&&problem?"Resolve the detail-return source constraints before preview.":"Add a semantic Canvas object to preview the move."}</p>}
       </div>
       <div className="production-transport">
-        <span className="mono">{localTime.toFixed(3)} s</span>
+        <span className="num">{localTime.toFixed(3)} s</span>
         <input aria-label="Camera reframe playhead" type="range"
           min={0} max={scene?seconds(scene.duration):6} step={1/30}
           value={localTime} disabled={!scene}

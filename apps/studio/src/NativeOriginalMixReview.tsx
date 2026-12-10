@@ -302,7 +302,7 @@ export default function NativeOriginalMixReview({
       <select aria-label="Delivery language / profile" value={selectedProfile?.id ?? ""} disabled={project.deliverables.length === 0}
         onChange={event => { setProfileId(event.target.value); invalidateAudition(); }}>
         {project.deliverables.length === 0 && <option value="">No delivery profile</option>}
-        {project.deliverables.map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.language}</option>)}
+        {project.deliverables.map(profile => <option key={profile.id} value={profile.id}>{profile.name}, {profile.language}</option>)}
       </select>
     </label>
     <label className="production-check">
@@ -339,8 +339,8 @@ export default function NativeOriginalMixReview({
       <select id={fields[key].controlId} aria-label={label} value={mixDraft.values[key] ?? ""} disabled={inputsDisabled}
         onChange={event => setField(key, event.target.value)}>
         <option value="">{placeholder}</option>
-        {mixDraft.values[key] && !selectableSources.some(asset => asset.id === mixDraft.values[key]) && <option value={mixDraft.values[key]}>Unavailable for this audition · {mixDraft.values[key]}</option>}
-        {selectableSources.map(asset => <option key={asset.id} value={asset.id}>{asset.name} · sha256:{asset.content_sha256?.slice(0, 10)}</option>)}
+        {mixDraft.values[key] && !selectableSources.some(asset => asset.id === mixDraft.values[key]) && <option value={mixDraft.values[key]}>Unavailable for this audition, {mixDraft.values[key]}</option>}
+        {selectableSources.map(asset => <option key={asset.id} value={asset.id}>{asset.name}, sha256:{asset.content_sha256?.slice(0, 10)}</option>)}
       </select>
     </label>)}
     <label className="production-field">
@@ -542,7 +542,7 @@ function OriginalMixDependencyReview({ project, profileId, saved, draft }: {
         {side.music.sourceSamples ? `Source [${side.music.sourceSamples.start}, ${side.music.sourceSamples.endExclusive})` : "Whole original source"}</> },
       { label: "Original SFX base", value: (side: Side) => side.sfxBase && assetLabel(side.sfxBase) },
       { label: "Selected SFX cues", value: (side: Side) => side.sfxCues.length ? <ul>{side.sfxCues.map(cue => <li key={cue.id}>
-        {cue.event} · {project.scenes.find(scene => scene.id === cue.sceneId)?.name ?? cue.sceneId}
+        {cue.event}, {project.scenes.find(scene => scene.id === cue.sceneId)?.name ?? cue.sceneId}
         <details><summary>Source and cue identity</summary><code>{cue.sourceSha256}</code>
           <div>Asset <code>{cue.assetId}</code></div><div>Cue <code>{cue.id}</code></div>
         </details>
@@ -552,7 +552,7 @@ function OriginalMixDependencyReview({ project, profileId, saved, draft }: {
     ];
     return <section aria-label="Original mix dependency comparison">
       <h3>Compare audio dependencies</h3>
-      <p className="production-help">Saved revision {source.revision} · {source.sceneIds.length} selected scenes · output [0, {source.outputSamples}) at 48 kHz.
+      <p className="production-help">Saved revision {source.revision}, {source.sceneIds.length} selected scenes, output [0, {source.outputSamples}) at 48 kHz.
         Ends are exclusive. Native audition verifies the actual source bytes.</p>
       <table>
         <thead><tr><th scope="col">Dependency</th><th scope="col">Saved</th><th scope="col">Proposed</th></tr></thead>

@@ -768,7 +768,7 @@ function AudioWorkspaceEditor({
         </h2>
         <div className="audio-playhead-chip">
           <span>Timeline position</span>
-          <strong className="mono">{playhead.toFixed(2)} s</strong>
+          <strong className="num">{playhead.toFixed(2)} s</strong>
         </div>
       </header>
       {craftContext && <CraftSourceBar context={craftContext} />}
@@ -841,7 +841,7 @@ function AudioWorkspaceEditor({
                   <span>Peak sample levels from the original recording.</span>
                 </div>
                 {waveform && (
-                  <span className="mono">
+                  <span className="num">
                     {waveformStartSeconds.toFixed(2)}–{waveformEndSeconds.toFixed(2)} s
                   </span>
                 )}
@@ -899,7 +899,7 @@ function AudioWorkspaceEditor({
                       >
                         <ChevronLeft size={14} />
                       </button>
-                      <span className="mono">Page {waveform.page_index + 1} / {waveformPageCount}</span>
+                      <span className="num">Page {waveform.page_index + 1} / {waveformPageCount}</span>
                       <button
                         type="button"
                         className="icon-action"

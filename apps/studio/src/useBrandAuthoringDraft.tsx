@@ -410,7 +410,7 @@ export function BrandDraftFeedback({ editor, project, compactRecovery = false }:
         {copy.value && compactRecovery ? <>
           <p>{new Date(copy.value.updatedAt).toLocaleString("en")}</p>
           <p>{copy.value.draft.pending ? "Unconfirmed attempt" : "Retained input"}</p>
-        </> : <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (copy.value.draft.pending ? " · UNKNOWN attempt" : " · Retained input")
+        </> : <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (copy.value.draft.pending ? ", UNKNOWN attempt" : ", Retained input")
           : "Unreadable copy; original bytes remain retained."}</p>}
         {copy.value && <details><summary>Inspect retained input and proposal</summary>
           <pre>{JSON.stringify({ input: copy.value.draft.raw, proposal: copy.value.draft.proposal }, null, 2)}</pre>

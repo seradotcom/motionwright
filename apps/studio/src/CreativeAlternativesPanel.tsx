@@ -87,7 +87,7 @@ export default function CreativeAlternativesPanel({
       <div><GitCompareArrows size={17} aria-hidden="true"/><div>
         <h3 ref={heading} tabIndex={-1}>Compare editable alternatives</h3>
       </div></div>
-      <span className="mono">project r{project.revision}</span>
+      <span className="num">project r{project.revision}</span>
     </header>
     <p className="creative-alternatives-intro">
       Compare saved authoring changes in text, objects, camera, motion and scene timing.
@@ -99,14 +99,14 @@ export default function CreativeAlternativesPanel({
       <div className="creative-alternatives-chooser">
         <label><span className="field-label">Current branch</span>
           <strong>{active?.name??"Unknown current branch"}</strong>
-          {report&&<small className="mono">Active base/head: r{report.active_base_revision}/r{report.active_head_revision}</small>}</label>
+          {report&&<small className="num">Active base/head: r{report.active_base_revision}/r{report.active_head_revision}</small>}</label>
         <ArrowLeftRight size={17} aria-hidden="true"/>
         <label><span className="field-label">Compare against saved branch</span>
           <select aria-label="Creative alternative branch" value={selected??""}
             onChange={e=>{setSelection(e.target.value);setDifferencePage({key:"",index:0});}}>
-            {candidates.map(b=><option value={b.id} key={b.id}>{b.name} · r{b.head_revision}</option>)}
+            {candidates.map(b=><option value={b.id} key={b.id}>{b.name}, r{b.head_revision}</option>)}
           </select>
-          {report&&<small className="mono">Alternative base/head: r{report.candidate_base_revision}/r{report.candidate_head_revision}</small>}</label>
+          {report&&<small className="num">Alternative base/head: r{report.candidate_base_revision}/r{report.candidate_head_revision}</small>}</label>
       </div>
     </>}
     <BranchCombinationEditor key={JSON.stringify([project.id,project.generation,project.active_branch])}
@@ -129,7 +129,7 @@ export default function CreativeAlternativesPanel({
               <p>{change.summary}</p>
               <span className="mono">{change.claim_id?"claim:"+change.claim_id:change.scene_id?
                 "scene:"+change.scene_id.slice(0,8):"project"}
-                {change.node_id?" · node:"+change.node_id.slice(0,8):""}</span>
+                {change.node_id?", node:"+change.node_id.slice(0,8):""}</span>
               {change.changed_fields&&<p>Changed fields: {change.changed_fields.map(field=>field.replaceAll("_"," ")).join(", ")}.</p>}
               {change.source_comparison&&<dl aria-label={"Claim source comparison "+change.claim_id}>
                 <dt>Current source</dt><dd>{sourceLabel(change.source_comparison.active.source)}</dd>

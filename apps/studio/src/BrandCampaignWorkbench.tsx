@@ -59,8 +59,8 @@ export default function BrandCampaignWorkbench({
       Save a versioned BrandProfile above before reviewing a campaign rollout. Retained input and proposals remain available here.
     </p>}
     {profile && <div className="brand-campaign-source">
-      <span><strong>{profile.label}</strong> · policy v{profile.version}</span>
-      <span>source r{project.revision} · {heroes.length} attached component(s)</span>
+      <span><strong>{profile.label}</strong>, policy v{profile.version}</span>
+      <span>source r{project.revision}, {heroes.length} attached component(s)</span>
     </div>}
     <div className="production-plan-grid">
       <label className="production-field"><span>Campaign / creative batch label</span>
@@ -75,7 +75,7 @@ export default function BrandCampaignWorkbench({
         <select aria-label="Brand rollout accent" disabled={!colors.length && !retainedAccent}
           value={raw.accent} onChange={event => patch({ accent: event.target.value })}>
           <option value="">Keep each existing accent</option>
-          {retainedAccent && <option value={raw.accent}>Retained accent · {raw.accent} (not in current policy)</option>}
+          {retainedAccent && <option value={raw.accent}>Retained accent, {raw.accent} (not in current policy)</option>}
           {colors.map(color => <option value={color} key={color}>{color}</option>)}
         </select></label>
       <label className="brand-campaign-boolean">
@@ -93,10 +93,10 @@ export default function BrandCampaignWorkbench({
         return <label key={hero.id}><input type="checkbox" checked={raw.sceneIds.includes(scene.id)}
           disabled={!raw.sceneIds.includes(scene.id) && raw.sceneIds.length >= 8}
           onChange={event => changeScenes(scene.id, event.target.checked)}/>
-          <span><strong>{scene.name}</strong> · {hero.config.accent} · {hero.config.wordmark} · {scene.status}</span></label>;
+          <span><strong>{scene.name}</strong>, {hero.config.accent}, {hero.config.wordmark}, {scene.status}</span></label>;
       })}
       {missingScenes.map(id => <label key={id}><input type="checkbox" checked onChange={() => changeScenes(id, false)}/>
-        <span>Retained unavailable scene · {id}. Its selection has not been replaced.</span></label>)}
+        <span>Retained unavailable scene, {id}. Its selection has not been replaced.</span></label>)}
       {!heroes.length && <p className="production-help">Attach editable Hero components first; unbound scenes cannot be silently rewritten.</p>}
     </fieldset>
     <label className="production-field"><span>Reason for this exact campaign propagation</span>
@@ -114,7 +114,7 @@ export default function BrandCampaignWorkbench({
     </button>
     {proposal && <section className="brand-campaign-review" aria-label="Proposed brand campaign changes">
       <header><strong>{proposal.preview.changed_count} component(s) would change</strong>
-        <span>Source SHA-256 {proposal.preview.brand_sha256.slice(0, 16)}… · r{proposal.preview.revision}</span></header>
+        <span>Source SHA-256 {proposal.preview.brand_sha256.slice(0, 16)}…, r{proposal.preview.revision}</span></header>
       {!editor.proposalCurrent && <p className="production-notice" role="status">
         Retained proposal from r{proposal.sourceRevision}. Its rows and parameters are unchanged.
         Review the current source and input before any new application.

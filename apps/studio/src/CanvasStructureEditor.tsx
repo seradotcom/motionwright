@@ -84,7 +84,7 @@ export default function CanvasStructureEditor({
             onChange={event => edit("parent_id", event.target.value)}>
             <option value="">Scene root</option>
             {draft.fields.parent_id.raw && !otherNodes.some(item => item.id === draft.fields.parent_id.raw)
-              && <option value={draft.fields.parent_id.raw}>Missing parent · review</option>}
+              && <option value={draft.fields.parent_id.raw}>Missing parent, review</option>}
             {otherNodes.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
           </select>
         </label>
@@ -208,7 +208,7 @@ export default function CanvasStructureEditor({
             onChange={event => edit("relation_target",event.target.value)}>
             <option value="">Target…</option>
             {draft.fields.relation_target.raw && !otherNodes.some(candidate => candidate.id === draft.fields.relation_target.raw)
-              && <option value={draft.fields.relation_target.raw}>Missing saved target · review</option>}
+              && <option value={draft.fields.relation_target.raw}>Missing saved target, review</option>}
             {otherNodes.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
           </select>
           <IconButton shape="round" size="sm" icon={Link2} iconSize={13} label="Add canvas relation"

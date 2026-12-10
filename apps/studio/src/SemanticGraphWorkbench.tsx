@@ -353,7 +353,7 @@ function TextField({ label, value, onChange, multiline = false }: { label: strin
     : <input aria-label={label} type="text" value={value} onChange={e => onChange(e.target.value)} />}</label>;
 }
 function RationalFields({ label, value, onChange }: { label: string; value: { num: string; den: string }; onChange: (value: { num: string; den: string }, part: string) => void }) {
-  return <fieldset><legend>{label} · exact seconds</legend><div className="production-plan-grid">
+  return <fieldset><legend>{label}, exact seconds</legend><div className="production-plan-grid">
     <TextField label={label + " numerator"} value={value.num} onChange={num => onChange({ ...value, num }, "num")} />
     <TextField label={label + " denominator"} value={value.den} onChange={den => onChange({ ...value, den }, "den")} />
   </div></fieldset>;
@@ -414,8 +414,8 @@ export default function SemanticGraphWorkbench(props: SemanticGraphWorkbenchProp
     <header className="semantic-graph-source">
       <div><h2 ref={props.headingRef} tabIndex={props.headingRef ? -1 : undefined}>Semantic Graph</h2><span>{props.scene.name}</span></div>
       <label className="production-field"><span>Graph source</span><select aria-label="Graph source" value={selection} onChange={e => setSelection(e.target.value)}>
-      {missingSaved && <option value={selection}>Unavailable saved Graph · {selection.slice(0, 8)}</option>}
-      {available.map(graph => <option key={graph.id} value={graph.id}>{graph.content.kind === "causal_diagram" ? "Causal diagram" : "System flow"} · {graph.id.slice(0, 8)}</option>)}
+      {missingSaved && <option value={selection}>Unavailable saved Graph, {selection.slice(0, 8)}</option>}
+      {available.map(graph => <option key={graph.id} value={graph.id}>{graph.content.kind === "causal_diagram" ? "Causal diagram" : "System flow"}, {graph.id.slice(0, 8)}</option>)}
       <option value="new:causal_diagram">New causal diagram</option><option value="new:system_flow">New synthetic system flow</option>
       </select></label>
     </header>
@@ -895,29 +895,29 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
           onClick={() => void inspectContext(true)}>Inspect saved Graph support for removal</button>}
       {occupancyIssue && <p role="status">{occupancyIssue}</p>}
       <label className="production-field"><span>Graph Deliverable</span><select aria-label="Graph Deliverable" value={raw.variant_profile_ref} onChange={e => edit(next => { next.variant_profile_ref = e.target.value; }, "/variant_profile_ref")}>
-        {!profile && <option value={raw.variant_profile_ref}>Unavailable Deliverable · {raw.variant_profile_ref}</option>}
-        {props.project.deliverables.map(item => <option key={item.id} value={item.id}>{item.name} · {item.width} × {item.height}</option>)}
+        {!profile && <option value={raw.variant_profile_ref}>Unavailable Deliverable, {raw.variant_profile_ref}</option>}
+        {props.project.deliverables.map(item => <option key={item.id} value={item.id}>{item.name}, {item.width} × {item.height}</option>)}
       </select></label>
       <p>Authored frame: {raw.reference_frame.width} × {raw.reference_frame.height}. Geometry is retained when the Deliverable changes.</p>
       <button className="secondary-button" disabled={!profile} onClick={() => profile && edit(next => { next.reference_frame = { width: String(profile.width), height: String(profile.height) }; }, "/reference_frame")}>Use selected Deliverable frame without rescaling geometry</button>
       <TextField label="Graph author label" value={raw.authorship.author_label} onChange={value => edit(next => { next.authorship.author_label = value; }, "/authorship/author_label")} />
       <TextField label="Graph rationale" value={raw.authorship.rationale} multiline onChange={value => edit(next => { next.authorship.rationale = value; }, "/authorship/rationale")} />
       <label className="production-field"><span>Graph brand reference</span><select aria-label="Graph brand reference" value={JSON.stringify(raw.brand_profile_ref)} onChange={e => edit(next => { next.brand_profile_ref = JSON.parse(e.target.value) as GraphRaw["brand_profile_ref"]; }, "/brand_profile_ref")}>
-        <option value="null">Explicitly unbranded · current project rules still apply</option>
-        {raw.brand_profile_ref && <option value={JSON.stringify(raw.brand_profile_ref)}>Current brand reference · verify freshness</option>}
-        {(context?.dependencies ?? []).filter(ref => ref.kind === "brand").map(ref => ref.kind === "brand" && <option key={ref.id} value={JSON.stringify({ id: ref.id, version: String(ref.version), content_sha256: ref.content_sha256 })}>Brand {ref.id} · version {ref.version}</option>)}
+        <option value="null">Explicitly unbranded, current project rules still apply</option>
+        {raw.brand_profile_ref && <option value={JSON.stringify(raw.brand_profile_ref)}>Current brand reference, verify freshness</option>}
+        {(context?.dependencies ?? []).filter(ref => ref.kind === "brand").map(ref => ref.kind === "brand" && <option key={ref.id} value={JSON.stringify({ id: ref.id, version: String(ref.version), content_sha256: ref.content_sha256 })}>Brand {ref.id}, version {ref.version}</option>)}
       </select></label>
       <label className="production-field"><span>Graph subject</span><select aria-label="Graph subject" value={JSON.stringify(raw.subject_ref)} onChange={e => edit(next => { next.subject_ref = JSON.parse(e.target.value) as GraphRaw["subject_ref"]; }, "/subject_ref")}>
         <option value={JSON.stringify(raw.subject_ref)}>Current {raw.subject_ref.kind} subject</option>
         {props.project.scenes.map(scene => <option key={scene.id} value={JSON.stringify({ kind: "scene", scene_id: scene.id })}>{scene.name}</option>)}
-        {(context?.dependencies ?? []).filter(ref => ref.kind === "claim" || ref.kind === "asset").map(ref => <option key={JSON.stringify(ref)} value={JSON.stringify(ref)}>{ref.kind} · {"claim_id" in ref ? ref.claim_id : "asset_id" in ref ? ref.asset_id : ""}</option>)}
+        {(context?.dependencies ?? []).filter(ref => ref.kind === "claim" || ref.kind === "asset").map(ref => <option key={JSON.stringify(ref)} value={JSON.stringify(ref)}>{ref.kind}, {"claim_id" in ref ? ref.claim_id : "asset_id" in ref ? ref.asset_id : ""}</option>)}
       </select></label>
       <RationalFields label="Graph start" value={raw.time_range.start} onChange={(value, part) => edit(next => { next.time_range.start = value; }, "/time_range/start/" + part)} />
       <RationalFields label="Graph duration" value={raw.time_range.duration} onChange={(value, part) => edit(next => { next.time_range.duration = value; }, "/time_range/duration/" + part)} />
-      <label className="production-field"><span>Graph motion</span><select aria-label="Graph motion" value={raw.motion} onChange={e => edit(next => { next.motion = e.target.value as "full" | "off"; }, "/motion")}><option value="full">Full · linear reveals</option><option value="off">Off · same event times without interpolation</option></select></label>
+      <label className="production-field"><span>Graph motion</span><select aria-label="Graph motion" value={raw.motion} onChange={e => edit(next => { next.motion = e.target.value as "full" | "off"; }, "/motion")}><option value="full">Full, linear reveals</option><option value="off">Off, same event times without interpolation</option></select></label>
       {raw.content.kind === "system_flow" && <TextField label="Synthetic flow disclosure" multiline value={raw.content.source.disclosure} onChange={value => edit(next => { if (next.content.kind === "system_flow") next.content.source.disclosure = value; }, "/content/source/disclosure")} />}
       <p>Line breaks are preserved. Text does not wrap automatically; adjust its text, box or font size to fit.</p>
-      <fieldset><legend>Graph style · fixed font weight 400</legend>
+      <fieldset><legend>Graph style, fixed font weight 400</legend>
         <label className="production-field"><span>Graph font family</span><select aria-label="Graph font family" value={raw.style.font_family} onChange={e => edit(next => { next.style.font_family = e.target.value as GraphRaw["style"]["font_family"]; }, "/style/font_family")}><option>Instrument Sans Variable</option><option>IBM Plex Mono</option></select></label>
         {preview && <small><a href={graphPreviewFontLicense(preview.style.font_family)} target="_blank" rel="noreferrer">Preview font license</a></small>}
         {(["background", "vertex_fill", "text_color", "edge_color", "accent_color", "font_size", "edge_width"] as const).map(key => <TextField key={key} label={"Graph " + key} value={raw.style[key]} onChange={value => edit(next => { next.style[key] = value; }, "/style/" + key)} />)}
@@ -927,7 +927,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
       {raw.content.vertices.map((v, index) => {
         const prefix = "Vertex " + (index + 1), path = "/content/vertices/" + v.id;
         const change = (fn: (vertex: GraphRaw["content"]["vertices"][number]) => void, field: string) => edit(next => fn(next.content.vertices.find(item => item.id === v.id)!), path + field);
-        return <details key={v.id} open={index === 0} data-graph-vertex={v.id}><summary>{prefix} · {v.label || "Untitled concept"}</summary>
+        return <details key={v.id} open={index === 0} data-graph-vertex={v.id}><summary>{prefix}, {v.label || "Untitled concept"}</summary>
           <TextField label={prefix + " label"} multiline value={v.label} onChange={value => change(vertex => { vertex.label = value; }, "/label")} />
           <TextField label={prefix + " meaning"} value={v.meaning} multiline onChange={value => change(vertex => { vertex.meaning = value; }, "/meaning")} />
           <label className="production-field"><span>{prefix} unit type</span><select aria-label={prefix + " unit type"} value={v.unit.kind} onChange={e => change(vertex => { vertex.unit = e.target.value === "qualitative" ? { kind: "qualitative" } : { kind: "symbol", symbol: "" }; }, "/unit")}><option value="qualitative">Qualitative</option><option value="symbol">Measured unit symbol</option></select></label>
@@ -935,7 +935,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
           <label className="production-field"><span>{prefix} shape</span><select aria-label={prefix + " shape"} value={v.shape} onChange={e => change(vertex => { vertex.shape = e.target.value as "rectangle" | "circle"; }, "/shape")}><option value="rectangle">Rectangle</option><option value="circle">Circle</option></select></label>
           <BoxFields label={prefix + " box"} value={v.box} onChange={(key, value) => change(vertex => { vertex.box[key] = value; }, "/box/" + key)} />
           <label className="production-field"><span>{prefix} source binding</span><select aria-label={prefix + " source binding"} value={JSON.stringify(v.target)} onChange={e => change(vertex => { const selected = JSON.parse(e.target.value) as GraphTargetBinding | null; vertex.target = selected?.kind === "measured_datum" ? { ...selected, table_version: String(selected.table_version) } : selected; }, "/target")}>
-            <option value="null">No association</option>{v.target && <option value={JSON.stringify(v.target)}>Current binding · verify freshness</option>}
+            <option value="null">No association</option>{v.target && <option value={JSON.stringify(v.target)}>Current binding, verify freshness</option>}
             {dependencies.map(ref => <option key={JSON.stringify(ref)} value={JSON.stringify(ref)}>{optionLabel(ref)}</option>)}
           </select></label>
           <RationalFields label={prefix + " appearance start"} value={v.appearance.at} onChange={(value, part) => change(vertex => { vertex.appearance.at = value; }, "/appearance/at/" + part)} />
@@ -962,7 +962,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
       {raw.content.edges.map((e, index) => {
         const prefix = "Edge " + (index + 1), path = "/content/edges/" + e.id;
         const change = (fn: (edge: GraphRaw["content"]["edges"][number]) => void, field: string) => edit(next => fn(next.content.edges.find(item => item.id === e.id)!), path + field);
-        return <details key={e.id} data-graph-edge={e.id}><summary>{prefix} · {e.label || "Untitled relation"}</summary>
+        return <details key={e.id} data-graph-edge={e.id}><summary>{prefix}, {e.label || "Untitled relation"}</summary>
           <TextField label={prefix + " label"} multiline value={e.label} onChange={value => change(edge => { edge.label = value; }, "/label")} />
           {(["from", "to"] as const).map(side => <div key={side}>
             <label className="production-field"><span>{prefix + " " + side + " vertex"}</span><select aria-label={prefix + " " + side + " vertex"} value={e[side === "from" ? "from_vertex_id" : "to_vertex_id"]} onChange={event => change(edge => { edge[side === "from" ? "from_vertex_id" : "to_vertex_id"] = event.target.value; }, "/" + side + "_vertex_id")}>
@@ -1038,7 +1038,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
         <h3>Synthetic flow events</h3>{raw.content.events.map((event, index) => {
           const prefix = "Event " + (index + 1), path = "/content/events/" + event.id;
           const change = (fn: (value: typeof event) => void, field: string) => edit(next => { if (next.content.kind === "system_flow") fn(next.content.events.find(item => item.id === event.id)!); }, path + field);
-          return <details key={event.id} data-graph-event={event.id}><summary>{prefix} · {event.label}</summary>
+          return <details key={event.id} data-graph-event={event.id}><summary>{prefix}, {event.label}</summary>
             <TextField label={prefix + " label"} multiline value={event.label} onChange={value => change(item => { item.label = value; }, "/label")} />
             <label className="production-field"><span>{prefix} edge</span><select aria-label={prefix + " edge"} value={event.edge_id} onChange={e => change(item => { item.edge_id = e.target.value; }, "/edge_id")}>{raw.content.edges.map(edge => <option key={edge.id} value={edge.id}>{edge.label}</option>)}</select></label>
             <RationalFields label={prefix + " start"} value={event.at} onChange={(value, part) => change(item => { item.at = value; }, "/at/" + part)} />
@@ -1062,7 +1062,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
           <p role="status">No one-frame synthetic event fits inside the authored Graph interval. Edit its timing, events or edges to make room.</p>}
       </>}
       {changed && !pending && <section aria-label="Graph source reconciliation"><h3>Saved Graph changed</h3><p>Your raw input remains retained. Review this revision before saving.</p>
-        {merge?.conflicts.map(conflict => <label className="production-field" key={conflict.path}><span>{conflict.path || "Graph identity"}</span><select aria-label={"Resolve Graph " + (conflict.path || "identity")} value={choices[conflict.path] ?? ""} onChange={e => setChoices(old => ({ ...old, [conflict.path]: e.target.value as "current" | "input" }))}><option value="">Choose explicitly</option><option value="input">Keep my input</option><option value="current">Use current saved value</option></select><small>Saved: {JSON.stringify(conflict.current)} · Input: {JSON.stringify(conflict.input)}</small></label>)}
+        {merge?.conflicts.map(conflict => <label className="production-field" key={conflict.path}><span>{conflict.path || "Graph identity"}</span><select aria-label={"Resolve Graph " + (conflict.path || "identity")} value={choices[conflict.path] ?? ""} onChange={e => setChoices(old => ({ ...old, [conflict.path]: e.target.value as "current" | "input" }))}><option value="">Choose explicitly</option><option value="input">Keep my input</option><option value="current">Use current saved value</option></select><small>Saved: {JSON.stringify(conflict.current)}, Input: {JSON.stringify(conflict.input)}</small></label>)}
         <button className="secondary-button" disabled={busy} onClick={reconcile}>Review current Graph and keep unrelated changes</button>
       </section>}
       {pending && <section aria-label="Unconfirmed Graph submission"><h3>{graphUnconfirmed(draft) ? "Graph save outcome is unconfirmed" : draft.pending?.outcome === "REJECTED" ? "Graph change was rejected" : "Graph change was not sent"}</h3>
@@ -1088,18 +1088,18 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
         <button className="secondary-button" onClick={() => download()}>Download complete Graph input</button></div>
       <details><summary>Recoverable Graph copies ({session.copies.length}{session.copiesLimited ? "+" : ""})</summary>
         <button className="secondary-button" onClick={() => { copies(session); notify(session); }}>Refresh Graph copies</button>
-        {session.copies.map(copy => <div key={copy.key}><p>{copy.writerId} · {copy.value ? copy.value.draft.pending ? "Unconfirmed attempt retained" : "Author input" : "Unreadable bytes retained"}</p>
+        {session.copies.map(copy => <div key={copy.key}><p>{copy.writerId}, {copy.value ? copy.value.draft.pending ? "Unconfirmed attempt retained" : "Author input" : "Unreadable bytes retained"}</p>
           <button className="secondary-button" onClick={() => download(copy.raw, "motionwright-graph-copy-" + copy.writerId + ".json")}>Download copy {copy.writerId.slice(0, 8)}</button>
           <button className="secondary-button" disabled={busy || pending || !copy.value || copy.writerId === session.custody.writerId} onClick={() => restore(copy)}>Restore copy {copy.writerId.slice(0, 8)}</button>
           <button className="text-button" disabled={busy || copy.writerId === session.custody.writerId} onClick={() => discard(copy)}>Discard copy {copy.writerId.slice(0, 8)}</button></div>)}
       </details>
       <section aria-label="Saved Graph reviews"><h3>Review saved Graph</h3><label className="production-field"><span>Graph review anchor</span><select aria-label="Graph review anchor" value={reviewResource} onChange={e => setReviewResource(e.target.value)}>
-        {reviewResource !== "graph:" + draft.graphId && !reviewAnchor && <option value={reviewResource}>Unavailable saved review anchor · {reviewResource}</option>}
+        {reviewResource !== "graph:" + draft.graphId && !reviewAnchor && <option value={reviewResource}>Unavailable saved review anchor, {reviewResource}</option>}
         <option value={"graph:" + draft.graphId}>Whole Graph</option>{saved?.content.vertices.map(vertex => <option key={vertex.id} value={"graph-vertex:" + draft.graphId + ":" + vertex.id}>{vertex.label}</option>)}
         {saved?.content.edges.map(edge => <option key={edge.id} value={"graph-edge:" + draft.graphId + ":" + edge.id}>{edge.label}</option>)}
       </select></label><button className="secondary-button" disabled={!reviewAnchor || busy} onClick={() => reviewAnchor && props.openReview(reviewAnchor)}>Open review of saved Graph</button>
         <p>Reviews refer to the saved revision and stable Graph identity. Editorial or technical review does not claim native fidelity or human craft acceptance.</p>
-        {linkedReviews.map(item => <p key={item.id}>{item.status} · {item.kind} · {item.body}</p>)}
+        {linkedReviews.map(item => <p key={item.id}>{item.status}, {item.kind}, {item.body}</p>)}
       </section>
     </section>
   </div>;
@@ -1146,7 +1146,8 @@ function GraphPreview({ graph, sceneStart, playhead, displayRate, label = "Edito
     <defs><marker id={markerId} markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M 0 0 L 10 5 L 0 10 z" fill={graph.style.edge_color} /></marker></defs>
     <g opacity={inInterval ? 1 : 0} data-graph-active-interval={inInterval}>
     {graph.content.edges.map(edge => <g key={edge.id} opacity={opacity(edge.appearance)}><polyline points={graphEdgePoints(graph, edge).map(point => `${point.x},${point.y}`).join(" ")} stroke={graph.style.edge_color} strokeWidth={graph.style.edge_width} fill="none" markerEnd={`url(#${markerId})`} />
-      {textBox(edge.label + ("influence" in edge ? " · " + ({ positive: "+", negative: "−", unspecified: "?" }[edge.influence]) : " · " + edge.channel)
+      {/* Film content: matches the rendered Graph label (semanticGraphFonts.ts) until the owner decides on in-film separators. */}
+      {textBox(edge.label + ("influence" in edge ? " \u00b7 " + ({ positive: "+", negative: "−", unspecified: "?" }[edge.influence]) : " \u00b7 " + edge.channel)
         + activeEvents.filter(event => event.edge_id === edge.id).map(event => "\n" + event.label).join(""), graphEdgeLabelBox(graph, edge), edge.id + "-label")}</g>)}
     {graph.content.vertices.map(vertex => <g key={vertex.id} opacity={opacity(vertex.appearance)}>{vertex.shape === "circle" ? <ellipse cx={vertex.box.x + vertex.box.width / 2} cy={vertex.box.y + vertex.box.height / 2} rx={vertex.box.width / 2} ry={vertex.box.height / 2} fill={graph.style.vertex_fill} /> : <rect {...vertex.box} rx={Math.min(vertex.box.width, vertex.box.height) * .04} ry={Math.min(vertex.box.width, vertex.box.height) * .04} fill={graph.style.vertex_fill} />}
       {textBox(vertex.label + (vertex.unit.kind === "symbol" ? " (" + vertex.unit.symbol + ")" : ""), vertex.box, vertex.id + "-label")}</g>)}

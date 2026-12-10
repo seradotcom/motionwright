@@ -128,7 +128,7 @@ export default function CaptionReadabilityReview({
                     <p>{finding.detail}</p>
                     {finding.excerpt && <blockquote>{finding.excerpt}</blockquote>}
                     {finding.sourceStartMs!==null &&
-                      <small className="mono">Source {Math.floor(finding.sourceStartMs/1000)}.{String(finding.sourceStartMs%1000).padStart(3,"0")}s</small>}
+                      <small className="num">Source {Math.floor(finding.sourceStartMs/1000)}.{String(finding.sourceStartMs%1000).padStart(3,"0")}s</small>}
                     {segment && <Button size="compact" className="button compact"
                       data-caption-cue={segment.id} data-caption-code={finding.code}
                       aria-label={"Edit cue in Audio: " + (finding.excerpt ?? segment.text.slice(0, 100))}
