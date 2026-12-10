@@ -9,6 +9,7 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
+import AgentActionsMenu from "./AgentActionsMenu";
 import AgentConversationPin from "./AgentConversationPin";
 import AgentRecentProjects from "./AgentRecentProjects";
 import AgentRequestText from "./AgentRequestText";
@@ -376,7 +377,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setError(null);
   };
   const scopeLabel = planningTarget === "new-scene" ? "New blank scene" : planningTarget === "scene-order" ? "Scene order" : objectiveEditing ? "Scene objective"
-    : nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "All scene objects";
+    : nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "Whole scene";
   const editableSceneScope = Boolean(scene && (scene.nodes.length > 0 || onUseObjective || onUsePlanning));
   const scopeSource = planningTarget ? project.title : scene?.name;
   const resolvedReferences = references.map(reference => {
@@ -610,7 +611,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             {onUsePlanning && project.scenes.length > 1 && <option value="scene-order">Scene order</option>}
             {scene.nodes.length > 0 && <option value="selection">Follow editor selection</option>}
             {(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)) &&
-              <option value="scene" disabled={!scene.nodes.length}>All scene objects</option>}
+              <option value="scene" disabled={!scene.nodes.length}>Whole scene</option>}
             {typeof scope === "object" && scope.nodeId && !scopeAvailable
               && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
             {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
@@ -628,7 +629,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     <header className="inspector-heading">
       {placementControl ?? <h2 className="assistant-heading-title" aria-label="Agent">
         <AssistantAI size={16} aria-hidden="true" /><span className="assistant-title-copy">
-          <span>Agent</span><bdi>{project.title}</bdi>
+          <span>Agent</span>
         </span>
       </h2>}
       <div className="assistant-header-actions">
@@ -649,6 +650,20 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               setShowConversationPlan(false);
               updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
             }} />}
+        {hasEditingContext && <AgentActionsMenu actions={[
+          ...((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning ? [{
+            label: "Import or export changes", icon: FileDiff,
+            description: "Save this scene's changes as a file, or bring in a file someone sent you.",
+            onSelect: (launcher: HTMLButtonElement) => onOpenFiles(launcher) }] : []),
+          ...(scene && exchangeTarget === "objects" ? [{
+            label: "Compare with saved version", icon: Layers, disabled: busy || reviewing,
+            description: "See what changed in the selected object, side by side with the saved version.",
+            onSelect: (launcher: HTMLButtonElement) => onReview({ nodeId, launcher }) }] : []),
+          ...(scene ? [{
+            label: "Scene comments", icon: MessageSquare, disabled: busy || (nodeId !== null && !scopeAvailable),
+            description: "Read and answer review comments left on this scene.",
+            onSelect: () => onOpenReview(nodeId) }] : []),
+        ]} />}
         <IconButton icon={X} className="icon-button assistant-close" onClick={onClose} label="Close agent" />
       </div>
     </header>
@@ -703,7 +718,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 <span>{request.playhead.toFixed(3)} s</span>
                 <span>r{request.revision}</span>
               </div>
-              <span className="assistant-request-state">Prepared locally</span>
+              <span className="assistant-request-state">Ready to review</span>
             </div>
             <IconButton icon={Download} iconSize={15} className="icon-button assistant-request-download" data-studio-tooltip="Download request"
               label={"Download request " + (index + 1) + " for " + request.scene} onClick={() => download(request.raw)} />
@@ -839,7 +854,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               prepare();
             }} aria-invalid={error?.field === "instruction" || undefined}
             aria-describedby={error?.field === "instruction" ? instructionHelpId + " " + errorId : instructionHelpId}
-            placeholder="Describe a change to the cut" />
+            placeholder="Ask for a change to this scene" />
           </div>
           <p id={instructionHelpId} className="sr-only">{assistantPrepareCopy.guidance}</p>
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
@@ -876,14 +891,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             </Button>
           </div>
         </form>
-        <div className="production-button-row assistant-context-actions">
-          {((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning) && <Button size="compact" className="button compact" aria-haspopup="dialog"
-            onClick={event => onOpenFiles(event.currentTarget)}><FileDiff size={15} aria-hidden="true" /> Change files</Button>}
-          {scene && exchangeTarget === "objects" && <Button size="compact" className="button compact" disabled={busy || reviewing}
-            onClick={event => onReview({ nodeId, launcher: event.currentTarget })}><Layers size={15} aria-hidden="true" /> Open scoped changes</Button>}
-          {scene && <Button size="compact" className="button compact" disabled={busy || (nodeId !== null && !scopeAvailable)}
-            onClick={() => onOpenReview(nodeId)}><MessageSquare size={15} aria-hidden="true" /> Review comments</Button>}
-        </div>
       </>}
       <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
     </div>
@@ -1247,7 +1254,7 @@ export function AssistantPlacementControl({ current, canFloat, projectTitle, she
         if (event.detail && suppressClick.current) { suppressClick.current = false; return; }
         setOpen(value => !value);
       }}><AssistantAI size={16} aria-hidden="true" /><span className="assistant-title-copy">
-        <span>Agent</span>{projectTitle && <bdi>{projectTitle}</bdi>}
+        <span>Agent</span>
       </span><ChevronDown size={14} aria-hidden="true" /></button></h2>
     {floating && <span id={floatingHelp} className="sr-only">Move the floating panel with the arrow keys.</span>}
     {open && <div id={menu} role="group" aria-label="Agent position" className="assistant-placement-choices">

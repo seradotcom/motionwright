@@ -81,7 +81,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     const repeated = await readFile(await (await second).path());
     expect(repeated.equals(saved)).toBe(true);
     if (fallback) {
-      await dock.getByRole("button", { name: "Change files", exact: true }).click();
+      await dock.getByRole("button", { name: "More Agent actions", exact: true }).click();
+      await dock.getByRole("button", { name: "Import or export changes", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Change files", exact: true });
       await dialog.locator("input[type=file]").setInputFiles({
         name: "oversized-proposal.json",

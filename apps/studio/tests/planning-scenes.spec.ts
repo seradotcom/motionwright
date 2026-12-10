@@ -58,7 +58,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     await expect(title).toBeFocused();
     await expect(narrative.locator(".narrative-scene-context")).toContainText("Blank from Storyboard");
     await narrative.getByRole("textbox", { name: "Scene objective", exact: true }).fill("Reveal the title at the end of the scene.");
-    await button(narrative, "Commit objective").press("Enter");
+    await button(narrative, "Save objective").press("Enter");
     await revision(base.revision + 3);
     const stored = await service.project(base.id);
     expect(stored.scenes.at(-1)).toMatchObject({
@@ -81,7 +81,8 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     expect(request).toMatchObject({ schema: "motionwright.assistant-new-scene-request/1",
       source: { project_id: base.id, revision: stored.revision } });
 
-    await button(agent, "Change files").press("Enter");
+    await button(agent, "More Agent actions").press("Enter");
+    await button(agent, "Import or export changes").press("Enter");
     const files = page.getByRole("dialog", { name: "Change files", exact: true });
     await files.getByText("Paste change text", { exact: true }).press("Enter");
     await files.getByLabel("Change file contents").fill(JSON.stringify({
@@ -133,7 +134,8 @@ test("a populated Script and Storyboard share real blank scene authoring", async
       schema: orderRequest.response_contract.schema, source: orderRequest.source,
       scene_ids: sceneIds, rationale: "Use the card as an opening title.",
     };
-    await button(agent, "Change files").press("Enter");
+    await button(agent, "More Agent actions").press("Enter");
+    await button(agent, "Import or export changes").press("Enter");
     await files.getByText("Paste change text", { exact: true }).press("Enter");
     const changes = files.getByLabel("Change file contents");
     await changes.fill(JSON.stringify({ ...orderFile, scene_ids: [...sceneIds.slice(0, -1), closing.id] }));
@@ -229,7 +231,8 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
       objective: proposedObjective,
       rationale: "This separates the logo from the introduction.",
     };
-    await button(agent, "Change files").click();
+    await button(agent, "More Agent actions").click();
+    await button(agent, "Import or export changes").click();
     const files = page.getByRole("dialog", { name: "Change files", exact: true });
     await files.getByText("Paste change text", { exact: true }).click();
     const paste = files.getByLabel("Change file contents", { exact: true });
@@ -251,13 +254,14 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await button(page, "Narrative").press("Enter");
     const savedLater = "The editor rewrote the opening after the review.";
     await objective.fill(savedLater);
-    await button(narrative, "Commit objective").press("Enter");
+    await button(narrative, "Save objective").press("Enter");
     await revision(base.revision + 1);
     const newer = await service.project(base.id);
     await objective.fill("A separate local draft.");
     await button(narrative, "Open storyboard").press("Enter");
     await openAgent();
-    await button(agent, "Change files").click();
+    await button(agent, "More Agent actions").click();
+    await button(agent, "Import or export changes").click();
     await expect(comparison).toContainText("Previously reviewed at r" + base.revision);
     await expect(comparison).toContainText(proposedObjective);
     await expect(button(comparison, "Use as objective draft")).toHaveCount(0);
@@ -276,7 +280,7 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await recovery.getByText("Local objective recovery copies", { exact: true }).click();
     await expect(recovery.getByText("A separate local draft.", { exact: true })).toBeVisible();
     expect(await service.project(base.id)).toEqual(newer);
-    await button(narrative, "Commit objective").click();
+    await button(narrative, "Save objective").click();
     await revision(base.revision + 2);
     const stored = await service.project(base.id);
     expect(stored.scenes.at(-1)).toMatchObject({ id: scene.id, objective: proposedObjective, nodes: [] });

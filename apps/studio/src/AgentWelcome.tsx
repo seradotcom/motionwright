@@ -1,8 +1,8 @@
 import { useId } from "react";
-import { AssistantAI, CornerDownRight } from "./studioIcons";
+import { CornerDownRight } from "./studioIcons";
 import { Button } from "./ui";
 
-const WHOLE_SCENE = "All scene objects";
+const WHOLE_SCENE = "Whole scene";
 
 /** Starter prompts for an empty Agent conversation, phrased for the scope being edited. */
 export function agentStarterPrompts(scopeLabel: string): string[] {
@@ -59,17 +59,17 @@ type AgentWelcomeProps = {
 };
 
 /** Empty-conversation state, anchored above the composer: what the Agent will touch, and a few ways to start. */
-export default function AgentWelcome({ sceneName, scopeLabel, revision, disabled = false, onPick }: AgentWelcomeProps) {
+/** The composer already names the scope, so the welcome only explains the flow. */
+export default function AgentWelcome({ scopeLabel, disabled = false, onPick }: AgentWelcomeProps) {
   const titleId = useId();
   return (
     <section className="agent-welcome" aria-labelledby={titleId}>
-      <p className="agent-welcome-context">
-        <AssistantAI size={16} aria-hidden="true" />
-        <span>Editing <bdi>{scopeLabel}</bdi> in <bdi>{sceneName}</bdi></span>
-        <span className="agent-welcome-revision">r{revision}</span>
-      </p>
       <h3 id={titleId} className="agent-welcome-title">What should change?</h3>
-      <p className="agent-welcome-hint">The Agent prepares a request you review before anything in the project changes.</p>
+      <ol className="agent-welcome-steps" aria-label="How the Agent works">
+        <li><strong>Describe</strong> the change in your own words.</li>
+        <li><strong>Review</strong> the request the Agent prepares.</li>
+        <li><strong>Apply</strong> it only when it looks right. Nothing changes before that.</li>
+      </ol>
       <AgentSuggestions label="Starter prompts" prompts={agentStarterPrompts(scopeLabel)} disabled={disabled} onPick={onPick} />
     </section>
   );

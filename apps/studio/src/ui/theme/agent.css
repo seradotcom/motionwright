@@ -259,3 +259,63 @@
 @media (prefers-reduced-motion: reduce) {
   .assistant-requests > li:last-child { animation: none; }
 }
+
+/* "More" menu in the Agent header: less frequent actions, each with one line saying what it is for. */
+.agent-actions { position: relative; }
+.agent-actions-menu {
+  position: absolute;
+  z-index: 30;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  display: grid;
+  gap: 2px;
+  inline-size: 300px;
+  padding: 6px;
+  border-radius: var(--popover-radius);
+  background: var(--surface-2);
+  box-shadow: var(--dialog-edge), var(--shadow-popover);
+}
+.agent-actions-menu[hidden] { display: none; }
+.assistant-dock .agent-actions-menu .agent-action {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px;
+  min-block-size: 52px;
+  padding: 8px 10px;
+  border-radius: var(--mw-radius-3);
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+}
+.agent-actions-menu .agent-action > svg { margin-block-start: 2px; color: var(--muted); flex: none; }
+.agent-action-copy { display: grid; gap: 2px; }
+.agent-action-copy strong { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+.agent-action-copy small { color: var(--dim); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; }
+
+.agent-welcome-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.45;
+}
+.agent-welcome-steps li { counter-increment: step; display: flex; gap: 8px; }
+.agent-welcome-steps li::before {
+  content: counter(step);
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  background: var(--tonal-fill);
+  color: var(--muted);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+.agent-welcome-steps strong { color: var(--text); font-weight: var(--mw-weight-medium); }
