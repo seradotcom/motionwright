@@ -179,14 +179,14 @@ export default function SceneBeatTimelineEditor(props:Props) {
       })}</tbody></table>}
       {afterAllocations&&<ul>{afterAllocations.filter(value=>!sameEditorialValue(value,beforeAllocations.find(before=>before.beat_id===value.beat_id))).map(value=><li key={value.beat_id}>
         {project.narrative.beats.find(beat=>beat.id===value.beat_id)?.label}: allocation {value.allocated_duration?formatBeatTime(value.allocated_duration)+" seconds":"unbound"}
-        {value.minimum_shortfall&&BigInt(value.minimum_shortfall.num)>0n?" · minimum hold is not met":""}</li>)}</ul>}
+        {value.minimum_shortfall&&BigInt(value.minimum_shortfall.num)>0n?", minimum hold is not met":""}</li>)}</ul>}
     </section>}
     <WorkbenchDraftFeedback editor={editor} project={project}/>
     <section aria-label="Saved beat timing history" className="beat-timing-history"><h3>Undo and redo saved timing</h3>
       <p>Read from the most recent 128 project changes. An inverse keeps later unrelated edits and must still match its complete saved result.</p>
       {historyBusy&&<p role="status">Reading saved changes…</p>}{historyError&&<p role="alert">{historyError}</p>}
       {!historyBusy&&!history.length&&!historyError&&<p>No saved beat timing transaction in this history window.</p>}
-      {history.map(item=><div key={item.eventRevision}><span>r{item.eventRevision} · {item.change.rationale}</span>
+      {history.map(item=><div key={item.eventRevision}><span>r{item.eventRevision}, {item.change.rationale}</span>
         <button className="secondary-button" disabled={!historyMayReplace||preparing} onClick={()=>edit({operation:"undo",undo:item,rationale:"Reverse beat timing from r"+item.eventRevision+". Keep unrelated edits."})}>Review inverse r{item.eventRevision}</button></div>)}
       {!historyMayReplace&&history.length>0&&<p>Keep or finish the current input before preparing an inverse.</p>}
     </section>

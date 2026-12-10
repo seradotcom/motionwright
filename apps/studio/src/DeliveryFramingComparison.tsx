@@ -134,7 +134,7 @@ function FramingStudy({ project, scene, active, playhead, onOpenCanvas, resume, 
         </select>
       </label>
       <label>
-        <span>Scene time <output className="mono">{time.toFixed(2)} s</output></span>
+        <span>Scene time <output className="num">{time.toFixed(2)} s</output></span>
         <input aria-label="Scene time" aria-valuetext={time.toFixed(3) + " seconds"} type="range" min={0} max={limit} step={.001} value={time}
           disabled={limit === 0} onChange={event => setSceneTime(event.target.valueAsNumber)}/>
       </label>

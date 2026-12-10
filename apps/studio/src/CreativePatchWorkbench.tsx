@@ -495,7 +495,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         </figure>}
       </div>
       <div className="production-transport">
-        <span className="mono">{time.toFixed(3)} s</span>
+        <span className="num">{time.toFixed(3)} s</span>
         <input aria-label="Comparison playhead" type="range" min={0}
           max={assistantReview ? lastFramingTime(seconds(scene.duration)) : seconds(scene.duration)}
           step={displayProfile ? 1 / seconds(displayProfile.frame_rate) : 1 / 30} value={time}
@@ -589,7 +589,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         const rowId = historyId + "-" + record.id;
         return <article key={record.id}>
           <div id={rowId}><strong>{label}</strong>{historyOnly ? <span>Revision {record.source_revision + 1}{reverted ? " (reversed)" : ""}</span>
-            : <span>Base r{record.source_revision} · {record.before.length} object{record.before.length === 1 ? "" : "s"}{reverted ? " · inverse recorded" : ""}</span>}</div>
+            : <span>Base r{record.source_revision}, {record.before.length} object{record.before.length === 1 ? "" : "s"}{reverted ? ", inverse recorded" : ""}</span>}</div>
           {(!historyOnly || !reverted) && <button className="secondary-button" disabled={lockedUi || pending || reverted}
             aria-describedby={rowId} onClick={() => inspectUndo(record.id)}>Preview {action}</button>}
         </article>;
@@ -640,7 +640,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       <div className="production-button-row"><button className="secondary-button" disabled={lockedUi} onClick={() => beginRepair(incomingRepair)}>Replace draft with frame repair</button>
         <button className="secondary-button" disabled={lockedUi} onClick={onDismissRepair}>Keep this draft</button></div>
     </div>}
-    {nativeSource && <div className="production-notice" role="status"><strong>Native frame {nativeSource.frameIndex} · source r{nativeSource.revision} · uncommitted repair</strong>
+    {nativeSource && <div className="production-notice" role="status"><strong>Native frame {nativeSource.frameIndex}, source r{nativeSource.revision}, uncommitted repair</strong>
       <span>PNG SHA-256 {nativeSource.frameSha256.slice(0, 16)}… (full digest retained in the rationale). This handoff is a manual observation, not source authenticity or a quality PASS. The target object is fixed for this draft; discard it to select another. Enter a replacement, preview the scoped diff, then explicitly commit.</span></div>}
     {!activeReview && scopedDraftHasWork(draft) && !needsRecovery && !draftStale && !backupError &&
       <p className="production-help" role="status">Draft kept in this tab. Preview it before applying.</p>}
@@ -658,7 +658,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
     {draftStale && conflicts.length > 0 && <section aria-label="Proposal conflicts" className="production-patch-queue"><h3>Changed since this draft</h3>
       <p className="production-help">Keep the current value to remove only that proposed property. Other edits remain available for review.</p>
       {conflicts.map(conflict => <article key={conflict.nodeId + conflict.kind}>
-        <strong>{conflict.label} / {conflict.kind} · {conflict.reason === "missing" ? "object unavailable" : conflict.reason === "structure" ? "object structure changed" : "value changed"}</strong>
+        <strong>{conflict.label} / {conflict.kind}, {conflict.reason === "missing" ? "object unavailable" : conflict.reason === "structure" ? "object structure changed" : "value changed"}</strong>
         <details className="production-diff-details"><summary>Compare original, current and proposed values</summary><pre>{JSON.stringify({ original: conflict.before, current: conflict.current, proposed: conflict.proposed }, null, 2)}</pre></details>
         <button className="secondary-button" disabled={lockedUi} onClick={() => update(keepCurrentDraftValue(draft, conflict, scene))}>Keep current {conflict.kind} for {conflict.label}</button>
       </article>)}</section>}
@@ -722,7 +722,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
             onClick={() => update(removeDraftEdit(draft, edit.node_id, edit.kind))}><Trash2 size={14}/></button></div>)}
         <button className={activeReview ? "secondary-button" : "primary-button"} disabled={!scene || !draft.edits.length || !draft.rationale.trim() || draftStale || pending || lockedUi} onClick={inspect}><Eye size={14}/>{pending ? "Inspecting proposal…" : "Preview scoped changes"}</button>
         {error && <p className="production-error" role="alert">{error}</p>}
-        {preview && <div className="production-patch-receipt"><strong>Editorial diff prepared</strong><p>{preview.before.length} object{preview.before.length === 1 ? "" : "s"} · full selected scene invalidated: {seconds(preview.dirty_start).toFixed(3)}–{seconds(preview.dirty_end).toFixed(3)} s.</p>
+        {preview && <div className="production-patch-receipt"><strong>Editorial diff prepared</strong><p>{preview.before.length} object{preview.before.length === 1 ? "" : "s"}, full selected scene invalidated: {seconds(preview.dirty_start).toFixed(3)}–{seconds(preview.dirty_end).toFixed(3)} s.</p>
           <p>Prepared for revision {activeReview!.revision}. Changing the proposal requires a new preview.</p></div>}
       </section>
     </div>

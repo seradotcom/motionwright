@@ -1036,7 +1036,7 @@ test("Scene boundary explicit source binding, Draft and Explicit saves preserve 
     expect(removedProject).toEqual(final);
     expect((removedProject.production_design?.scene_boundaries ?? []).some(boundary => boundary.id === explicit.id)).toBe(false);
     const selection = page.getByLabel("Saved scene boundary", { exact: true });
-    await expect(selection.getByRole("option", { name: "Retained local declaration · " + explicit.id, exact: true })).toHaveCount(1);
+    await expect(selection.getByRole("option", { name: "Retained local declaration, " + explicit.id, exact: true })).toHaveCount(1);
     await selection.selectOption(explicit.id); await expect(selection).toHaveValue(explicit.id);
     await expect(boundaryField(page, "entry snapshot")).toHaveValue(removedInput.entryJson);
     await expect(boundaryField(page, "exit snapshot")).toHaveValue(removedInput.exitJson);

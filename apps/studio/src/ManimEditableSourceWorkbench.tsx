@@ -163,12 +163,12 @@ export default function ManimEditableSourceWorkbench({project,scene,profile,busy
       <h3>Manim editable source exchange</h3>
       <p>Compile the saved scene into the closed V3 source package, or compare two attached compiler-produced packages. No imported Python is executed.</p>
     </div></div>
-    <p className="production-help">Selected output: {profile.name} · saved r{project.revision}. This verifies source bytes and controls, not rendered pixels.</p>
+    <p className="production-help">Selected output: {profile.name}, saved r{project.revision}. This verifies source bytes and controls, not rendered pixels.</p>
     <button type="button" className="secondary-button" disabled={blocked} onClick={inspect}><RefreshCw size={14} aria-hidden="true"/> Inspect saved Manim source</button>
     {sourceCurrent && <div className="production-notice" aria-label="Compiled Manim source">
       <strong>Closed source package ready</strong>
       <span className="mono" style={{overflowWrap:"anywhere"}}>sha256:{sourceCurrent.bundle_sha256}</span>
-      <span>{Number(sourceCurrent.size_bytes).toLocaleString()} bytes · .mwedit.zip</span>
+      <span>{Number(sourceCurrent.size_bytes).toLocaleString()} bytes, .mwedit.zip</span>
       <label className="production-field"><span>New package destination</span><input aria-label="Manim source export destination" value={destination} onChange={event=>setDestination(event.target.value)} disabled={blocked} maxLength={1600} autoComplete="off" spellCheck={false}/></label>
       <button type="button" className="secondary-button" disabled={blocked || !destination.trim()} onClick={publish}><Download size={14} aria-hidden="true"/> Export inspected Manim package</button>
     </div>}

@@ -224,14 +224,14 @@ export function timelineExtraTracks(project: Project, profileId: string | null, 
   for (const camera of project.production_design?.camera_reframes ?? []) {
     const scene = project.scenes.find(item => item.id === camera.scene_id);
     if (!scene) { result.issues.push("Camera source scene is missing."); continue; }
-    result.camera.push({ key: camera.id, selection: { kind: "camera", id: camera.id }, label: scene.name + " · camera",
+    result.camera.push({ key: camera.id, selection: { kind: "camera", id: camera.id }, label: scene.name + " camera",
       start: scene.start, end: addTimelineTime(scene.start, graphFrameTime(camera.duration_frames, {num:"30",den:"1"})), sceneId: scene.id });
   }
   for (const review of project.reviews) {
     if (review.anchor.branch_id !== project.active_branch || !review.anchor.start
       || (review.anchor.profile_id && review.anchor.profile_id !== profileId)) continue;
     result.review.push({ key: review.id, selection: { kind: "review", id: review.id },
-      label: review.status.replaceAll("_"," ") + " · " + review.body,
+      label: review.status.replaceAll("_"," ") + ": " + review.body,
       start: review.anchor.start, end: review.anchor.end ?? review.anchor.start,
       historical: review.anchor.revision !== project.revision,
       detail: "Stored project-time anchor at revision " + review.anchor.revision + "; navigation does not revalidate historical content." });

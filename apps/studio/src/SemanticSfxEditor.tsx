@@ -168,8 +168,8 @@ function Comparison({
         <thead>
           <tr>
             <th scope="col">Field</th>
-            <th scope="col">Base · revision {baseRevision}</th>
-            <th scope="col">Saved · revision {savedRevision}</th>
+            <th scope="col">Base, revision {baseRevision}</th>
+            <th scope="col">Saved, revision {savedRevision}</th>
             <th scope="col">Proposed edit</th>
           </tr>
         </thead>

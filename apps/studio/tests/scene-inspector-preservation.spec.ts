@@ -7,7 +7,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 const objective = (page: Page) => page.getByLabel("Inspector scene objective", { exact: true });
 const duration = (page: Page) => page.getByLabel("Scene duration seconds", { exact: true });
 const requests = (page: Page) => page.evaluate(() => window.__INSPECTOR_AUTHORITY__.requests());
-async function submit(page: Page, name = "Commit objective"): Promise<InspectorFixtureRequest> {
+async function submit(page: Page, name = "Save objective"): Promise<InspectorFixtureRequest> {
   const count = (await requests(page)).length;
   await button(page, name).click();
   await expect.poll(async () => (await requests(page)).length).toBe(count + 1);
@@ -78,7 +78,7 @@ test("causal: matching observed source cannot replace later input or acknowledge
   await objective(page).fill("  Later text remains mine  ");
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.observeOriginal(id), request.id);
   await expect(objective(page)).toHaveValue("  Later text remains mine  ");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   expect(await requests(page)).toHaveLength(1);
 });
 test("causal: denied recovery blocks transport and keeps author input", async ({ page }) => {
@@ -91,7 +91,7 @@ test("causal: denied recovery blocks transport and keeps author input", async ({
     window.__INSPECTOR_TEST_RESTORE__ = () => { Storage.prototype.setItem = original; };
   });
   await objective(page).fill("  Recover this input before sending  ");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   await remount(page);
   await expect(objective(page)).toHaveValue("  Recover this input before sending  ");
   expect(await requests(page)).toEqual([]);
@@ -100,10 +100,10 @@ test("causal: uncertain original cannot be replayed after rejection or remount",
   await objective(page).fill("Uncertain Inspector intent");
   const request = await submit(page);
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.reject(id, "Original reply is uncertain"), request.id);
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   await remount(page);
   await expect(objective(page)).toHaveValue("Uncertain Inspector intent");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   expect(await requests(page)).toHaveLength(1);
 });
 test("control: original objective reply updates the saved scene", async ({ page }) => {
@@ -111,7 +111,7 @@ test("control: original objective reply updates the saved scene", async ({ page 
   const request = await submit(page);
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolve(id), request.id);
   await expect(objective(page)).toHaveValue("Saved Inspector objective");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   expect(await page.evaluate(() => window.__INSPECTOR_AUTHORITY__.project().scenes[0].objective)).toBe("Saved Inspector objective");
 });
 test("control: clean Inspector follows a saved external objective", async ({ page }) => {
@@ -138,7 +138,7 @@ test("unrelated r+1 original reply leaves UNKNOWN and raw input", async ({ page 
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolveWithoutOperation(id), request.id);
   await expect(objective(page)).toHaveValue("Exact operation required");
   await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
 });
 for (const kind of ["recovery", "pointer"] as const) {
   test("silent " + kind + " loss blocks dispatch until verified explicit save", async ({ page }) => {
@@ -152,11 +152,11 @@ for (const kind of ["recovery", "pointer"] as const) {
       window.__INSPECTOR_TEST_RESTORE__ = () => { Storage.prototype.setItem = original; };
     }, kind);
     await objective(page).fill("  Verify storage before dispatch  ");
-    await expect(button(page, "Commit objective")).toBeDisabled();
+    await expect(button(page, "Save objective")).toBeDisabled();
     expect(await requests(page)).toEqual([]);
     await page.evaluate(() => window.__INSPECTOR_TEST_RESTORE__!());
     await button(page, "Verify Inspector recovery copy").click();
-    await expect(button(page, "Commit objective")).toBeEnabled();
+    await expect(button(page, "Save objective")).toBeEnabled();
     expect(await requests(page)).toEqual([]);
     const request = await submit(page);
     await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolve(id), request.id);
@@ -170,7 +170,7 @@ test("UNKNOWN survives a real page reload without request replay", async ({ page
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.reject(id, "Reply lost"), request.id);
   await page.reload();
   await expect(objective(page)).toHaveValue("  Original uncertain raw  ");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
   expect(await requests(page)).toEqual([]);
 });
@@ -211,7 +211,7 @@ for (const later of [false, true]) {
       await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolve(id), second.id);
       await expect(objective(page)).toHaveValue("Separate scene intent");
       expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
-    } else await expect(button(page, "Commit objective")).toBeDisabled();
+    } else await expect(button(page, "Save objective")).toBeDisabled();
   });
 }
 test("stale author input requires explicit retention against the current source", async ({ page }) => {
@@ -220,9 +220,9 @@ test("stale author input requires explicit retention against the current source"
   const id = await page.evaluate(() => window.__INSPECTOR_AUTHORITY__.sceneId());
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.externalChange({ type: "set_scene_status", scene_id: id, status: "review" }), id);
   await expect(objective(page)).toHaveValue("  Keep this objective  ");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   await button(page, "Retain Inspector input against current revision").click();
-  await expect(button(page, "Commit objective")).toBeEnabled();
+  await expect(button(page, "Save objective")).toBeEnabled();
   expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
   expect(await requests(page)).toEqual([]);
 });
@@ -251,7 +251,7 @@ test("copy overflow blocks without eviction or transport", async ({ page }) => {
     for (let i = 0; i < 256; i++) localStorage.setItem("motionwright.scene-inspector-recovery.v1:existing:" + i, "retained-" + i);
   });
   await objective(page).fill("  New input remains in memory  ");
-  await expect(button(page, "Commit objective")).toBeDisabled();
+  await expect(button(page, "Save objective")).toBeDisabled();
   await expect(objective(page)).toHaveValue("  New input remains in memory  ");
   expect(await page.evaluate(() => Array.from({ length: 256 }, (_, i) =>
     localStorage.getItem("motionwright.scene-inspector-recovery.v1:existing:" + i)))).toEqual(Array.from({ length: 256 }, (_, i) => "retained-" + i));

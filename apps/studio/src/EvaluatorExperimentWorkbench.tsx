@@ -61,8 +61,8 @@ function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,bu
     {registrationBlocked&&<p role="status" className="production-help">Resolve the earlier evaluator author-input recovery before registering an experiment. Experimental input and recovery remain available.</p>}
     <>
       <div className="evaluator-experiment-scope">
-        <span>Baseline · {selectedEvaluator.label} · v{selectedEvaluator.version}</span>
-        <span>Project r{project.revision} · {project.generation.slice(0,8)}…</span>
+        <span>Baseline, {selectedEvaluator.label}, v{selectedEvaluator.version}</span>
+        <span>Project r{project.revision}, {project.generation.slice(0,8)}…</span>
       </div>
       <div className="production-button-row">
         <button className="secondary-button" type="button" disabled={working}

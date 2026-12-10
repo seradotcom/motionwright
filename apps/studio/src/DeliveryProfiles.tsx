@@ -2749,7 +2749,7 @@ export default function DeliveryProfiles({
               {visibleEvidence && (
                 <div className="portable-plan delivery-native-render-evidence" ref={renderEvidenceResult}
                   tabIndex={-1} role="region" aria-label="Native render evidence">
-                  <div><span>Revision</span><strong className="mono">r{visibleEvidence.revision}</strong></div>
+                  <div><span>Revision</span><strong className="num">r{visibleEvidence.revision}</strong></div>
                   <div><span>Segments</span><strong>{visibleEvidence.segments.length}</strong></div>
                   <div><span>Frames</span><strong>{visibleEvidence.segments.reduce((sum, segment) => sum + segment.frame_count, 0)}</strong></div>
                   <div><span>Verification</span><strong>{visibleEvidence.revision !== project.revision ? "Earlier revision"
@@ -2994,7 +2994,7 @@ export default function DeliveryProfiles({
               )}
               {currentAv && (
                 <div className="portable-plan" aria-label="Native AV master evidence">
-                  <div><span>Revision</span><strong className="mono">r{currentAv.revision}</strong></div>
+                  <div><span>Revision</span><strong className="num">r{currentAv.revision}</strong></div>
                   <div><span>Frames</span><strong>{currentAv.frame_count}</strong></div>
                   <div><span>Native master</span><strong>{masterDigest
                     ? masterDigest.slice(0, 16) + "… SHA-256"
@@ -3196,7 +3196,7 @@ export default function DeliveryProfiles({
                     <div><span>File</span><strong>{verifiedMedia.filename}</strong></div>
                     <div><span>Size</span><strong>{verifiedMedia.size_bytes.toLocaleString()} bytes</strong></div>
                     <div><span>SHA-256</span><strong className="mono">{verifiedMedia.sha256}</strong></div>
-                    <div><span>Origin described</span><strong className="mono">r{verifiedMedia.source_revision} (declared by receipt)</strong></div>
+                    <div><span>Origin described</span><strong className="num">r{verifiedMedia.source_revision} (declared by receipt)</strong></div>
                     <div><span>Independent anchor</span><strong>{verifiedMedia.trusted_anchor_matched ? "MATCHED" : "NOT PROVIDED"}</strong></div>
                   </div>
                 )}

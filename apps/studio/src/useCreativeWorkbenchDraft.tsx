@@ -283,7 +283,7 @@ export function WorkbenchDraftFeedback({ editor, project }: { editor: WorkbenchE
       <summary>Local {label} recovery copies</summary><p>Copies are scoped to this project generation, branch, and editor target. Restoring never writes a Project.</p>
       {session.limited && <p>Only the first 64 copies were inspected. No copy was removed automatically.</p>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
-        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (workbenchUnconfirmed(copy.value.draft) ? " · Unconfirmed attempt" : " · Local input") : "Unreadable copy; original bytes were preserved."}</p>
+        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (workbenchUnconfirmed(copy.value.draft) ? ", Unconfirmed attempt" : ", Local input") : "Unreadable copy; original bytes were preserved."}</p>
         {copy.value && <details><summary>Inspect copied input</summary><pre>{JSON.stringify(copy.value.draft.input, null, 2)}</pre></details>}
         {copy.value && <button className="secondary-button" disabled={busy || workbenchUnconfirmed(draft)} onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
         <button className="text-button" disabled={busy} onClick={() => editor.discard(copy)}>Discard {label} copy {index + 1}</button>

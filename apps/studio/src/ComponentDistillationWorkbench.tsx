@@ -267,7 +267,7 @@ function DraftFeedback({ editor }: { editor: ReturnType<typeof useDraft> }) {
       <summary>Local {label} recovery copies</summary><p>Copies stay with their project generation, branch and proposal. Restoring sends no Project change.</p>
       {session.limited && <p>Only the first 64 copies were inspected. No copy was removed automatically.</p>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
-        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (distillationUnconfirmed(copy.value.draft) ? " · Unconfirmed attempt" : " · Local input") : "Unreadable copy; original bytes were preserved."}</p>
+        <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (distillationUnconfirmed(copy.value.draft) ? ", Unconfirmed attempt" : ", Local input") : "Unreadable copy; original bytes were preserved."}</p>
         {copy.value && <details><summary>Inspect copied input</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(copy.value.draft.raw, null, 2)}</pre></details>}
         {copy.value && <button type="button" className="secondary-button" disabled={busy || !!session.recoveryProblem || distillationUnconfirmed(draft)} onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
         <button type="button" className="text-button" onClick={() => editor.downloadCopy(copy)}>Download {label} copy {index + 1}</button>

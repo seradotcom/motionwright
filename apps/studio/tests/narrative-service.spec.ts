@@ -9,7 +9,7 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
   "A source-built StudioService runner is required; no simulated persistence fallback.");
 test.setTimeout(120_000);
 
-const button = (page: Page, name: string) => name === "Commit objective"
+const button = (page: Page, name: string) => name === "Save objective"
   ? page.getByRole("region", { name: "Scene objective editor", exact: true })
     .getByRole("button", { name, exact: true })
   : page.getByRole("button", { name, exact: true });
@@ -131,7 +131,7 @@ test("Narrative drafts survive actual workspace navigation/reload; separate prem
     const premiseSaved = await service.project(initial.id);
     expect(premiseSaved.narrative.premise).toBe(rawPremise);
     expect(premiseSaved.scenes.map(scene => scene.objective)).toEqual(initial.scenes.map(scene => scene.objective));
-    await button(page, "Commit objective").click(); await revision(page, initial.revision + 2);
+    await button(page, "Save objective").click(); await revision(page, initial.revision + 2);
     await expect(unconfirmed(page, "objective")).toHaveCount(0);
     final = await service.project(initial.id);
     expect(final.scenes[0].objective).toBe(rawObjective.trim());
@@ -316,13 +316,13 @@ test("a real objective validation refusal preserves both fields until fresh revi
     const initial = (await service.fixtureBootstrap()).project; await attach(page, service, initial);
     const unrelated = "  Keep this separate premise draft  \n", invalid = "x".repeat(4_001);
     await premise(page).fill(unrelated); await objective(page).fill(invalid);
-    await button(page, "Commit objective").click();
+    await button(page, "Save objective").click();
     await expect(unconfirmed(page, "objective")).toContainText("scene objective is too long");
     await expect(objective(page)).toHaveValue(invalid); await expect(premise(page)).toHaveValue(unrelated);
     expect(await service.project(initial.id)).toEqual(initial); expect(await service.history(initial.id, initial.revision)).toEqual([]);
     await page.reload(); await openNarrative(page);
     await expect(objective(page)).toHaveValue(invalid); await expect(premise(page)).toHaveValue(unrelated);
-    await expect(button(page, "Commit objective")).toBeDisabled();
+    await expect(button(page, "Save objective")).toBeDisabled();
     await button(page, "Read saved objective and history").press("Enter");
     const objectiveReview = page.getByRole("region", { name: "Saved objective outcome review", exact: true });
     await expect(objectiveReview.getByRole("heading", { name: "Saved objective outcome review", exact: true })).toBeFocused();
@@ -330,7 +330,7 @@ test("a real objective validation refusal preserves both fields until fresh revi
     await button(page, "Keep earlier objective attempt and continue editing").press("Enter");
     await expect(objective(page)).toBeFocused();
     await objective(page).fill("A corrected scene objective within the real domain limit");
-    await button(page, "Commit objective").click(); await revision(page, initial.revision + 1);
+    await button(page, "Save objective").click(); await revision(page, initial.revision + 1);
     final = await service.project(initial.id);
     expect(final.scenes[0].objective).toBe("A corrected scene objective within the real domain limit");
     expect(final.narrative).toEqual(initial.narrative); await expect(premise(page)).toHaveValue(unrelated);

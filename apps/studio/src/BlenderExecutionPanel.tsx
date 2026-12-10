@@ -190,7 +190,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
       <legend>{mode === "lit" ? "Saved scene" : "Annotation change"}</legend>
       {mode === "lit" ? <>
         <button type="button" className="secondary-button" onClick={() => void perform("inspect")}>Inspect saved Blender scene</button>
-        {litSource && <p>{litSource.object_count} objects · {litSource.width} × {litSource.height} · saved revision r{litSource.source.revision}</p>}
+        {litSource && <p>{litSource.object_count} objects, {litSource.width} × {litSource.height}, saved revision r{litSource.source.revision}</p>}
       </> : <label className="production-field" htmlFor={id + "-annotation"}><span>Edited Blender annotation</span>
         <textarea id={id + "-annotation"} value={annotation} maxLength={65} rows={2} onChange={event => {
           setAnnotation(event.target.value); setPrepared(null);
@@ -213,7 +213,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
       <select id={id + "-original"} value={selected} disabled={pending} onChange={event => {
         setSelected(event.target.value); setResult(null); setImage(null);
       }}>{originals.map(row => <option key={row.intent.request_id} value={row.intent.request_id}>
-        r{row.intent.source.revision} · {row.state.replaceAll("_", " ")} · {row.intent.request_id.slice(-8)}
+        r{row.intent.source.revision}, {row.state.replaceAll("_", " ")}, {row.intent.request_id.slice(-8)}
       </option>)}</select>
     </label>}
     <div className="production-button-row">
@@ -240,7 +240,7 @@ export default function BlenderExecutionPanel({ project, sceneId, busy, refreshP
           else { setDecoded(false); setError("The displayed PNG does not match its saved dimensions."); }
         }}
         onError={() => { setDecoded(false); setError("The browser could not decode the retained PNG."); }}/>
-      {decoded && <figcaption>{image.width} × {image.height} · <a href={url} download="motionwright-blender-still.png">Download displayed PNG</a></figcaption>}
+      {decoded && <figcaption>{image.width} × {image.height}, <a href={url} download="motionwright-blender-still.png">Download displayed PNG</a></figcaption>}
     </figure>}
     <p className="production-help">Use an existing Blender session with permission for this project.
       {mode === "lit" ? " This static lighting profile preserves source geometry; it does not replace the Canvas preview." : " This source cycle does not render the full movie."}

@@ -160,7 +160,7 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
     {editor.locked && <p role="status">Claim content is locked. Keep drafting here; saving requires the existing content lock to be released.</p>}
     {(draft.intent || editor.conflict) && <div className="claim-comparisons" aria-label="Claim source comparison">
       {editor.conflict && draft.base && <Comparison title="Draft started from" raw={claimRaw(draft.base)} />}
-      <Comparison title={"Saved now · r" + project.revision} raw={claimRaw(saved ? claimFields(saved) : null)} />
+      <Comparison title={"Saved now, r" + project.revision} raw={claimRaw(saved ? claimFields(saved) : null)} />
       <Comparison title="Your proposal" raw={raw} />
     </div>}
     {editor.conflict && <div role="status"><p>The saved project changed. Compare the current claim before choosing this draft's next base.</p>
@@ -189,11 +189,11 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
     {draft.intent && editor.validation && !editor.unknown && <p className="claim-help" role="status">{editor.validation}</p>}
     <div className="sheet-actions">
       <span>{session.custody.expectedRaw && !session.storageError ? "Recoverable in this browser" : "Local input"}
-        {" · "}Saving a content change makes resolved reviews on this branch need recheck.</span>
+        {", "}Saving a content change makes resolved reviews on this branch need recheck.</span>
       <Button variant="primary" className="button button-primary" disabled={editor.blocked} onClick={() => void editor.save()}>
         {target === "new" ? "Add claim" : "Save claim changes"}</Button>
     </div>
-    <details className="claim-recovery"><summary>Claim draft recovery · {session.copies.length} copies</summary>
+    <details className="claim-recovery"><summary>Claim draft recovery, {session.copies.length} copies</summary>
       <p>Copies retain complete raw input and uncertain attempts. They do not carry permission to change a project.</p>
       <div className="sheet-actions"><Button size="compact" className="button compact" onClick={() => editor.download()}>Export claim draft</Button>
         <label className="button compact">Import claim draft<input type="file" aria-label="Import claim draft" accept="application/json,.json"
@@ -201,7 +201,7 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
         <Button size="compact" className="button compact" onClick={editor.refresh}>Refresh claim copies</Button></div>
       {session.limited && <p role="alert">Only the first 4096 storage keys could be inspected. No hidden copy was removed.</p>}
       {session.copies.map(copy => <article className="claim-copy" key={copy.key}>
-        <span>{copy.value ? copy.value.draft.pending ? "Unconfirmed attempt" : "Raw author input" : "Unreadable original copy"} · {copy.writerId.slice(0, 8)}</span>
+        <span>{copy.value ? copy.value.draft.pending ? "Unconfirmed attempt" : "Raw author input" : "Unreadable original copy"}, {copy.writerId.slice(0, 8)}</span>
         {copy.error && <p>{copy.error}</p>}
         <div className="sheet-actions"><Button size="compact" className="button compact" disabled={editor.saving || !!draft.pending || !copy.value}
           onClick={() => editor.restore(copy)}>Restore claim copy</Button>
@@ -278,7 +278,7 @@ function ClaimReviewSource({ project, claim, note, onOpenSavedAsset }: {
         summary.scrollIntoView({ block: "center" });
       }
     }}>
-      <summary>Note from Review <span className="mono">r{note.anchor.revision}</span></summary>
+      <summary>Note from Review <span className="num">r{note.anchor.revision}</span></summary>
       <p dir="auto">{note.body}</p>
     </details>
     {note.anchor.revision !== project.revision && <p>The source at the note’s revision is unavailable here.</p>}

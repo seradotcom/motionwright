@@ -385,11 +385,11 @@ function MeasuredEditor({project,scene,busy,commit,playhead,onSeek,displayProfil
         <div className="measured-previews">
           <figure><figcaption>Saved</figcaption>
             <SceneCompositionStudy scene={scene} frameRate={frameRate} cameraReframes={project.production_design?.camera_reframes} time={renderedTime} background="#0C1723" ink={inheritedTextInk(project.visual_language.palette)}
-              label="Measured output before · saved Canvas"/>
+              label="Measured output before, saved Canvas"/>
           </figure>
           <figure><figcaption>Proposed</figcaption>
             <SceneCompositionStudy scene={bindingStudy.scene} frameRate={frameRate} cameraReframes={project.production_design?.camera_reframes} time={renderedTime} background="#0C1723" ink={inheritedTextInk(project.visual_language.palette)}
-              label="Measured output after · proposed Canvas"/>
+              label="Measured output after, proposed Canvas"/>
           </figure>
         </div>
       </section>}

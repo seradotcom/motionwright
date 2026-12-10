@@ -311,7 +311,7 @@ test("a stale frame-bound draft can continue explicitly as manual work without l
   await expect(page.getByLabel("Patch replacement text")).toHaveValue("Keep this repair input for manual review.");
   await expect(page.getByLabel("Patch rationale")).toHaveValue(/context only, not current renderer verification/);
   await expect(page.getByLabel("Patch rationale")).toHaveValue(new RegExp("a".repeat(64)));
-  await expect(page.getByText(/Native frame 3 · source/)).toHaveCount(0);
+  await expect(page.getByText(/Native frame 3, source/)).toHaveCount(0);
   await expect(button(page, "Apply as one revision")).toBeDisabled();
   await button(page, "Review on current revision").click();
   await expect(button(page, "Apply as one revision")).toBeDisabled();

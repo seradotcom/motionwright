@@ -25,7 +25,7 @@ export default function VariantContinuityReview({project,profile,saved}:{
     <header className="variant-continuity-heading">
       <div><GitCompareArrows size={17} aria-hidden="true"/><div>
         <h3>Narrative cut continuity</h3>
-        <p>Editorial evidence check · source generation and revision bound</p>
+        <p>Editorial evidence check, source generation and revision bound</p>
       </div></div>
       <strong className="variant-continuity-verdict">
         {preview.verdict==="STRUCTURAL_BLOCKERS"?"BLOCKED CUT":
@@ -45,11 +45,11 @@ export default function VariantContinuityReview({project,profile,saved}:{
     </div>
     {preview.omitted_scene_ids.length>0 && <div className="variant-continuity-omitted">
       <strong>Scenes omitted compared with {profile.parent_profile_id?"the parent cut":"the full source timeline"}:</strong>
-      <p>{preview.omitted_scene_ids.map(id=>sourceNames.get(id)??"Unknown source").join(" · ")}</p>
+      <p>{preview.omitted_scene_ids.map(id=>sourceNames.get(id)??"Unknown source").join(", ")}</p>
     </div>}
     {preview.omitted_claim_ids.length>0 && <div className="variant-continuity-omitted">
       <strong>Claims no longer supported by any retained planned shot:</strong>
-      <p>{preview.omitted_claim_ids.map(id=>claimNames.get(id)??"Unresolved claim").join(" · ")}</p>
+      <p>{preview.omitted_claim_ids.map(id=>claimNames.get(id)??"Unresolved claim").join(", ")}</p>
     </div>}
     <div className="variant-continuity-results">
       <div className="variant-continuity-subhead"><FileText size={14} aria-hidden="true"/>
@@ -68,7 +68,7 @@ export default function VariantContinuityReview({project,profile,saved}:{
     </div>
     <div className="variant-continuity-disclosure">
       <ShieldAlert size={17} aria-hidden="true"/>
-      <p>Source: project {preview.project_id.slice(0,8)} · generation {preview.generation.slice(0,8)} · revision {preview.revision}.
+      <p>Source: project {preview.project_id.slice(0,8)}, generation {preview.generation.slice(0,8)}, revision {preview.revision}.
         A content hash identifies file bytes, not factual validity, rights or truthful capture. This is not
         a native frame verification, a creative acceptance decision, or permission to publish.</p>
     </div>

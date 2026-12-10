@@ -32,7 +32,7 @@ export default function RetainedPreviewFrame({ frame, currentRevision, confirmed
       <span>Its stored copy was preserved. Read recovery again or inspect the original render in Deliver.</span>
     </div>}
     <div className="native-frame-held" role="status">
-      <strong>Historical preview</strong>
+      <strong>Earlier render</strong>
       <span>Source r{frame.sourceRevision}</span>
       <span>Project r{currentRevision}</span>
     </div>
