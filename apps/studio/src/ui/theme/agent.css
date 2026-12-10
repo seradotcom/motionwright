@@ -1,0 +1,245 @@
+/*
+ * Agent, Darkroom direction.
+ * The Agent is a collaborator column: a calm empty state that says what it will
+ * touch, a composer card anchored to the bottom, and requests that read as a
+ * conversation with an explicit state line.
+ */
+.assistant-dock .inspector-heading {
+  height: 52px;
+  padding-inline: 10px 8px;
+  color: var(--text);
+  letter-spacing: 0;
+}
+
+.assistant-heading-title,
+.assistant-placement-title { font-size: var(--mw-font-size-6); font-weight: 620; }
+
+.assistant-fields {
+  gap: 12px;
+  padding: 4px 12px 12px;
+}
+
+/* Empty conversation. */
+.agent-welcome {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 18px 6px 4px;
+}
+
+.agent-welcome-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  margin-block-end: 8px;
+  border-radius: var(--mw-radius-3);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.agent-welcome-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--mw-font-size-8);
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.agent-welcome-scope {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-5);
+  line-height: 1.45;
+}
+
+.agent-welcome-scope bdi { color: var(--text); font-weight: 560; }
+
+.agent-welcome-revision {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  margin-inline-start: 4px;
+  padding: 0 6px;
+  border-radius: var(--chip-radius);
+  background: var(--tonal-fill);
+  color: var(--dim);
+  font-family: var(--font-mono);
+  font-size: var(--mw-font-size-2);
+}
+
+.agent-welcome-hint {
+  max-inline-size: 42ch;
+  margin: 0 0 10px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.5;
+}
+
+.agent-welcome-prompts {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+  border-block-start: 1px solid var(--hairline);
+}
+
+.assistant-fields .agent-welcome-prompt {
+  inline-size: 100%;
+  min-block-size: 40px;
+  justify-content: flex-start;
+  padding-inline: 8px;
+  border-radius: var(--mw-radius-3);
+  font-weight: 500;
+  white-space: normal;
+  text-align: start;
+}
+
+.agent-welcome-prompt > svg { color: var(--dim); }
+.agent-welcome-prompt:hover:not(:disabled) > svg { color: var(--accent); }
+
+/* Composer card. */
+.assistant-composer-frame {
+  gap: 4px;
+  padding: 6px 6px 6px;
+  border-radius: var(--card-radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  transition: box-shadow var(--motion-fast);
+}
+
+.assistant-composer-frame:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.assistant-composer-frame .assistant-instruction {
+  min-block-size: 56px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--mw-font-size-6);
+  line-height: 1.5;
+}
+
+.assistant-composer-frame .assistant-instruction:focus-visible { box-shadow: none; }
+.assistant-composer-frame .assistant-instruction::placeholder { color: var(--dim); }
+
+.assistant-edit-scope > summary {
+  justify-self: start;
+  min-block-size: 36px;
+  padding-inline: 10px 8px;
+  border-radius: var(--mw-radius-round);
+  font-size: var(--mw-font-size-4);
+}
+
+.assistant-edit-scope > summary:hover,
+.assistant-edit-scope[open] > summary { background: var(--tonal-fill); }
+
+.assistant-composer-actions { padding: 2px 2px 0; }
+
+.assistant-composer-actions > .button.compact:not(.button-primary) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.assistant-composer-actions > .button.compact:not(.button-primary):hover:not(:disabled) {
+  background: var(--tonal-fill);
+  color: var(--text);
+}
+
+/* Send: a paper circle with an arrow; the accessible name stays "Prepare request". */
+.assistant-composer-actions > .assistant-prepare-request {
+  inline-size: 36px;
+  min-inline-size: 36px;
+  block-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.assistant-composer-actions > .assistant-prepare-request > span {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.assistant-composer-actions > .assistant-prepare-request:disabled {
+  background: var(--tonal-fill);
+  color: var(--disabled-ink);
+}
+
+/* Quiet follow-up actions under the composer. */
+.assistant-context-actions { gap: 2px; }
+.assistant-context-actions > .button:not(:disabled) { color: var(--dim); font-weight: 520; }
+.assistant-context-actions > .button:hover:not(:disabled) { background: var(--tonal-fill); color: var(--text); }
+
+/* Conversation. */
+.assistant-requests { gap: 10px; }
+
+.assistant-requests > li {
+  gap: 8px;
+  padding: 4px 0 10px;
+  border: 0;
+  background: transparent;
+}
+
+/* The request reads as the user's message; its receipt follows like a reply line. */
+.assistant-requests > li > :not(.assistant-request-summary, .assistant-request-references) {
+  order: 1;
+  justify-self: end;
+  max-inline-size: 88%;
+  padding: 10px 14px;
+  border-radius: var(--card-radius) var(--card-radius) var(--mw-radius-1) var(--card-radius);
+  background: var(--surface-3);
+}
+
+.assistant-requests > li > .assistant-request-references { order: 2; justify-self: end; }
+
+.assistant-requests > li > .assistant-request-summary {
+  order: 3;
+  align-items: center;
+  padding-inline: 2px;
+}
+
+.assistant-request-scope {
+  grid-template-columns: auto auto;
+  justify-content: start;
+  align-items: center;
+  gap: 2px 10px;
+}
+
+.assistant-request-scope > strong { grid-column: 1 / -1; font-size: var(--mw-font-size-4); }
+.assistant-request-scope > .assistant-request-state { grid-row: 2; grid-column: 1; }
+.assistant-request-scope > .assistant-request-details { grid-row: 2; grid-column: 2; }
+
+.assistant-request-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--success);
+  font-size: var(--mw-font-size-4);
+  font-weight: 560;
+}
+
+.assistant-request-state::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.assistant-request-scope strong { color: var(--text); font-weight: 600; }
+.assistant-request-details { color: var(--dim); font-variant-numeric: tabular-nums; }
+.assistant-request-text { color: var(--text); font-size: var(--mw-font-size-5); line-height: 1.5; }
+
+/* Floating Agent gets the popover shadow. */
+.app-shell[data-assistant-placement="floating"] .assistant-dock { box-shadow: var(--shadow-popover); border-radius: var(--panel-radius); }
