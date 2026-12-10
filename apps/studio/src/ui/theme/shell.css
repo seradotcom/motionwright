@@ -536,3 +536,4 @@ kbd {
   margin-block-end: var(--shell-gutter);
   margin-inline-end: var(--shell-gutter);
 }
+.audio-workspace { scroll-padding-block-end: 12px; padding-block-end: 12px; }
