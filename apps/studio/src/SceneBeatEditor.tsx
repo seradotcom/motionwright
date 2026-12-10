@@ -14,6 +14,7 @@ import { formatBeatTime, inspectBeatCoverage, inspectBeatTiming } from "./sceneB
 import type { Beat, Change, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, type TimecodeMode } from "./timecode";
+import { Button, IconButton } from "./ui";
 
 type Commit = (change: Change) => Promise<Project>;
 type Session = {
@@ -279,9 +280,9 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
     {!rows.length && <p className="inspector-empty">No authored beats. Native Film currently preserves this as one full-scene shot.</p>}
     <div className="scene-beat-list">{rows.map(session => <SceneBeatRow key={session.draft.scope} session={session}
       project={project} scene={canonicalScene} locked={locked} commit={commit} rate={rate} mode={mode} />)}</div>
-    <button type="button" className="button full" disabled={locked || busy || !firstGap || savedBeats.length >= 32}
+    <Button className="button full" disabled={locked || busy || !firstGap || savedBeats.length >= 32}
       data-studio-tooltip={firstGap ? "Fill the first uncovered interval" : "No uncovered timing gap remains"} onClick={fillGap}>
-      <Plus size={12} /> Fill timing gap</button>
+      <Plus size={12} /> Fill timing gap</Button>
     <div className="renderer-note"><Clock3 size={13} />Authored beats may be incomplete while editing. Full coverage requires exact, non-overlapping beats. Animation and camera motion continue across beat boundaries on the scene clock; native render limits are checked at dispatch.</div>
     <details role="region" aria-label="Beat recovery files"><summary>Recover a beat from a file</summary>
       <p>Import a downloaded beat copy for this project generation, branch and scene, up to 128 KiB. Import never saves or retries a Project change.</p>
@@ -290,8 +291,8 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
       {fileCandidate && <section role="region" aria-label="Imported beat candidate"><h4>{fileCandidate.name}</h4>
         <BeatValues value={fileCandidate.copy.draft.raw} />
         {beatUnconfirmed(fileCandidate.copy.draft) && <p>The imported original outcome is still unconfirmed.</p>}
-        <button type="button" className="button compact" disabled={busy} onClick={useFile}>Use imported beat copy</button>
-        <button type="button" className="button compact" onClick={() => setFileCandidate(null)}>Discard imported beat candidate</button>
+        <Button size="compact" className="button compact" disabled={busy} onClick={useFile}>Use imported beat copy</Button>
+        <Button size="compact" className="button compact" onClick={() => setFileCandidate(null)}>Discard imported beat candidate</Button>
       </section>}
     </details>
     {(catalogError || readError) && <p role="alert" aria-label="Beat recovery list warning">{catalogError ?? readError}</p>}
@@ -309,12 +310,12 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
             + (beatUnconfirmed(entry.value.draft) ? " · Original unconfirmed attempt" : " · Local input") : "Unreadable copy; original bytes were preserved."}</p>
           {entry.value && <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{entry.value.draft.raw.objective.slice(0, 180)}
             {"\n" + entry.value.draft.raw.start + " → +" + entry.value.draft.raw.duration}</pre>}
-          {entry.value && <button type="button" className="button compact" disabled={busy || active}
-            aria-label={"Restore beat copy " + (index + 1)} onClick={() => restore(entry)}>Restore copy</button>}
-          <button type="button" className="button compact" aria-label={"Download beat copy " + (index + 1)}
-            onClick={() => downloadRaw(entry.raw, "motionwright-beat-copy-" + entry.writerId + ".json")}>Download copy</button>
-          <button type="button" className="button compact" disabled={busy || active}
-            aria-label={"Discard beat copy " + (index + 1)} onClick={() => discard(entry)}>Discard this copy</button>
+          {entry.value && <Button size="compact" className="button compact" disabled={busy || active}
+            aria-label={"Restore beat copy " + (index + 1)} onClick={() => restore(entry)}>Restore copy</Button>}
+          <Button size="compact" className="button compact" aria-label={"Download beat copy " + (index + 1)}
+            onClick={() => downloadRaw(entry.raw, "motionwright-beat-copy-" + entry.writerId + ".json")}>Download copy</Button>
+          <Button size="compact" className="button compact" disabled={busy || active}
+            aria-label={"Discard beat copy " + (index + 1)} onClick={() => discard(entry)}>Discard this copy</Button>
         </div>;
       })}
       </div>
@@ -390,9 +391,9 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
   return <div className="scene-beat-row" data-beat-id={draft.beatId} data-beat-scope={draft.scope}>
     <div className="scene-beat-row-head"><input aria-label="Beat label" value={draft.raw.label} disabled={locked} maxLength={160}
       onChange={event => edit("label", event.target.value)} />
-      <button type="button" className="plain-icon" aria-label={"Remove beat " + (target.beat?.label ?? draft.raw.label)}
+      <IconButton icon={X} size="sm" iconSize={12} className="plain-icon" label={"Remove beat " + (target.beat?.label ?? draft.raw.label)}
         disabled={locked || busy || !target.beat || beatUnconfirmed(draft) || conflict !== null || session.backupError !== null}
-        onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "remove"); }}><X size={12} /></button></div>
+        onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "remove"); }} /></div>
     <textarea aria-label="Beat objective" value={draft.raw.objective} disabled={locked} rows={2} maxLength={4000}
       onChange={event => edit("objective", event.target.value)} />
     <div className="scene-beat-time-grid">{(["start", "duration"] as const).map(field => <label key={field}>
@@ -404,30 +405,30 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
     <div className="scene-beat-row-foot"><span className="mono">{timing.ok
       ? formatTime(seconds(timing.start), rate, mode) + " → " + formatTime(seconds(timing.start) + seconds(timing.duration), rate, mode)
       : "Complete both times to save"}</span>
-      <button type="button" className="button compact" disabled={blocked}
-        onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "upsert"); }}>{target.beat ? "Save beat" : "Recreate beat"}</button></div>
+      <Button size="compact" className="button compact" disabled={blocked}
+        onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "upsert"); }}>{target.beat ? "Save beat" : "Recreate beat"}</Button></div>
     {locked && <p role="status">Content or timing is locked. Your retained draft is kept.</p>}
     {!target.beat && <p role="status">This beat is absent from the saved scene. Retained input never recreates it automatically.</p>}
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
     {session.backupError && <section className="production-notice" role="alert" aria-label="Beat backup warning">
       <strong>Local recovery needs attention.</strong><p>{session.backupError}</p>
-      <button type="button" className="button compact" onClick={() => { backup(session); notify(session); }}>Retry beat backup</button></section>}
-    <button type="button" className="button compact" onClick={() => downloadDraft(session)}>Download beat draft</button>
+      <Button size="compact" className="button compact" onClick={() => { backup(session); notify(session); }}>Retry beat backup</Button></section>}
+    <Button size="compact" className="button compact" onClick={() => downloadDraft(session)}>Download beat draft</Button>
     {draft.pending?.outcome === "NOT_SENT" && <p role="status">The last preparation was not sent. Confirm its backup before another explicit save.</p>}
     {beatUnconfirmed(draft) && draft.pending && <section className="production-notice" role="region" aria-label="Unconfirmed beat operation">
       <strong>Unconfirmed {draft.pending.operation === "remove" ? "removal" : "save"} from r{draft.pending.revision}</strong>
       <p>The saved project may contain the operation. Submitted values and later input are retained. Nothing is replayed automatically.</p>
       {draft.pending.diagnostic && <p>{draft.pending.diagnostic}</p>}
-      <button type="button" className="button compact" disabled={busy || reviewing} onClick={() => window.location.reload()}>Reload to inspect saved beat</button>
-      <button type="button" className="button compact" disabled={busy || reviewing} onClick={() => void readOutcome()}>Read saved beat and history</button>
+      <Button size="compact" className="button compact" disabled={busy || reviewing} onClick={() => window.location.reload()}>Reload to inspect saved beat</Button>
+      <Button size="compact" className="button compact" disabled={busy || reviewing} onClick={() => void readOutcome()}>Read saved beat and history</Button>
       {review && <section aria-label="Saved beat outcome review"><p>Read saved revision r{review.project.revision} and {review.events.length} consecutive history records.</p>
         <p>{review.matchingValueRevisions.length ? "History contains matching values at " + review.matchingValueRevisions.map(value => "r" + value).join(", ") + "."
           : "No matching operation values occur in the inspected history."} Matching values do not identify or acknowledge the earlier request.</p>
         <h4>Submitted input</h4><BeatValues value={draft.pending.raw} />
         <h4>Saved now</h4><BeatValues value={(() => { const saved = beatTarget(review.project, draft.sceneId, draft.beatId).beat; return saved ? beatRaw(saved) : null; })()} />
         <details><summary>Inspected revision history</summary><ol>{review.events.map(event => <li key={event.revision}>r{event.revision} · {event.change.type} · {event.created_at}</li>)}</ol></details>
-        <button type="button" className="button compact" disabled={busy || reviewing || !beatOutcomeMatches(draft, project, review)} onClick={continueAfterReview}>Keep earlier beat attempt and continue editing</button>
+        <Button size="compact" className="button compact" disabled={busy || reviewing || !beatOutcomeMatches(draft, project, review)} onClick={continueAfterReview}>Keep earlier beat attempt and continue editing</Button>
       </section>}
     </section>}
     {conflict && <section className="production-notice" role="region" aria-label="Beat draft conflict">
@@ -436,10 +437,10 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
       <h4>Draft started from</h4><BeatValues value={draft.base ? beatRaw(draft.base) : null} />
       <h4>Saved now · r{project.revision}</h4><BeatValues value={target.beat ? beatRaw(target.beat) : null} />
       <p>Current scene duration: {formatBeatTime(scene.duration)} seconds</p>
-      <button type="button" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("saved")}>Keep saved beat state</button>
-      {target.beat && <button type="button" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("text")}>Keep my text with saved timing</button>}
-      <button type="button" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("draft")}>{target.beat ? "Keep my full beat draft" : "Prepare explicit beat recreation"}</button>
+      <Button size="compact" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("saved")}>Keep saved beat state</Button>
+      {target.beat && <Button size="compact" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("text")}>Keep my text with saved timing</Button>}
+      <Button size="compact" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("draft")}>{target.beat ? "Keep my full beat draft" : "Prepare explicit beat recreation"}</Button>
     </section>}
-    {beatHasInput(draft) && !conflict && <button type="button" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("saved")}>Use saved beat</button>}
+    {beatHasInput(draft) && !conflict && <Button size="compact" className="button compact" disabled={busy || beatUnconfirmed(draft)} onClick={() => choose("saved")}>Use saved beat</Button>}
   </div>;
 }

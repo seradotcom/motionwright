@@ -5,6 +5,7 @@ import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
+import { Button } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -104,11 +105,11 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           {proposedRenderer === "blender" && scene.nodes.some(node => node.kind === "text") &&
             <p>Canvas text needs a separate realization for Blender.</p>}
           <div className="renderer-change-actions">
-            <button type="button" className="button compact" onClick={() => void applyRendererChange()}>Apply renderer change</button>
-            <button type="button" className="button compact" onClick={() => {
+            <Button size="compact" className="button compact" onClick={() => void applyRendererChange()}>Apply renderer change</Button>
+            <Button size="compact" className="button compact" onClick={() => {
               setRendererChoice(null);
               rendererSelect.current?.focus();
-            }}>Cancel renderer change</button>
+            }}>Cancel renderer change</Button>
           </div>
         </section>}
         {rendererLocked && <p className="renderer-note"><LockKeyhole size={13} aria-hidden="true"/>The renderer is locked.</p>}
@@ -144,14 +145,13 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
               disabled={timingLocked}
               onChange={(event) => editor.edit("duration", event.target.value)}
             />
-            <button
-              type="button"
+            <Button size="compact"
               className="button compact"
               disabled={editor.blocked || timingLocked || !duration.change}
               onClick={() => { if (duration.change) void editor.submit(duration.change); }}
             >
               Ripple
-            </button>
+            </Button>
           </div>
           {duration.error && <p role="status">{duration.error}</p>}
           <p className={"renderer-note inspector-duration-help" + (editor.draft.dirty.duration ? " is-editing" : "")}
@@ -164,14 +164,13 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       <section className="inspector-section">
         <div className="inspector-section-title">Objective</div>
         <textarea aria-label="Inspector scene objective" value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={5} disabled={contentLocked} />
-        <button
-          type="button"
+        <Button
           className="button full"
           disabled={editor.blocked || contentLocked || !objective.change}
           onClick={() => { if (objective.change) void editor.submit(objective.change); }}
         >
           Commit objective
-        </button>
+        </Button>
         {objective.error && <p role="status">{objective.error}</p>}
       </section>
 
@@ -183,24 +182,24 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         {editor.saving && <p role="status">Waiting for the original scene reply. Later edits are retained.</p>}
         {editor.stale && !editor.unknown && <div>
           <p>The saved project changed. Review the current scene before retaining this input against r{project.revision}.</p>
-          <button type="button" className="button compact" disabled={editor.busy || !!editor.storageError}
-            onClick={editor.advance}>Retain Inspector input against current revision</button>
+          <Button size="compact" className="button compact" disabled={editor.busy || !!editor.storageError}
+            onClick={editor.advance}>Retain Inspector input against current revision</Button>
         </div>}
         {editor.unknown && <div role="region" aria-label="Unconfirmed Inspector save">
           <p>The original scene change is UNKNOWN. Matching saved values do not acknowledge it, and no request is replayed.</p>
-          <button type="button" className="button compact" disabled={editor.busy || editor.reviewing}
-            onClick={() => void editor.readOutcome()}>Read saved scene and history</button>
+          <Button size="compact" className="button compact" disabled={editor.busy || editor.reviewing}
+            onClick={() => void editor.readOutcome()}>Read saved scene and history</Button>
           {editor.outcome && <div role="region" aria-label="Saved Inspector outcome">
             <p>Saved scene and contiguous history read at r{editor.outcome.project.revision}.
               These observations do not identify or acknowledge the original request.</p>
             <p>Matching change revisions: {editor.outcome.matchingValueRevisions.join(", ") || "none"}.</p>
-            <button type="button" className="button compact" disabled={editor.busy || !!editor.storageError}
-              onClick={editor.separateIntent}>Keep original attempt and start a separate scene edit</button>
+            <Button size="compact" className="button compact" disabled={editor.busy || !!editor.storageError}
+              onClick={editor.separateIntent}>Keep original attempt and start a separate scene edit</Button>
           </div>}
         </div>}
         <div className="inline-actions">
-          {editor.storageError && <button type="button" className="button compact" onClick={editor.retryBackup}>Verify Inspector recovery copy</button>}
-          <button type="button" className="button compact" onClick={editor.download}>Export Inspector input</button>
+          {editor.storageError && <Button size="compact" className="button compact" onClick={editor.retryBackup}>Verify Inspector recovery copy</Button>}
+          <Button size="compact" className="button compact" onClick={editor.download}>Export Inspector input</Button>
         </div>
       </details>
 
@@ -237,16 +236,16 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           </div>
         )}
         <div className="lock-actions">
-          <button type="button" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "content", note: "Protected from content edits" })}>
+          <Button size="compact" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "content", note: "Protected from content edits" })}>
             <LockKeyhole size={13} /> Content
-          </button>
-          <button type="button" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "timing", note: "Protected timing" })}>
+          </Button>
+          <Button size="compact" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "timing", note: "Protected timing" })}>
             <Clock3 size={13} /> Timing
-          </button>
-          <button type="button" className="button compact" aria-label="Lock position" disabled={positionLocked}
+          </Button>
+          <Button size="compact" className="button compact" aria-label="Lock position" disabled={positionLocked}
             onClick={() => commit({ type: "set_lock", resource, kind: "position", note: "Protected position" })}>
             <Move size={13} aria-hidden="true" /> Position
-          </button>
+          </Button>
         </div>
       </section>
     </aside>
