@@ -36,6 +36,13 @@ describe("IconButton", () => {
     expect(renderToStaticMarkup(<IconButton icon={Plus} label="Add" iconSize={13} />)).toMatch(/<svg[^>]*width="13"/);
   });
 
+  it("renders a prepared glyph element unchanged for animated icons", () => {
+    const glyph = <span className="panel-disclosure-hit" aria-hidden="true"><Plus size={16} /></span>;
+    const html = renderToStaticMarkup(<IconButton icon={glyph} label="Collapse project rail" />);
+    expect(html).toContain('aria-label="Collapse project rail"');
+    expect(html).toMatch(/<button[^>]*><span class="panel-disclosure-hit" aria-hidden="true"><svg[^>]*width="16"/);
+  });
+
   it("requires a label", () => {
     // @ts-expect-error an icon-only control without a label has no accessible name
     const element = <IconButton icon={Plus} />;
