@@ -97,8 +97,14 @@ export const ArrowUpRight = /* @__PURE__ */ icon("arrow-up-right", [
   ["path",{"d":"M8 7l9 0l0 9"}],
 ]);
 
-export const AssistantAI = /* @__PURE__ */ icon("sparkles", [
-  ["path",{"d":"M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6"}],
+/** The Agent mark: a focus reticle, read as "aim at what should change". */
+export const AssistantAI = /* @__PURE__ */ icon("focus-2", [
+  ["path",{"d":"M11.5 12a.5 .5 0 1 0 1 0a.5 .5 0 1 0 -1 0"}],
+  ["path",{"d":"M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0"}],
+  ["path",{"d":"M12 3l0 2"}],
+  ["path",{"d":"M3 12l2 0"}],
+  ["path",{"d":"M12 19l0 2"}],
+  ["path",{"d":"M19 12l2 0"}],
 ]);
 
 export const AudioLines = /* @__PURE__ */ icon("waveform", [
@@ -594,12 +600,17 @@ export const PanelTop = /* @__PURE__ */ icon("layout-navbar", [
 export const Pause = /* @__PURE__ */ icon("player-pause", [
   ["path",{"d":"M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12"}],
   ["path",{"d":"M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1l0 -12"}],
-]);
+], true);
 
 export const Pin = /* @__PURE__ */ icon("pin", [
   ["path", { d: "M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" }],
   ["path", { d: "M9 15l-4.5 4.5" }],
   ["path", { d: "M14.5 4l5.5 5.5" }],
+]);
+
+/** Frame area selection: a dashed marquee, since the tool selects a region rather than pointing. */
+export const Marquee = /* @__PURE__ */ icon("marquee-2", [
+  ["path",{"d":"M4 6v-1a1 1 0 0 1 1 -1h1m5 0h2m5 0h1a1 1 0 0 1 1 1v1m0 5v2m0 5v1a1 1 0 0 1 -1 1h-1m-5 0h-2m-5 0h-1a1 1 0 0 1 -1 -1v-1m0 -5v-2"}],
 ]);
 
 export const Pencil = /* @__PURE__ */ icon("pencil", [
@@ -703,14 +714,14 @@ export const ShieldCheck = /* @__PURE__ */ icon("shield-check", [
 ]);
 
 export const SkipBack = /* @__PURE__ */ icon("player-skip-back", [
-  ["path",{"d":"M20 5v14l-12 -7l12 -7"}],
-  ["path",{"d":"M4 5l0 14"}],
-]);
+  ["path",{"d":"M19.496 4.136l-12 7a1 1 0 0 0 0 1.728l12 7a1 1 0 0 0 1.504 -.864v-14a1 1 0 0 0 -1.504 -.864z"}],
+  ["path",{"d":"M4 4a1 1 0 0 1 .993 .883l.007 .117v14a1 1 0 0 1 -1.993 .117l-.007 -.117v-14a1 1 0 0 1 1 -1z"}],
+], true);
 
 export const SkipForward = /* @__PURE__ */ icon("player-skip-forward", [
-  ["path",{"d":"M4 5v14l12 -7l-12 -7"}],
-  ["path",{"d":"M20 5l0 14"}],
-]);
+  ["path",{"d":"M3 5v14a1 1 0 0 0 1.504 .864l12 -7a1 1 0 0 0 0 -1.728l-12 -7a1 1 0 0 0 -1.504 .864z"}],
+  ["path",{"d":"M20 4a1 1 0 0 1 .993 .883l.007 .117v14a1 1 0 0 1 -1.993 .117l-.007 -.117v-14a1 1 0 0 1 1 -1z"}],
+], true);
 
 export const SlidersHorizontal = /* @__PURE__ */ icon("adjustments-horizontal", [
   ["path",{"d":"M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"}],
@@ -724,7 +735,9 @@ export const SlidersHorizontal = /* @__PURE__ */ icon("adjustments-horizontal", 
   ["path",{"d":"M19 18l1 0"}],
 ]);
 
-export const Sparkles = AssistantAI;
+export const Sparkles = /* @__PURE__ */ icon("sparkles", [
+  ["path",{"d":"M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6"}],
+]);
 
 export const Square = /* @__PURE__ */ icon("square", [
   ["path",{"d":"M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14"}],
@@ -780,6 +793,11 @@ export const Volume2 = /* @__PURE__ */ icon("volume", [
   ["path",{"d":"M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"}],
 ]);
 
+export const Route = /* @__PURE__ */ icon("route", [
+  ["path",{"d":"M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"}],
+  ["path",{"d":"M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z"}],
+  ["path",{"d":"M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5"}],
+]);
 export const Wand2 = /* @__PURE__ */ icon("wand", [
   ["path",{"d":"M6 21l15 -15l-3 -3l-15 15l3 3"}],
   ["path",{"d":"M15 6l3 3"}],

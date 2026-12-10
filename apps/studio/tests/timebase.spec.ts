@@ -38,7 +38,7 @@ test("compact Program shows the complete frame and transport beside the first ti
   await expect(help).toHaveText("Program details");
   await details.press("Enter");
   await expect(program.getByRole("group", { name: "Program revisions", exact: true })).toBeVisible();
-  await expect(program.getByText("No render evidence attached", { exact: true })).toBeVisible();
+  await expect(program.getByText("Not rendered yet", { exact: true })).toBeVisible();
   await expect(help).toHaveCount(0);
   await details.press("Escape");
   await expect(details).toBeFocused();
@@ -353,7 +353,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(page.locator(".preview-footer")).toContainText("25 fps NDF (editorial)");
-  await expect(page.locator(".preview-footer")).toContainText("No render evidence attached");
+  await expect(page.locator(".preview-footer")).toContainText("Not rendered yet");
 
   await timecode.click();
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });

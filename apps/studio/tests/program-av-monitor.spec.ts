@@ -88,7 +88,7 @@ test("Program shows no picture during a gap or the audio tail", async ({ page },
 
   await seek("00:07:17");
   await expect(timecode).toHaveText("00:07:17");
-  await expect(source).toHaveText("Design representation");
+  await expect(source).toHaveText("Design preview");
   const frameMeta = program.getByRole("group", { name: "Displayed scene and renderer", exact: true });
   await expect(frameMeta).toContainText(first.name);
   await expect(frameMeta).toContainText("Motion Canvas");
@@ -372,7 +372,7 @@ test("Program AV monitor reads exact source token only for matching scene, profi
   await expect(editorial).toBeVisible();
   await expect(editorial.locator('[data-canvas-node-id="' + outsideCut.nodes[0].id + '"] text'))
     .toHaveText("Design outside the rendered cut.");
-  await expect(program).toContainText("Design representation");
+  await expect(program).toContainText("Design preview");
   const monitor = program.getByLabel("Saved Canvas editorial design monitor", { exact: true });
   await expect(monitor).toHaveAttribute("data-output-cut-scope", "excluded");
   await expect(monitor.getByRole("status")).toContainText("Scene excluded from this output profile.");

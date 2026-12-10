@@ -61,9 +61,9 @@ test("Tabler controls keep their visual family and show which panels are open", 
   await expect(glyph(page.locator(".program-change-files"))).toHaveAttribute("data-tabler-icon", "file-diff");
   await expect(glyph(page.getByRole("navigation", { name: "Editorial workspaces" }).getByRole("button", { name: "Review", exact: true }))).toHaveAttribute("data-tabler-icon", "message-check");
   const agent = page.getByRole("button", { name: "Agent", exact: true });
-  await expect(glyph(agent)).toHaveAttribute("data-tabler-icon", "sparkles");
+  await expect(glyph(agent)).toHaveAttribute("data-tabler-icon", "focus-2");
   await agent.press("Enter");
-  await expect(glyph(page.getByRole("button", { name: "Agent position", exact: true }))).toHaveAttribute("data-tabler-icon", "sparkles");
+  await expect(glyph(page.getByRole("button", { name: "Agent position", exact: true }))).toHaveAttribute("data-tabler-icon", "focus-2");
   await expect(page.locator("svg.lucide")).toHaveCount(0);
 });
 

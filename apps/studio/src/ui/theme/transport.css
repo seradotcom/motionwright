@@ -1,0 +1,276 @@
+/*
+ * Program transport, Darkroom direction.
+ * One row: frame steps around a tonal play circle, the time in tabular sans,
+ * a thin scrub line in safelight, the annotation tools as one segmented group,
+ * and full screen at the end.
+ */
+
+/* Timecodes are data read at a glance: tabular sans, not monospace. */
+.timecode {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0;
+}
+
+.preview-footer .program-playback { gap: 10px; }
+
+.program-playback-controls { gap: 2px; }
+
+.program-playback-controls > .icon-button {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+.program-playback-controls > .icon-button:hover:not(:disabled) { color: var(--text); background: var(--tonal-fill); }
+.program-playback-controls > .icon-button svg { inline-size: 16px; block-size: 16px; }
+
+/*
+ * Round visuals are drawn by ::before inside the existing 44px hit areas (see the
+ * "single round visual surface" rule in styles.css). These rules only resize and
+ * tint that surface.
+ */
+:root .app-shell .preview-wrap .program-playback-controls > .program-play-button::before {
+  inline-size: 36px;
+  block-size: 36px;
+  background: var(--tonal-fill);
+}
+:root .app-shell .preview-wrap .program-playback-controls > .program-play-button:hover::before { background: var(--tonal-hover); }
+:root .app-shell .preview-wrap .program-playback-controls > .program-play-button:active::before { background: var(--tonal-active); }
+.preview-footer .program-playback-controls > .program-play-button svg { inline-size: 18px; block-size: 18px; }
+
+:root .app-shell .preview-wrap :is(.program-playback-controls > .icon-button, .program-fullscreen-button):is(:hover, :focus-visible)::before {
+  background: var(--tonal-fill);
+}
+
+/* Scrub: a 4px line that thickens under the pointer; the filled part is the safelight. */
+.program-scrub {
+  --scrub-track: var(--tonal-active);
+  --scrub-height: 4px;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+.program-scrub:hover:not(:disabled),
+.program-scrub:active:not(:disabled) { --scrub-height: 6px; }
+
+.program-scrub::-webkit-slider-runnable-track {
+  block-size: var(--scrub-height);
+  border-radius: var(--mw-radius-round);
+  background: linear-gradient(to right, var(--accent-graphic) var(--scrub-progress, 0%), var(--scrub-track) var(--scrub-progress, 0%));
+  transition: block-size var(--motion-fast);
+}
+.program-scrub::-moz-range-track {
+  block-size: var(--scrub-height);
+  border-radius: var(--mw-radius-round);
+  background: var(--scrub-track);
+}
+.program-scrub::-moz-range-progress {
+  block-size: var(--scrub-height);
+  border-radius: var(--mw-radius-round);
+  background: var(--accent-graphic);
+}
+.program-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-block-start: calc((var(--scrub-height) - 12px) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-graphic);
+  box-shadow: 0 0 0 2px var(--surface-1);
+  transition: transform var(--motion-fast);
+}
+.program-scrub::-moz-range-thumb {
+  inline-size: 12px;
+  block-size: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent-graphic);
+  box-shadow: 0 0 0 2px var(--surface-1);
+}
+.program-scrub:is(:hover, :active):not(:disabled)::-webkit-slider-thumb { transform: scale(1.17); }
+.program-scrub:disabled { opacity: 0.4; cursor: not-allowed; }
+.program-scrub:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--mw-radius-2); }
+
+/* Annotation tools: a quiet group after a hairline; 32px rounded tiles inside 44px hit areas. */
+.program-annotation-toolset {
+  gap: 0;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--hairline);
+}
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button { color: var(--muted); }
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button::before {
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--mw-radius-3);
+}
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button:is(:hover, :focus-visible)::before { background: var(--tonal-fill); }
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button[aria-pressed="true"] { color: var(--text); }
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button[aria-pressed="true"]::before { background: var(--tonal-active); }
+.program-annotation-toolset .icon-button svg { inline-size: 18px; block-size: 18px; }
+
+.program-fullscreen-button {
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+.program-fullscreen-button:hover:not(:disabled) { color: var(--text); background: var(--tonal-fill); }
+
+@media (forced-colors: active) {
+  .program-scrub::-webkit-slider-runnable-track { background: CanvasText; }
+  .program-scrub::-webkit-slider-thumb { background: Highlight; box-shadow: none; }
+}
+
+/* Times, durations, budgets and revisions are numbers people read, not code: tabular sans. */
+:is(.ruler-label, .ruler span, .proposal-budget strong, .camera-controls input,
+  .scene-timing-sound-starts li > span:last-child, .saved-scene-time dd, .agent-welcome-revision) {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.ruler-label { text-transform: none; color: var(--dim); }
+
+/* Program header: one 44px row. Title, scene, renderer, source, then icon actions. */
+:root .preview-wrap:not([data-compact-program]) .preview-toolbar { min-block-size: 44px; padding-block: 4px; }
+:root .preview-wrap:not([data-compact-program]) .preview-mode { flex-wrap: nowrap; gap: 12px; }
+:root .preview-wrap:not([data-compact-program]) .preview-title { order: 0; flex: none; font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-strong); }
+:root .preview-wrap:not([data-compact-program]) .program-preview-metadata {
+  order: 1;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+:root .preview-wrap:not([data-compact-program]) .frame-meta {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 12px;
+  min-inline-size: 0;
+  font-size: var(--mw-font-size-4);
+}
+:root .preview-wrap:not([data-compact-program]) .frame-meta :is(strong, span) {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .preview-wrap:not([data-compact-program]) .frame-meta strong { font-weight: var(--mw-weight-medium); }
+:root .preview-wrap:not([data-compact-program]) .frame-meta span { color: var(--dim); }
+:root .preview-wrap:not([data-compact-program]) .preview-source { order: 2; flex: 0 1 auto; color: var(--dim); font-size: var(--mw-font-size-4); white-space: nowrap; }
+:root .preview-wrap:not([data-compact-program]) .program-file-actions { order: 3; margin-inline-start: auto; }
+:root .preview-wrap:not([data-compact-program]) .preview-mode > :last-child:not(.program-preview-metadata, .program-file-actions) { order: 4; }
+:root .preview-wrap .preview-mode .program-file-actions > .program-change-files {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+:root .preview-wrap .preview-mode .program-file-actions > .program-change-files:hover { background: var(--tonal-fill); color: var(--text); }
+:root .preview-wrap .preview-mode .program-file-actions > .program-change-files:active { background: var(--tonal-active); }
+.preview-revision { font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); letter-spacing: normal; border-radius: 6px; }
+@media (max-width: 430px) {
+  :root .preview-wrap .preview-mode .program-file-actions > .program-change-files { inline-size: 44px; min-inline-size: 44px; min-block-size: 44px; block-size: 44px; }
+}
+:root .preview-wrap:not([data-compact-program]) .program-view-options { order: 4; }
+:root .preview-wrap .program-view-options > button {
+  inline-size: 32px;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+:root .preview-wrap .program-view-options > button:hover { background: var(--tonal-fill); color: var(--text); }
+:root .preview-wrap .program-view-options > button[aria-expanded="true"] { background: var(--tonal-active); color: var(--text); }
+:root .preview-wrap .program-view-options > button[aria-expanded="true"] svg { rotate: none; }
+@media (max-width: 430px) {
+  :root .preview-wrap .program-view-options > button { inline-size: 44px; min-inline-size: 44px; min-block-size: 44px; }
+}
+
+/* Numbers people read (times, durations, revisions): UI sans with tabular digits. Mono stays for hashes and ids. */
+.num { font-family: var(--font-ui, inherit); font-variant-numeric: tabular-nums; }
+
+/* "Not rendered yet" is a normal state, not a warning: a quiet dot and a word. */
+.preview-evidence.receipt-none { color: var(--muted); }
+.preview-evidence.receipt-none svg { display: none; }
+.preview-evidence.receipt-none::before {
+  content: "";
+  flex: none;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+:root .preview-wrap:not([data-compact-program]) .preview-source { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+:root .preview-wrap:not([data-compact-program]) .preview-source > span { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  :root .preview-wrap:not([data-compact-program]) .frame-meta span,
+  :root .preview-wrap:not([data-compact-program]) .preview-source {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Sign-off fixes (desktop and tablet; phones keep 44px hit areas). */
+@media (min-width: 431px) {
+  /* Annotation tools read as one segmented control. */
+  :root .app-shell .preview-wrap .program-annotation-toolset {
+    gap: 2px;
+    padding: 2px;
+    margin-inline-start: 6px;
+    border: 0;
+    border-radius: var(--mw-radius-3);
+    background: var(--tonal-fill);
+  }
+  :root .app-shell .preview-wrap .program-annotation-toolset .icon-button {
+    inline-size: 28px;
+    min-inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 28px;
+    padding: 0;
+  }
+  :root .app-shell .preview-wrap .program-annotation-toolset .icon-button::before {
+    inline-size: 28px;
+    block-size: 28px;
+    border-radius: 8px;
+  }
+  /* Frame steps sit quieter than play. */
+  :root .app-shell .preview-wrap .program-playback-controls > .icon-button {
+    inline-size: 32px;
+    min-inline-size: 32px;
+    color: var(--muted);
+  }
+  :root .app-shell .preview-wrap .program-playback-controls > .icon-button:is(:hover, :focus-visible) { color: var(--text); }
+  :root .app-shell .preview-wrap .program-playback-controls > .icon-button::before { inline-size: 28px; block-size: 28px; }
+  :root .app-shell .preview-wrap .program-playback-controls > .icon-button svg { inline-size: 16px; block-size: 16px; }
+  :root .app-shell .preview-wrap .program-playback-controls { gap: 4px; }
+}
+.program-timebase { color: var(--dim); }
+.program-total-time {
+  margin-inline-start: -2px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 430px) { .program-total-time { display: none; } }
+[data-compact-program] .program-total-time { display: none; }

@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ArrowRight, ChevronDown, Maximize, Minimize } from "./studioIcons";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { ArrowRight, Maximize, Minimize, SlidersHorizontal } from "./studioIcons";
 import type { RationalTime } from "./types";
 import { seconds } from "./types";
 import { exactFramePosition, formatEditorTimecode, parseEditorSeekTime, projectFrameIndex, type TimecodeMode } from "./timecode";
@@ -77,7 +77,7 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
     <Button size="compact" className="button compact icon-button" ref={trigger}
       aria-label="Program view options" data-studio-tooltip="Program view options" aria-expanded={open} aria-controls={menuId}
       onClick={() => setOpen(value => !value)}>
-      <ChevronDown size={16} aria-hidden="true" />
+      <SlidersHorizontal size={16} aria-hidden="true" />
     </Button>
     <div ref={menu} id={menuId} className="program-view-menu" hidden={!open}>
       <strong>Picture guides</strong>
@@ -315,6 +315,7 @@ export function ProgramScrub({ at, playhead, rate, mode, end, onSeek, onPreview 
   };
   return <input className="program-scrub" type="range" min="0" max={last} step="1" disabled={last <= 0}
     value={Math.min(last, current)} aria-label="Seek in Program"
+    style={{ "--scrub-progress": (last > 0 ? Math.min(100, Math.max(0, Math.min(last, current) / last * 100)) : 0) + "%" } as CSSProperties}
     aria-valuetext={formatEditorTimecode(playhead, rate, mode, at)}
     onPointerDown={event => {
       if (event.isPrimary && event.button === 0) {

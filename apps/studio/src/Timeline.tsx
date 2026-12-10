@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, Film, List, Minus, Pause, Play, Plus, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -85,7 +85,7 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
   return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
     role="group" aria-label="Editorial playback">
     <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} />
-    {inProgram ? <Button variant="primary" className="button button-primary program-play-button"
+    {inProgram ? <Button className="button program-play-button"
       aria-label={playLabel} data-studio-tooltip={playLabel} onClick={togglePlayback}>
       {playbackIcon}
     </Button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} />}
@@ -102,7 +102,7 @@ const timelineCopyEn = {
   compact: "Compact timeline",
   compactShort: "Compact",
   hideEmptyTracks: "Hide empty tracks",
-  durationUnmeasured: "Duration unmeasured",
+  durationUnmeasured: "Length unknown",
   previewing: "Previewing timeline position. Escape cancels.",
   navigationHelp: "Drag to preview a position. Release to set the playhead. Escape cancels. Middle-drag pans. Left and Right step frames, Page Up and Page Down pan, plus and minus zoom, and Home and End go to the first and last frames.",
 } as const;
@@ -1183,7 +1183,7 @@ export default function Timeline({
           <strong data-studio-tooltip={contextLabel}>{contextLabel}</strong>
         </div>
         <div className="timeline-timebase" hidden={folded} aria-label="Editor timebase controls">
-          <label htmlFor="editor-timebase">Preview profile</label>
+          <label htmlFor="editor-timebase">Output format</label>
           <select
             id="editor-timebase"
             aria-label="Editor preview timebase"
@@ -1236,13 +1236,16 @@ export default function Timeline({
       </div>
       <div className="timeline-navigation" hidden={folded} aria-label="Timeline view controls">
         <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
-          <Button size="compact" className="button compact" aria-label={timelineCopyEn.fit}
-            onClick={() => fitWindow(1, 0)}>
+          <Button size="compact" className="button compact timeline-icon-tool" aria-label={timelineCopyEn.fit}
+            data-studio-tooltip={timelineCopyEn.fit} onClick={() => fitWindow(1, 0)}>
+            <ArrowLeftRight size={15} aria-hidden="true" />
             <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
             <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
           </Button>
-          <Button size="compact" className="button compact" aria-label={sizeLabel} aria-expanded={view.expanded} onClick={() =>
+          <Button size="compact" className="button compact timeline-icon-tool" aria-label={sizeLabel} aria-expanded={view.expanded}
+            data-studio-tooltip={sizeLabel} onClick={() =>
             setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
+            <PanelBottomClose size={15} aria-hidden="true" />
             <span className="timeline-layout-full">{sizeLabel}</span>
             <span className="timeline-layout-short" aria-hidden="true">{shortSizeLabel}</span>
           </Button>
@@ -1268,10 +1271,11 @@ export default function Timeline({
                 {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
               </select></label>
               <Button size="compact" className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
-              <Button size="compact" className="button compact" disabled={!selectedSceneId} onClick={() => {
+              <Button size="compact" className="button compact timeline-icon-tool" disabled={!selectedSceneId}
+                data-studio-tooltip="Fit scene" onClick={() => {
                 const scene = project.scenes.find(item => item.id === selectedSceneId);
                 if (scene) fitWindow(Math.max(1, Math.min(4096, duration / seconds(scene.duration))), seconds(scene.start));
-              }}>Fit scene</Button>
+              }}><ScanSearch size={15} aria-hidden="true" /><span className="timeline-tool-label">Fit scene</span></Button>
             </div>
             {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
               <Button size="compact" className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></Button>
@@ -1290,9 +1294,10 @@ export default function Timeline({
               </select></label>
             </div>
             <div className="timeline-tool-group" role="group" aria-label="Track visibility">
-              <Button size="compact" className="button compact timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
+              <Button size="compact" className="button compact timeline-icon-tool timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
+                data-studio-tooltip={timelineCopyEn.hideEmptyTracks}
                 onClick={() => setView(current => ({ ...current, hideEmptyTracks: current.hideEmptyTracks ? undefined : true }))}>
-                {timelineCopyEn.hideEmptyTracks}
+                <Eye size={15} aria-hidden="true" /><span className="timeline-tool-label">{timelineCopyEn.hideEmptyTracks}</span>
               </Button>
             </div>
             {view.zoom > 1 && <span className="timeline-window-label">{formatTime(fittedWindow.start,rate,mode)} to {formatTime(fittedWindow.end,rate,mode)}</span>}
@@ -1374,7 +1379,7 @@ export default function Timeline({
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
-          <div className="ruler-label">time</div>
+          <div className="ruler-label" />
           <div>Scenes</div>
           {Array.from(visibleTracks, ([kind, track]) => <div key={kind}>{track.label}</div>)}
         </div>

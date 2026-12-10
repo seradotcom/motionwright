@@ -73,7 +73,6 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
     <aside ref={panelRef} tabIndex={-1} className="inspector" aria-label="Scene inspector">
       <div className="inspector-heading">
         <span>Inspector</span>
-        <span className="mono">r{project.revision}</span>
       </div>
 
       <section className="inspector-section inspector-scene-identity">
@@ -169,7 +168,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           disabled={editor.blocked || contentLocked || !objective.change}
           onClick={() => { if (objective.change) void editor.submit(objective.change); }}
         >
-          Commit objective
+          Save objective
         </Button>
         {objective.error && <p role="status">{objective.error}</p>}
       </section>
