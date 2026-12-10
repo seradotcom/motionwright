@@ -18,6 +18,28 @@ function isIconOnlyWorkspaceControl(element: HTMLElement) {
     || (element.classList.contains("workspace-navigation-toggle") && element.getAttribute("aria-expanded") === "false");
 }
 
+function visibleText(element: HTMLElement) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || !node.textContent?.trim()) continue;
+    const box = parent.getBoundingClientRect();
+    if (box.width > 1 && box.height > 1) parts.push(node.textContent);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function isTruncated(element: HTMLElement) {
+  return [element, ...element.querySelectorAll<HTMLElement>("*")]
+    .some(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).textOverflow === "ellipsis");
+}
+
+/** A tooltip that repeats text the person can already read in full adds noise. */
+function repeatsVisibleText(element: HTMLElement, label: string) {
+  return visibleText(element) === label.replace(/\s+/g, " ").trim() && !isTruncated(element);
+}
+
 function labelFor(element: HTMLElement) {
   if (element.hasAttribute("data-suppress-studio-tooltip")) return "";
   return element.dataset.studioTooltip?.trim()
@@ -60,6 +82,7 @@ export function installStudioTooltips() {
       showTimer = 0;
       const label = labelFor(next);
       if (next !== anchor || !label || !next.getClientRects().length || next.matches("details[open] > summary")) return;
+      if (repeatsVisibleText(next, label)) return;
       const bounds = next.getBoundingClientRect();
       if (bounds.bottom <= 0 || bounds.top >= window.innerHeight || bounds.right <= 0 || bounds.left >= window.innerWidth) return;
 

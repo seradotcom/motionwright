@@ -7,6 +7,7 @@ import "./ui/theme/shell.css";
 import "./ui/theme/timeline.css";
 import "./ui/theme/agent.css";
 import "./ui/theme/overlays.css";
+import "./ui/theme/transport.css";
 import { installStudioTooltips } from "./studioControlTooltips";
 
 let backdropPress: { dialog: HTMLDialogElement; pointer: number; released: boolean } | null = null;

@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquarePlus, MousePointer2, Pencil, ScanLine, Trash2, X } from "./studioIcons";
+import { Marquee, MessageSquarePlus, Pencil, ScanLine, Trash2, X } from "./studioIcons";
 import { useProgramPictureOverlay } from "./ProgramViewTools";
 import { frameAnnotationAnchorKey, frameAnnotationLabel, MAX_FRAME_ANNOTATION_POINTS, type FrameAnnotation,
   type FrameAnnotationAnchor, type FrameAnnotationKind, type FramePoint } from "./programFrameAnnotation";
 import { Button, IconButton } from "./ui";
 
 const tools = [
-  { kind: "selection", name: "Select frame area", Icon: MousePointer2 },
+  { kind: "selection", name: "Select frame area", Icon: Marquee },
   { kind: "drawing", name: "Draw on frame", Icon: Pencil },
   { kind: "comment", name: "Comment on frame", Icon: MessageSquarePlus },
 ] as const;

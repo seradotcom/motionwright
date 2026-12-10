@@ -82,7 +82,7 @@ import {
   SlidersHorizontal,
   Sun,
   Type,
-  Wand2,
+  Route,
   WifiOff,
   Workflow,
   X,
@@ -314,7 +314,7 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Production", icon: Layers3 },
   { name: "Timeline", icon: Film },
   { name: "Jobs", icon: Activity },
-  { name: "Workflows", icon: Wand2 },
+  { name: "Workflows", icon: Route },
   { name: "Integrations", icon: Plug },
   { name: "Alternatives", icon: GitCompareArrows },
   { name: "Changes", icon: GitBranch },
@@ -349,12 +349,15 @@ const rendererLabels: Record<RendererKind, string> = {
 
 
 
+const projectStateLabels: Record<ProjectState, string> = { current: "Up to date", stale: "Out of date", unknown: "Not checked" };
+const sceneStatusLabels: Record<Scene["status"], string> = { draft: "Draft", review: "In review", approved: "Approved", needs_work: "Needs work" };
+
 function stateLabel(state: ProjectState) {
-  return state.toUpperCase();
+  return projectStateLabels[state];
 }
 
 function StatusPill({ state }: { state: ProjectState | Scene["status"] }) {
-  const label = state.replace("_", " ").toUpperCase();
+  const label = state in projectStateLabels ? projectStateLabels[state as ProjectState] : sceneStatusLabels[state as Scene["status"]];
   return <span className={"status-pill status-" + state}>{label}</span>;
 }
 
@@ -753,9 +756,9 @@ export function PreviewSurface({
     previewPane.current?.focus({ preventScroll: true });
   };
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
-    : showingWindow ? "Native window preview"
+    : showingWindow ? "Window capture"
       : showingNative ? "Verified native PNG"
-        : showingHistorical ? "Historical preview" : hasProgramDesign ? "Design representation"
+        : showingHistorical ? "Earlier render" : hasProgramDesign ? "Design preview"
           : noScene ? "No picture" : emptyCanvas ? "Empty scene" : "Preview unavailable";
   const sourceDetail = showingAv ? (nativeAv?.reviewOnly ? "Review only" : "Decoded playback")
     : showingWindow && currentWindowReceipt ? "Verification " + currentWindowReceipt.response.window.validation.verdict
@@ -795,8 +798,8 @@ export function PreviewSurface({
   }, [restoringNativeSources, detailsHidden, onNativeSourcesRestored]);
 
   const programContext = <>
-    <span>{profile ? "Profile " + profile.width + " × " + profile.height : "No output profile selected"}</span>
-    <span>{timebaseLabel(rate, mode)} (editorial)</span>
+    {!profile && <span>No output profile selected</span>}
+    <span className="program-timebase">{timebaseLabel(rate, mode)} (editorial)</span>
     {!noScene && <>
       <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
         {displayReceipt?.kind === "current" ? (
@@ -815,7 +818,7 @@ export function PreviewSurface({
             Receipt for {displayReceipt.profileName} (different profile)
           </>
         ) : (
-          <><CircleDashed size={13} aria-hidden="true" /> No {currentWindowReceipt && displayScene === scene ? "full " : ""}render evidence attached</>
+          <><CircleDashed size={13} aria-hidden="true" /> {currentWindowReceipt && displayScene === scene ? "No full render yet" : "Not rendered yet"}</>
         )}
       </span>
       {(displayReceipt || showingHistorical) && (
@@ -849,7 +852,7 @@ export function PreviewSurface({
           {onOpenChangeFiles && <div className="program-file-actions">
             <Button size="compact" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
               aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
-              <FileDiff size={16} aria-hidden="true" />{!compactProgram && "Change files"}
+              <FileDiff size={16} aria-hidden="true" />
             </Button>
           </div>}
           {programSeek && <ProgramGuideOptions guides={guides} onChange={changeGuides}
@@ -863,11 +866,11 @@ export function PreviewSurface({
           </Button>}
           <div className="program-preview-metadata" id={metadataId} hidden={detailsHidden}>
             {compactProgram && sourceDetail && <span className="preview-source-detail-expanded">{sourceDetail}</span>}
-            <div className="preview-revisions" role="group" aria-label="Program revisions">
+            {(compactProgram || showingHistorical) && <div className="preview-revisions" role="group" aria-label="Program revisions">
             {showingHistorical && recovery.frame &&
               <span className="preview-revision preview-revision-historical">Source r{recovery.frame.sourceRevision}</span>}
             <span className="preview-revision">Project r{project.revision}</span>
-          </div>
+          </div>}
           {hasPicture && <div className="frame-meta" role="group" aria-label="Displayed scene and renderer">
             <strong>{showingHistorical ? recovery.frame!.sceneName : displayScene?.name}</strong>
             <span>{showingHistorical ? "Retained native PNG" : displayScene && rendererLabels[displayScene.renderer]}</span>
@@ -936,7 +939,7 @@ export function PreviewSurface({
             else previewPane.current?.focus({ preventScroll: true });
           }}
           onToggle={event => { if (!event.currentTarget.open) qualityOrigin.current = null; }}>
-          <summary>Native window preview</summary>
+          <summary>Window capture</summary>
           <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
             <p style={{ margin: 0 }}>Preview a selected range from the saved source scene. This capture remains preview-only.</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end", minWidth: 0 }}>
@@ -1100,6 +1103,7 @@ export function PreviewSurface({
       <footer className="preview-footer">
         {editorialPlayback && <div className="program-playback" data-program-scrub={Boolean(programSeek) || undefined}>
           <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
+          {programSeek && <span className="program-total-time"><span className="sr-only">Length </span>{formatTime(programSeek.end.value, rate, mode, programSeek.end.at)}</span>}
           <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
           {programSeek && <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
             end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />}
@@ -1206,7 +1210,7 @@ function StoryboardView({
               <StatusPill state={scene.status} />
               <span className="story-meta">
                 <span>{rendererLabels[scene.renderer]}</span>
-                <span className="mono">{formatTime(seconds(scene.duration), rate, mode)}</span>
+                <span className="num">{formatTime(seconds(scene.duration), rate, mode)}</span>
               </span>
             </button>
           ))}
@@ -1320,7 +1324,7 @@ function NarrativeView({
               objective: objective.trim(),
             })}
           >
-            Commit objective
+            Save objective
           </Button>
         </div>
       </div>
@@ -1923,7 +1927,7 @@ function DeliverView({
               <h3 id="portable-inspection-heading" tabIndex={-1} ref={inspectionResult}>Bundle inspected</h3>
               <div className="portable-plan" aria-label="Portable bundle preflight">
                 <div><span>Project</span><strong>{bundlePlan.title}</strong></div>
-                <div><span>Revision</span><strong className="mono">r{bundlePlan.revision}</strong></div>
+                <div><span>Revision</span><strong className="num">r{bundlePlan.revision}</strong></div>
                 <div><span>Journal</span><strong>{bundlePlan.event_count} events</strong></div>
                 <div><span>Assets</span><strong>{bundlePlan.blob_count} blobs totaling {formatByteCount(bundlePlan.total_blob_bytes)}</strong></div>
                 <div><span>Authority</span><strong>{bundlePlan.migration_notes ? "New local project" : bundlePlan.rotates_generation ? "New generation on import" : "Unchanged"}</strong></div>
@@ -2509,9 +2513,10 @@ function ProjectRail({
                 cameraReframes={project.production_design?.camera_reframes} />
               <span className="tree-row-copy">
                 <span className="tree-name" data-studio-tooltip={scene.name}>{scene.name}</span>
-                <time className="tree-start mono" aria-hidden="true">{rulerTime(seconds(scene.start))}</time>
+                <time className="tree-start num" aria-hidden="true">{rulerTime(seconds(scene.start))}</time>
               </span>
-              <span className={"scene-state-dot state-" + scene.status} />
+              {(scene.status === "review" || scene.status === "needs_work") && <span className={"scene-state-dot state-" + scene.status}
+                aria-hidden="true" data-studio-tooltip={sceneStatusLabels[scene.status]} />}
             </button>
 
           </div>)}
@@ -5809,7 +5814,7 @@ export default function App() {
         <FileArchive size={16} aria-hidden="true" />
         <p role="status">Editing upgrades the project format.</p>
         <Button size="compact" className="button compact" onClick={openPortableProject}
-          data-studio-tooltip="Keep a copy for earlier versions.">Back up project <MoveRight size={13} aria-hidden="true" /></Button>
+          data-studio-tooltip="Keep a copy for earlier versions.">Back up project</Button>
       </div>}
       <div className={"editor-grid" + (railCollapsed ? " rail-collapsed" : "")
         + (compactRail && !railCollapsed ? " rail-overlay" : "")

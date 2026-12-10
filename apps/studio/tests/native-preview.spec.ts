@@ -133,7 +133,7 @@ test("sampled native PNG readback uses only a session grant and follows the edit
 
   await page.goto("/");
   const preview = page.getByRole("region", { name: "Program preview" });
-  await expect(preview).toContainText("Design representation");
+  await expect(preview).toContainText("Design preview");
   await expect(page.getByRole("button", { name: "Show native frames" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
@@ -176,7 +176,7 @@ test("sampled native PNG readback uses only a session grant and follows the edit
 
   await page.getByRole("button", { name: "Show design" }).click();
   await expect(frame).toHaveCount(0);
-  await expect(preview).toContainText("Design representation");
+  await expect(preview).toContainText("Design preview");
   await page.getByLabel("Editor preview timebase").selectOption(boot.project.deliverables[1].id);
   await expect(page.getByRole("button", { name: "Show native frames" })).toHaveCount(0);
 
@@ -518,7 +518,7 @@ async function prepareWindowThroughUi(page: RecipeFixturePage, boot: typeof fixt
   }
   const revision = await saveFixtureRecipe(page);
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await page.getByText("Native window preview", { exact: true }).click();
+  await page.getByText("Window capture", { exact: true }).click();
   await page.getByLabel("Source window start frame", { exact: true }).fill("1");
   await page.getByLabel("Source window end frame (exclusive)", { exact: true }).fill("3");
   return revision;
@@ -659,7 +659,7 @@ test("a late Window outcome cannot clear a newer pending intent or overwrite lat
   const nextSource = await page.evaluate(() => (window as unknown as { __MW_WINDOW_FIXTURE__: SyntheticWindowHarness }).__MW_WINDOW_FIXTURE__.project);
   expect(nextSource.branches.find(branch => branch.id === nextSource.active_branch)?.head_revision).toBe(revision + 1);
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await page.getByText("Native window preview", { exact: true }).click();
+  await page.getByText("Window capture", { exact: true }).click();
   await page.getByLabel("Source window start frame", { exact: true }).fill("2");
   await page.getByLabel("Source window end frame (exclusive)", { exact: true }).fill("4");
   await page.getByRole("button", { name: "Capture native window", exact: true }).click();
@@ -743,7 +743,7 @@ test("a saved unrelated revision can request its original window and display onl
   await page.getByRole("button", { name: "Save title", exact: true }).click();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (revision + 1));
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await page.getByText("Native window preview", { exact: true }).click();
+  await page.getByText("Window capture", { exact: true }).click();
   await expect(page.getByLabel("Native window evidence")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Show window frames", exact: true })).toHaveCount(0);
 

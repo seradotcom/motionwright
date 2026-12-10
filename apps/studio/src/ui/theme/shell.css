@@ -113,9 +113,10 @@ body {
   padding: 0 9px 0 8px;
   border: 0;
   border-radius: var(--chip-radius);
-  font-size: var(--mw-font-size-2);
-  font-weight: 650;
-  letter-spacing: 0.06em;
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .status-pill::before {
@@ -141,9 +142,9 @@ body {
   padding-inline: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: var(--mw-font-size-2);
+  font-size: var(--mw-font-size-4);
   font-weight: var(--mw-weight-medium);
-  letter-spacing: 0.06em;
+  letter-spacing: normal;
 }
 .command-bar :is(.status-current, .status-approved)::before { background: var(--success); }
 

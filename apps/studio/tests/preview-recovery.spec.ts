@@ -18,7 +18,7 @@ async function durable(page: Page) {
 async function recoveredPixels(page: Page, revision: number, frame = 1) {
   await expect(historic(page)).toBeVisible();
   await expect(historic(page)).toContainText(`Source r${revision}`);
-  await expect(historic(page)).toContainText("Historical preview");
+  await expect(historic(page)).toContainText("Earlier render");
   const image = historic(page).getByRole("img", { name: `Retained preview from revision ${revision}, frame ${frame} of 450, not current`, exact: true });
   await expect(image).toBeVisible();
   await expect.poll(() => image.evaluate(value => (value as HTMLImageElement).naturalWidth)).toBe(1);

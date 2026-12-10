@@ -121,7 +121,7 @@ test("synthetic native receipt remains scene/revision scoped across Deliver and 
 
   await page.goto("/");
   const preview = page.getByRole("region", { name: "Program preview" });
-  await expect(preview).toContainText("No render evidence attached");
+  await expect(preview).toContainText("Not rendered yet");
 
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await page.getByLabel(first.name + " narrative role").selectOption("hook");
@@ -138,10 +138,10 @@ test("synthetic native receipt remains scene/revision scoped across Deliver and 
 
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
   await expect(preview).toContainText("Segment receipt: 210 frames (r" + (boot.project.revision + 1) + ", metadata only)");
-  await expect(preview).toContainText("Design representation");
+  await expect(preview).toContainText("Design preview");
 
   await page.locator(".tree-row").filter({ hasText: "Semwright acts natively" }).click();
-  await expect(preview).toContainText("No render evidence attached");
+  await expect(preview).toContainText("Not rendered yet");
   await page.locator(".tree-row").filter({ hasText: first.name }).click();
   await page.getByLabel("Editor preview timebase").selectOption(boot.project.deliverables[1].id);
   await expect(preview).toContainText("Receipt for " + output.name + " (different profile)");
