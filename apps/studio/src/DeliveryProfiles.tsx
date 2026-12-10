@@ -70,6 +70,7 @@ import type {
   PortableMediaVerification,
   Project,
 } from "./types";
+import { Button } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -364,14 +365,14 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
             </details>
           </div>;
         })}
-        {fields.length > limit && <button type="button" className="button" onClick={() => setLimit(value => value + 20)}>Show more retained fields</button>}
+        {fields.length > limit && <Button className="button" onClick={() => setLimit(value => value + 20)}>Show more retained fields</Button>}
       </div> : <>
         <p className="portable-message error">The recovery format could not be read. The original bytes remain available as a snapshot; they cannot be applied as profile settings.</p>
         <textarea aria-label="Unreadable retained profile copy" readOnly rows={4} value={copy.raw.slice(0, previewLimit)}
           style={{ resize: "vertical", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} />
         {copy.raw.length > previewLimit && <p className="production-help">Showing the first {previewLimit.toLocaleString()} characters. The download contains the complete original copy.</p>}
       </>}
-      <button type="button" className="button" onClick={() => {
+      <Button className="button" onClick={() => {
         try {
           const url = URL.createObjectURL(new Blob([copy.raw], { type: "application/json" }));
           const anchor = document.createElement("a");
@@ -379,7 +380,7 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
           anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
           setError(null);
         } catch (failure) { setError("The retained snapshot could not be downloaded: " + String(failure)); }
-      }}>Download retained profile copy</button>
+      }}>Download retained profile copy</Button>
       {error && <p className="portable-message error" role="alert">{error}</p>}
     </>}
   </details>;
@@ -399,9 +400,9 @@ function RetainedProfileDrafts({ project }: { project: Project }) {
       <span>Input from removed profiles remains available for review. A matching profile must be restored before its input can be edited or saved.</span></div></header>
     <p className="production-help">Only this project generation and branch are shown. Download preserves the exact snapshot displayed here. It does not recreate a profile or start production.</p>
     {view.warning && <p className="portable-message error" role="alert">{view.warning}</p>}
-    <button type="button" className="button" onClick={() => setEpoch(value => value + 1)}>Refresh retained profile copies</button>
+    <Button className="button" onClick={() => setEpoch(value => value + 1)}>Refresh retained profile copies</Button>
     {view.copies.slice(0, limit).map(copy => <RetainedProfileCopyReview key={copy.source + ":" + copy.key} copy={copy} />)}
-    {view.copies.length > limit && <button type="button" className="button" onClick={() => setLimit(value => value + 12)}>Show more retained profile drafts</button>}
+    {view.copies.length > limit && <Button className="button" onClick={() => setLimit(value => value + 12)}>Show more retained profile drafts</Button>}
   </section>;
 }
 
@@ -439,15 +440,15 @@ function DeliveryTextRow({ nodeName, sceneName, sourceText, value, retained, loc
           }} />
       )}
       {(canToggleSource || canRetainExactText) && <div className="delivery-text-actions">
-        {canRetainExactText && <button type="button" className="button"
+        {canRetainExactText && <Button className="button"
           aria-label={"Retain exact source text for " + scope}
-          onClick={() => setValue(retained.value)}>Retain exact source text</button>}
-        {canToggleSource && <button type="button" className="button"
+          onClick={() => setValue(retained.value)}>Retain exact source text</Button>}
+        {canToggleSource && <Button className="button"
           aria-label={(hasOverride ? "Use source text for " : "Customize source text for ") + scope}
           onClick={() => {
             setEditing(!hasOverride);
             setValue(hasOverride ? "" : sourceText ?? "");
-          }}>{hasOverride ? "Use source text" : "Customize source text"}</button>}
+          }}>{hasOverride ? "Use source text" : "Customize source text"}</Button>}
       </div>}
     </div>
   );
@@ -1079,7 +1080,7 @@ export default function DeliveryProfiles({
   );
   const reviewFilmTiming = (stage: FilmLimitStage) => (
     timingCandidate && selected && onReviewFilmTiming
-      ? <button id={stage + "-review-timing"} type="button" className="button compact"
+      ? <Button size="compact" id={stage + "-review-timing"} className="button compact"
           onClick={() => onReviewFilmTiming({
             stage, sceneId: timingCandidate.scene.id, profileId: selected.id,
             checks: {
@@ -1090,7 +1091,7 @@ export default function DeliveryProfiles({
             },
           })}>
           {filmTimingText.action}
-        </button>
+        </Button>
       : reviewCutLink(stage)
   );
   const filmLimitNotice = (stage: FilmLimitStage) => (
@@ -1913,8 +1914,8 @@ export default function DeliveryProfiles({
     };
   }, [selected?.id, masterSection, navigationHost, previewHost]);
 
-  const reviewReturn = onReturnToReview && <button type="button" className="button compact delivery-review-return"
-    onClick={onReturnToReview}>Back to Review</button>;
+  const reviewReturn = onReturnToReview && <Button size="compact" className="button compact delivery-review-return"
+    onClick={onReturnToReview}>Back to Review</Button>;
   const deliverySections = [
     ["Profile", "delivery-profile-settings"],
     ...(selected ? [["Render", "delivery-render"], ["Master", masterSection], ["Export", "delivery-export"]] : []),
@@ -1952,23 +1953,23 @@ export default function DeliveryProfiles({
       }}>
       <header className="delivery-profile-heading">
         <h3>Output profiles</h3>
-        {manageExistingProfiles ? <button ref={manageProfiles} key="manage" type="button" className="button compact"
+        {manageExistingProfiles ? <Button size="compact" ref={manageProfiles} key="manage" className="button compact"
           aria-expanded={showProfileActions} aria-controls={profileActionsId}
-          onClick={() => setShowProfileActions(open => !open)}>Manage profiles</button>
-          : <button key="first" type="button" className="button compact" aria-disabled={profileActionsBlocked}
+          onClick={() => setShowProfileActions(open => !open)}>Manage profiles</Button>
+          : <Button size="compact" key="first" className="button compact" aria-disabled={profileActionsBlocked}
             aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
-            onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>}
+            onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</Button>}
       </header>
       {!selected && reviewReturn}
       {manageExistingProfiles && selected && <div id={profileActionsId} className="delivery-profile-actions" hidden={!showProfileActions}>
-        <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+        <Button size="compact" className="button compact" aria-disabled={profileActionsBlocked}
           aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
-          onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</button>
-        <button type="button" className="button compact" aria-disabled={profileActionsBlocked}
+          onClick={event => createProfile(event.currentTarget)}><Plus size={14} aria-hidden="true" />Create profile</Button>
+        <Button size="compact" className="button compact" aria-disabled={profileActionsBlocked}
           aria-describedby={profileCreationError ? profileCreationAlertId : undefined}
           onClick={event => deriveProfile(event.currentTarget)}>
           <Copy size={14} aria-hidden="true" />Create variant of {selected.name}
-        </button>
+        </Button>
       </div>}
       {profileCreationError && <div ref={profileCreationAlert} id={profileCreationAlertId}
         className="portable-message error delivery-profile-create-error" role="alert">
@@ -2020,7 +2021,7 @@ export default function DeliveryProfiles({
             <div className="delivery-profile-summary">
               <div className="delivery-profile-editor-head">
                 <h3 ref={profileHeading} tabIndex={-1} aria-describedby={reviewingFilmProfile ? filmProfileReviewHint : undefined}>{selected.name}</h3>
-                {onReturnToJobs && <button type="button" className="button compact" onClick={onReturnToJobs}>Back to jobs</button>}
+                {onReturnToJobs && <Button size="compact" className="button compact" onClick={onReturnToJobs}>Back to jobs</Button>}
                 {profileDraftBlocked && <span className="status-pill status-stale">
                   {profileDraft.awaiting ? "Save unconfirmed" : "Draft"}
                 </span>}
@@ -2036,29 +2037,29 @@ export default function DeliveryProfiles({
               </div>
 
               <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
-                <button type="button" className="button" onClick={openCaptionReview}>
+                <Button className="button" onClick={openCaptionReview}>
                   <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
-                </button>
-                <button type="button" className="button" onClick={() => {
+                </Button>
+                <Button className="button" onClick={() => {
                   if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
                 }}>
                   <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
                     : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
-                </button>
+                </Button>
               </div>
 
               <DeliveryFramingComparison project={project} active={selected} scene={scene}
                 playhead={playhead} resume={framingResume} outputStatus={outputStatus}
                 previewHost={previewHost} portable={activeSection === "delivery-portable-project"}
                 profileSelector={profilesInPreview ? profileSelector : undefined}
-                profilePicker={compactProfilePicker && <button type="button" className="button compact delivery-profile-chooser-trigger"
+                profilePicker={compactProfilePicker && <Button size="compact" className="button compact delivery-profile-chooser-trigger"
                   ref={profilePickerLauncher} aria-controls={profilePickerId} aria-expanded={showProfilePicker}
                   onClick={() => showProfilePicker ? closeProfilePicker() : setShowProfilePicker(true)} onKeyDown={event => {
                     if (event.key !== "Escape" || !showProfilePicker) return;
                     event.preventDefault();
                     event.stopPropagation();
                     closeProfilePicker();
-                  }}>Profiles <ChevronRight size={13} aria-hidden="true" /></button>}
+                  }}>Profiles <ChevronRight size={13} aria-hidden="true" /></Button>}
                 onOpenCanvas={selection => onOpenCanvas({ kind: "comparison", ...selection })}
                 onInspectImpact={variantReviewBasis ? openVariantReview : undefined}
                 impactBasis={variantReviewBasis}
@@ -2133,9 +2134,9 @@ export default function DeliveryProfiles({
                       </select>
                     </label>
                     {frameRateEntry && <div className="span-2 delivery-framerate-return">
-                      <button type="button" className="button compact" onClick={frameRateEntry.onReturn}>
+                      <Button size="compact" className="button compact" onClick={frameRateEntry.onReturn}>
                         Back to timeline
-                      </button>
+                      </Button>
                     </div>}
                     <label>
                       <span className="field-label">Color space</span>
@@ -2247,13 +2248,12 @@ export default function DeliveryProfiles({
                   <strong>Variant content</strong>
                   <span>Choose the narrative cut and protect scenes that must survive shortening.</span>
                 </div>
-                <button
-                  type="button"
+                <Button
                   className="button"
                   onClick={() => setCut(customCut ? "full" : "custom", customCut ? [] : project.scenes.map(scene => scene.id))}
                 >
                   {customCut ? "Use full sequence" : "Customize cut"}
-                </button>
+                </Button>
               </header>
               {activeCutReview && (
                 <div className="delivery-cut-capacity" role="group" aria-label="Mastering frame limit">
@@ -2273,9 +2273,9 @@ export default function DeliveryProfiles({
                       </p>
                     </>
                   )}
-                  <button className="button compact" type="button" onClick={returnFromCutReview}>
+                  <Button size="compact" className="button compact" onClick={returnFromCutReview}>
                     <ArrowLeft size={14} aria-hidden="true" /> {activeCutReview.stage === "delivery-master" ? "Back to Master" : "Back to Render"}
-                  </button>
+                  </Button>
                 </div>
               )}
               {variantFilmRecheck && <div className="delivery-cut-capacity" aria-label="Saved cut verification" role="group">
@@ -2375,15 +2375,15 @@ export default function DeliveryProfiles({
             )}
 
             <div className="delivery-editor-actions">
-              <button type="button" className="button button-primary"
+              <Button variant="primary" className="button button-primary"
                 disabled={!dirty || emptyCustomCut || !!protectedCopyConflict || busy !== null || profileDraft.pending || profileDraft.awaiting || profileDraft.locked
                   || profileDraft.sourceBehind || profileDraft.recoveryBlocked || profileDraft.conflicts.length > 0}
                 onClick={saveProfile}>
                 <Save size={14} /> {busy === "save" ? "Saving…" : "Save profile"}
-              </button>
-              <button type="button" className="button" disabled={project.deliverables.length <= 1 || busy !== null || profileDraftBlocked || recipeDraftBlocked} onClick={removeProfile}>
+              </Button>
+              <Button className="button" disabled={project.deliverables.length <= 1 || busy !== null || profileDraftBlocked || recipeDraftBlocked} onClick={removeProfile}>
                 <Trash2 size={14} /> Remove
-              </button>
+              </Button>
             </div>
             </fieldset>
 
@@ -2398,28 +2398,28 @@ export default function DeliveryProfiles({
               {profileDraft.sourceBehind && <p className="portable-message error">This draft refers to a newer saved revision. Open the current project before saving or resolving it.</p>}
               {profileDraft.error && <p className="portable-message error" role="alert">{profileDraft.error}</p>}
               {profileDraft.message && <p className="production-help" role="status">{profileDraft.message}</p>}
-              {profileDraft.recoveryReadUnverified && <button type="button" className="button" disabled={profileDraft.pending}
-                onClick={() => { noteNativeInput(); profileDraft.rereadRecoveryCopy(); }}>Read profile recovery copy again</button>}
-              {profileDraft.unreadableCopy && !profileDraft.recoveryReadUnverified && !profileDraft.awaiting && <button type="button" className="button" disabled={profileDraft.pending}
-                onClick={() => { noteNativeInput(); profileDraft.discardUnreadableCopy(); }}>Discard blocked profile recovery copy</button>}
+              {profileDraft.recoveryReadUnverified && <Button className="button" disabled={profileDraft.pending}
+                onClick={() => { noteNativeInput(); profileDraft.rereadRecoveryCopy(); }}>Read profile recovery copy again</Button>}
+              {profileDraft.unreadableCopy && !profileDraft.recoveryReadUnverified && !profileDraft.awaiting && <Button className="button" disabled={profileDraft.pending}
+                onClick={() => { noteNativeInput(); profileDraft.discardUnreadableCopy(); }}>Discard blocked profile recovery copy</Button>}
 
               {profileDraft.recoveryBlocked && <div className="portable-operation-copy">
                 <p className="production-help">Saving requires both the exact recovery copy and its tab pointer to be read back. Current input remains available for download.</p>
-                <button type="button" className="button" disabled={profileDraft.pending}
-                  onClick={() => { noteNativeInput(); profileDraft.retryRecovery(); }}>Verify profile recovery copy</button>
+                <Button className="button" disabled={profileDraft.pending}
+                  onClick={() => { noteNativeInput(); profileDraft.retryRecovery(); }}>Verify profile recovery copy</Button>
               </div>}
-              {(profileDraft.dirty || profileDraft.awaiting || profileDraft.recoveryBlocked) && <button type="button" className="button"
-                onClick={profileDraft.download}>Download current profile input</button>}
+              {(profileDraft.dirty || profileDraft.awaiting || profileDraft.recoveryBlocked) && <Button className="button"
+                onClick={profileDraft.download}>Download current profile input</Button>}
               {profileDraft.awaiting && <section aria-label="Unconfirmed profile save">
                 <p className="production-help">The original capture remains UNKNOWN. Read this saved project and its history before starting a separate author intent; no original request will be replayed.</p>
-                <button type="button" className="button" disabled={profileDraft.pending || profileDraft.reviewing}
-                  onClick={() => { noteNativeInput(); void profileDraft.readOutcome(); }}>Read saved profile and history</button>
+                <Button className="button" disabled={profileDraft.pending || profileDraft.reviewing}
+                  onClick={() => { noteNativeInput(); void profileDraft.readOutcome(); }}>Read saved profile and history</Button>
                 {profileDraft.outcome && <div role="region" aria-label="Saved profile outcome">
                   <p>Saved profile and contiguous history read at r{profileDraft.outcome.project.revision}.
                     These observations do not identify or acknowledge the original request.</p>
                   <p>Matching upsert revisions: {profileDraft.outcome.matchingValueRevisions.join(", ") || "none"}.</p>
-                  <button type="button" className="button" disabled={profileDraft.pending || profileDraft.recoveryBlocked}
-                    onClick={() => { noteNativeInput(); profileDraft.continueAfterReview(); }}>Keep original attempt and start a separate profile edit</button>
+                  <Button className="button" disabled={profileDraft.pending || profileDraft.recoveryBlocked}
+                    onClick={() => { noteNativeInput(); profileDraft.continueAfterReview(); }}>Keep original attempt and start a separate profile edit</Button>
                 </div>}
               </section>}
               {Object.keys(profileDraft.edits).length > 0 && <details open={profileDraft.conflicts.length > 0 || profileDraft.awaiting}
@@ -2440,11 +2440,11 @@ export default function DeliveryProfiles({
                         </div>)}
                     </div>
                     <div className="delivery-editor-actions">
-                      <button type="button" className="button" disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
-                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "saved"); }}>Keep saved {label}</button>
-                      {(profileDraft.conflicts.includes(field) || sent) && <button type="button" className="button"
+                      <Button className="button" disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
+                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "saved"); }}>Keep saved {label}</Button>
+                      {(profileDraft.conflicts.includes(field) || sent) && <Button className="button"
                         disabled={profileDraft.pending || profileDraft.sourceBehind || profileDraft.awaiting || profileDraft.recoveryBlocked}
-                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "draft"); }}>Keep my input {label}</button>}
+                        onClick={() => { noteNativeInput(); profileDraft.resolve(field, "draft"); }}>Keep my input {label}</Button>}
                     </div>
                   </div>;
                 })}
@@ -2452,11 +2452,11 @@ export default function DeliveryProfiles({
               <details className="delivery-recovery" aria-label="Output profile recovery copies">
                 <summary><ChevronRight size={14} aria-hidden="true" />Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
                 <p className="production-help">Separate editing windows are listed only for this project generation, branch and profile. Recovery keeps the original copy.</p>
-                <button type="button" className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</button>
+                <Button className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</Button>
                 {profileDraft.copies.map((copy, index) => <div key={copy.key}>
                   <span>{copy.readable ? "Copy " + (index + 1) + " (r" + copy.revision + ", " + copy.fields + " fields)" : "Unreadable copy. Original retained."}</span>
-                  <button type="button" className="button" disabled={!copy.readable || profileDraftBlocked}
-                    onClick={() => { noteNativeInput(); profileDraft.recoverCopy(copy.key); }}>Recover profile copy {index + 1}</button>
+                  <Button className="button" disabled={!copy.readable || profileDraftBlocked}
+                    onClick={() => { noteNativeInput(); profileDraft.recoverCopy(copy.key); }}>Recover profile copy {index + 1}</Button>
                 </div>)}
               </details>
             </section>
@@ -2466,24 +2466,24 @@ export default function DeliveryProfiles({
                 <div>
                   <h2 tabIndex={-1} data-scene-form-saved>Render the cut</h2>
                 </div>
-                {onReturnToNativeInspection && <button type="button" className="button compact" onClick={onReturnToNativeInspection}>
+                {onReturnToNativeInspection && <Button size="compact" className="button compact" onClick={onReturnToNativeInspection}>
                   Back to Native inspection
-                </button>}
+                </Button>}
               </header>
 
               {emptyCut && onAddScene && <div className="delivery-scene-setup">
                 <p id="delivery-empty-cut">Add the first scene before preparing a render.</p>
-                <button ref={emptyCutAction} type="button" className="button button-primary compact" data-scene-form-launcher
-                  aria-describedby="delivery-empty-cut" onClick={onAddScene}>Add a scene</button>
+                <Button variant="primary" size="compact" ref={emptyCutAction} className="button button-primary compact" data-scene-form-launcher
+                  aria-describedby="delivery-empty-cut" onClick={onAddScene}>Add a scene</Button>
               </div>}
 
               {firstComposition && <div className="delivery-scene-setup">
                 <p>Add the first object in Canvas.</p>
-                <button type="button" className="button compact"
+                <Button size="compact" className="button compact"
                   disabled={Boolean(busy)}
                   onClick={() => onOpenCanvas({ kind: "setup", sceneId: firstComposition.id,
                     sceneTime: Math.max(0, Math.min(lastFramingTime(seconds(firstComposition.duration)), playhead - seconds(firstComposition.start))),
-                    profileId: selected.id })}>Open in Canvas <ArrowUpRight size={14} aria-hidden="true" /></button>
+                    profileId: selected.id })}>Open in Canvas <ArrowUpRight size={14} aria-hidden="true" /></Button>
               </div>}
 
               {dissolveDraftBlocked && <div className="delivery-scene-setup">
@@ -2491,18 +2491,18 @@ export default function DeliveryProfiles({
                   ? "The scene dissolve save is unconfirmed. Check the original result."
                   : dissolveDraft.pending ? "Waiting for the scene dissolve save."
                     : "Save or resolve the scene dissolve before checking Film."}</p>
-                <button type="button" className="button compact" ref={dissolveBlockerAction}
-                  aria-describedby="delivery-dissolve-blocking" onClick={openDissolveReview}>Review scene dissolve</button>
+                <Button size="compact" className="button compact" ref={dissolveBlockerAction}
+                  aria-describedby="delivery-dissolve-blocking" onClick={openDissolveReview}>Review scene dissolve</Button>
               </div>}
 
               {motionScenes.length > 0 && <div className="delivery-scene-setup">
                 {missingSavedSceneIntents > 0 && <p id="delivery-scene-setup-status">{missingSavedSceneIntents === 1
                   ? "1 Motion Canvas scene needs" : missingSavedSceneIntents + " Motion Canvas scenes need"} a role or motion archetype.</p>}
-                <button type="button" className={missingSavedSceneIntents > 0 ? "button button-primary compact" : "button compact"}
+                <Button variant={missingSavedSceneIntents > 0 ? "primary" : "secondary"} size="compact" className={missingSavedSceneIntents > 0 ? "button button-primary compact" : "button compact"}
                   onClick={openSceneSetup}
                   aria-describedby={missingSavedSceneIntents > 0 ? "delivery-scene-setup-status" : undefined}>
                   {missingSavedSceneIntents > 0 ? "Complete scene setup" : "Review scene setup"}
-                </button>
+                </Button>
               </div>}
               <div className="delivery-render-controls">
                 <div className="delivery-render-status" role="status" aria-atomic="true">
@@ -2555,12 +2555,12 @@ export default function DeliveryProfiles({
                             <dt>{projectionRepairLabelsEn.keyTime}</dt><dd>{formatSceneKeyTime(repairOpacityKey.at)}</dd>
                           </div>}
                         </dl>
-                        <button type="button" className="button delivery-projection-repair"
+                        <Button className="button delivery-projection-repair"
                           onClick={() => onOpenCanvas({ kind: "repair", sceneId: repairScene.id, sceneTime: 0,
                             nodeId: repairLayer.id, profileId: selected.id, opacityKeyAt: repairOpacityKey?.at })}>
                           {repairOpacityKey ? "Edit opacity key in Canvas" : "Open layer in Canvas"}
                           <ArrowUpRight size={14} aria-hidden="true" />
-                        </button>
+                        </Button>
                       </>}
                       {projectionBlocked && !repairLayer && (
                         <a className="button delivery-projection-repair" href="#delivery-profile-settings" onClick={openFilmProfileReview}>
@@ -2585,14 +2585,14 @@ export default function DeliveryProfiles({
                       <strong>Render outcome unconfirmed</strong>
                       <p>{selected.name} at r{project.revision}</p>
                       <div className="delivery-editor-actions">
-                        {onInspectDeliveryJobs && <button ref={openOriginalRender} type="button" className="button compact"
+                        {onInspectDeliveryJobs && <Button size="compact" ref={openOriginalRender} className="button compact"
                           onClick={() => onInspectDeliveryJobs(selected.id, originalRender.requestId)}>
                           Open original render jobs
-                        </button>}
-                        <button ref={recheckOriginal} type="button" className="button compact"
+                        </Button>}
+                        <Button size="compact" ref={recheckOriginal} className="button compact"
                           aria-disabled={busy !== null} onClick={recheckMotionWait}>
                           {busy === "recheck-render" ? "Reading receipts…" : "Recheck saved receipts"}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -2611,18 +2611,18 @@ export default function DeliveryProfiles({
                       </div>
                       <div className="delivery-editor-actions">
                         {savedBlocker && inspectSavedRenderBlocker &&
-                          <button ref={openOriginalRender} type="button" className="button button-primary compact"
+                          <Button variant="primary" size="compact" ref={openOriginalRender} className="button button-primary compact"
                             onClick={inspectSavedRenderBlocker.openJobs}>
                             Open original render jobs
-                          </button>}
+                          </Button>}
                         {(savedAttempt !== undefined || restoreSavedAttemptFocus.current) &&
-                          <button ref={savedAttemptRetry} type="button" className="button compact"
+                          <Button size="compact" ref={savedAttemptRetry} className="button compact"
                             aria-disabled={savedAttempt === undefined || busy !== null}
                             onClick={() => {
                               if (savedAttempt === undefined || busy !== null) return;
                               restoreSavedAttemptFocus.current = { origin: "recheck", key: motionWaitKey };
                               setAttemptSerial(value => value + 1);
-                            }}>Recheck saved attempt</button>}
+                            }}>Recheck saved attempt</Button>}
                       </div>
                     </div>
                   </div>
@@ -2639,18 +2639,16 @@ export default function DeliveryProfiles({
                   </div>
                 )}
                 {!emptyCut && <div className="delivery-editor-actions delivery-render-actions">
-                  <button
+                  <Button variant={nextRenderIsFilmCheck ? "primary" : "secondary"}
                     ref={filmCheckButton}
-                    type="button"
                     className={nextRenderIsFilmCheck ? "button button-primary" : "button"}
                     disabled={!renderReady}
                     aria-disabled={busy !== null}
                     onClick={inspectNativeProjection}
                   >
                     <CircleDashed size={14} /> {busy === "preflight" ? "Checking Film…" : "Check Film projection"}
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button variant={nextRenderIsCapture || busy === "render" ? "primary" : "secondary"}
                     className={nextRenderIsCapture || busy === "render" ? "button button-primary" : "button"}
                     ref={nativeRenderButton}
                     disabled={busy !== "render" && (!renderReady || !firstRenderReady || !admissionReady
@@ -2664,22 +2662,22 @@ export default function DeliveryProfiles({
                     data-studio-tooltip={showHybridReadiness ? "Use Check hybrid sources in Native hybrid master." : useProjectionReason ? undefined : firstRenderGate.explanation}
                   >
                     <Play size={14} /> {busy === "render" ? "Rendering…" : currentMotion ? "Render native segments again" : "Render native segments"}
-                  </button>
+                  </Button>
                   {onConfigureRuntime && selected && renderReady && !mixedRendererCut && runtimeIssue && !runtimeProbeBusy && (
-                    <button type="button" className="button" disabled={busy !== null}
+                    <Button className="button" disabled={busy !== null}
                       onClick={() => onConfigureRuntime(selected.id)}>
                       Configure Semwright runtime
-                    </button>
+                    </Button>
                   )}
                   {canOpenMaster && <a className="button button-primary" href="#delivery-master"
                     onClick={jumpToDeliverySection}>Open Master</a>}
                 </div>}
                 {desktopMode && !freshEmptyCut && <details className="delivery-runtime-checks detail-disclosure">
                   <summary><ChevronRight size={14} aria-hidden="true" />Runtime checks</summary>
-                  <button type="button" className="button compact" disabled={runtimeProbeBusy || busy !== null}
+                  <Button size="compact" className="button compact" disabled={runtimeProbeBusy || busy !== null}
                     onClick={() => setRuntimeProbeSerial(previous => previous + 1)}>
                     {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
-                  </button>
+                  </Button>
                 </details>}
               </div>
               {filmDraftBlocked && <p className="delivery-truth-note warning" role="status">
@@ -2708,7 +2706,7 @@ export default function DeliveryProfiles({
                     <strong>Rendered sources</strong>
                     <span>Verify the rendered segments before assembling the MP4.</span>
                   </div>
-                  <button id="delivery-check-native-sources" ref={multiSourceCheck} type="button"
+                  <Button variant={currentMultiSource ? "secondary" : "primary"} size="compact" id="delivery-check-native-sources" ref={multiSourceCheck}
                     className={currentMultiSource ? "button compact" : "button button-primary compact"}
                     aria-label="Check native multi-segment sources"
                     disabled={!multiSourceToken || profileDraftBlocked || !desktopMode || (busy !== null && busy !== "multi-source")}
@@ -2717,7 +2715,7 @@ export default function DeliveryProfiles({
                     onClick={checkMultiSegmentSources}>
                     <CircleDashed size={14} aria-hidden="true" />
                     {busy === "multi-source" ? multiSourceCopy.checking : multiSourceCopy.check}
-                  </button>
+                  </Button>
                   {currentMultiSourceResult?.kind === "error" && (
                     <div id="delivery-native-source-error" ref={multiSourceFeedback} tabIndex={-1}
                       className="delivery-native-source-error" role="alert">
@@ -2893,7 +2891,7 @@ export default function DeliveryProfiles({
                   : busy !== null ? "Wait for the current delivery operation before saving the dissolve." : null}
                 onDraftAction={noteNativeInput} />
               {dissolveReviewScope === sceneSetupScope && <div className="delivery-scene-setup">
-                <button type="button" className="button compact" onClick={returnFromDissolveReview}>Back to Render</button>
+                <Button size="compact" className="button compact" onClick={returnFromDissolveReview}>Back to Render</Button>
               </div>}
             </section>
 
@@ -2926,33 +2924,33 @@ export default function DeliveryProfiles({
                 </div>
               </header>
               <div className="delivery-editor-actions">
-                <button className={reviewAvailable ? "button button-primary" : "button"} type="button"
+                <Button variant={reviewAvailable ? "primary" : "secondary"} className={reviewAvailable ? "button button-primary" : "button"}
                   disabled={!reviewAvailable || busy !== null}
                   onClick={() => setShowNativeAvReview((visible) => !visible)}>
                   <Play size={14} aria-hidden="true" />
                   {showNativeAvReview && reviewAvailable ? "Close native review" : "Review native MP4"}
-                </button>
+                </Button>
                 {!mixedRendererCut && !currentMotion && !reviewAvailable && <a className="button button-primary"
                   href="#delivery-render" onClick={goToFilmCheck}>Back to Render</a>}
               </div>
               <div className="delivery-editor-actions">
                 {!mixedRendererCut && (!currentMotion || currentMotion.segments.length <= 1) && (
-                  <button className={masterReady && !reviewAvailable ? "button button-primary" : "button"} type="button"
+                  <Button variant={masterReady && !reviewAvailable ? "primary" : "secondary"} className={masterReady && !reviewAvailable ? "button button-primary" : "button"}
                     disabled={!masterReady || busy !== null}
                     onClick={assembleMaster}>
                     <Play size={14} />
                     {busy === "master" ? "Mastering…" : "Assemble native AV master"}
-                  </button>
+                  </Button>
                 )}
                 {!mixedRendererCut && currentMotion && currentMotion.segments.length > 1 && (
-                  <button className={multiMasterReady && !reviewAvailable ? "button button-primary" : "button"} type="button"
+                  <Button variant={multiMasterReady && !reviewAvailable ? "primary" : "secondary"} className={multiMasterReady && !reviewAvailable ? "button button-primary" : "button"}
                     disabled={!multiMasterReady || busy !== null}
                     onClick={assembleMultiMaster}>
                     <Play size={14} />
                     {busy === "multi-master" ? "Assembling native MLT + AV…"
                       : selected?.burn_in_captions ? "Assemble captioned MP4 for review"
                         : "Assemble multi-segment MP4"}
-                  </button>
+                  </Button>
                 )}
               </div>
               {mltObservationBlocked && filmLimitNotice("delivery-master")}
@@ -3094,12 +3092,12 @@ export default function DeliveryProfiles({
                       onChange={(event) => { noteNativeInput(); setMasterDeliveryPath(event.target.value); }}
                     />
                   </label>
-                  <button className="button button-primary" type="button"
+                  <Button variant="primary" className="button button-primary"
                     disabled={!exportReady || busy !== null}
                     onClick={exportMaster}>
                     <FileOutput size={14} />
                     {busy === "export-master" ? "Verifying…" : "Export verified MP4"}
-                  </button>
+                  </Button>
                 </div>
                 <label className="caption-toggle">
                   <input type="checkbox"
@@ -3166,12 +3164,12 @@ export default function DeliveryProfiles({
                       }}
                     />
                   </label>
-                  <button className="button button-primary" type="button"
+                  <Button variant="primary" className="button button-primary"
                     disabled={!desktopMode || !verifyManifestPath.trim() || busy !== null}
                     onClick={inspectPortableMedia}>
                     <CircleCheck size={14} aria-hidden="true" />
                     {busy === "verify-media" ? "Comparing bytes…" : "Verify local MP4"}
-                  </button>
+                  </Button>
                 </div>
                 <label className="caption-path">
                   <span className="field-label">Trusted SHA-256 (optional)</span>
@@ -3251,14 +3249,13 @@ export default function DeliveryProfiles({
                     onChange={(event) => setSidecarPath(event.target.value)}
                   />
                 </label>
-                <button
-                  type="button"
+                <Button
                   className="button"
                   disabled={!desktopMode || !captionReady || profileDraftBlocked || !sidecarPath.trim() || busy !== null}
                   onClick={exportCaptions}
                 >
                   <FileOutput size={14} /> {busy === "caption" ? "Writing…" : "Export sidecar"}
-                </button>
+                </Button>
               </div>
               {!desktopMode && (
                 <div className="delivery-truth-note"><CircleDashed size={14} /> Desktop filesystem capability is required.</div>
@@ -3304,14 +3301,13 @@ export default function DeliveryProfiles({
                     onChange={(event) => setOtioPath(event.target.value)}
                   />
                 </label>
-                <button
-                  type="button"
+                <Button
                   className="button"
                   disabled={!desktopMode || !otioPath.trim() || busy !== null}
                   onClick={exportTimeline}
                 >
                   <FileOutput size={14} /> {busy === "otio" ? "Writing…" : "Export .otio"}
-                </button>
+                </Button>
               </div>
               {!desktopMode && (
                 <div className="delivery-truth-note"><CircleDashed size={14} /> Desktop filesystem capability is required; browser demo does not fabricate an OTIO file.</div>

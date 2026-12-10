@@ -2,6 +2,7 @@ import { ArrowLeft } from "./studioIcons";
 import type { Ref } from "react";
 import { RecipeDraftReview, containRecipeKeyboard } from "./RecipeDraftReview";
 import type { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
+import { Button } from "./ui";
 
 type TargetController = ReturnType<typeof useDeliveryRecipeDraft>;
 const fields = [
@@ -27,9 +28,9 @@ export default function DeliveryAudioTargets({ controller, profileId, revision, 
       <div><strong>Audio targets</strong></div>
       {(pending || onReturnToMix) && <div className="delivery-audio-target-actions">
         {pending && <span className="status-pill status-unknown">Draft</span>}
-        {onReturnToMix && <button type="button" className="button" onClick={onReturnToMix}>
+        {onReturnToMix && <Button className="button" onClick={onReturnToMix}>
           <ArrowLeft size={14} aria-hidden="true" /> Back to original mix
-        </button>}
+        </Button>}
       </div>}
     </header>
     <div className="delivery-field-grid">

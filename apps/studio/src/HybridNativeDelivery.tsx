@@ -6,6 +6,7 @@ import type {DeliveryProjectState} from "./deliveryProfileDraft";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import { streamClockIssue, type HybridDeliveryAttempt, type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import type {Project} from "./types";
+import { Button } from "./ui";
 
 export const hybridMasterSectionId = "delivery-hybrid-master";
 
@@ -41,20 +42,20 @@ export default function HybridNativeDelivery({
         48 kHz WAV must match the cut length. Save the scene intent and profile before checking sources.</p>
     </details>
     <div className="delivery-editor-actions">
-      <button type="button" className="button compact" disabled={!canCheck} onClick={onCheck}>
+      <Button size="compact" className="button compact" disabled={!canCheck} onClick={onCheck}>
         {checking?"Checking hybrid sources...":"Check hybrid sources"}
-      </button>
-      <button type="button" className="button button-primary" disabled={!canRender} onClick={onRender}>
+      </Button>
+      <Button variant="primary" className="button button-primary" disabled={!canRender} onClick={onRender}>
         <Play size={14}/>{attempt?.status==="dispatching"?"Creating hybrid master...":"Create hybrid master"}
-      </button>
+      </Button>
       {onReviewVoice ? (
-        <button type="button" className="button compact" disabled={blocked} onClick={onReviewVoice}>
+        <Button size="compact" className="button compact" disabled={blocked} onClick={onReviewVoice}>
           Review original voice
-        </button>
+        </Button>
       ) : project.audio.voice_tracks.length > 0 ? (
         <a className="button compact" href="#delivery-voice-take" onClick={jumpToDeliverySection}>Choose original voice</a>
       ) : (
-        <button type="button" className="button compact" onClick={onOpenAudio}>Open Audio</button>
+        <Button size="compact" className="button compact" onClick={onOpenAudio}>Open Audio</Button>
       )}
       {savedMastersSectionId && <a className="button compact" href={"#" + savedMastersSectionId}
         onClick={jumpToDeliverySection}>Saved MP4s</a>}
@@ -65,9 +66,9 @@ export default function HybridNativeDelivery({
     {runtimeIssue && <>
       <p className="delivery-truth-note">{runtimeIssue}</p>
       {onConfigureRuntime && <div className="delivery-editor-actions">
-        <button type="button" className="button compact" onClick={onConfigureRuntime}>
+        <Button size="compact" className="button compact" onClick={onConfigureRuntime}>
           Configure Semwright runtime
-        </button>
+        </Button>
       </div>}
     </>}
     {attempt?.status==="dispatching"&&<p role="status">
@@ -89,13 +90,13 @@ export default function HybridNativeDelivery({
     </>}
     {(unresolvedReceipt || unavailableReceipt || (onInspectJobs && (attempt?.status === "dispatching" || attempt?.status === "stopped"))) && (
       <div className="delivery-editor-actions">
-        {onInspectJobs && !unavailableReceipt && <button type="button" className="button compact"
-          onClick={onInspectJobs}>Open production jobs</button>}
-        {(unresolvedReceipt || unavailableReceipt) && <button type="button" className="button compact"
+        {onInspectJobs && !unavailableReceipt && <Button size="compact" className="button compact"
+          onClick={onInspectJobs}>Open production jobs</Button>}
+        {(unresolvedReceipt || unavailableReceipt) && <Button size="compact" className="button compact"
           onClick={() => {
             if (section.current) revealDeliverySection(section.current);
             onRecheckReceipts();
-          }}>Recheck original receipts</button>}
+          }}>Recheck original receipts</Button>}
       </div>
     )}
     {result&&<>
@@ -106,9 +107,9 @@ export default function HybridNativeDelivery({
         <div><span>Original SHA-256</span><code>{result.master_sha256}</code></div>
       </div>
       {result.review_warning&&<p role="status">{result.review_warning}</p>}
-      {hint&&<button type="button" className="button compact" onClick={()=>setReviewKey(reviewing?null:key)}>
+      {hint&&<Button size="compact" className="button compact" onClick={()=>setReviewKey(reviewing?null:key)}>
         {reviewing?"Close hybrid original review":"Review completed hybrid original"}
-      </button>}
+      </Button>}
 
       {clockIssue
         ? !reviewing && <p className="delivery-truth-note" role="status"><strong>Review only.</strong> {clockIssue}</p>

@@ -4,6 +4,7 @@ import {exportSavedNativeMaster} from "./api";
 import {captureDeliveryDispatch,type DeliveryProjectState} from "./deliveryProfileDraft";
 import type {SavedMasterHint} from "./savedNativeMedia";
 import type {MasterExportReceipt,Project} from "./types";
+import { Button } from "./ui";
 
 const savedMasterReceiptCopyEn = {
   checkedAt: (revision:number) => "Verified at r" + revision,
@@ -67,9 +68,9 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
       aria-label="Write saved MP4 integrity receipt"
       onChange={event=>{changed();setIntegrity(event.target.checked);}}/>
       Include the portable SHA-256 receipt</label>
-    <button ref={exportButton} type="button" className="button button-primary" disabled={!ready} aria-disabled={busy}
+    <Button variant="primary" ref={exportButton} className="button button-primary" disabled={!ready} aria-disabled={busy}
       onClick={()=>void deliver()}>
-      {busy?"Checking and copying…":"Export saved original MP4"}</button>
+      {busy?"Checking and copying…":"Export saved original MP4"}</Button>
     {captioned&&<p role="status">This profile burns in captions. Export requires independent verification of the original decoded caption pixels on this device.</p>}
     {blocked&&<p role="status">Finish the current project operation and save or resolve delivery drafts before exporting.</p>}
     {error&&<p role="alert">{error}</p>}

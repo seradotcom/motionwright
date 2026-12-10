@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { inspectVariantImpact, type VariantBaseline, type VariantCutOrder, type VariantImpact, type VariantImpactReport } from "./deliveryVariantImpact";
 import type { DeliverableProfile, Project } from "./types";
 import "./delivery-variant-impact.css";
+import { Button } from "./ui";
 
 const LABEL:Record<VariantImpact,string>={
   picture:"Picture and layout",sound:"Narration and mix",
@@ -96,9 +97,9 @@ function ImpactComparison({ report, basis, profile, kind, onBack }: {
         </dd>}
       </div>
     </dl>
-    {onBack && <button type="button" className="button compact delivery-impact-return" onClick={onBack}>
+    {onBack && <Button size="compact" className="button compact delivery-impact-return" onClick={onBack}>
       {variantComparisonCopyEn.back}
-    </button>}
+    </Button>}
     {report===null ? <div className="variant-impact-inner" role="status">
       Studio couldn’t compare these profile fields.
     </div> : <div className="variant-impact-inner">
