@@ -14,6 +14,7 @@ import {
   inspectBriefOutcome, briefOutcomeReviewMatches, retainReviewedBriefIntent,
 } from "./briefDraft";
 import type { BriefDraft, BriefField, BriefGroup, BriefRecoveryEntry, BriefSubmission, BriefOutcomeReview, UnreadableBriefRecovery } from "./briefDraft";
+import { Button } from "./ui";
 
 // The existing mutation coordinator must reject a failed or uncertain call.
 // A nonthrowing error-display callback cannot establish the original reply.
@@ -403,13 +404,13 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
     <header className="workspace-heading brief-heading"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2>
       <div className="brief-heading-actions">
         {onAddScene && !claimReview && project.scenes.length === 0 && (
-          <button className="button button-primary compact" type="button" data-scene-form-launcher
-            disabled={pending} onClick={onAddScene}>Add a scene</button>
+          <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher
+            disabled={pending} onClick={onAddScene}>Add a scene</Button>
         )}
-        {commitClaim && <button className="button compact" type="button" onClick={() => {
+        {commitClaim && <Button size="compact" className="button compact" onClick={() => {
           claimsHeading.current?.focus({ preventScroll: true });
           claimsHeading.current?.scrollIntoView({ block: "start" });
-        }}>Claims and sources <ArrowDown size={14} aria-hidden="true" /></button>}
+        }}>Claims and sources <ArrowDown size={14} aria-hidden="true" /></Button>}
         <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span>
       </div>
     </header>
@@ -423,12 +424,12 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       <p>Read the saved Brief before sending another change. The submitted values and your later draft remain available.</p>
       {draft.pending.diagnostic && <p role="status">{draft.pending.diagnostic}</p>}
       <div className="editor-review-actions">
-        <button className="button compact" type="button" disabled={pending} aria-disabled={reviewingOutcome}
+        <Button size="compact" className="button compact" disabled={pending} aria-disabled={reviewingOutcome}
           onClick={event => void inspectOutcome(event.currentTarget)}>
           {reviewingOutcome ? "Reading saved Brief…" : "Read saved Brief and history"}
-        </button>
-        <button className="button compact" type="button" disabled={pending || reviewingOutcome}
-          onClick={() => window.location.reload()}>Reload to inspect saved Brief revision</button>
+        </Button>
+        <Button size="compact" className="button compact" disabled={pending || reviewingOutcome}
+          onClick={() => window.location.reload()}>Reload to inspect saved Brief revision</Button>
       </div>
       {outcomeReview && <section className="editor-outcome-review" aria-label="Saved Brief outcome review">
         <h3 ref={outcomeHeading} tabIndex={-1}>Saved Brief outcome review</h3>
@@ -450,22 +451,22 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
           </li>)}</ol>
         </details>
         {!briefOutcomeReviewMatches(draft, project, outcomeReview) && <p role="status">The selected state changed. Read its current history again.</p>}
-        <button className="button compact" type="button"
+        <Button size="compact" className="button compact"
           disabled={pending || reviewingOutcome || !briefOutcomeReviewMatches(draft, project, outcomeReview)}
-          onClick={continueAfterReview}>Keep earlier attempt and continue editing</button>
+          onClick={continueAfterReview}>Keep earlier attempt and continue editing</Button>
       </section>}
     </section>}
     {backupError && <section className="production-notice" role="alert" aria-label="Brief draft backup warning">
       <strong>Local recovery needs attention.</strong><span>{backupError}</span>
-      <button className="button compact" type="button" onClick={() => { backup(draftRef.current); refreshCopies(); }}>Retry brief draft backup</button>
+      <Button size="compact" className="button compact" onClick={() => { backup(draftRef.current); refreshCopies(); }}>Retry brief draft backup</Button>
     </section>}
     {(earlierCopies.length > 0 || unreadable.length > 0 || copiesLimited) && <section className="production-notice" role="region" aria-label="Brief draft recovery">
       <strong>Local brief recovery</strong><span>Readable copies belong to this project generation and branch. Restoring a copy never commits it.</span>
       {copiesLimited && <p role="status">More than 64 recovery copies are stored for this scope. Only the first 64 were inspected. Discard copies you no longer need to inspect the remaining copies; nothing was removed automatically.</p>}
       {unreadable.map(copy => <div key={copy.key}>
         <p role="status">{copy.unscoped ? "A stored brief copy has an unreadable project identity." : "A brief recovery copy could not be read."} Its original contents were left untouched.</p>
-        <button className="button compact" type="button" aria-label={"Discard unreadable brief draft " + copy.sessionId}
-          onClick={() => discardUnreadable(copy.key)}>Discard unreadable copy</button>
+        <Button size="compact" className="button compact" aria-label={"Discard unreadable brief draft " + copy.sessionId}
+          onClick={() => discardUnreadable(copy.key)}>Discard unreadable copy</Button>
       </div>)}
       {earlierCopies.length > 0 && <details><summary>{earlierCopies.length} earlier brief recovery {earlierCopies.length === 1 ? "copy" : "copies"}</summary>
         {earlierCopies.map(entry => <div key={entry.key} className="sheet-actions">
@@ -473,10 +474,10 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
             <strong>{entry.value.draft ? "Local draft" : "Clean checkpoint"}</strong>
             <span>{new Date(entry.value.updatedAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</span>
           </div>
-          {entry.value.draft && <button className="button compact" type="button" disabled={pending || briefHasUnconfirmedSubmission(draft)} aria-label={"Restore brief draft " + entry.value.sessionId}
-            onClick={() => restore(entry)}>Restore copy</button>}
-          <button className="button compact" type="button" disabled={pending} aria-label={"Discard brief draft " + entry.value.sessionId}
-            onClick={() => discardUnreadable(entry.key)}>Discard copy</button>
+          {entry.value.draft && <Button size="compact" className="button compact" disabled={pending || briefHasUnconfirmedSubmission(draft)} aria-label={"Restore brief draft " + entry.value.sessionId}
+            onClick={() => restore(entry)}>Restore copy</Button>}
+          <Button size="compact" className="button compact" disabled={pending} aria-label={"Discard brief draft " + entry.value.sessionId}
+            onClick={() => discardUnreadable(entry.key)}>Discard copy</Button>
         </div>)}
       </details>}
     </section>}
@@ -491,8 +492,8 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
           <div><dt>Your draft</dt><dd>{draft.fields[conflict.field].raw || "(empty)"}</dd></div>
         </dl>
         <div className="sheet-actions">
-          <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Keep saved {BRIEF_FIELD_LABELS[conflict.field]}</button>
-          <button className="button compact" type="button" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {BRIEF_FIELD_LABELS[conflict.field]}</button>
+          <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "saved")}>Keep saved {BRIEF_FIELD_LABELS[conflict.field]}</Button>
+          <Button size="compact" className="button compact" disabled={pending} onClick={() => resolve(conflict.field, "draft")}>Keep my draft {BRIEF_FIELD_LABELS[conflict.field]}</Button>
         </div>
       </section>)}
     </section>}
@@ -500,11 +501,11 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       <label className="field-label" htmlFor="project-title-rich">Project title</label>
       <div className="inline-save-field"><input id="project-title-rich" value={draft.fields.title.raw}
         aria-invalid={conflicts.some(conflict => conflict.field === "title")} onChange={event => edit("title", event.target.value)}/>
-        <button className="button button-primary" type="button" disabled={groupBlocked("title")} onClick={() => void save("title")}>Save title</button></div>
+        <Button variant="primary" className="button button-primary" disabled={groupBlocked("title")} onClick={() => void save("title")}>Save title</Button></div>
       <div className="form-stack">{textField("objective", 5)}{textField("audience", 3)}
         <div className="two-column-fields">{textField("constraints", 6)}{textField("exclusions", 6)}</div>
         <div className="sheet-actions">
-          <button className="button button-primary" type="button" disabled={groupBlocked("brief")} onClick={() => void save("brief")}>Commit brief</button></div>
+          <Button variant="primary" className="button button-primary" disabled={groupBlocked("brief")} onClick={() => void save("brief")}>Commit brief</Button></div>
       </div>
     </section><aside className="document-side"><h3>Project details</h3>
       <div className="brief-facts vertical"><div><span>Revision</span><strong>r{project.revision}</strong></div>
@@ -513,10 +514,10 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       <p>{BRIEF_FIELDS.filter(field => briefFieldHasInput(draft.fields[field])).length} fields with local input.</p>
       <details className="brief-recovery-limits"><summary>Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
       {contentLocked && <p role="status">Project content is locked. You can keep drafting; saving requires the existing project lock to be released.</p>}
-      <button className="button compact" type="button" disabled={pending || briefHasUnconfirmedSubmission(draft) || !briefDraftHasWork(draft)} onClick={() => {
+      <Button size="compact" className="button compact" disabled={pending || briefHasUnconfirmedSubmission(draft) || !briefDraftHasWork(draft)} onClick={() => {
         submitted.current = null; setError(null); replace(createBriefDraft(projectRef.current));
         setNotice("Discarded this local brief draft. The saved project is unchanged.");
-      }}>Discard this brief draft</button>
+      }}>Discard this brief draft</Button>
     </aside></div>
     {commitClaim && <ClaimSourceEditor project={project} commit={commitClaim} headingRef={claimsHeading} reviewEntry={claimReview} />}
   </div>;

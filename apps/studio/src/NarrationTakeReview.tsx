@@ -6,6 +6,7 @@ import { projectTimelineDuration } from "./timelineNavigation";
 import { formatBeatTime } from "./sceneBeatTiming";
 import { seconds, type Change, type Project, type TranscriptSegment } from "./types";
 import "./narration-review.css";
+import { Button } from "./ui";
 
 type Props = {
   project: Project;
@@ -198,15 +199,15 @@ export default function NarrationTakeReview({
     </p>
     {desktopMode && !project.audio.active_voice_track_id && <p className="narration-review-help">Select a measured voice take to start.</p>}
     <div className="audio-row-actions">
-      <button type="button" className="button"
+      <Button className="button"
         disabled={!desktopMode || busy || !project.audio.active_voice_track_id} onClick={() => void readSource()}>
         <BookOpenCheck size={14} aria-hidden="true" />
         {baseline ? "Use current source as reference" : "Review measured source"}
-      </button>
-      <button type="button" className="button" disabled={!desktopMode || !baseline || baseline.revision >= project.revision}
+      </Button>
+      <Button className="button" disabled={!desktopMode || !baseline || baseline.revision >= project.revision}
         aria-disabled={busy || undefined} onClick={event => void compare(event.currentTarget)}>
         <GitCompareArrows size={14} aria-hidden="true" /> Compare newer revision
-      </button>
+      </Button>
     </div>
     {busy && <p role="status" className="narration-review-help">Checking the saved narration…</p>}
     {notice && <p role="status" className="narration-review-help">{notice}</p>}
@@ -266,14 +267,14 @@ export default function NarrationTakeReview({
               </dl>
               {sharedText !== null && <p className="narration-review-shared-text">{sharedText}</p>}
               {after && start !== null && start >= 0 && start <= presentation.projectEnd &&
-                <button type="button" className="button" onClick={event => onOpenTranscript(after, event.currentTarget)}>
+                <Button className="button" onClick={event => onOpenTranscript(after, event.currentTarget)}>
                   {copy.openTranscript}<ArrowRight size={14} aria-hidden="true" />
-                </button>}
+                </Button>}
             </li>;
           })}
         </ul>
-        {visibleSegments < presentation.segmentIds.length && <button type="button" className="button compact"
-          onClick={() => setVisibleSegments(value => value + segmentBatchSize)}>{copy.more}</button>}
+        {visibleSegments < presentation.segmentIds.length && <Button size="compact" className="button compact"
+          onClick={() => setVisibleSegments(value => value + segmentBatchSize)}>{copy.more}</Button>}
       </>}
       <details className="narration-review-details" aria-label="Narration source dependency map">
         <summary><ChevronRight size={14} aria-hidden="true" /> Downstream review</summary>
@@ -316,9 +317,9 @@ export default function NarrationTakeReview({
               onChange={event => setConfirmed(event.target.checked)} />
             I confirm this editorial decision.
           </label>
-          <button type="button" className="button" disabled={!canRecord} onClick={() => void saveDecision()}>
+          <Button className="button" disabled={!canRecord} onClick={() => void saveDecision()}>
             {locked ? "Release exact recorded source" : "Record and protect this source revision"}
-          </button>
+          </Button>
           <p className="narration-review-help">The project records a reviewer label. Publication requires separate approval.</p>
         </> : <p className="narration-review-help">{baseline?.revision === project.revision
           ? "Review the original asset, transcript alignment and linked cues before protecting this revision."

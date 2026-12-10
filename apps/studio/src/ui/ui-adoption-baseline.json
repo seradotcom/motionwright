@@ -1,7 +1,7 @@
 {
   "description": "Ratchet for shared UI adoption. Counts may only go down; lower them when a migration removes raw markup.",
   "limits": {
-    "rawButtons": 829,
+    "rawButtons": 698,
     "hexColorsOutsideTokens": 126,
     "literalFontSizes": 869
   }

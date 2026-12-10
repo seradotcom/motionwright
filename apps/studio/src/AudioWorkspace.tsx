@@ -50,6 +50,7 @@ import {
 } from "./audioDraft";
 import type { AudioDraft, AudioDraftGroup, AudioRecovery, AudioRecoveryCopy, AudioSubmission, ActiveVoiceOutcomeReview } from "./audioDraft";
 import { bootstrap, projectHistory, waveformPage as loadWaveformPage } from "./api";
+import { Button, IconButton } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -239,10 +240,10 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
     {editor.locked && <p role="status">{editor.sourceProtected ? "The original narration is protected. Retained inputs and recovery remain available; editing resumes after the explicit recorded-source release."
       : "The saved audio is locked. Local drafting and recovery remain available; saving requires the existing lock to be released."}</p>}
     {editor.warning && <div className="production-notice" role="alert"><p>{editor.warning}</p>
-      <button className="button compact" type="button" onClick={editor.retryBackup}>Retry {label.toLowerCase()} backup</button></div>}
+      <Button size="compact" className="button compact" onClick={editor.retryBackup}>Retry {label.toLowerCase()} backup</Button></div>}
     {editor.blocked && <p className="production-error" role="alert">An unreadable copy from this editor was preserved. Discard that copy explicitly before saving; new typing is still retained.</p>}
     {editor.draft.awaiting && !editor.pending && <div className="production-notice"><p>A submitted snapshot is still unconfirmed. Reload the saved project to check its result.</p>
-      <button className="button compact" type="button" onClick={editor.reviewUnconfirmed}>Keep {label.toLowerCase()} draft for review</button></div>}
+      <Button size="compact" className="button compact" onClick={editor.reviewUnconfirmed}>Keep {label.toLowerCase()} draft for review</Button></div>}
     {editor.conflicts.length > 0 && <section className="audio-draft-conflicts" aria-label={label + " conflicts"}>
       <strong>Review overlapping audio changes</strong>
       {editor.conflicts.map(conflict => <section className="audio-draft-conflict" key={conflict.field} aria-label={audioFieldLabels[conflict.field] + " conflict"}>
@@ -252,8 +253,8 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
           <dt>Your draft</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{conflict.proposed || "(empty)"}</dd></dl>
         {conflict.futureRevision && <p>This copy began at a later revision. Choose its new base explicitly.</p>}
         <div className="audio-draft-actions">
-          <button className="button compact" type="button" disabled={editor.pending} onClick={() => editor.resolve(conflict.field, "saved", fieldId(conflict.field))}>Keep saved {audioFieldLabels[conflict.field]}</button>
-          <button className="button compact" type="button" disabled={editor.pending} onClick={() => editor.resolve(conflict.field, "draft", fieldId(conflict.field))}>Keep my draft {audioFieldLabels[conflict.field]}</button>
+          <Button size="compact" className="button compact" disabled={editor.pending} onClick={() => editor.resolve(conflict.field, "saved", fieldId(conflict.field))}>Keep saved {audioFieldLabels[conflict.field]}</Button>
+          <Button size="compact" className="button compact" disabled={editor.pending} onClick={() => editor.resolve(conflict.field, "draft", fieldId(conflict.field))}>Keep my draft {audioFieldLabels[conflict.field]}</Button>
         </div>
       </section>)}
     </section>}
@@ -262,12 +263,12 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
       {editor.copies.map((copy, index) => <div className="audio-draft-recovery-copy" role="group" aria-label={"Local audio copy " + (index + 1)} key={copy.key}>
         <span>{copy.value ? "Saved locally " + new Date(copy.value.updatedAt).toLocaleString() : "Unreadable copy, original bytes preserved"}</span>
         <div className="audio-draft-actions">
-          {copy.value && <button className="button compact" type="button" disabled={editor.pending} onClick={() => editor.restore(copy)}>Restore copy</button>}
-          <button className="button compact" type="button" disabled={editor.pending} onClick={() => editor.discardCopy(copy)}>Discard copy</button>
+          {copy.value && <Button size="compact" className="button compact" disabled={editor.pending} onClick={() => editor.restore(copy)}>Restore copy</Button>}
+          <Button size="compact" className="button compact" disabled={editor.pending} onClick={() => editor.discardCopy(copy)}>Discard copy</Button>
         </div>
       </div>)}
     </details>}
-    {audioDraftHasWork(editor.draft) && <button className="button compact" type="button" disabled={editor.pending || editor.blocked} onClick={editor.discardDraft}>Discard {label.toLowerCase()} draft</button>}
+    {audioDraftHasWork(editor.draft) && <Button size="compact" className="button compact" disabled={editor.pending || editor.blocked} onClick={editor.discardDraft}>Discard {label.toLowerCase()} draft</Button>}
   </div>;
 }
 
@@ -329,9 +330,7 @@ function CaptionTimingDialog({ editor, project, segment, request, close }: {
     onCancel={event => { if (running.current) event.preventDefault(); }} onClose={close}>
     <div className="caption-timing-heading">
       <h2 id={titleId}>{trim ? "Trim caption" : "Move caption"}</h2>
-      <button type="button" className="icon-button" aria-label="Close caption timing" disabled={editor.pending} onClick={dismiss}>
-        <X size={17} aria-hidden="true" />
-      </button>
+      <IconButton icon={X} iconSize={17} className="icon-button" label="Close caption timing" disabled={editor.pending} onClick={dismiss} />
     </div>
     <p className="caption-timing-text">{segment.text}</p>
     <form onSubmit={async event => {
@@ -357,9 +356,9 @@ function CaptionTimingDialog({ editor, project, segment, request, close }: {
         : <p>Times use project seconds. Saving records this interval as manual alignment.</p>}
       {status && <p role="status" className="production-notice">{status}</p>}
       <div className="caption-timing-actions">
-        <button type="submit" className="button button-primary" disabled={blocked || !timing}>
+        <Button variant="primary" type="submit" className="button button-primary" disabled={blocked || !timing}>
           {editor.pending ? "Saving timing…" : existingDraft ? "Use timing in audio draft" : "Save timing"}
-        </button>
+        </Button>
       </div>
     </form>
   </dialog>;
@@ -389,9 +388,9 @@ function TranscriptRow({ segment, project, commit, playhead, onSeek, onReturnToC
       <button type="button" className="icon-action" aria-label="Save transcript segment as explicit manual alignment" data-studio-tooltip="Save transcript segment as explicit manual alignment" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/></button>
       <button type="button" className="icon-action" aria-label="Remove transcript segment" data-studio-tooltip="Remove transcript segment" disabled={editor.locked || editor.pending || editor.blocked} onClick={() => void editor.remove({ type: "remove_transcript_segment", segment_id: segment.id })}><Trash2 size={14}/></button>
     </div>
-    {onReturnToComparison && <button type="button" className="button narration-transcript-return" onClick={onReturnToComparison}>
+    {onReturnToComparison && <Button className="button narration-transcript-return" onClick={onReturnToComparison}>
       <ChevronLeft size={14} aria-hidden="true"/>{narrationComparisonCopy.backToChanges}
-    </button>}
+    </Button>}
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
@@ -428,7 +427,7 @@ function NewTranscript({ project, commit, voiceId }: { project: Project; commit:
     <textarea id={fieldId("text")} aria-label="New transcript text" disabled={editor.sourceProtected} value={editor.fields.text.raw} maxLength={8000} placeholder={voiceId ? "Enter transcript text" : "Select a measured take before saving"} onChange={event => editor.edit("text", event.target.value)}/>
     <TranscriptEmphasisEditor id={fieldId("emphasis")} text={editor.fields.text.raw} raw={editor.fields.emphasis.raw}
       disabled={editor.sourceProtected} onChange={raw => editor.edit("emphasis", raw)}/>
-    <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add manual segment</button>
+    <Button className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add manual segment</Button>
     <span>Edited times use milliseconds. Existing unedited rational timings remain exact.</span>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
@@ -440,7 +439,7 @@ function NewCue({ project, commit }: { project: Project; commit: Commit }) {
   return <div className="audio-cue-new" aria-label="New cue draft">
     <input id={fieldId("at")} aria-label="New cue time" disabled={editor.sourceProtected} value={editor.fields.at.raw} inputMode="decimal" placeholder="time s" onChange={event => editor.edit("at", event.target.value)}/>
     <input id={fieldId("label")} aria-label="New cue label" disabled={editor.sourceProtected} value={editor.fields.label.raw} maxLength={512} placeholder="Cue label" onChange={event => editor.edit("label", event.target.value)}/>
-    <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add cue</button>
+    <Button className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Plus size={14}/> Add cue</Button>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </div>;
 }
@@ -452,7 +451,7 @@ function MixEditor({ project, commit }: { project: Project; commit: Commit }) {
     <header><div><strong>Mix intent</strong><span>Targets are intent; they are not measured output evidence.</span></div></header>
     <div className="audio-mix-grid">{audioFields(group).map(field => <label key={field}><span className="field-label">{audioFieldLabels[field]}</span>
       <input id={fieldId(field)} aria-label={audioFieldLabels[field]} aria-invalid={editor.conflicts.some(conflict => conflict.field === field)} value={editor.fields[field].raw} inputMode="decimal" placeholder={field.startsWith("target") ? "unset" : undefined} onChange={event => editor.edit(field, event.target.value)}/></label>)}
-      <button type="button" className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/> Save mix intent</button></div>
+      <Button className="button" disabled={!editor.canSave} onClick={() => void editor.save()}><Save size={14}/> Save mix intent</Button></div>
     <AudioDraftFeedback editor={editor} group={group} fieldId={fieldId}/>
   </section>;
 }
@@ -527,13 +526,13 @@ function AudioRetainedDrafts({ project, visibleTakeId, draftTakeId }: {
     {copies.slice(0, limit).map(copy => <details key={copy.key}><summary>{audioGroupName(copy.value!.draft.group)} (retained input)</summary>
       <dl>{Object.entries(copy.value!.draft.fields).map(([field, value]) => <div key={field}><dt>{audioFieldLabels[field]}</dt>
         <dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{value.raw || "(empty)"}</dd></div>)}</dl>
-      <button className="button compact" type="button" onClick={() => {
+      <Button size="compact" className="button compact" onClick={() => {
         const url = URL.createObjectURL(new Blob([copy.raw], { type: "application/json" }));
         const anchor = document.createElement("a"); anchor.href = url; anchor.download = "motionwright-audio-recovery-" + copy.writer + ".json";
         anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
-      }}>Download retained audio copy</button>
+      }}>Download retained audio copy</Button>
     </details>)}
-    {copies.length > limit && <button className="button compact" type="button" onClick={() => setLimit(value => value + 12)}>Show more retained audio drafts</button>}
+    {copies.length > limit && <Button size="compact" className="button compact" onClick={() => setLimit(value => value + 12)}>Show more retained audio drafts</Button>}
   </section>;
 }
 
@@ -815,9 +814,9 @@ function AudioWorkspaceEditor({
               onChange={(event) => setTakeLabel(event.target.value)}
             />
           </label>
-          <button type="button" className="button button-primary" disabled={!desktopMode || !path.trim() || importBusy || sourceLocked} onClick={() => void doImport()}>
+          <Button variant="primary" className="button button-primary" disabled={!desktopMode || !path.trim() || importBusy || sourceLocked} onClick={() => void doImport()}>
             <Plus size={14} /> {importBusy ? "Measuring…" : "Import + measure"}
-          </button>
+          </Button>
         </div>
         {!desktopMode && <div className="audio-truth-line"><CircleDashed size={14} /> Desktop runtime required for measured file import.</div>}
         {importError && <div className="portable-message error" role="alert"><strong>Couldn’t import the voice file.</strong><span>{importError}</span></div>}
@@ -920,7 +919,7 @@ function AudioWorkspaceEditor({
               <header>
                 <div><strong ref={transcriptHeading} tabIndex={-1} data-craft-audio-target="transcript">Transcript alignment</strong></div>
                 {viewedTake || missingCaptionTake
-                  ? <button type="button" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</button>
+                  ? <Button size="compact" className="button compact" onClick={() => setViewedTakeId(null)}>Back to active take</Button>
                   : active && <span>{active.label}</span>}
               </header>
               {viewedTake && <p className="production-help">Viewing {viewedTake.label}</p>}
@@ -1132,23 +1131,23 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
       <strong>{selection.outcome === "UNKNOWN" ? "Unconfirmed voice selection" : "Acknowledged selection response"}</strong>
       <p>Intent {selection.intentId} from r{attempt!.revision}. Requested voice {attempt!.change.type === "set_active_voice_track" ? attempt!.change.track_id : "UNKNOWN"}.</p>
       {selection.diagnostic && <p role="alert">{selection.diagnostic}</p>}
-      <button type="button" className="button compact" disabled={pending} onClick={retainLocal}>Retain local selection record</button>
-      {unknown && <button type="button" className="button compact" disabled={pending || reviewing} onClick={() => void inspect()}>
+      <Button size="compact" className="button compact" disabled={pending} onClick={retainLocal}>Retain local selection record</Button>
+      {unknown && <Button size="compact" className="button compact" disabled={pending || reviewing} onClick={() => void inspect()}>
         {reviewing ? "Reading saved selection…" : "Read saved selection and history"}
-      </button>}
+      </Button>}
       {activeVoiceReviewMatches(entry.draft, project, review) && <section aria-label="Saved voice selection review">
         <p>Read saved revision r{review!.project.revision}. This observation does not identify or acknowledge the earlier request.</p>
         <p>{review!.matchingValueRevisions.length ? "History contains matching values at " + review!.matchingValueRevisions.map(value => "r" + value).join(", ") : "No matching change values in the observed history."}</p>
-        <button type="button" className="button compact" disabled={pending || reviewing} onClick={continueSelection}>Keep earlier record and choose another selection</button>
+        <Button size="compact" className="button compact" disabled={pending || reviewing} onClick={continueSelection}>Keep earlier record and choose another selection</Button>
       </section>}
     </section>}
     {copies.length > 0 && <details className="audio-recovery"><summary>Retained selection records ({copies.length})</summary>
       {copies.map(copy => <div key={copy.key}>
         <span>{copy.value ? copy.value.draft.awaiting?.selection?.outcome + " at r" + copy.value.draft.awaiting?.revision : "Unreadable local record"}</span>
-        {copy.value && <button type="button" className="button compact" disabled={pending || reviewing || unknown} onClick={() => inspectCopy(copy)}>Inspect retained selection {copy.writer.slice(0, 8)}</button>}
-        {(!copy.value || copy.value.draft.awaiting?.selection?.outcome === "ACKNOWLEDGED") && <button type="button" className="button compact" disabled={pending || reviewing} onClick={() => discardCopy(copy)}>
+        {copy.value && <Button size="compact" className="button compact" disabled={pending || reviewing || unknown} onClick={() => inspectCopy(copy)}>Inspect retained selection {copy.writer.slice(0, 8)}</Button>}
+        {(!copy.value || copy.value.draft.awaiting?.selection?.outcome === "ACKNOWLEDGED") && <Button size="compact" className="button compact" disabled={pending || reviewing} onClick={() => discardCopy(copy)}>
           {copy.value ? "Discard acknowledged local record " : "Discard unreadable local record "}{copy.writer.slice(0, 8)}
-        </button>}
+        </Button>}
       </div>)}
     </details>}
   </aside>;

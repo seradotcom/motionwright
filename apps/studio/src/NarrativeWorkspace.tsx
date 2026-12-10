@@ -20,6 +20,7 @@ import {
 } from "./narrativeRecovery";
 import type { NarrativeRecoveryObservation } from "./narrativeRecovery";
 import type { Change, Project, Scene } from "./types";
+import { Button } from "./ui";
 
 // App supplies the existing original-response coordinator (the same callback
 // used by Camera). A swallowed error or a Project observation is not a receipt.
@@ -167,8 +168,8 @@ export default function NarrativeWorkspace({ project, scene, commit, canvasConce
         <span className={"status-pill status-" + selected.status}>{selected.status.replace("_", " ").toUpperCase()}</span>
       </div>}
       <div className="storyboard-actions">
-        <button type="button" className="button compact" onClick={onOpenStoryboard}>Open storyboard</button>
-        <button type="button" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</button>
+        <Button size="compact" className="button compact" onClick={onOpenStoryboard}>Open storyboard</Button>
+        <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>
       </div>
     </header>
     {objective && <div className="narrative-columns">
@@ -456,13 +457,13 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
     <div className="sheet-actions"><span>{target.kind === "premise" ? project.narrative.beats.length + " narrative beats"
       : new TextEncoder().encode(proposedNarrativeValue(draft)).length + " / 4000 bytes"}</span>
-      <button type="button" className="button button-primary" disabled={blocked} onClick={() => void save()}>Commit {short}</button></div>
+      <Button variant="primary" className="button button-primary" disabled={blocked} onClick={() => void save()}>Commit {short}</Button></div>
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
     <section className="narrative-file-tools" aria-label={label + " file recovery"}>
       <span>Draft files</span>
       <div className="narrative-file-actions">
-        <button type="button" className="button compact" aria-label={"Download " + label + " draft"} onClick={downloadCurrent}>Download</button>
+        <Button size="compact" className="button compact" aria-label={"Download " + label + " draft"} onClick={downloadCurrent}>Download</Button>
         <label className="button compact narrative-file-import" data-studio-tooltip="JSON, up to 8 MiB">
           <span>Import</span>
           <input type="file" accept="application/json,.json" aria-label={"Import " + label + " recovery file"}
@@ -475,29 +476,29 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         <dl><dt>Imported input</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{session.fileCandidate.file.draft.raw || "(empty)"}</dd>
           <dt>File base revision</dt><dd>r{session.fileCandidate.file.draft.baseRevision}</dd></dl>
         {narrativeUnconfirmed(session.fileCandidate.file.draft) && <p>The file retains an unconfirmed submission. Importing cannot acknowledge or resend it.</p>}
-        <button type="button" className="button compact" disabled={busy || readingFile || narrativeUnconfirmed(draft)}
-          onClick={useFileCandidate}>Use imported {label} copy</button>
-        <button type="button" className="button compact" onClick={() => {
+        <Button size="compact" className="button compact" disabled={busy || readingFile || narrativeUnconfirmed(draft)}
+          onClick={useFileCandidate}>Use imported {label} copy</Button>
+        <Button size="compact" className="button compact" onClick={() => {
           fileReadEpoch.current++; setReadingFile(false); delete session.fileCandidate; notify(session);
-        }}>Discard imported {label} candidate</button>
+        }}>Discard imported {label} candidate</Button>
       </section>}
     </section>
     {locked && <p role="status">Content is locked. You can keep drafting; saving requires the existing lock to be released.</p>}
     {session.backupError && <section className="production-notice" role="alert" aria-label={label + " backup warning"}>
       <strong>Local recovery needs attention.</strong><p>{session.backupError}</p>
-      <button type="button" className="button compact" disabled={busy} onClick={retryBackup}>Retry {short} backup</button></section>}
+      <Button size="compact" className="button compact" disabled={busy} onClick={retryBackup}>Retry {short} backup</Button></section>}
     {draft.pending?.outcome === "NOT_SENT" && <p role="status">This {short} preparation was not sent. Confirm its backup before a separate explicit save.</p>}
     {unconfirmed && draft.pending && <section className="production-notice narrative-recovery-notice" role="region" aria-label={"Unconfirmed " + short + " submission"}>
       <strong>Unconfirmed {short} change from r{draft.pending.revision}</strong>
       <p>Compare the saved {short} before sending another change. Your submitted text and later edits are kept.</p>
       {draft.pending.diagnostic && <p>{draft.pending.diagnostic}</p>}
       <div className="editor-review-actions">
-        <button type="button" className="button compact" disabled={busy} aria-disabled={reviewing}
+        <Button size="compact" className="button compact" disabled={busy} aria-disabled={reviewing}
           onClick={event => void readOutcome(event.currentTarget)}>
           {reviewing ? "Reading saved " + short + "…" : "Read saved " + short + " and history"}
-        </button>
-        <button type="button" className="button compact" disabled={busy || reviewing}
-          onClick={() => window.location.reload()}>Reload to inspect saved {short}</button>
+        </Button>
+        <Button size="compact" className="button compact" disabled={busy || reviewing}
+          onClick={() => window.location.reload()}>Reload to inspect saved {short}</Button>
       </div>
       {outcomeReadError && <p className="production-error" role="alert">{outcomeReadError}</p>}
       {review && <section className="editor-outcome-review" aria-labelledby={outcomeTitleId}>
@@ -516,8 +517,8 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
           </li>)}</ol>
         </details>}
         {!reviewCurrent && <p role="status">The selected state changed. Read its current history again.</p>}
-        <button type="button" className="button compact" disabled={busy || reviewing || !reviewCurrent}
-          onClick={continueAfterReview}>Keep earlier {short} attempt and continue editing</button>
+        <Button size="compact" className="button compact" disabled={busy || reviewing || !reviewCurrent}
+          onClick={continueAfterReview}>Keep earlier {short} attempt and continue editing</Button>
       </section>}
     </section>}
     {conflict && !unconfirmed && <section className="production-notice narrative-recovery-notice" role="region" aria-label={label + " conflict"}>
@@ -530,10 +531,10 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         <div><dt>Your draft</dt><dd>{draft.raw || "(empty)"}</dd></div>
       </dl>
       <div className="editor-review-actions">
-        <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
-          onClick={() => choose("saved")}>Keep saved {label}</button>
-        <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
-          onClick={() => choose("draft")}>Keep my draft {label}</button>
+        <Button size="compact" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+          onClick={() => choose("saved")}>Keep saved {label}</Button>
+        <Button size="compact" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+          onClick={() => choose("draft")}>Keep my draft {label}</Button>
       </div>
     </section>}
     {(earlierCopies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery"}>
@@ -543,15 +544,15 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         <p>{copy.value ? (narrativeUnconfirmed(copy.value.draft) ? "Unconfirmed earlier save" : "Local input") + " (" + new Date(copy.value.updatedAt).toLocaleString() + ")"
           : "Unreadable copy. Original bytes preserved."}</p>
         {copy.value && <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{copy.value.draft.raw.slice(0, 240)}</pre>}
-        {copy.value && <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
-          aria-label={"Restore " + label + " copy " + (index + 1)} onClick={() => restore(copy)}>Restore copy</button>}
-        <button type="button" className="button compact" aria-label={"Download " + label + " copy " + (index + 1)}
-          onClick={() => downloadCopy(copy)}>Download original copy</button>
-        <button type="button" className="button compact" disabled={busy} aria-label={"Discard " + label + " copy " + (index + 1)}
-          onClick={() => discardCopy(copy)}>Discard this copy</button>
+        {copy.value && <Button size="compact" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+          aria-label={"Restore " + label + " copy " + (index + 1)} onClick={() => restore(copy)}>Restore copy</Button>}
+        <Button size="compact" className="button compact" aria-label={"Download " + label + " copy " + (index + 1)}
+          onClick={() => downloadCopy(copy)}>Download original copy</Button>
+        <Button size="compact" className="button compact" disabled={busy} aria-label={"Discard " + label + " copy " + (index + 1)}
+          onClick={() => discardCopy(copy)}>Discard this copy</Button>
       </div>)}
     </details>}
-    {narrativeHasInput(draft) && !conflict && <button type="button" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
-      onClick={() => choose("saved")}>Use saved {short}</button>}
+    {narrativeHasInput(draft) && !conflict && <Button size="compact" className="button compact" disabled={busy || narrativeUnconfirmed(draft)}
+      onClick={() => choose("saved")}>Use saved {short}</Button>}
   </section>;
 }
