@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -292,7 +292,7 @@ function RangeLane({ kind, entries, selection, position, span, select, motion }:
   motion?: (entry: TimelineRangeEntry) => RangeMotion | undefined;
 }) {
   const packed = packTimelineRanges(entries);
-  return <div className={"track timeline-range-track timeline-" + kind + "-track"} aria-label={kind + " timeline lane"}>
+  return <div className={"track timeline-range-track timeline-" + kind + "-track"} aria-label={kind + " timeline lane"} data-lane={kind}>
     {packed.entries.length ? packed.entries.map(entry => {
       const selected = selection?.kind === entry.selection.kind && selection.id === entry.selection.id
         && selection.sceneId === entry.selection.sceneId;
@@ -932,15 +932,17 @@ export default function Timeline({
 
   const trackLayout = {
     object: { label: "Objects", height: packTimelineRanges(extras.object).height, populated: extras.object.length > 0 },
+    camera: { label: "Camera", height: packTimelineRanges(extras.camera).height, populated: extras.camera.length > 0 },
+    beat: { label: "Beats", height: 28, populated: beatEntries.length > 0 },
     voice: { label: "Voice", height: 28, populated: project.audio.voice_tracks.length > 0 || pendingAudio.length > 0 },
     music: { label: "Music", height: packTimelineRanges(extras.music).height, populated: extras.music.length > 0 },
     sfx: { label: "SFX", height: packTimelineRanges(extras.sfx).height, populated: extras.sfx.length > 0 },
     transcript: { label: "Transcript", height: 28, populated: project.audio.transcript.length > 0 },
-    beat: { label: "Beats", height: 28, populated: beatEntries.length > 0 },
-    camera: { label: "Camera", height: packTimelineRanges(extras.camera).height, populated: extras.camera.length > 0 },
     cues: { label: "Cues", height: 28, populated: points.length > 0 },
     review: { label: "Reviews", height: packTimelineRanges(extras.review).height, populated: extras.review.length > 0 },
   };
+
+  const laneGroupStart = new Set(["voice", "cues"]);
   const visibleTracks = new Map(Object.entries(trackLayout).filter(([, track]) => !view.hideEmptyTracks || track.populated));
   const heights = [24, 36, ...Array.from(visibleTracks.values(), track => track.height)];
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum, height) => sum + height, 0) };
@@ -1266,11 +1268,13 @@ export default function Timeline({
           </Button>}
           <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
             <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
-              <Button size="compact" className="button compact" aria-label="Zoom out timeline" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
-              <label>Zoom <select aria-label="Timeline zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
+              <span className="timeline-zoom-stepper">
+              <Button size="compact" className="button compact" aria-label="Zoom out timeline" data-studio-tooltip="Zoom out" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
+              <label><span className="sr-only">Zoom </span><select aria-label="Timeline zoom" data-studio-tooltip="Zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
                 {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
               </select></label>
-              <Button size="compact" className="button compact" aria-label="Zoom in timeline" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
+              <Button size="compact" className="button compact" aria-label="Zoom in timeline" data-studio-tooltip="Zoom in" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
+              </span>
               <Button size="compact" className="button compact timeline-icon-tool" disabled={!selectedSceneId}
                 data-studio-tooltip="Fit scene" onClick={() => {
                 const scene = project.scenes.find(item => item.id === selectedSceneId);
@@ -1289,8 +1293,8 @@ export default function Timeline({
               <Button size="compact" className="button compact" onClick={revealPlayhead}>Show playhead</Button>
             </div>}
             <div className="timeline-tool-group" role="group" aria-label="View settings">
-              <label>Snap <select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
-                <option value="frames">Frames</option><option value="cues">Cues + frames</option><option value="off">Off</option>
+              <label className="timeline-snap-pill" data-snap={view.snap} data-studio-tooltip="Snap"><Magnet size={15} aria-hidden="true" /><span className="sr-only">Snap </span><select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
+                <option value="frames">Frames</option><option value="cues">Cues and frames</option><option value="off">Off</option>
               </select></label>
             </div>
             <div className="timeline-tool-group" role="group" aria-label="Track visibility">
@@ -1380,8 +1384,9 @@ export default function Timeline({
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label" />
-          <div>Scenes</div>
-          {Array.from(visibleTracks, ([kind, track]) => <div key={kind}>{track.label}</div>)}
+          <div data-lane="scene">Scenes</div>
+          {Array.from(visibleTracks, ([kind, track]) => <div key={kind} data-lane={kind}
+            data-lane-group-start={laneGroupStart.has(kind) || undefined}>{track.label}</div>)}
         </div>
         <div
           ref={area}
@@ -1481,14 +1486,26 @@ export default function Timeline({
                 <span style={{ left }}>{label}</span>
               </Fragment>;
             })}
+            {points.filter(point => point.kind === "marker").map(point => seconds(point.at))
+              .filter(at => at >= windowRange.start && at <= windowRange.end)
+              .map((at, index) => <i key={"marker-" + index + ":" + at} className="timeline-ruler-marker" style={{ left: position(at) }} aria-hidden="true" />)}
             {playheadPosition && <i className="timeline-playhead-flag" style={{ left: playheadPosition }} aria-hidden="true" />}
+          </div>
+          <div className="timeline-scene-guides" aria-hidden="true">
+            {project.scenes.map(scene => seconds(scene.start)).filter(start => start > windowRange.start && start < windowRange.end)
+              .map(start => <i key={start} style={{ left: position(start) }} />)}
+          </div>
+          <div className="timeline-marker-guides" aria-hidden="true">
+            {points.filter(point => point.kind === "marker").map(point => seconds(point.at))
+              .filter(at => at >= windowRange.start && at <= windowRange.end)
+              .map((at, index) => <i key={index + ":" + at} style={{ left: position(at) }} />)}
           </div>
           <div className="timeline-tick-guides" aria-hidden="true">
             {ticks.filter(tick => tick > windowRange.start && tick < windowRange.end).map(tick => (
               <i key={tick} style={{ left: position(tick) }} />
             ))}
           </div>
-          <div className="track scene-track">
+          <div className="track scene-track" data-lane="scene">
             {project.scenes.map((scene, index) => {
               const start = Math.max(seconds(scene.start), windowRange.start);
               const end = Math.min(seconds(scene.start) + seconds(scene.duration), windowRange.end);
@@ -1521,7 +1538,53 @@ export default function Timeline({
           </div>
           {visibleTracks.has("object") && <RangeLane kind="object" entries={extras.object} selection={selection} position={position} span={windowRange.span}
             motion={objectMovement} select={selectRange}/>}
-          {visibleTracks.has("voice") && <div className="track voice-track">
+          {visibleTracks.has("camera") && <RangeLane kind="camera" entries={extras.camera} selection={selection} position={position} span={windowRange.span}
+            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
+          {visibleTracks.has("beat") && <div className="track beat-track" data-lane="beat">
+            {beatEntries.length === 0 ? (
+              <span className="timeline-empty-lane">No scene beats authored</span>
+            ) : (
+              beatEntries.map(({ scene, beat, start, end }) => {
+                const selected = selection?.kind === "beat" && selection.id === beat.id;
+                const identity = { kind: "beat", id: beat.id } as const;
+                const preview = clipPreview?.identity.kind === "beat" && clipPreview.identity.id === beat.id ? clipPreview : null;
+                return (
+                  <button
+                    key={beat.id}
+                    type="button"
+                    className={"timeline-beat" + (selected ? " selected" : "")}
+                    data-timeline-kind="beat" data-source-id={beat.id}
+                    data-beat-dragging={preview ? (preview.valid ? "valid" : "blocked") : undefined}
+                    style={{
+                      left: position(preview?.absoluteStart ?? start),
+                      width: (Math.max(0, end - start) / windowRange.span) * 100 + "%",
+                    }}
+                    aria-label={"Beat: " + beat.label}
+                    aria-pressed={selected}
+                    aria-haspopup="menu"
+                    aria-expanded={clipMenu?.identity.kind === "beat" && clipMenu.identity.id === beat.id}
+                    onPointerDown={event => beginBeatDrag(event, scene, beat)}
+                    onPointerMove={updateClipDrag}
+                    onPointerUp={finishClipDrag}
+                    onPointerCancel={cancelClipDrag}
+                    onLostPointerCapture={cancelClipDrag}
+                    onContextMenu={event => clipMenuAtPointer(event, identity)}
+                    onKeyDown={event => clipMenuAtKeyboard(event, identity)}
+                    onClick={event => {
+                      if (event.detail && ignoredClipClick.current?.kind === "beat" && ignoredClipClick.current.id === beat.id) {
+                        ignoredClipClick.current = null;
+                        return;
+                      }
+                      selectAt(start, { kind: "beat", id: beat.id }, scene.id, addTimelineTime(scene.start, beat.start));
+                    }}
+                  >
+                    <span>{beat.label}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>}
+          {visibleTracks.has("voice") && <div className="track voice-track" data-lane="voice" data-lane-group-start>
             {measuredVoice.map((track) => (
               <div
                 className="audio-presence measured"
@@ -1556,7 +1619,7 @@ export default function Timeline({
             select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
           {visibleTracks.has("sfx") && <RangeLane kind="sfx" entries={extras.sfx} selection={selection} position={position} span={windowRange.span}
             motion={soundMovement} select={selectRange}/>}
-          {visibleTracks.has("transcript") && <div className="track transcript-track">
+          {visibleTracks.has("transcript") && <div className="track transcript-track" data-lane="transcript">
             {project.audio.transcript.length === 0 ? (
               <span className="timeline-empty-lane">No measured or manually aligned transcript</span>
             ) : (
@@ -1602,52 +1665,6 @@ export default function Timeline({
               })
             )}
           </div>}
-          {visibleTracks.has("beat") && <div className="track beat-track">
-            {beatEntries.length === 0 ? (
-              <span className="timeline-empty-lane">No scene beats authored</span>
-            ) : (
-              beatEntries.map(({ scene, beat, start, end }) => {
-                const selected = selection?.kind === "beat" && selection.id === beat.id;
-                const identity = { kind: "beat", id: beat.id } as const;
-                const preview = clipPreview?.identity.kind === "beat" && clipPreview.identity.id === beat.id ? clipPreview : null;
-                return (
-                  <button
-                    key={beat.id}
-                    type="button"
-                    className={"timeline-beat" + (selected ? " selected" : "")}
-                    data-timeline-kind="beat" data-source-id={beat.id}
-                    data-beat-dragging={preview ? (preview.valid ? "valid" : "blocked") : undefined}
-                    style={{
-                      left: position(preview?.absoluteStart ?? start),
-                      width: (Math.max(0, end - start) / windowRange.span) * 100 + "%",
-                    }}
-                    aria-label={"Beat: " + beat.label}
-                    aria-pressed={selected}
-                    aria-haspopup="menu"
-                    aria-expanded={clipMenu?.identity.kind === "beat" && clipMenu.identity.id === beat.id}
-                    onPointerDown={event => beginBeatDrag(event, scene, beat)}
-                    onPointerMove={updateClipDrag}
-                    onPointerUp={finishClipDrag}
-                    onPointerCancel={cancelClipDrag}
-                    onLostPointerCapture={cancelClipDrag}
-                    onContextMenu={event => clipMenuAtPointer(event, identity)}
-                    onKeyDown={event => clipMenuAtKeyboard(event, identity)}
-                    onClick={event => {
-                      if (event.detail && ignoredClipClick.current?.kind === "beat" && ignoredClipClick.current.id === beat.id) {
-                        ignoredClipClick.current = null;
-                        return;
-                      }
-                      selectAt(start, { kind: "beat", id: beat.id }, scene.id, addTimelineTime(scene.start, beat.start));
-                    }}
-                  >
-                    <span>{beat.label}</span>
-                  </button>
-                );
-              })
-            )}
-          </div>}
-          {visibleTracks.has("camera") && <RangeLane kind="camera" entries={extras.camera} selection={selection} position={position} span={windowRange.span}
-            select={entry => selectAt(seconds(entry.start),entry.selection,entry.sceneId,entry.start)}/>}
           {visibleTracks.has("cues") && <TimelinePointLane points={points} selection={selection} start={windowRange.start} end={windowRange.end}
             span={windowRange.span} width={pixels} onSelect={point => selectPoint(point)} onBrowse={point => {
               setViewOptionsOpen(false);

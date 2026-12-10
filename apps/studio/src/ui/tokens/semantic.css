@@ -79,10 +79,16 @@
 
   /* Timeline: colour means lane kind. Scene clips stay neutral; media lanes get one quiet hue each. */
   --lane-scene: var(--surface-3);
-  --lane-voice: var(--info);
-  --lane-music: var(--unknown);
-  --lane-sfx: var(--success);
-  --lane-mix: 18%;
+  --lane-object: var(--mw-lane-indigo-1);
+  --lane-voice: var(--mw-lane-sky-1);
+  --lane-music: var(--mw-lane-violet-1);
+  --lane-sfx: var(--mw-lane-teal-1);
+  --lane-transcript: var(--mw-lane-moss-1);
+  --lane-beat: var(--mw-lane-rose-1);
+  --lane-cue: var(--mw-lane-orchid-1);
+  --lane-marker: var(--text);
+  --lane-mix: 16%;
+  --lane-row-mix: 3%;
   --accent-graphic: var(--safelight);
 }
 
@@ -136,7 +142,15 @@
   --shadow-dialog: 0 36px 80px -24px color-mix(in srgb, var(--mw-paper-10) 34%, transparent),
     0 0 0 1px var(--hairline-strong);
   --canvas-glow: linear-gradient(transparent, transparent);
-  --lane-mix: 14%;
+  --lane-object: var(--mw-lane-indigo-2);
+  --lane-voice: var(--mw-lane-sky-2);
+  --lane-music: var(--mw-lane-violet-2);
+  --lane-sfx: var(--mw-lane-teal-2);
+  --lane-transcript: var(--mw-lane-moss-2);
+  --lane-beat: var(--mw-lane-rose-2);
+  --lane-cue: var(--mw-lane-orchid-2);
+  --lane-mix: 12%;
+  --lane-row-mix: 2%;
   --accent-graphic: var(--safelight);
 }
 }

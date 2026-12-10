@@ -1,0 +1,157 @@
+/*
+ * Timeline lanes: colour means structure kind. Each lane carries one quiet hue
+ * (rows tinted at --lane-row-mix, clips at --lane-mix with a 3px kind edge).
+ * Scenes stay neutral; safelight stays for time and selection.
+ */
+[data-lane="object"], [data-lane="camera"] { --lane-x: var(--lane-object); }
+[data-lane="beat"] { --lane-x: var(--lane-beat); }
+[data-lane="voice"] { --lane-x: var(--lane-voice); }
+[data-lane="music"] { --lane-x: var(--lane-music); }
+[data-lane="sfx"] { --lane-x: var(--lane-sfx); }
+[data-lane="transcript"] { --lane-x: var(--lane-transcript); }
+[data-lane="cues"] { --lane-x: var(--lane-cue); }
+[data-lane="review"] { --lane-x: var(--info); }
+
+/* Rows */
+.track-area > .track[data-lane]:not([data-lane="scene"]) {
+  background: color-mix(in srgb, var(--lane-x) var(--lane-row-mix), transparent);
+}
+.track-labels > [data-lane] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.track-labels > [data-lane]:not([data-lane="scene"])::before {
+  content: "";
+  flex: none;
+  inline-size: 2px;
+  block-size: 12px;
+  border-radius: 1px;
+  background: var(--lane-x);
+}
+.track-labels > [data-lane="scene"]::before {
+  content: "";
+  flex: none;
+  inline-size: 2px;
+  block-size: 12px;
+  border-radius: 1px;
+  background: var(--hairline-strong);
+}
+
+/* Groups: Picture, Sound, Notes. A stronger line where a group starts. */
+:is(.track-labels > [data-lane-group-start], .track-area > .track[data-lane-group-start]) {
+  border-block-start: 1px solid var(--hairline-strong);
+}
+
+/* Clips in coloured lanes */
+:root :is([data-lane] .timeline-range, [data-lane] .timeline-beat, [data-lane] .timeline-transcript, [data-lane="voice"] .audio-presence) {
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lane-x) var(--lane-mix), var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--lane-x);
+  color: var(--text);
+  padding-inline-start: 9px;
+  font-weight: var(--mw-weight-medium);
+  transition: background-color var(--motion-fast);
+}
+:root :is([data-lane] .timeline-range, [data-lane] .timeline-beat, [data-lane] .timeline-transcript):hover {
+  background: color-mix(in srgb, var(--lane-x) calc(var(--lane-mix) + 4%), var(--surface-2));
+}
+:root :is([data-lane] .timeline-range, [data-lane] .timeline-beat, [data-lane] .timeline-transcript).selected {
+  outline: 0;
+  box-shadow: inset 3px 0 0 var(--lane-x), inset 0 0 0 2px var(--accent-graphic);
+}
+[data-lane] :is(.timeline-range, .audio-presence) small { color: var(--muted); }
+:root [data-lane] :is(.timeline-beat, .timeline-transcript) {
+  inset-block: 4px;
+  display: block;
+  padding-inline-end: 8px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-cue-glyph {
+  display: block;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 1px;
+  background: currentColor;
+  rotate: 45deg;
+}
+[data-lane="voice"] .audio-pending { color: var(--dim); }
+
+/* Scene starts: one guide through every lane. */
+.timeline-scene-guides,
+.timeline-marker-guides {
+  position: absolute;
+  inset: 24px 0 0;
+  pointer-events: none;
+}
+.timeline-scene-guides > i {
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: 1px solid var(--hairline-strong);
+}
+
+/* Markers: the person's own notes. A stem from the ruler, a flag chip in the Cues lane. */
+.timeline-marker-guides { inset-block-start: 0; }
+.timeline-marker-guides > i {
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: 1px dashed color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.timeline-ruler-marker {
+  position: absolute;
+  inset-block-end: 3px;
+  inline-size: 8px;
+  block-size: 8px;
+  background: var(--lane-marker);
+  clip-path: polygon(0 0, 100% 0, 70% 50%, 100% 100%, 0 100%);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+:root .timeline-marker,
+:root .timeline-cue,
+:root .timeline-point-group {
+  inset-block-start: 3px;
+  block-size: 22px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+}
+:root .timeline-marker { color: var(--lane-marker); }
+:root .timeline-cue { color: var(--lane-cue); }
+:root .timeline-marker:has(.timeline-marker-label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  inline-size: auto;
+  translate: -11px 0;
+  padding-inline: 5px 8px;
+  background: color-mix(in srgb, var(--lane-marker) 8%, var(--surface-2));
+}
+.timeline-marker-label {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root :is(.timeline-marker, .timeline-cue):hover { background: var(--tonal-fill); }
+:root .timeline-marker:has(.timeline-marker-label):hover { background: color-mix(in srgb, var(--lane-marker) 14%, var(--surface-2)); }
+:root :is(.timeline-marker, .timeline-cue, .timeline-point-group).selected {
+  border: 0;
+  background: var(--tonal-active);
+  box-shadow: inset 0 0 0 2px var(--accent-graphic);
+}
+:root .timeline-point-group { background: var(--tonal-fill); color: var(--muted); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
+:root .timeline-point-anchor, :root .timeline-point-connector { background: color-mix(in srgb, var(--lane-cue) 45%, transparent); }
+:root :is(.timeline-point-anchor, .timeline-point-connector).marker { background: color-mix(in srgb, var(--lane-marker) 35%, transparent); }
+:root :is(.timeline-point-anchor, .timeline-point-connector).selected { background: var(--safelight); }
+
+@media (forced-colors: active) {
+  .track-labels > [data-lane]::before, .timeline-scene-guides, .timeline-marker-guides { display: none; }
+}
