@@ -1,3 +1,4 @@
+mod agent_bridge;
 mod asset_preview;
 mod asset_preview_protocol;
 mod av_delivery;
@@ -5974,6 +5975,19 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            agent_bridge::agent_bridge_state,
+            agent_bridge::agent_bridge_set_enabled,
+            agent_bridge::agent_bridge_create_connection,
+            agent_bridge::agent_bridge_change_access,
+            agent_bridge::agent_bridge_revoke_connection,
+            agent_bridge::agent_bridge_share_request,
+            agent_bridge::agent_bridge_close_request,
+            agent_bridge::agent_bridge_publish_context,
+            agent_bridge::agent_bridge_inbox,
+            agent_bridge::agent_bridge_record_review,
+            agent_bridge::agent_bridge_activity,
+            agent_bridge::agent_bridge_clear_activity,
+            agent_bridge::agent_bridge_detect_agents,
             list_projects,
             open_project,
             project_projection_head,

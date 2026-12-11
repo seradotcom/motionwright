@@ -131,6 +131,19 @@
     "allow-native-paid-generation-journal",
     "allow-native-paid-generation-preflight",
     "allow-native-paid-generation-reserve-preflight",
-    "allow-apply-change"
+    "allow-apply-change",
+    "allow-agent-bridge-state",
+    "allow-agent-bridge-set-enabled",
+    "allow-agent-bridge-create-connection",
+    "allow-agent-bridge-change-access",
+    "allow-agent-bridge-revoke-connection",
+    "allow-agent-bridge-share-request",
+    "allow-agent-bridge-close-request",
+    "allow-agent-bridge-publish-context",
+    "allow-agent-bridge-inbox",
+    "allow-agent-bridge-record-review",
+    "allow-agent-bridge-activity",
+    "allow-agent-bridge-clear-activity",
+    "allow-agent-bridge-detect-agents"
   ]
 }

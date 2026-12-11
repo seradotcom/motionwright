@@ -127,6 +127,19 @@ fn main() {
             "native_paid_generation_preflight",
             "native_paid_generation_reserve_preflight",
             "apply_change",
+            "agent_bridge_state",
+            "agent_bridge_set_enabled",
+            "agent_bridge_create_connection",
+            "agent_bridge_change_access",
+            "agent_bridge_revoke_connection",
+            "agent_bridge_share_request",
+            "agent_bridge_close_request",
+            "agent_bridge_publish_context",
+            "agent_bridge_inbox",
+            "agent_bridge_record_review",
+            "agent_bridge_activity",
+            "agent_bridge_clear_activity",
+            "agent_bridge_detect_agents",
         ]));
     tauri_build::try_build(attributes).expect("Motionwright command ACL generation failed");
 }
