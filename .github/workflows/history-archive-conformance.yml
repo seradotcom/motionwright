@@ -133,10 +133,10 @@ jobs:
           assert src["source_sha"]==rec["executed_source_sha"]==os.environ["GITHUB_SHA"]
           assert src["tree_sha"]==rec["tree_sha"]
           assert rec["status"]=="PASS" and rec["exit_code"]==0 and rec["require_complete"] is True
-          expected={"discovery:test_conformance_history_guard.py":57,
-                    "dotted:tooling.tests.test_conformance_history_guard":57,
-                    "discovery:test_conformance_policy.py":63,
-                    "dotted:tooling.tests.test_conformance_policy":63}
+          expected={"discovery:test_conformance_history_guard.py":68,
+                    "dotted:tooling.tests.test_conformance_history_guard":68,
+                    "discovery:test_conformance_policy.py":76,
+                    "dotted:tooling.tests.test_conformance_policy":76}
           assert len(rec["steps"])==len(expected)==4
           sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
           for step in rec["steps"]:
