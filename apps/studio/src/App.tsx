@@ -5643,8 +5643,8 @@ export default function App() {
     ...workspaces.map(({ name, icon }) => ({
       id: "workspace-" + name.toLowerCase(),
       group: "Navigate",
-      label: "Go to " + name,
-      description: "Open the " + name + " workspace",
+      label: "Go to " + (name === "Jobs" ? "Activity" : name),
+      description: "Open the " + (name === "Jobs" ? "Activity" : name) + " workspace",
       keywords: name.toLowerCase() + " open page switch" + (name === "Jobs" ? " activity" : ""),
       icon,
       movesFocus: true,

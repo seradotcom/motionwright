@@ -4400,28 +4400,18 @@ select:focus {
 
 .scene-beat-editor-head span {
   color: var(--dim);
-  font-size: 9px;
+  font-size: var(--mw-font-size-3);
 }
 
 .beat-coverage {
   flex: 0 0 auto;
-  padding: 2px 5px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 8px !important;
-  letter-spacing: 0.02em;
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
 }
 
-.beat-coverage.ready {
-  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
-  color: var(--success) !important;
-}
+.beat-coverage.ready { color: var(--muted); }
 
-.beat-coverage.needs-work {
-  border-color: color-mix(in srgb, var(--unknown) 48%, var(--border));
-  color: var(--unknown) !important;
-}
+.beat-coverage.needs-work { color: var(--warning); }
 
 .scene-beat-list {
   display: grid;
@@ -4520,14 +4510,14 @@ select:focus {
 }
 
 .lock-row strong {
-  font-size: 10px;
+  font-size: var(--mw-font-size-4);
   text-transform: capitalize;
 }
 
 .lock-row span {
   overflow: hidden;
   color: var(--dim);
-  font-size: 9px;
+  font-size: var(--mw-font-size-3);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

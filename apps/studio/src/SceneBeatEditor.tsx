@@ -402,8 +402,8 @@ function SceneBeatRow({ session, project, scene, locked, commit, rate, mode }: {
         onChange={event => edit(field, event.target.value)} /></label>)}</div>
     <div id={hintId} className="renderer-note">{validation ? <span role="alert" aria-label="Beat timing validation">{validation}</span>
       : "Seconds accept decimals or fractions. Text edits preserve exact saved times."}</div>
-    <div className="scene-beat-row-foot"><span className="mono">{timing.ok
-      ? formatTime(seconds(timing.start), rate, mode) + " → " + formatTime(seconds(timing.start) + seconds(timing.duration), rate, mode)
+    <div className="scene-beat-row-foot"><span className="num">{timing.ok
+      ? formatTime(seconds(timing.start), rate, mode) + " to " + formatTime(seconds(timing.start) + seconds(timing.duration), rate, mode)
       : "Complete both times to save"}</span>
       <Button size="compact" className="button compact" disabled={blocked}
         onClick={() => { setReview(null); void submit(session, projectRef.current, commit, "upsert"); }}>{target.beat ? "Save beat" : "Recreate beat"}</Button></div>

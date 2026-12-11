@@ -123,7 +123,7 @@ export default function ReviewWorkspace({
         <div className="review-heading-actions">
           <Button size="compact" className="button compact review-delivery-launcher" ref={deliveryLauncher}
             onClick={() => onOpenDelivery(anchorScope)}>
-            {project.deliverables.length ? "Open Export" : "Open delivery profiles"} <ArrowRight size={14} aria-hidden="true" />
+            {project.deliverables.length ? "Open Export" : "Open delivery profiles"}
           </Button>
         </div>
       </header>

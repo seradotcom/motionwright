@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, AssistantAI, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun, X } from "./studioIcons";
+import { Check, ChevronDown, FileText, HardDrive, Keyboard, AssistantAI, Moon, Palette, Plug, Search, Settings2, Shapes, ShieldCheck, Sun, X } from "./studioIcons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { productionRuntimeCompatibility, workflowOverview } from "./api";
 import type { AssistantPosition } from "./AssistantDock";
@@ -76,7 +76,7 @@ function SettingsAccessCheck({ project, desktopRuntime, kind, onOpenIntegrations
       <Button className="button" aria-disabled={reading || undefined}
         onClick={() => void check()}>{workflow ? "Check access" : "Check runtime"}</Button>
       {connectionIssue && onOpenIntegrations && <Button className="button" onClick={onOpenIntegrations}>
-        Open Integrations <ArrowUpRight size={15} aria-hidden="true" />
+        Open Integrations
       </Button>}
     </div>}
   </div>;
@@ -342,13 +342,13 @@ export default function StudioOptions({
                 ? "Browse, create or import projects in your local library."
                 : "The local project library is available in Studio Desktop."}</p></div>
               {projectLibraryAvailable && <Button className="button" disabled={busy} onClick={() => openDestination("Library")}>
-                Open project library <ArrowUpRight size={15} aria-hidden="true" />
+                Open project library
               </Button>}
             </div>
             <div className="studio-settings-action">
               <div><h4>Portable copies</h4><p>Back up or restore a project with its history and original assets.</p></div>
               <Button className="button" disabled={busy} onClick={() => openDestination("Portable project")}>
-                Open Portable project <ArrowUpRight size={15} aria-hidden="true" />
+                Open Portable project
               </Button>
             </div>
           </>}

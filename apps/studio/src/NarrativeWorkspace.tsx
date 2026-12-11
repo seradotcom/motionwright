@@ -169,7 +169,7 @@ export default function NarrativeWorkspace({ project, scene, commit, canvasConce
       </div>}
       <div className="storyboard-actions">
         <Button size="compact" className="button compact" onClick={onOpenStoryboard}>Open storyboard</Button>
-        <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>
+        <Button size="compact" className="button compact" data-scene-form-launcher onClick={onAddScene}>Add blank scene</Button>
       </div>
     </header>
     {objective && <div className="narrative-columns">

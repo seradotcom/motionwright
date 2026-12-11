@@ -1,4 +1,3 @@
-import { ArrowDown } from "./studioIcons";
 import ClaimSourceEditor, { type ClaimReviewEntry } from "./ClaimSourceEditor";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Change, Project } from "./types";
@@ -410,7 +409,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
         {commitClaim && <Button size="compact" className="button compact" onClick={() => {
           claimsHeading.current?.focus({ preventScroll: true });
           claimsHeading.current?.scrollIntoView({ block: "start" });
-        }}>Claims and sources <ArrowDown size={14} aria-hidden="true" /></Button>}
+        }}>Claims and sources</Button>}
         <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span>
       </div>
     </header>
@@ -501,7 +500,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       <label className="field-label" htmlFor="project-title-rich">Project title</label>
       <div className="inline-save-field"><input id="project-title-rich" value={draft.fields.title.raw}
         aria-invalid={conflicts.some(conflict => conflict.field === "title")} onChange={event => edit("title", event.target.value)}/>
-        <Button variant="primary" className="button button-primary" disabled={groupBlocked("title")} onClick={() => void save("title")}>Save title</Button></div>
+        <Button className="button" disabled={groupBlocked("title")} onClick={() => void save("title")}>Save title</Button></div>
       <div className="form-stack">{textField("objective", 5)}{textField("audience", 3)}
         <div className="two-column-fields">{textField("constraints", 6)}{textField("exclusions", 6)}</div>
         <div className="sheet-actions">

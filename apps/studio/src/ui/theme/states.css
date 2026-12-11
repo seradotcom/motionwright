@@ -50,3 +50,31 @@
     animation-timeline: scroll(self block);
   }
 }
+
+/*
+ * Type floor. Field labels are sentence case at 12px; nothing a person reads
+ * goes below 11px. Uppercase labels and tiny status capsules from the older
+ * workbenches follow the same rule.
+ */
+:root .app-shell .field-label {
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root .scene-beat-editor :is(span, strong, small, label, p, textarea, input) {
+  font-size: max(var(--mw-font-size-3), 1em);
+  letter-spacing: 0;
+  text-transform: none;
+}
+:root .scene-beat-editor .num { font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
+:root .scene-beat-editor .beat-coverage {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: var(--mw-weight-medium);
+}
+:root .scene-beat-editor .beat-coverage.needs-work { color: var(--warning); }
+:root .app-shell .brief-facts span,
+:root .app-shell :is(.review-history-note, .creative-alternatives-heading) .num { text-transform: none; letter-spacing: 0; font-size: var(--mw-font-size-3); }

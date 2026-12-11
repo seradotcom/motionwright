@@ -193,11 +193,11 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
       }
     }}>
       <label htmlFor={id + "-input"}>Go to timecode</label>
-      <input type="text" id={id + "-input"} ref={field} className="mono"
+      <input type="text" id={id + "-input"} ref={field} className="num"
         value={draft} maxLength={96} autoComplete="off" spellCheck={false}
         aria-invalid={!!error} aria-describedby={id + "-hint" + (error ? " " + id + "-error" : "")}
         onChange={event => { setDraft(event.target.value); setError(""); }} />
-      <Button variant="primary" size="compact" type="submit" className="button button-primary compact">Go</Button>
+      <Button size="compact" type="submit" className="button compact">Go</Button>
       <span id={id + "-hint"} className="timeline-seek-hint">Preview clock at {timebaseLabel(rate, mode)}. Try 2.5s or 60f.</span>
       {onOpenOutputFormat && <Button size="compact" className="button compact timeline-output-format"
         onClick={() => { close(false); onOpenOutputFormat(); }}>Edit output frame rate</Button>}
