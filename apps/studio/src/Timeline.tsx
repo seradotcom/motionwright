@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
+import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -20,6 +20,8 @@ import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRa
 import { beatTimelineEnd, compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
 import { onShortcut } from "./shortcuts/registry";
+import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
+import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { graphFrameTime } from "./semanticGraph";
 import { soundOffsetAt } from "./semanticSfx";
 import { keyframeFitsSceneDuration, motionPropertyLock } from "./canvasMotion";
@@ -95,6 +97,10 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
 }
 
 type PlayheadEdge = "left" | "right";
+const laneIcons = {
+  object: Layers, camera: Camera, beat: Diamond, voice: Mic, music: AudioLines, sfx: Volume2,
+  transcript: Type, cues: Flag, review: MessageSquare,
+} as const;
 const timelineCopyEn = {
   fit: "Fit project",
   fitShort: "Fit",
@@ -848,7 +854,7 @@ export default function Timeline({
   const position = (time: number) => ((time - windowRange.start) / windowRange.span) * 100 + "%";
   const outsidePlayhead: PlayheadEdge | null = playhead < windowRange.start ? "left"
     : playhead > windowRange.end ? "right" : null;
-  const playheadPosition = !outsidePlayhead ? `clamp(5px, ${position(playhead)}, calc(100% - 5px))` : null;
+  const playheadPosition = !outsidePlayhead ? `clamp(6px, ${position(playhead)}, calc(100% - 6px))` : null;
   const extras = useMemo(() => timelineExtraTracks(project, selectedProfileId, selectedSceneId, rate),
     [project, selectedProfileId, selectedSceneId, rate]);
   const pan = (amount: number) => {
@@ -945,6 +951,18 @@ export default function Timeline({
   };
   useEffect(() => onShortcut((id, direction) => shortcutActions.current[id]?.(direction ?? 1)), []);
   const ticks = timelineTicks(windowRange.start, windowRange.span, pixels, rate);
+  // Four quiet subdivisions between labelled ticks give the ruler a sense of scale.
+  const minorTicks = ticks.length > 1 ? ticks.slice(0, -1).flatMap((tick, index) => {
+    const step = (ticks[index + 1] - tick) / 5;
+    return [1, 2, 3, 4].map(part => tick + step * part);
+  }).filter(tick => tick > windowRange.start && tick < windowRange.end) : [];
+  const selectedSceneEntry = project.scenes.find(scene => scene.id === selectedSceneId);
+  const selectedSceneColumn = selectedSceneEntry ? {
+    start: Math.max(windowRange.start, seconds(selectedSceneEntry.start)),
+    end: Math.min(windowRange.end, seconds(selectedSceneEntry.start) + seconds(selectedSceneEntry.duration)),
+  } : null;
+  const thumbnailBackground = canvasBackground(project.visual_language.palette);
+  const thumbnailInk = inheritedTextInk(project.visual_language.palette);
   // The Audio ledger retains every take. The VO lane represents the active
   // take used by narration and native mix intent, not overlapping alternatives.
   const measuredVoice = project.audio.voice_tracks.filter((track) => track.id === project.audio.active_voice_track_id);
@@ -962,21 +980,23 @@ export default function Timeline({
     }),
   );
 
+  // Lanes with content get room; empty lanes stay as quiet 20px rows.
+  const laneHeight = (populated: boolean, packed = 32) => populated ? Math.max(32, packed) : 20;
   const trackLayout = {
-    object: { label: "Objects", height: packTimelineRanges(extras.object).height, populated: extras.object.length > 0 },
-    camera: { label: "Camera", height: packTimelineRanges(extras.camera).height, populated: extras.camera.length > 0 },
-    beat: { label: "Beats", height: 28, populated: beatEntries.length > 0 },
-    voice: { label: "Voice", height: 28, populated: project.audio.voice_tracks.length > 0 || pendingAudio.length > 0 },
-    music: { label: "Music", height: packTimelineRanges(extras.music).height, populated: extras.music.length > 0 },
-    sfx: { label: "SFX", height: packTimelineRanges(extras.sfx).height, populated: extras.sfx.length > 0 },
-    transcript: { label: "Transcript", height: 28, populated: project.audio.transcript.length > 0 },
-    cues: { label: "Cues", height: 28, populated: points.length > 0 },
-    review: { label: "Reviews", height: packTimelineRanges(extras.review).height, populated: extras.review.length > 0 },
+    object: { label: "Objects", height: laneHeight(extras.object.length > 0, packTimelineRanges(extras.object).height), populated: extras.object.length > 0, count: extras.object.length },
+    camera: { label: "Camera", height: laneHeight(extras.camera.length > 0, packTimelineRanges(extras.camera).height), populated: extras.camera.length > 0, count: extras.camera.length },
+    beat: { label: "Beats", height: laneHeight(beatEntries.length > 0), populated: beatEntries.length > 0, count: beatEntries.length },
+    voice: { label: "Voice", height: laneHeight(project.audio.voice_tracks.length > 0 || pendingAudio.length > 0), populated: project.audio.voice_tracks.length > 0 || pendingAudio.length > 0, count: project.audio.voice_tracks.length + pendingAudio.length },
+    music: { label: "Music", height: laneHeight(extras.music.length > 0, packTimelineRanges(extras.music).height), populated: extras.music.length > 0, count: extras.music.length },
+    sfx: { label: "SFX", height: laneHeight(extras.sfx.length > 0, packTimelineRanges(extras.sfx).height), populated: extras.sfx.length > 0, count: extras.sfx.length },
+    transcript: { label: "Transcript", height: laneHeight(project.audio.transcript.length > 0), populated: project.audio.transcript.length > 0, count: project.audio.transcript.length },
+    cues: { label: "Cues", height: 32, populated: points.length > 0, count: points.length },
+    review: { label: "Reviews", height: laneHeight(extras.review.length > 0, packTimelineRanges(extras.review).height), populated: extras.review.length > 0, count: extras.review.length },
   };
 
   const laneGroupStart = new Set(["voice", "cues"]);
   const visibleTracks = new Map(Object.entries(trackLayout).filter(([, track]) => !view.hideEmptyTracks || track.populated));
-  const heights = [24, 36, ...Array.from(visibleTracks.values(), track => track.height)];
+  const heights = [28, view.expanded ? 56 : 40, ...Array.from(visibleTracks.values(), track => track.height)];
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum, height) => sum + height, 0) };
 
   const selectAt = (
@@ -1412,9 +1432,14 @@ export default function Timeline({
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label" />
-          <div data-lane="scene">Scenes</div>
-          {Array.from(visibleTracks, ([kind, track]) => <div key={kind} data-lane={kind}
-            data-lane-group-start={laneGroupStart.has(kind) || undefined}>{track.label}</div>)}
+          <div data-lane="scene"><Film size={14} aria-hidden="true" /><span>Scenes</span>
+            {project.scenes.length > 0 && <span className="track-label-count num">{project.scenes.length}</span>}</div>
+          {Array.from(visibleTracks, ([kind, track]) => <div key={kind} data-lane={kind} data-empty={!track.populated || undefined}
+            data-lane-group-start={laneGroupStart.has(kind) || undefined}>
+            {(() => { const LaneIcon = laneIcons[kind as keyof typeof laneIcons]; return <LaneIcon size={14} aria-hidden="true" />; })()}
+            <span>{track.label}</span>
+            {track.count > 0 && <span className="track-label-count num">{track.count}</span>}
+          </div>)}
         </div>
         <div
           ref={area}
@@ -1517,8 +1542,13 @@ export default function Timeline({
             {points.filter(point => point.kind === "marker").map(point => seconds(point.at))
               .filter(at => at >= windowRange.start && at <= windowRange.end)
               .map((at, index) => <i key={"marker-" + index + ":" + at} className="timeline-ruler-marker" style={{ left: position(at) }} aria-hidden="true" />)}
-            {playheadPosition && <i className="timeline-playhead-flag" style={{ left: playheadPosition }} aria-hidden="true" />}
+            {minorTicks.map(tick => <i key={"minor-" + tick} className="timeline-ruler-tick minor" aria-hidden="true" style={{ left: position(tick) }} />)}
+            {playheadPosition && <i className="timeline-playhead-flag" data-scrubbing={scrubbing || undefined} style={{ left: playheadPosition }} aria-hidden="true">
+              {scrubbing && <span className="num">{formatTime(playhead, rate, mode)}</span>}
+            </i>}
           </div>
+          {selectedSceneColumn && <div className="timeline-scene-column" aria-hidden="true"
+            style={{ left: position(selectedSceneColumn.start), width: ((selectedSceneColumn.end - selectedSceneColumn.start) / windowRange.span) * 100 + "%" }} />}
           <div className="timeline-scene-guides" aria-hidden="true">
             {project.scenes.map(scene => seconds(scene.start)).filter(start => start > windowRange.start && start < windowRange.end)
               .map(start => <i key={start} style={{ left: position(start) }} />)}
@@ -1538,10 +1568,13 @@ export default function Timeline({
               const start = Math.max(seconds(scene.start), windowRange.start);
               const end = Math.min(seconds(scene.start) + seconds(scene.duration), windowRange.end);
               if (end <= start) return null;
+              const clipPixels = ((end - start) / windowRange.span) * pixels;
+              const thumbnail = clipPixels >= 64 && canPreviewProjectScene(scene);
               return (
                 <button
                   key={scene.id}
                   type="button"
+                  data-room={clipPixels < 120 ? "tight" : undefined}
                   className={"timeline-clip clip-" + (index % 4) + (selectedSceneId === scene.id ? " selected" : "")}
                   aria-label={scene.name + " " + rendererLabels[scene.renderer]}
                   aria-pressed={selectedSceneId === scene.id}
@@ -1559,7 +1592,15 @@ export default function Timeline({
                     selectScene(scene.id);
                   }}
                 >
-                  <span>{scene.name}</span>
+                  {thumbnail && <ProjectSceneThumbnail scene={scene} visible background={thumbnailBackground} ink={thumbnailInk}
+                    cameraReframes={project.production_design?.camera_reframes} />}
+                  <span className="timeline-scene-copy">
+                    <span className="timeline-scene-name">{scene.name}</span>
+                    <span className="timeline-scene-meta" aria-hidden="true">
+                      <span className="num">{rulerTime(seconds(scene.duration))}</span>
+                      <span>{rendererLabels[scene.renderer]}</span>
+                    </span>
+                  </span>
                 </button>
               );
             })}

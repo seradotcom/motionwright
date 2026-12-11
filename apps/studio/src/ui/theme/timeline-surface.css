@@ -1,0 +1,131 @@
+/*
+ * Timeline surface: a ruler that measures, a playhead with a head, a narrow
+ * lane column with icons and counts, a scene band with real frames, and
+ * empty lanes that step back.
+ */
+:root .timeline-with-navigation .timeline-body { --timeline-label: 148px; }
+@media (max-width: 430px) { :root .timeline-with-navigation .timeline-body { --timeline-label: 96px; } }
+
+/* Lane column */
+:root .track-labels > [data-lane] {
+  gap: 8px;
+  padding-inline: 12px 10px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+:root .track-labels > [data-lane]::before { content: none; }
+:root .track-labels > [data-lane] > svg { flex: none; color: var(--lane-x, var(--muted)); }
+:root .track-labels > [data-lane="scene"] > svg { color: var(--muted); }
+:root .track-labels > [data-lane] > span:first-of-type { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root .track-labels .track-label-count { flex: none; color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .track-labels > [data-lane][data-empty] { color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .track-labels > [data-lane][data-empty] > svg { opacity: 0.5; }
+@media (max-width: 430px) { :root .track-labels > [data-lane] > svg { display: none; } }
+
+/* Empty lanes step back: no tint, quiet copy. */
+:root .track-area > .track[data-lane]:not([data-lane="scene"]):not(:has(button, .audio-presence, .timeline-cue, .timeline-point)) { background: transparent; }
+:root .track-area .timeline-empty-lane { font-size: var(--mw-font-size-3); color: var(--dim); }
+
+/* Ruler */
+:root .timeline-body .ruler { background: transparent; border-block-end: 1px solid var(--hairline); }
+:root .timeline-body .ruler span { top: 9px; color: var(--dim); font-family: var(--mw-font-sans); font-size: var(--mw-font-size-2); font-variant-numeric: tabular-nums; }
+:root .timeline-body .timeline-ruler-tick { block-size: 8px; border-inline-start: 1px solid var(--hairline-strong); }
+:root .timeline-body .timeline-ruler-tick.minor { block-size: 4px; border-inline-start-color: var(--hairline); }
+:root .timeline-scene-guides, :root .timeline-marker-guides { inset-block-start: 28px; }
+:root .timeline-marker-guides { inset-block-start: 0; }
+
+/* Playhead: a 1px line, a pentagon head, and a timecode capsule while scrubbing. */
+:root .timeline-body .splice-line { inline-size: 1px; }
+:root .timeline-with-navigation[data-scrubbing="true"] .splice-line { inline-size: 1px; }
+:root .timeline-body .timeline-playhead-flag {
+  inline-size: 12px;
+  block-size: 14px;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%);
+  background: var(--timeline-playhead);
+}
+:root .timeline-body .timeline-playhead-flag[data-scrubbing] {
+  display: inline-grid;
+  place-items: center;
+  inline-size: auto;
+  block-size: 18px;
+  padding-inline: 6px;
+  clip-path: none;
+  border-radius: var(--mw-radius-round);
+  color: var(--mw-graphite-1);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-strong);
+  white-space: nowrap;
+}
+:root .timeline-body .timeline-playhead-flag > span { font-variant-numeric: tabular-nums; }
+
+/* Selected scene: a neutral column through every lane. */
+.timeline-scene-column {
+  position: absolute;
+  inset-block: 28px 0;
+  z-index: 0;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  pointer-events: none;
+}
+:root[data-theme="light"] .timeline-scene-column { background: color-mix(in srgb, var(--text) 4%, transparent); }
+
+/* Scene band: frame, name, length. */
+:root .scene-track .timeline-clip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inset-block: 4px;
+  padding: 4px 8px 4px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: none;
+  overflow: hidden;
+  text-align: start;
+}
+:root .scene-track .timeline-clip:not(:has(.scene-thumbnail)) { padding-inline-start: 10px; }
+:root .scene-track .timeline-clip:hover { background: var(--surface-3); }
+:root .scene-track .timeline-clip.selected { box-shadow: inset 0 0 0 2px var(--accent-graphic); }
+:root .scene-track .timeline-clip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root .scene-track .timeline-clip > .scene-thumbnail {
+  flex: none;
+  block-size: 100%;
+  aspect-ratio: 16 / 9;
+  inline-size: auto;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.timeline-scene-copy { display: grid; min-inline-size: 0; gap: 1px; }
+:root .scene-track .timeline-clip .timeline-scene-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .scene-track .timeline-clip .timeline-scene-meta { display: none; gap: 12px; color: var(--muted); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-regular); white-space: nowrap; }
+:root .scene-track .timeline-clip .timeline-scene-meta > span:last-child { color: var(--dim); }
+:root .timeline-expanded .scene-track .timeline-clip:not([data-room]) .timeline-scene-meta { display: flex; }
+:root[data-theme="light"] .scene-track .timeline-clip { background: var(--surface-2); box-shadow: none; }
+:root[data-theme="light"] .scene-track .timeline-clip.selected { box-shadow: inset 0 0 0 2px var(--accent-graphic); }
+
+/* Clips in lanes: 24px, radius 6. */
+:root :is([data-lane] .timeline-range, [data-lane] .timeline-beat, [data-lane] .timeline-transcript, [data-lane="voice"] .audio-presence) { border-radius: 6px; }
+:root [data-lane="voice"] .audio-presence { border-style: solid; }
+:root .scene-track .timeline-clip:not(.selected) { box-shadow: inset 0 0 0 1px var(--hairline); }
+:root[data-theme="light"] .scene-track .timeline-clip:not(.selected) { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+
+/* Unmeasured audio: a solid clip whose end fades, never a fake waveform. */
+:root [data-lane="voice"] .audio-pending:not(.empty) {
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--lane-voice) var(--lane-mix), var(--surface-2));
+  box-shadow: inset 3px 0 0 var(--lane-voice);
+  padding-inline: 9px 28px;
+  color: var(--text);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+}
+:root .timeline-body .ruler-label { background: transparent; border-block-end: 1px solid var(--hairline); }
