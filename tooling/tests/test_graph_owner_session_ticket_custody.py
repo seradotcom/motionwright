@@ -13,7 +13,10 @@ import os
 from pathlib import Path
 import unittest
 
-from . import test_graph_owner_native_quiescence as foundation
+try:
+    from . import test_graph_owner_native_quiescence as foundation
+except ImportError:  # loaded as a top-level module by unittest discover
+    import test_graph_owner_native_quiescence as foundation
 
 
 class GraphOriginalSessionTicketTests(unittest.TestCase):
