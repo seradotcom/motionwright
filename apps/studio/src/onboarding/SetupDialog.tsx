@@ -93,7 +93,7 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
   const finish = () => { saveProgress(steps.length - 1, true); onClose(); };
   const go = (next: number) => { setStep(next); saveProgress(next, false); };
 
-  const hero = (step === 0 || step === steps.length - 1) && heroScene ? <div className="setup-hero" aria-hidden="true">
+  const hero = (step === 0 || step === steps.length - 1) && heroScene ? <div className="setup-hero" aria-hidden="true" style={{ background: canvasBackground(project.visual_language.palette) }}>
     <ProjectSceneThumbnail scene={heroScene} visible background={canvasBackground(project.visual_language.palette)}
       ink={inheritedTextInk(project.visual_language.palette)} cameraReframes={project.production_design?.camera_reframes} />
   </div> : null;

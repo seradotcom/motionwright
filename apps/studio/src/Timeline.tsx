@@ -996,7 +996,7 @@ export default function Timeline({
 
   const laneGroupStart = new Set(["voice", "cues"]);
   const visibleTracks = new Map(Object.entries(trackLayout).filter(([, track]) => !view.hideEmptyTracks || track.populated));
-  const heights = [28, view.expanded ? 56 : 40, ...Array.from(visibleTracks.values(), track => track.height)];
+  const heights = [28, view.expanded ? 56 : compact ? 36 : 40, ...Array.from(visibleTracks.values(), track => track.height)];
   const rows = { gridTemplateRows: heights.map(height => height + "px").join(" "), height: heights.reduce((sum, height) => sum + height, 0) };
 
   const selectAt = (
@@ -1304,10 +1304,7 @@ export default function Timeline({
                 <Button size="compact" className="button compact" aria-label="Zoom in timeline" data-studio-tooltip="Zoom in" data-shortcut="zoom" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
                 </span>
                 <Button size="compact" className="button compact timeline-icon-tool" disabled={!selectedSceneId}
-                  data-studio-tooltip="Fit scene" onClick={() => {
-                  const scene = project.scenes.find(item => item.id === selectedSceneId);
-                  if (scene) fitWindow(Math.max(1, Math.min(4096, duration / seconds(scene.duration))), seconds(scene.start));
-                }}><ScanSearch size={15} aria-hidden="true" /><span className="timeline-tool-label">Fit scene</span></Button>
+                  aria-label="Fit scene" data-studio-tooltip="Fit scene" data-shortcut="fit-scene" onClick={fitSelectedScene}><ScanSearch size={15} aria-hidden="true" /><span className="timeline-tool-label">Fit scene</span></Button>
               </div>
               {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
                 <Button size="compact" className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></Button>
@@ -1327,6 +1324,7 @@ export default function Timeline({
               </div>
               <div className="timeline-tool-group" role="group" aria-label="Track visibility">
                 <Button size="compact" className="button compact timeline-icon-tool timeline-empty-tracks-toggle" aria-pressed={view.hideEmptyTracks === true}
+                aria-label={timelineCopyEn.hideEmptyTracks}
                   data-studio-tooltip={timelineCopyEn.hideEmptyTracks}
                   onClick={() => setView(current => ({ ...current, hideEmptyTracks: current.hideEmptyTracks ? undefined : true }))}>
                   <Eye size={15} aria-hidden="true" /><span className="timeline-tool-label">{timelineCopyEn.hideEmptyTracks}</span>
@@ -1574,7 +1572,7 @@ export default function Timeline({
                 <button
                   key={scene.id}
                   type="button"
-                  data-room={clipPixels < 120 ? "tight" : undefined}
+                  data-room={clipPixels < (thumbnail ? 200 : 120) ? "tight" : undefined}
                   className={"timeline-clip clip-" + (index % 4) + (selectedSceneId === scene.id ? " selected" : "")}
                   aria-label={scene.name + " " + rendererLabels[scene.renderer]}
                   aria-pressed={selectedSceneId === scene.id}

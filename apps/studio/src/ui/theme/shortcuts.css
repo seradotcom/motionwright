@@ -119,3 +119,5 @@ input[type="checkbox"][role="switch"]:focus-visible { outline: 2px solid var(--f
   input[type="checkbox"][role="switch"], input[type="checkbox"][role="switch"]::before { transition: none; }
 }
 :root .shortcut-sheet-dialog > header > h2:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+.shortcut-sheet-group dd { flex-wrap: nowrap; white-space: nowrap; }
+.shortcut-sheet-group dt { min-inline-size: 0; }

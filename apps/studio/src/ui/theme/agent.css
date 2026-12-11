@@ -543,3 +543,6 @@
 .agent-runner-row:not(:has(.agent-runner-check))::after { content: ""; inline-size: 16px; }
 :root .agent-runner-manage { margin: 4px 2px 0; }
 .agent-runner-footer { margin: 6px 2px 0; padding: 8px 8px 4px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .agent-attachment-picker .button > span > bdi,
+:root .agent-attachment-target > label > bdi { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+:root .agent-attachment-picker .button { font-weight: var(--mw-weight-medium); }

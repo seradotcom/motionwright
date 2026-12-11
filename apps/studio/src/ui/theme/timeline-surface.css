@@ -31,7 +31,7 @@
 :root .timeline-body .ruler { background: transparent; border-block-end: 1px solid var(--hairline); }
 :root .timeline-body .ruler span { top: 9px; color: var(--dim); font-family: var(--mw-font-sans); font-size: var(--mw-font-size-2); font-variant-numeric: tabular-nums; }
 :root .timeline-body .timeline-ruler-tick { block-size: 8px; border-inline-start: 1px solid var(--hairline-strong); }
-:root .timeline-body .timeline-ruler-tick.minor { block-size: 4px; border-inline-start-color: var(--hairline); }
+:root .timeline-body .timeline-ruler-tick.minor { block-size: 4px; border-inline-start-color: var(--hairline-strong); opacity: 0.7; }
 :root .timeline-scene-guides, :root .timeline-marker-guides { inset-block-start: 28px; }
 :root .timeline-marker-guides { inset-block-start: 0; }
 
@@ -48,7 +48,8 @@
 :root .timeline-body .timeline-playhead-flag[data-scrubbing] {
   display: inline-grid;
   place-items: center;
-  inline-size: auto;
+  inline-size: max-content;
+  width: max-content;
   block-size: 18px;
   padding-inline: 6px;
   clip-path: none;
@@ -58,7 +59,7 @@
   font-weight: var(--mw-weight-strong);
   white-space: nowrap;
 }
-:root .timeline-body .timeline-playhead-flag > span { font-variant-numeric: tabular-nums; }
+:root .timeline-body .ruler .timeline-playhead-flag > span { position: static; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
 
 /* Selected scene: a neutral column through every lane. */
 .timeline-scene-column {

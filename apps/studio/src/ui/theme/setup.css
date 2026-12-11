@@ -88,3 +88,5 @@
 @media (prefers-reduced-motion: reduce) { .setup-dialog[open], .setup-body, .choice-card { animation: none; transition: none; } }
 :root .setup-body > h2:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
 .setup-dialog:not(:has(.setup-hero)) .setup-stepper { padding-inline-end: 64px; padding-block-start: 24px; }
+.setup-hero { display: grid; place-items: center start; }
+.setup-hero > .scene-thumbnail { inline-size: auto; block-size: 100%; aspect-ratio: 16 / 9; }

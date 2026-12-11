@@ -320,15 +320,6 @@
 }
 :root .timeline-header > .timeline-navigation[hidden] { display: none; }
 :root .timeline-header > .timeline-transport { margin-inline-start: auto; }
-@media (max-width: 999px) {
-  :root .timeline-header > .timeline-navigation {
-    order: 10;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    padding-block: 6px 0;
-    border-top: 1px solid var(--hairline);
-  }
-}
 @media (max-width: 670px) {
   :root .timeline-header > .timeline-navigation { grid-column: 1 / -1; padding-block: 2px 0; border-top: 0; }
 }
@@ -342,9 +333,43 @@
   :root .app-shell .timeline-header .timeline-snap-pill,
   :root .app-shell .timeline-header .timeline-zoom-stepper { block-size: 32px; min-block-size: 32px; }
 }
-@media (min-width: 1000px) and (max-width: 1279px) {
-  :root .timeline-with-navigation .timeline-header > .timeline-selection-context,
+
+/* The header measures the timeline, not the window: with the Agent docked it
+   still fits one row. Labels collapse first, then the row may wrap. */
+:root .timeline-panel.timeline-with-navigation { container: timeline / inline-size; }
+@container timeline (max-width: 1279px) {
+  :root .timeline-with-navigation .timeline-header > .timeline-selection-context { max-inline-size: 120px; }
+  :root .timeline-with-navigation .timeline-header > .timeline-selection-context > span { display: none; }
   :root .timeline-header .timeline-timebase > label { display: none; }
+}
+@container timeline (min-width: 671px) and (max-width: 1279px) {
+  :root .app-shell .timeline-header #editor-timebase { max-inline-size: 168px; text-overflow: ellipsis; }
   :root .timeline-header .timeline-point-toggle > span { display: none; }
-  :root .timeline-header .timeline-point-toggle { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--mw-radius-round); }
+  :root .timeline-header .timeline-point-toggle { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--button-radius); }
+}
+@container timeline (max-width: 859px) {
+  :root .timeline-header > .timeline-navigation {
+    order: 10;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    padding-block: 6px 0;
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+/* One control size in the header: 32px high, 13px labels at 540. */
+@container timeline (min-width: 671px) {
+  :root .timeline-header :is(.timeline-icon-tool, .timeline-add-marker, .timeline-point-toggle, .timeline-view-toggle, .timeline-seek-trigger) {
+    block-size: 32px;
+    min-block-size: 32px;
+    font-size: var(--mw-font-size-5);
+    font-weight: var(--mw-weight-medium);
+  }
+  :root .timeline-header .timeline-icon-tool { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--button-radius); }
+  :root .timeline-header .timeline-icon-tool > :is(.timeline-layout-full, .timeline-layout-short, .timeline-tool-label) { display: none; }
+}
+@container timeline (min-width: 671px) and (max-width: 899px) {
+  :root .app-shell .timeline-header #editor-timebase { max-inline-size: 124px; }
+  :root .timeline-header { column-gap: 6px; }
+  :root .timeline-header .timeline-navigation { gap: 4px 6px; }
 }

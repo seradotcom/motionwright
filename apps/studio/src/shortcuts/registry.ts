@@ -19,12 +19,12 @@ export type ShortcutEntry = {
 };
 
 export const shortcutRegistry: readonly ShortcutEntry[] = [
-  { id: "palette", group: "General", label: "Open or close the command palette", scope: "global",
+  { id: "palette", group: "General", label: "Open command palette", scope: "global",
     combos: [{ key: "k", mod: true }, { key: "p", mod: true, shift: true }] },
   { id: "shortcuts", group: "General", label: "Show keyboard shortcuts", scope: "editor", combos: [{ key: "?" }], singleKey: true },
-  { id: "play-pause", group: "Playback", label: "Play or pause the design preview", scope: "editor", combos: [{ key: " " }] },
-  { id: "pause", group: "Playback", label: "Pause the design preview", scope: "editor", combos: [{ key: "k" }], singleKey: true },
-  { id: "play", group: "Playback", label: "Play the design preview", scope: "editor", combos: [{ key: "l" }], singleKey: true },
+  { id: "play-pause", group: "Playback", label: "Play or pause", scope: "editor", combos: [{ key: " " }] },
+  { id: "pause", group: "Playback", label: "Pause", scope: "editor", combos: [{ key: "k" }], singleKey: true },
+  { id: "play", group: "Playback", label: "Play", scope: "editor", combos: [{ key: "l" }], singleKey: true },
   { id: "step-frame", group: "Navigate", label: "Move the playhead one frame", scope: "editor", repeat: true,
     combos: [{ key: "ArrowLeft" }, { key: "ArrowRight" }] },
   { id: "step-second", group: "Navigate", label: "Move the playhead one second", scope: "editor", repeat: true,
