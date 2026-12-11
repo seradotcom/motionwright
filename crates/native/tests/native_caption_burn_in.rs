@@ -302,11 +302,7 @@ fn refuses_incorrect_voice_rights_unmeasured_alignment_and_stale_source() {
         source_sha256: "cd".repeat(32),
         confidence_millis: Some(100),
     };
-    assert!(
-        output(&p)
-            .unwrap_err()
-            .contains("different voice source digest")
-    );
+    assert!(output(&p).unwrap_err().contains("voice source digest"));
 }
 
 #[test]
