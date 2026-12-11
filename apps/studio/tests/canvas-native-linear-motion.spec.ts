@@ -8,6 +8,8 @@ test("Canvas issues exactly one source-scoped native linear move and preserves b
   boot.native_sdk.mode = "tauri";
   const scene = boot.project.scenes[0];
   scene.beats = [];
+  // Scene timing locks block motion edits; this case covers the unlocked scene.
+  boot.project.locks = boot.project.locks.filter((lock) => lock.resource !== "scene:" + scene.id || lock.kind !== "timing");
   const node = scene.nodes[0];
   const profile = boot.project.deliverables[0];
 

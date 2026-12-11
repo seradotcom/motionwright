@@ -6,6 +6,8 @@ test("Canvas writes one atomic cubic-out X/Y move through the saved native bridg
   boot.native_sdk.mode="tauri";
   const scene=boot.project.scenes[0];
   scene.beats=[];
+  // Scene timing locks block motion edits; this case covers the unlocked scene.
+  boot.project.locks=boot.project.locks.filter(lock=>lock.resource!=="scene:"+scene.id||lock.kind!=="timing");
   const node=scene.nodes[0],profile=boot.project.deliverables[0];
   await page.addInitScript(({initialBoot})=>{
     const mock=window as unknown as {
