@@ -307,7 +307,16 @@ fn font_route_has_four_commands_with_fixed_mutation_classification() {
             ErrorCode::Unsupported
         );
     }
-    assert!(super::super::expected_authority(OBSERVE).is_none());
+    // Canonical Graph also observes mounts through the generic Core route.
+    // That route must resolve to the same Core authority this bound route pins.
+    let generic = super::super::expected_authority(OBSERVE).expect("generic mount observation");
+    let pinned = core_authority();
+    assert_eq!(generic.provider, pinned.provider);
+    assert_eq!(generic.source, pinned.source);
+    assert_eq!(
+        generic.provider_generation_required,
+        pinned.provider_generation_required
+    );
     assert!(super::super::expected_authority(EXECUTE).is_none());
 }
 
