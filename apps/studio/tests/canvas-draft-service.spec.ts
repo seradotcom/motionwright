@@ -1632,7 +1632,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     await page.getByLabel("Language / locale", { exact: true }).fill("es-MX");
     const localized = page.getByRole("region", { name: "Localized text", exact: true });
     await expect(localized).toBeVisible();
-    const editors = localized.locator(".localized-text-ledger textarea");
+    const editors = localized.getByRole("textbox", { name: /^Delivery text for / });
     const editorCount = await editors.count();
     expect(editorCount).toBeGreaterThan(0);
     for (let index = 0; index < editorCount; index++) {
@@ -1680,7 +1680,7 @@ test("saved localized profile text overrides the editorial SVG across two revisi
     await page.getByRole("combobox", { name: "Editor preview timebase", exact: true }).selectOption(variant.id);
     await expect(page.getByLabel("Profile name", { exact: true })).toHaveValue(variant.name);
     const editorsNext = page.getByRole("region", { name: "Localized text", exact: true })
-      .locator(".localized-text-ledger textarea");
+      .getByRole("textbox", { name: /^Delivery text for / });
     for (let index = 0; index < await editorsNext.count(); index++) {
       await editorsNext.nth(index).fill("Segunda decisión localizada " + index);
     }
