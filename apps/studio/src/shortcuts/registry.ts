@@ -31,6 +31,7 @@ export const shortcutRegistry: readonly ShortcutEntry[] = [
     combos: [{ key: "ArrowLeft", shift: true }, { key: "ArrowRight", shift: true }] },
   { id: "scene-step", group: "Navigate", label: "Go to the previous or next scene", scope: "editor",
     combos: [{ key: "ArrowUp" }, { key: "ArrowDown" }] },
+  { id: "toggle-loop", group: "Playback", label: "Loop the current scene", scope: "editor", combos: [{ key: "l", shift: true }] },
   { id: "go-ends", group: "Navigate", label: "Go to the first or last frame", scope: "editor", combos: [{ key: "Home" }, { key: "End" }] },
   { id: "go-timecode", group: "Navigate", label: "Go to a timecode", scope: "editor", combos: [{ key: "g" }], singleKey: true },
   { id: "add-marker", group: "Timeline view", label: "Add a marker at the playhead", scope: "editor", combos: [{ key: "m" }], singleKey: true },

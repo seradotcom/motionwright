@@ -1,0 +1,426 @@
+/*
+ * Program player. The header says what is on screen; the bar says when, and
+ * what you can do. Bar: a scene strip on top, then time on the left, the
+ * transport dock at the exact centre and tools on the right.
+ */
+
+/* ---------- Header ---------- */
+:root .preview-wrap:not([data-compact-program]) .program-header-spacer { order: 3; flex: 1 1 0; min-inline-size: 0; }
+:root .preview-wrap:not([data-compact-program]) .program-file-actions { order: 6; margin-inline-start: 0; }
+:root .preview-wrap:not([data-compact-program]) .program-view-options { order: 7; }
+:root .preview-wrap:not([data-compact-program]) .program-source-switch { order: 2; }
+:root .preview-wrap:not([data-compact-program]) .program-render-status { order: 4; }
+:root .preview-wrap:not([data-compact-program]) .program-window-capture { order: 5; }
+:root .preview-wrap:not([data-compact-program]) .preview-mode { flex: 1 1 auto; min-inline-size: 0; }
+:root .preview-wrap[data-program-source-switch] .preview-source > :not(.sr-only) {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.program-preview-actions:empty { display: none; }
+
+.program-render-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  white-space: nowrap;
+}
+.program-render-status .preview-evidence { display: inline-flex; align-items: center; gap: 6px; white-space: normal; }
+:root .program-render-status .button.compact {
+  min-block-size: 28px;
+  block-size: 28px;
+  padding-inline: 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+}
+:root .program-render-status .button.compact:hover { background: var(--tonal-fill); color: var(--text); }
+
+/* Preview source: one segmented control instead of separate toggles. */
+.program-source-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root .program-source-switch .program-source-segment {
+  min-block-size: 24px;
+  block-size: 24px;
+  padding-inline: 10px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  box-shadow: none;
+}
+:root .program-source-switch .program-source-segment:hover:not(:disabled) { color: var(--text); }
+:root .program-source-switch .program-source-segment[aria-pressed="true"] { background: var(--surface-4); color: var(--text); }
+:root[data-theme="light"] .program-source-switch .program-source-segment[aria-pressed="true"] {
+  background: var(--surface-1);
+  box-shadow: 0 1px 1px color-mix(in srgb, black 12%, transparent);
+}
+:root .program-source-switch .program-source-segment:disabled { opacity: 0.4; }
+[data-compact-program] .program-source-switch { flex-wrap: wrap; border-radius: var(--mw-radius-3); }
+
+/* Window capture: a ghost capsule that opens a panel over the picture. */
+.program-window-capture { position: relative; flex: none; min-inline-size: 0; }
+.program-window-capture > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  block-size: 28px;
+  padding-inline: 10px;
+  border-radius: var(--mw-radius-round);
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  list-style: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.program-window-capture > summary::-webkit-details-marker { display: none; }
+.program-window-capture > summary:hover { background: var(--tonal-fill); color: var(--text); }
+.program-window-capture[open] > summary { background: var(--tonal-active); color: var(--text); }
+.program-window-capture > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root .preview-wrap:not([data-compact-program]) .preview-mode:has(> .program-window-capture[open]) { flex-wrap: wrap; row-gap: 8px; }
+:root .preview-wrap:not([data-compact-program]) .program-window-capture[open] { order: 99; flex: 1 1 100%; padding-block-end: 8px; }
+:root .preview-wrap:not([data-compact-program]) .program-window-capture > .program-window-panel {
+  margin-block-start: 8px;
+  padding: 14px 16px;
+  border-radius: var(--mw-radius-4);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  white-space: normal;
+}
+.program-window-panel {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  padding-block-start: 8px;
+  overflow-wrap: anywhere;
+  font-size: var(--mw-font-size-4);
+}
+.program-window-panel p { margin: 0; color: var(--muted); }
+.program-window-panel [role="alert"] { color: var(--warning); }
+.program-window-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; min-inline-size: 0; }
+.program-window-field { display: grid; gap: 4px; min-inline-size: 0; color: var(--muted); font-size: var(--mw-font-size-3); }
+.program-window-field input { inline-size: 12ch; max-inline-size: 100%; }
+.program-window-field :is(input, select) { min-block-size: 32px; }
+.program-window-evidence { display: grid; gap: 4px; min-inline-size: 0; }
+.program-window-details { min-inline-size: 0; }
+.program-window-details > summary { color: var(--muted); cursor: pointer; }
+
+.program-view-note {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--hairline);
+  color: var(--text);
+}
+.program-view-note small { color: var(--dim); }
+
+/* ---------- Bar ---------- */
+:root .preview-wrap .preview-footer:has(> .program-playback) {
+  display: block;
+  padding: 6px 12px 8px;
+  border-top: 0;
+}
+:root .preview-wrap .preview-footer > .program-playback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "scrub scrub scrub" "time dock tools";
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  margin: 0;
+  flex: none;
+}
+:root .preview-wrap .program-playback:not([data-program-scrub]) { grid-template-areas: "time dock tools"; }
+.program-playback > .scene-scrub { grid-area: scrub; }
+.program-playback > .program-time-readout { grid-area: time; }
+.program-playback > .transport-dock { grid-area: dock; }
+.program-playback > .program-bar-tools { grid-area: tools; }
+
+.program-time-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+:root .program-time-readout .timecode { color: var(--text); font-size: var(--mw-font-size-6); font-weight: var(--mw-weight-strong); }
+:root .program-time-readout .program-total-time { margin: 0; color: var(--dim); font-size: var(--mw-font-size-4); }
+.program-time-readout .program-timebase { margin-inline-start: 4px; color: var(--dim); font-size: var(--mw-font-size-3); }
+
+.program-bar-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-inline-size: 0;
+}
+:root .app-shell .preview-wrap .program-bar-tools > .program-bar-tool {
+  position: relative;
+  isolation: isolate;
+  inline-size: 32px;
+  min-inline-size: 32px;
+  block-size: 32px;
+  min-block-size: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+:root .app-shell .preview-wrap .program-bar-tools > .program-bar-tool:hover { background: var(--tonal-fill); color: var(--text); }
+:root .app-shell .preview-wrap .program-bar-tools > .program-bar-tool[aria-pressed="true"] { background: var(--tonal-active); color: var(--text); }
+.program-bar-tools > .program-mark + .program-annotation-controls-slot > .program-annotation-tools,
+.program-bar-tools > .program-loop + .program-annotation-controls-slot > .program-annotation-tools {
+  padding-inline-start: 8px;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--hairline);
+}
+:root .app-shell .preview-wrap .program-bar-tools .program-annotation-toolset {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* Transport dock: five buttons in one capsule, play elevated at the centre. */
+:root .app-shell .preview-wrap .transport-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  block-size: 44px;
+  border-radius: var(--mw-radius-round);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button) {
+  inline-size: 36px;
+  min-inline-size: 36px;
+  block-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+}
+:root .app-shell .preview-wrap .transport-dock > .transport-button { color: var(--muted); }
+:root .app-shell .preview-wrap .transport-dock > .transport-button::before { inline-size: 36px; block-size: 36px; }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:is(:hover, :focus-visible):not(:disabled) { color: var(--text); }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:is(:hover, :focus-visible):not(:disabled)::before { background: var(--tonal-fill); }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:active:not(:disabled)::before { background: var(--tonal-active); }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:disabled { opacity: 0.4; }
+:root .app-shell .preview-wrap .transport-dock > .transport-button svg { inline-size: 16px; block-size: 16px; }
+
+:root .app-shell .preview-wrap .transport-dock > .program-play-button { color: var(--text); }
+:root .app-shell .preview-wrap .transport-dock > .program-play-button::before {
+  inline-size: 36px;
+  block-size: 36px;
+  background: var(--surface-4);
+  box-shadow: 0 1px 2px color-mix(in srgb, black 28%, transparent);
+}
+:root[data-theme="light"] .app-shell .preview-wrap .transport-dock > .program-play-button::before {
+  background: var(--surface-1);
+  box-shadow: 0 1px 1px color-mix(in srgb, black 16%, transparent), inset 0 0 0 1px var(--hairline);
+}
+:root .app-shell .preview-wrap .transport-dock > .program-play-button:hover::before { background: var(--tonal-hover); }
+:root .app-shell .preview-wrap .transport-dock > .program-play-button[data-playing]::before {
+  box-shadow: inset 0 0 0 1.5px var(--safelight), 0 1px 2px color-mix(in srgb, black 28%, transparent);
+}
+:root .app-shell .preview-wrap .transport-dock > .program-play-button svg { inline-size: 18px; block-size: 18px; }
+:root .app-shell .preview-wrap .transport-dock > .program-play-button:not([data-playing]) svg { translate: 1px 0; }
+:root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+/* ---------- Scene scrub ---------- */
+.scene-scrub {
+  position: relative;
+  block-size: 24px;
+  min-inline-size: 0;
+}
+.scene-scrub > .program-scrub {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  margin: 0;
+  opacity: 1;
+  cursor: pointer;
+  z-index: 2;
+}
+:root .scene-scrub > .program-scrub::-webkit-slider-runnable-track { block-size: 24px; background: transparent; }
+:root .scene-scrub > .program-scrub::-moz-range-track { block-size: 24px; background: transparent; }
+:root .scene-scrub > .program-scrub::-moz-range-progress { background: transparent; }
+:root .scene-scrub > .program-scrub::-webkit-slider-thumb {
+  inline-size: 16px;
+  block-size: 24px;
+  margin-block-start: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+:root .scene-scrub > .program-scrub::-moz-range-thumb { inline-size: 16px; block-size: 24px; background: transparent; box-shadow: none; }
+:root .scene-scrub > .program-scrub:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-radius: 6px; }
+.scene-scrub[data-disabled] { opacity: 0.4; }
+
+.scene-scrub-drawing { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.scene-scrub-track { position: absolute; inset-inline: 0; inset-block-start: 50%; block-size: 4px; translate: 0 -50%; transition: block-size var(--motion-fast); }
+.scene-scrub:is(:hover, [data-dragging]):not([data-disabled]) .scene-scrub-track { block-size: 6px; }
+.scene-scrub-segment {
+  position: absolute;
+  inset-block: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--tonal-active);
+  transition: background-color var(--motion-fast);
+}
+.scene-scrub-segment[data-hovered] { background: var(--tonal-hover); }
+.scene-scrub-played { position: absolute; inset-block: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--text) 46%, transparent); }
+.scene-scrub-marker {
+  position: absolute;
+  inset-block-start: calc(50% - 9px);
+  inline-size: 1px;
+  block-size: 6px;
+  background: var(--lane-marker);
+}
+.scene-scrub-ghost {
+  position: absolute;
+  inset-block-start: 4px;
+  inline-size: 1px;
+  block-size: 16px;
+  translate: -50% 0;
+  background: var(--hairline-strong);
+}
+.scene-scrub-playhead {
+  position: absolute;
+  inset-block-start: 4px;
+  inline-size: 2px;
+  block-size: 16px;
+  translate: -50% 0;
+  border-radius: 1px;
+  background: var(--timeline-playhead);
+}
+:root[data-theme="light"] .scene-scrub-playhead { background: var(--mw-safelight-5); }
+.scene-scrub-capsule {
+  position: absolute;
+  inset-block-end: calc(100% + 2px);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  display: inline-grid;
+  place-items: center;
+  block-size: 18px;
+  padding-inline: 6px;
+  border-radius: var(--mw-radius-round);
+  background: var(--timeline-playhead);
+  color: var(--mw-graphite-1);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scene-scrub-hover {
+  position: absolute;
+  inset-block-end: calc(100% + 2px);
+  translate: -50% 0;
+  display: inline-flex;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-4);
+  color: var(--text);
+  font-size: var(--mw-font-size-3);
+  white-space: nowrap;
+  box-shadow: var(--shadow-popover);
+}
+.scene-scrub-hover > span + span { color: var(--dim); }
+@media (prefers-reduced-motion: reduce) {
+  .scene-scrub-track, .scene-scrub-segment { transition: none; }
+}
+@media (forced-colors: active) {
+  .scene-scrub-segment { background: CanvasText; }
+  .scene-scrub-playhead { background: Highlight; }
+}
+@media (pointer: coarse) {
+  .scene-scrub { block-size: 32px; }
+}
+
+/* ---------- Widths ---------- */
+@container program-preview (max-width: 899px) {
+  :root .preview-wrap[data-program-source-switch] .frame-meta span { display: none; }
+  :root .preview-wrap[data-program-source-switch] .preview-source-detail { display: none; }
+}
+@container program-preview (max-width: 759px) {
+  .program-render-status .preview-evidence-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container program-preview (max-width: 719px) {
+  .program-time-readout .program-timebase,
+  .program-bar-tools > :is(.program-loop, .program-mark) { display: none; }
+}
+@container program-preview (max-width: 599px) {
+  .program-window-capture-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container program-preview (max-width: 479px) {
+  :root .app-shell .preview-wrap .transport-dock > .transport-scene-step { display: none; }
+  :root .app-shell .preview-wrap .transport-dock { block-size: 52px; }
+  :root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button) {
+    inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px;
+  }
+  .scene-scrub { block-size: 32px; }
+  :root .preview-wrap .preview-footer:has(> .program-playback) { padding-inline: 8px; }
+  :root .preview-wrap .preview-footer > .program-playback { column-gap: 6px; }
+}
+
+/* Full screen keeps the same bar. */
+:root .preview-wrap .program-fullscreen-surface:fullscreen > .preview-footer:has(> .program-playback) { padding: 4px max(12px, 2vw) 10px; }
+@container program-preview (max-width: 719px) {
+  .program-bar-tools > :is(.program-mark, .program-loop) + .program-annotation-controls-slot > .program-annotation-tools {
+    padding-inline-start: 0; margin-inline-start: 0; border-inline-start: 0;
+  }
+}
+
+/* Compact Program (phones and short panels): one row. The time sits over the strip,
+   the dock keeps frame steps and play, full screen closes the row. */
+:root .preview-wrap[data-compact-program] .preview-footer:has(> .program-playback) { padding: 2px 6px 4px; }
+:root .preview-wrap[data-compact-program] .preview-footer > .program-playback {
+  grid-template-columns: minmax(44px, 1fr) auto auto;
+  grid-template-areas: "scrub dock tools";
+  column-gap: 4px;
+  row-gap: 0;
+}
+:root .preview-wrap[data-compact-program] .program-playback > .program-time-readout {
+  grid-area: scrub;
+  align-self: start;
+  z-index: 3;
+  padding-inline-start: 8px;
+  pointer-events: none;
+}
+:root .preview-wrap[data-compact-program] .program-time-readout .timecode { font-size: var(--mw-font-size-3); }
+:root .preview-wrap[data-compact-program] .program-time-readout :is(.program-total-time, .program-timebase) { display: none; }
+:root .preview-wrap[data-compact-program] .scene-scrub { block-size: 44px; }
+:root .preview-wrap[data-compact-program] .scene-scrub-drawing { inset-block-start: 14px; }
+:root .app-shell .preview-wrap[data-compact-program] .transport-dock {
+  block-size: 44px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root .app-shell .preview-wrap[data-compact-program] .transport-dock > .transport-scene-step { display: none; }
+:root .app-shell .preview-wrap[data-compact-program] .transport-dock > :is(.transport-button, .program-play-button) {
+  inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px;
+}
+:root .preview-wrap[data-compact-program] .program-bar-tools > :is(.program-loop, .program-mark) { display: none; }

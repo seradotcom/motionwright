@@ -723,6 +723,22 @@ export const SkipForward = /* @__PURE__ */ icon("player-skip-forward", [
   ["path",{"d":"M20 4a1 1 0 0 1 .993 .883l.007 .117v14a1 1 0 0 1 -1.993 .117l-.007 -.117v-14a1 1 0 0 1 1 -1z"}],
 ], true);
 
+// One frame: a small arrow with a bar after it, distinct from the scene skip (bar before the arrow).
+export const StepBack = /* @__PURE__ */ icon("step-back", [
+  ["path",{"d":"M13 6.8v10.4a.8 .8 0 0 1 -1.25 .66l-7.5 -5.2a.8 .8 0 0 1 0 -1.32l7.5 -5.2a.8 .8 0 0 1 1.25 .66z"}],
+  ["path",{"d":"M17 7a1 1 0 0 1 2 0v10a1 1 0 0 1 -2 0z"}],
+], true);
+
+export const StepForward = /* @__PURE__ */ icon("step-forward", [
+  ["path",{"d":"M11 6.8v10.4a.8 .8 0 0 0 1.25 .66l7.5 -5.2a.8 .8 0 0 0 0 -1.32l-7.5 -5.2a.8 .8 0 0 0 -1.25 .66z"}],
+  ["path",{"d":"M5 7a1 1 0 0 1 2 0v10a1 1 0 0 1 -2 0z"}],
+], true);
+
+export const Repeat = /* @__PURE__ */ icon("repeat", [
+  ["path",{"d":"M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3"}],
+  ["path",{"d":"M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3"}],
+]);
+
 export const SlidersHorizontal = /* @__PURE__ */ icon("adjustments-horizontal", [
   ["path",{"d":"M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"}],
   ["path",{"d":"M4 6l8 0"}],

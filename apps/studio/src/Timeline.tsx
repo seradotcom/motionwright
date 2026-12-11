@@ -1,4 +1,4 @@
-import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SkipBack, SkipForward, type StudioIcon } from "./studioIcons";
+import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, StepBack, StepForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -87,12 +87,12 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
   const playbackIcon = playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />;
   return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
     role="group" aria-label="Editorial playback">
-    <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} shortcut="step-frame" />
+    <PlaybackButton label="Step back one frame" icon={StepBack} onClick={() => stepFrame(-1)} shortcut="step-frame" />
     {inProgram ? <Button className="button program-play-button"
       aria-label={playLabel} data-studio-tooltip={playLabel} data-shortcut="play-pause" onClick={togglePlayback}>
       {playbackIcon}
     </Button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} shortcut="play-pause" />}
-    <PlaybackButton label="Step forward one frame" icon={SkipForward} onClick={() => stepFrame(1)} shortcut="step-frame" />
+    <PlaybackButton label="Step forward one frame" icon={StepForward} onClick={() => stepFrame(1)} shortcut="step-frame" />
   </div>;
 }
 

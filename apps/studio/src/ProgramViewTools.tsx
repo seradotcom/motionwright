@@ -31,7 +31,8 @@ export function rememberProgramGuides(guides: ProgramGuides) {
   catch { /* Keep the current guides for this session. */ }
 }
 
-export function ProgramGuideOptions({ guides, onChange, quality }: {
+export function ProgramGuideOptions({ guides, onChange, quality, windowCaptureNote }: {
+  windowCaptureNote?: boolean;
   guides: ProgramGuides;
   onChange: (guides: ProgramGuides) => void;
   quality?: { summary: string; open: (opener: HTMLButtonElement) => void };
@@ -102,6 +103,7 @@ export function ProgramGuideOptions({ guides, onChange, quality }: {
         <span>Native preview quality<small>{quality.summary}</small></span>
         <ArrowRight size={15} aria-hidden="true" />
       </Button>}
+      {windowCaptureNote && <p className="program-view-note"><span>Window capture</span><small>Needs the desktop app</small></p>}
     </div>
   </div>;
 }

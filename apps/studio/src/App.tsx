@@ -14,7 +14,7 @@ import SceneInspector from "./SceneInspector";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineClipTimingTarget } from "./timelineSelection";
-import Timeline, { EditorPlaybackControls, type TimelineCornerControls, type TimelineReviewNavigation } from "./Timeline";
+import Timeline, { type TimelineCornerControls, type TimelineReviewNavigation } from "./Timeline";
 import { WorkspaceCornerResize } from "./WorkspaceCornerResize";
 import { PanelDisclosureIcon } from "./PanelDisclosureIcon";
 import type { JobsReturnView } from "./ProductionJobs";
@@ -33,6 +33,8 @@ import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
 import type { AgentConversationLink } from "./agentConversations";
 import { ProgramAnnotations } from "./ProgramAnnotations";
+import { SceneScrub, TimeReadout, TransportDock, type SceneStep } from "./ProgramTransport";
+import { timelineMarkerTime } from "./timelineMarkerTime";
 import { frameAnnotationAnchor, type FrameAnnotation } from "./programFrameAnnotation";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import {
@@ -87,6 +89,11 @@ import {
   Workflow,
   X,
   Keyboard,
+  Camera,
+  Flag,
+  Repeat,
+  StepBack,
+  StepForward,
 } from "./studioIcons";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -515,7 +522,13 @@ export function PreviewSurface({
   onMediaSeek?: (seconds: number, mediaClock: symbol) => void;
   onPauseEditorial: () => void;
   editorialPlaying: boolean;
-  editorialPlayback?: { togglePlayback: () => void; stepFrame: (direction: -1 | 1) => void };
+  editorialPlayback?: {
+    togglePlayback: () => void;
+    stepFrame: (direction: -1 | 1) => void;
+    scenes?: SceneStep;
+    loop?: { on: boolean; toggle: () => void };
+    onMarkFrame?: () => void;
+  };
   programSeek?: { end: ReturnType<typeof projectTimelineEnd>; seek: (time: number, at: RationalTime | null) => void;
     preview: (time: number, at: RationalTime | null) => void };
   desktopMode?: boolean;
@@ -802,28 +815,29 @@ export function PreviewSurface({
     onNativeSourcesRestored?.();
   }, [restoringNativeSources, detailsHidden, onNativeSourcesRestored]);
 
-  const programContext = <>
+  const timebaseNode = <>
     {!profile && <span>No output profile selected</span>}
-    <span className="program-timebase">{timebaseLabel(rate, mode)} (editorial)</span>
-    {!noScene && <>
+    <span className="program-timebase">{timebaseLabel(rate, mode)}<span className="sr-only"> (editorial)</span></span>
+  </>;
+  const receiptStatus = !noScene && <>
       <span className={"preview-evidence receipt-" + (displayReceipt?.kind ?? "none")} aria-label="Scene native render receipt">
         {displayReceipt?.kind === "current" ? (
           <>
             <CircleCheck size={13} aria-hidden="true" />
-            Segment receipt: {displayReceipt.segment.frame_count} frames (r{displayReceipt.revision}, metadata only)
+            <span className="preview-evidence-text">Segment receipt: {displayReceipt.segment.frame_count} frames (r{displayReceipt.revision}, metadata only)</span>
           </>
         ) : displayReceipt?.kind === "stale" ? (
           <>
             <CircleDashed size={13} aria-hidden="true" />
-            Stale receipt from r{displayReceipt.revision} (project at r{project.revision})
+            <span className="preview-evidence-text">Stale receipt from r{displayReceipt.revision} (project at r{project.revision})</span>
           </>
         ) : displayReceipt?.kind === "other_profile" ? (
           <>
             <CircleDashed size={13} aria-hidden="true" />
-            Receipt for {displayReceipt.profileName} (different profile)
+            <span className="preview-evidence-text">Receipt for {displayReceipt.profileName} (different profile)</span>
           </>
         ) : (
-          <><CircleDashed size={13} aria-hidden="true" /> {currentWindowReceipt && displayScene === scene ? "No full render yet" : "Not rendered yet"}</>
+          <><CircleDashed size={13} aria-hidden="true" /> <span className="preview-evidence-text">{currentWindowReceipt && displayScene === scene ? "No full render yet" : "Not rendered yet"}</span></>
         )}
       </span>
       {(displayReceipt || showingHistorical) && (
@@ -831,12 +845,123 @@ export function PreviewSurface({
           Inspect receipt in Deliver
         </Button>
       )}
-    </>}
-  </>;
+    </>;
+  const programContext = <>{timebaseNode}{receiptStatus}</>;
+
+  const scrubScenes = useMemo(() => project.scenes.map(item => ({
+    start: seconds(item.start), end: seconds(item.start) + seconds(item.duration), name: item.name,
+  })), [project.scenes]);
+  const scrubMarkers = useMemo(() => project.markers.map(marker => seconds(marker.at)), [project.markers]);
+  const designShown = !showingNative && !showingWindow && !showingAv && !showingHistorical;
+  const hasOtherSource = receipt?.kind === "current" || Boolean(recovery.frame) || Boolean(nativeAv) || Boolean(currentWindowReceipt);
+  const sourceSwitch = hasOtherSource && <div className="program-source-switch" role="group" aria-label="Preview source">
+    <Button size="compact" className="button compact program-source-segment" aria-label="Show design" aria-pressed={designShown}
+      onClick={() => selectPreviewSource("design")}>Design</Button>
+    {receipt?.kind === "current" && <Button size="compact" className="button compact program-source-segment" aria-label="Show native frames"
+      aria-pressed={showingNative} disabled={!showingNative && nativeFrame === null}
+      data-studio-tooltip={nativeFrame === null
+        ? "No verified local frame grant was returned with this native render."
+        : "Read-only sampled PNG preview. Does not alter project or certify live AV playback."}
+      onClick={() => selectPreviewSource("frames")}>Frames</Button>}
+    {currentWindowReceipt && <Button size="compact" className="button compact program-source-segment" aria-label="Show window frames"
+      aria-pressed={showingWindow} disabled={!showingWindow && windowFrame === null}
+      data-studio-tooltip={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
+        : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master."}
+      onClick={() => selectPreviewSource("window")}>Window</Button>}
+    {nativeAv && <Button size="compact" className="button compact program-source-segment" aria-label="Review final AV" aria-pressed={showingAv}
+      data-studio-tooltip="Review the exact source-bound native H.264/AAC master. This is not a general media import."
+      onClick={() => { onPauseEditorial(); selectPreviewSource("av"); }}>Final AV</Button>}
+    {recovery.frame && <Button size="compact" className="button compact program-source-segment" aria-label="Show earlier render"
+      aria-pressed={showingHistorical} onClick={() => selectPreviewSource("recovery")}>Earlier</Button>}
+  </div>;
+  const windowCapture = onWindowEditors && (compactProgram || desktopMode) && <details ref={nativeWindowDetails} className="program-window-capture"
+          onKeyDown={event => {
+            const origin = qualityOrigin.current;
+            if (!event.defaultPrevented && event.key === "Escape" && !origin && !compactProgram && event.currentTarget.open) {
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus({ preventScroll: true });
+              return;
+            }
+            if (event.defaultPrevented || event.key !== "Escape" || !origin ||
+                (event.target !== nativeQuality.current && event.target !== nativeWindowDetails.current?.querySelector("summary"))) return;
+            event.preventDefault();
+            event.stopPropagation();
+            qualityOrigin.current = null;
+            if (origin.closeDetails) event.currentTarget.open = false;
+            if (origin.closeCompactDetails) setDetailsOpen(false);
+            if (origin.opener.isConnected) origin.opener.focus({ preventScroll: true });
+            else previewPane.current?.focus({ preventScroll: true });
+          }}
+          onToggle={event => { if (!event.currentTarget.open) qualityOrigin.current = null; }}>
+          <summary><Camera size={14} aria-hidden="true" /><span className="program-window-capture-label">Window capture</span></summary>
+          <div role="region" aria-label="Native window controls" className="program-window-panel">
+            <p>Preview a selected range from the saved source scene. This capture remains preview-only.</p>
+            <div className="program-window-fields">
+              <label className="program-window-field">Source window start frame
+                <input aria-label="Source window start frame" type="text" inputMode="numeric" autoComplete="off" spellCheck={false} value={windowEditor.startRaw}
+                  onChange={event => { const raw = event.target.value; updateWindow(windowDraftKey, windowEditor, value => ({ ...value, startRaw: raw, error: null })); }} />
+              </label>
+              <label className="program-window-field">Source window end frame (exclusive)
+                <input aria-label="Source window end frame (exclusive)" type="text" inputMode="numeric" autoComplete="off" spellCheck={false} value={windowEditor.endRaw}
+                  onChange={event => { const raw = event.target.value; updateWindow(windowDraftKey, windowEditor, value => ({ ...value, endRaw: raw, error: null })); }} />
+              </label>
+              <label className="program-window-field">Native preview resolution
+                <select ref={nativeQuality} aria-label="Native preview resolution" aria-describedby={qualityHintId}
+                  value={windowScale} disabled={anyWindowPending}
+                  onChange={event => {
+                    const choice = qualityOptions.find(option => option.scale === event.target.value && !option.unavailable);
+                    if (choice) updateWindow(windowDraftKey, windowEditor, value => ({ ...value, renderScale: choice.scale, error: null }));
+                  }}>
+                  {qualityOptions.map(({ scale, label, dimensions, unavailable }) =>
+                    <option key={scale} value={scale} disabled={unavailable}>{label}{dimensions ? " (" + dimensions + ")" : unavailable ? " (unavailable)" : ""}</option>)}
+                </select>
+              </label>
+              <Button size="compact" className="button compact" disabled={!desktopMode || !scene || !profile || !windowRange || !windowOptions
+                || anyWindowPending || unresolvedWindows.length > 0 || windowCopyIssue !== null}
+                onClick={() => { void captureWindow(false); }}>Capture native window</Button>
+              <Button size="compact" className="button compact" disabled={!desktopMode || (!currentWindowReceipt && !previousWindowReceipt) || anyWindowPending}
+                onClick={() => { void captureWindow(true); }}>{previousWindowReceipt ? "Reuse unchanged window" : "Reuse original window"}</Button>
+              <Button size="compact" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</Button>
+              {onInspectWindow && <Button size="compact" className="button compact" onClick={onInspectWindow}>Inspect original jobs</Button>}
+            </div>
+            <p id={qualityHintId} className="production-help">Choose the resolution for your next preview capture.</p>
+            {!desktopMode && <p role="status">Native window capture requires the installed desktop runtime.</p>}
+            {windowInputIssue && <p role="status">{windowInputIssue}</p>}
+            {cutRange && windowRange && <p aria-label="Selected native window coordinates">
+              Source frames {windowRange.start} to {windowRange.end} (end excluded). Cut {formatTime(seconds(cutRange.start), rate, mode)} to {formatTime(seconds(cutRange.end), rate, mode)}.
+            </p>}
+            {anyWindowPending && <p role="status">Waiting for the original window request. No native request will be retried.</p>}
+            {(windowCopyIssue || (unresolvedWindows.length > 0 && !anyWindowPending)) && <p role="alert">
+              {windowCopyIssue ?? "Capture outcome UNKNOWN for retained original request(s) " + unresolvedWindows.map(intent => intent.request_id).join(", ")
+                + ". This saved revision remains blocked. Jobs can inspect original operations; it does not clear these markers or recover preview tokens."}
+            </p>}
+            {windowEditor.error && <p role="alert">{windowEditor.error}</p>}
+            {currentWindowReceipt && <div role="status" aria-label="Native window evidence" className="program-window-evidence">
+              <div className="preview-window-summary">
+                <strong>Preview only</strong>
+                <span>Verification {currentWindowReceipt.response.window.validation.verdict}</span>
+              </div>
+              {currentWindowReceipt.response.window.original_revision !== undefined &&
+                <p>Original PNGs from revision {currentWindowReceipt.response.window.original_revision}. Film inputs and raster matched the current revision.</p>}
+              {currentWindowReceipt.response.window.raster && <p>Provider-rendered {currentWindowReceipt.response.window.raster.scale} raster: {currentWindowReceipt.response.window.raster.width} x {currentWindowReceipt.response.window.raster.height}. Not full-resolution fidelity evidence.</p>}
+              <p>Source frames {currentWindowReceipt.response.window.source_window.start} to {currentWindowReceipt.response.window.source_window.end} (end excluded). Coverage {currentWindowReceipt.response.window.validation.native_frame_coverage}.</p>
+              <details className="program-window-details">
+                <summary>Capture details</summary>
+                {cutRange && <p>Exact selected-cut seconds [{cutRange.start.num}/{cutRange.start.den}, {cutRange.end.num}/{cutRange.end.den}).</p>}
+                <p>Source [{currentWindowReceipt.response.window.source_window.start}, {currentWindowReceipt.response.window.source_window.end}); segment [{currentWindowReceipt.response.window.segment_window.start}, {currentWindowReceipt.response.window.segment_window.end}); original prefix [0, {currentWindowReceipt.response.window.original_prefix.end}); local PNG [0, {currentWindowReceipt.response.preview.frame_count}).</p>
+                <p>{currentWindowReceipt.response.window.cost.original_prefix_pngs} original prefix PNGs; {currentWindowReceipt.response.window.cost.selected_pngs} selected; {currentWindowReceipt.response.window.cost.reused_original_pngs} reused; {currentWindowReceipt.response.window.cost.start_calls_observed} fresh authenticated start calls. Internal simulation: not observed.</p>
+                <p>{currentWindowReceipt.response.window.cost.cached_png_bytes_returned} cached PNG bytes returned; {currentWindowReceipt.response.window.cost.cache_payload_bytes_admitted} cache payload bytes admitted. These are not physical disk-I/O counters.</p>
+              </details>
+              {!windowFrame && <p>The source playhead is outside this window. No frame is current and no edge frame is substituted.</p>}
+            </div>}
+          </div>
+        </details>;
 
   return (
     <section className="preview-wrap" ref={previewPane} aria-label="Program preview" tabIndex={-1} data-scene-form-saved
-      data-compact-program={compactProgram || undefined}
+      data-compact-program={compactProgram || undefined} data-program-source-switch={(!compactProgram && hasOtherSource) || undefined}
       onKeyDown={event => {
         if (event.defaultPrevented || event.key !== "Escape" || !compactProgram || !detailsOpen) return;
         event.preventDefault();
@@ -854,6 +979,10 @@ export function PreviewSurface({
             </> : <span>{sourceLabel}</span>}
             {sourceDetail && <span className="preview-source-detail">{sourceDetail}</span>}
           </span>
+          {!compactProgram && sourceSwitch}
+          {!compactProgram && <span className="program-header-spacer" aria-hidden="true" />}
+          {!compactProgram && receiptStatus && <div className="program-render-status">{receiptStatus}</div>}
+          {!compactProgram && windowCapture}
           {onOpenChangeFiles && <div className="program-file-actions">
             <Button size="compact" className="button compact program-change-files" aria-label="Change files" data-studio-tooltip="Change files"
               aria-haspopup="dialog" onClick={event => onOpenChangeFiles(event.currentTarget)}>
@@ -861,6 +990,7 @@ export function PreviewSurface({
             </Button>
           </div>}
           {programSeek && <ProgramGuideOptions guides={guides} onChange={changeGuides}
+            windowCaptureNote={!desktopMode && Boolean(onWindowEditors) && !compactProgram}
             quality={desktopMode && onWindowEditors && scene && profile && selectedQuality
               ? { summary: selectedQuality.dimensions ?? selectedQuality.label, open: openWindowQuality } : undefined} />}
           {compactProgram && <Button size="compact" className="button compact program-details-toggle" ref={detailsButton}
@@ -898,117 +1028,9 @@ export function PreviewSurface({
         {onOpenNativeSources && <Button size="compact" className="button compact" ref={sourceLauncher} onClick={onOpenNativeSources}>
           <FolderOpen size={14} aria-hidden="true" /> Open native sources
         </Button>}
-        {receipt?.kind === "current" && (
-          <Button size="compact" className={"button compact native-frame-toggle " + (showingNative ? "selected" : "")}
-            disabled={!showingNative && nativeFrame === null}
-            data-studio-tooltip={nativeFrame === null
-              ? "No verified local frame grant was returned with this native render."
-              : "Read-only sampled PNG preview. Does not alter project or certify live AV playback."}
-            onClick={() => selectPreviewSource(showingNative ? "design" : "frames")}>
-            {showingNative ? "Show design" : "Show native frames"}
-          </Button>
-        )}
-        {recovery.frame && <Button size="compact" className={"button compact native-frame-toggle " + (showingHistorical ? "selected" : "")}
-          onClick={() => selectPreviewSource(showingHistorical ? "design" : "recovery")}>
-          {showingHistorical ? "Show design" : "Show retained preview"}
-        </Button>}
-        {nativeAv && (
-          <Button size="compact" className={"button compact native-frame-toggle " + (showingAv ? "selected" : "")}
-            data-studio-tooltip="Review the exact source-bound native H.264/AAC master. This is not a general media import."
-            onClick={() => {
-              onPauseEditorial();
-              selectPreviewSource(showingAv ? "design" : "av");
-            }}>
-            {showingAv ? "Show design" : "Review final AV"}
-          </Button>
-        )}
-        {currentWindowReceipt && <Button size="compact" className={"button compact native-frame-toggle " + (showingWindow ? "selected" : "")}
-          disabled={!showingWindow && windowFrame === null}
-          data-studio-tooltip={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
-            : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master."}
-          onClick={() => selectPreviewSource(showingWindow ? "design" : "window")}>
-          {showingWindow ? "Show design" : "Show window frames"}
-        </Button>}
+        {compactProgram && sourceSwitch}
         {!editorialPlayback && <div className="timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>}
-        {onWindowEditors && <details ref={nativeWindowDetails} style={{ flex: "1 1 100%", minWidth: 0, paddingBottom: 6 }}
-          onKeyDown={event => {
-            const origin = qualityOrigin.current;
-            if (event.defaultPrevented || event.key !== "Escape" || !origin ||
-                (event.target !== nativeQuality.current && event.target !== nativeWindowDetails.current?.querySelector("summary"))) return;
-            event.preventDefault();
-            event.stopPropagation();
-            qualityOrigin.current = null;
-            if (origin.closeDetails) event.currentTarget.open = false;
-            if (origin.closeCompactDetails) setDetailsOpen(false);
-            if (origin.opener.isConnected) origin.opener.focus({ preventScroll: true });
-            else previewPane.current?.focus({ preventScroll: true });
-          }}
-          onToggle={event => { if (!event.currentTarget.open) qualityOrigin.current = null; }}>
-          <summary>Window capture</summary>
-          <div role="region" aria-label="Native window controls" style={{ display: "grid", gap: 6, minWidth: 0, overflowWrap: "anywhere", paddingTop: 7 }}>
-            <p style={{ margin: 0 }}>Preview a selected range from the saved source scene. This capture remains preview-only.</p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "end", minWidth: 0 }}>
-              <label style={{ display: "grid", gap: 3, minWidth: 0 }}>Source window start frame
-                <input aria-label="Source window start frame" type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
-                  style={{ width: "12ch", maxWidth: "100%" }} value={windowEditor.startRaw}
-                  onChange={event => { const raw = event.target.value; updateWindow(windowDraftKey, windowEditor, value => ({ ...value, startRaw: raw, error: null })); }} />
-              </label>
-              <label style={{ display: "grid", gap: 3, minWidth: 0 }}>Source window end frame (exclusive)
-                <input aria-label="Source window end frame (exclusive)" type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
-                  style={{ width: "12ch", maxWidth: "100%" }} value={windowEditor.endRaw}
-                  onChange={event => { const raw = event.target.value; updateWindow(windowDraftKey, windowEditor, value => ({ ...value, endRaw: raw, error: null })); }} />
-              </label>
-              <label style={{ display: "grid", gap: 3, minWidth: 0 }}>Native preview resolution
-                <select ref={nativeQuality} aria-label="Native preview resolution" aria-describedby={qualityHintId}
-                  value={windowScale} disabled={anyWindowPending}
-                  onChange={event => {
-                    const choice = qualityOptions.find(option => option.scale === event.target.value && !option.unavailable);
-                    if (choice) updateWindow(windowDraftKey, windowEditor, value => ({ ...value, renderScale: choice.scale, error: null }));
-                  }}>
-                  {qualityOptions.map(({ scale, label, dimensions, unavailable }) =>
-                    <option key={scale} value={scale} disabled={unavailable}>{label}{dimensions ? " (" + dimensions + ")" : unavailable ? " (unavailable)" : ""}</option>)}
-                </select>
-              </label>
-              <Button size="compact" className="button compact" disabled={!desktopMode || !scene || !profile || !windowRange || !windowOptions
-                || anyWindowPending || unresolvedWindows.length > 0 || windowCopyIssue !== null}
-                onClick={() => { void captureWindow(false); }}>Capture native window</Button>
-              <Button size="compact" className="button compact" disabled={!desktopMode || (!currentWindowReceipt && !previousWindowReceipt) || anyWindowPending}
-                onClick={() => { void captureWindow(true); }}>{previousWindowReceipt ? "Reuse unchanged window" : "Reuse original window"}</Button>
-              <Button size="compact" className="button compact" onClick={() => onInspectRender()}>Inspect saved Film</Button>
-              {onInspectWindow && <Button size="compact" className="button compact" onClick={onInspectWindow}>Inspect original jobs</Button>}
-            </div>
-            <p id={qualityHintId} className="production-help" style={{ margin: 0 }}>Choose the resolution for your next preview capture.</p>
-            {!desktopMode && <p role="status" style={{ margin: 0 }}>Native window capture requires the installed desktop runtime.</p>}
-            {windowInputIssue && <p role="status" style={{ margin: 0 }}>{windowInputIssue}</p>}
-            {cutRange && windowRange && <p style={{ margin: 0 }} aria-label="Selected native window coordinates">
-              Source frames {windowRange.start} to {windowRange.end} (end excluded). Cut {formatTime(seconds(cutRange.start), rate, mode)} to {formatTime(seconds(cutRange.end), rate, mode)}.
-            </p>}
-            {anyWindowPending && <p role="status" style={{ margin: 0 }}>Waiting for the original window request. No native request will be retried.</p>}
-            {(windowCopyIssue || (unresolvedWindows.length > 0 && !anyWindowPending)) && <p role="alert" style={{ margin: 0 }}>
-              {windowCopyIssue ?? "Capture outcome UNKNOWN for retained original request(s) " + unresolvedWindows.map(intent => intent.request_id).join(", ")
-                + ". This saved revision remains blocked. Jobs can inspect original operations; it does not clear these markers or recover preview tokens."}
-            </p>}
-            {windowEditor.error && <p role="alert" style={{ margin: 0 }}>{windowEditor.error}</p>}
-            {currentWindowReceipt && <div role="status" aria-label="Native window evidence" style={{ minWidth: 0 }}>
-              <div className="preview-window-summary">
-                <strong>Preview only</strong>
-                <span>Verification {currentWindowReceipt.response.window.validation.verdict}</span>
-              </div>
-              {currentWindowReceipt.response.window.original_revision !== undefined &&
-                <p style={{ margin: "4px 0 0" }}>Original PNGs from revision {currentWindowReceipt.response.window.original_revision}. Film inputs and raster matched the current revision.</p>}
-              {currentWindowReceipt.response.window.raster && <p style={{ margin: "4px 0 0" }}>Provider-rendered {currentWindowReceipt.response.window.raster.scale} raster: {currentWindowReceipt.response.window.raster.width} x {currentWindowReceipt.response.window.raster.height}. Not full-resolution fidelity evidence.</p>}
-              <p style={{ margin: "4px 0 0" }}>Source frames {currentWindowReceipt.response.window.source_window.start} to {currentWindowReceipt.response.window.source_window.end} (end excluded). Coverage {currentWindowReceipt.response.window.validation.native_frame_coverage}.</p>
-              <details style={{ marginTop: 4, minWidth: 0 }}>
-                <summary>Capture details</summary>
-                {cutRange && <p style={{ margin: "4px 0 0" }}>Exact selected-cut seconds [{cutRange.start.num}/{cutRange.start.den}, {cutRange.end.num}/{cutRange.end.den}).</p>}
-                <p style={{ margin: "4px 0 0" }}>Source [{currentWindowReceipt.response.window.source_window.start}, {currentWindowReceipt.response.window.source_window.end}); segment [{currentWindowReceipt.response.window.segment_window.start}, {currentWindowReceipt.response.window.segment_window.end}); original prefix [0, {currentWindowReceipt.response.window.original_prefix.end}); local PNG [0, {currentWindowReceipt.response.preview.frame_count}).</p>
-                <p style={{ margin: "4px 0 0" }}>{currentWindowReceipt.response.window.cost.original_prefix_pngs} original prefix PNGs; {currentWindowReceipt.response.window.cost.selected_pngs} selected; {currentWindowReceipt.response.window.cost.reused_original_pngs} reused; {currentWindowReceipt.response.window.cost.start_calls_observed} fresh authenticated start calls. Internal simulation: not observed.</p>
-                <p style={{ margin: "4px 0 0" }}>{currentWindowReceipt.response.window.cost.cached_png_bytes_returned} cached PNG bytes returned; {currentWindowReceipt.response.window.cost.cache_payload_bytes_admitted} cache payload bytes admitted. These are not physical disk-I/O counters.</p>
-              </details>
-              {!windowFrame && <p style={{ margin: "4px 0 0" }}>The source playhead is outside this window. No frame is current and no edge frame is substituted.</p>}
-            </div>}
-          </div>
-        </details>}
+        {compactProgram && windowCapture}
         {compactProgram && <div className="program-preview-evidence">{programContext}</div>}
         </div>
       </div>
@@ -1107,15 +1129,26 @@ export function PreviewSurface({
       </div>
       <footer className="preview-footer">
         {editorialPlayback && <div className="program-playback" data-program-scrub={Boolean(programSeek) || undefined}>
-          <div className="timecode" role="timer" aria-label="Program timecode">{formatTime(playhead, rate, mode, exactPlayhead)}</div>
-          {programSeek && <span className="program-total-time"><span className="sr-only">Length </span>{formatTime(programSeek.end.value, rate, mode, programSeek.end.at)}</span>}
-          <EditorPlaybackControls playing={editorialPlaying} {...editorialPlayback} inProgram />
-          {programSeek && <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
-            end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />}
-          {onAttachFrameAnnotation && !compactAnnotations && <div className="program-annotation-controls-slot" ref={setAnnotationControls} />}
-          {programSeek && <ProgramFullscreen surface={programFullscreenSurface} available={hasPicture} exitRequest={programExitRequest} />}
+          {programSeek && <SceneScrub scenes={scrubScenes} markers={scrubMarkers} playhead={playhead} total={programSeek.end.value}
+            rate={rate} mode={mode} at={exactPlayhead} disabled={programSeek.end.value <= 0}>
+            <ProgramScrub at={exactPlayhead} playhead={playhead} rate={rate} mode={mode}
+              end={programSeek.end} onSeek={programSeek.seek} onPreview={programSeek.preview} />
+          </SceneScrub>}
+          <TimeReadout current={formatTime(playhead, rate, mode, exactPlayhead)}
+            length={programSeek ? formatTime(programSeek.end.value, rate, mode, programSeek.end.at) : undefined}
+            timebase={timebaseNode} />
+          <TransportDock playing={editorialPlaying} togglePlayback={editorialPlayback.togglePlayback}
+            stepFrame={editorialPlayback.stepFrame} scenes={programSeek ? editorialPlayback.scenes : undefined} />
+          <div className="program-bar-tools">
+            {editorialPlayback.loop && <SharedIconButton className="icon-button program-bar-tool program-loop" icon={Repeat} label="Loop scene"
+              shape="round" iconSize={16} pressed={editorialPlayback.loop.on} data-shortcut="toggle-loop" onClick={editorialPlayback.loop.toggle} />}
+            {editorialPlayback.onMarkFrame && <SharedIconButton className="icon-button program-bar-tool program-mark" icon={Flag} label="Mark this frame"
+              shape="round" iconSize={16} data-shortcut="add-marker" onClick={editorialPlayback.onMarkFrame} />}
+            {onAttachFrameAnnotation && !compactAnnotations && <div className="program-annotation-controls-slot" ref={setAnnotationControls} />}
+            {programSeek && <ProgramFullscreen surface={programFullscreenSurface} available={hasPicture} exitRequest={programExitRequest} />}
+          </div>
         </div>}
-        {!compactProgram && programContext}
+        {!editorialPlayback && !compactProgram && timebaseNode}
       </footer>
       </div>
       {(recovery.frame || recovery.error) && <div className="preview-recovery-status" aria-label="Preview recovery status"
@@ -4034,6 +4067,31 @@ export default function App() {
     if (scene) setSelectedSceneId(scene.id);
   }, [exactPlayhead, playhead, project, editorialEnd, setPlayhead, timebaseRate]);
 
+  const selectedSceneIndex = project ? project.scenes.findIndex(item => item.id === selectedSceneId) : -1;
+  const stepScene = useCallback((direction: -1 | 1) => {
+    if (!project || project.scenes.length === 0) return;
+    const index = project.scenes.findIndex(item => item.id === selectedSceneId);
+    const next = project.scenes[Math.max(0, Math.min(project.scenes.length - 1, (index < 0 ? 0 : index) + direction))];
+    if (next) selectScene(next.id, true);
+  }, [project, selectedSceneId, selectScene]);
+  const programSceneStep: SceneStep | undefined = project && project.scenes.length > 1 ? {
+    step: stepScene,
+    canPrevious: selectedSceneIndex > 0,
+    canNext: selectedSceneIndex < project.scenes.length - 1,
+  } : undefined;
+  // Loop keeps playing the scene that held the playhead when it was switched on.
+  const [loopRange, setLoopRange] = useState<{ start: number; end: number } | null>(null);
+  const loopRef = useRef(loopRange);
+  loopRef.current = loopRange;
+  const toggleLoop = useCallback(() => {
+    if (!project) return;
+    setLoopRange(current => {
+      if (current) return null;
+      const scene = sceneAtTimelineTime(project, playhead, editorialEnd) ?? project.scenes.find(item => item.id === selectedSceneId);
+      return scene ? { start: seconds(scene.start), end: seconds(scene.start) + seconds(scene.duration) } : null;
+    });
+  }, [project, playhead, editorialEnd, selectedSceneId]);
+
   useEffect(() => {
     if (!playing || !project) return;
     let lastTick = performance.now();
@@ -4043,7 +4101,9 @@ export default function App() {
       const elapsed = (now - lastTick) / 1000;
       lastTick = now;
       setPlayhead((current) => {
-        const next = Math.min(editorialDuration, current + elapsed);
+        const loop = loopRef.current;
+        let next = Math.min(editorialDuration, current + elapsed);
+        if (loop && current >= loop.start && current < loop.end && next >= loop.end) next = loop.start;
         const scene = sceneAtTimelineTime(project, next, editorialEnd);
         if (scene) setSelectedSceneId(scene.id);
         if (next >= editorialDuration) setPlaying(false);
@@ -4065,6 +4125,7 @@ export default function App() {
     pause: () => setPlaying(false),
     play: () => setPlaying(true),
     "step-frame": direction => stepFrame(direction),
+    "toggle-loop": () => toggleLoop(),
     shortcuts: () => setShortcutSheetOpen(true),
     "workspace-narrative": () => chooseWorkspace("Narrative"),
     "workspace-timeline": () => chooseWorkspace("Timeline"),
@@ -4213,6 +4274,14 @@ export default function App() {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   }, [commitRequired]);
+  const markFrame = useCallback(() => {
+    if (!project) return;
+    void commit({
+      type: "add_marker",
+      at: exactPlayhead ?? timelineMarkerTime(playhead, timebaseRate),
+      label: "Marker " + (project.markers.length + 1),
+    });
+  }, [project, exactPlayhead, playhead, timebaseRate, commit]);
 
   // Brief retains the original rejected outcome for recovery and also reports
   // it in the shared project notice. Reporting never acknowledges or retries it.
@@ -5178,7 +5247,8 @@ export default function App() {
           onSeek={seekTo} onMediaSeek={seekFromMedia} playheadMediaClock={playheadMediaClock}
           onPauseEditorial={() => setPlaying(false)}
           editorialPlaying={playing} desktopMode={boot.native_sdk.mode === "tauri"}
-          editorialPlayback={{ togglePlayback: () => setPlaying(current => !current), stepFrame }}
+          editorialPlayback={{ togglePlayback: () => setPlaying(current => !current), stepFrame,
+            scenes: programSceneStep, loop: { on: loopRange !== null, toggle: toggleLoop }, onMarkFrame: markFrame }}
           programSeek={{ end: editorialEnd, seek: seekOnCanvas, preview: previewTimelinePlayhead }}
           windowEditors={nativeWindowEditors} onWindowEditors={setNativeWindowEditors}
           onInspectWindow={() => setWorkspace("Jobs")}
@@ -5661,7 +5731,7 @@ export default function App() {
       id: "transport-back", group: "Transport", label: "Step back one frame",
       description: "Move shared playhead to the previous frame",
       keywords: "left previous frame seek",
-      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[0]).join(" "), icon: SkipBack,
+      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[0]).join(" "), icon: StepBack,
       disabled: project.scenes.length === 0,
       run: () => stepFrame(-1),
     },
@@ -5669,7 +5739,7 @@ export default function App() {
       id: "transport-forward", group: "Transport", label: "Step forward one frame",
       description: "Move shared playhead to the next frame",
       keywords: "right next frame seek",
-      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[1]).join(" "), icon: SkipForward,
+      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[1]).join(" "), icon: StepForward,
       disabled: project.scenes.length === 0,
       run: () => stepFrame(1),
     },

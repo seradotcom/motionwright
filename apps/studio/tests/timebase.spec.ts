@@ -352,8 +352,7 @@ test("the timeline and canvas use the selected delivery profile's frame duration
   await expect(canvasPlayhead).toHaveAttribute("aria-valuetext", "0.04 seconds");
   await expect(page.locator(".motion-playhead")).toContainText("of 7.00 s");
   await page.getByRole("button", { name: "Timeline", exact: true }).click();
-  await expect(page.locator(".preview-footer")).toContainText("25 fps NDF (editorial)");
-  await expect(page.locator(".preview-footer")).toContainText("Not rendered yet");
+  await expect(page.locator(".program-render-status")).toContainText("Not rendered yet");
 
   await timecode.click();
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });
