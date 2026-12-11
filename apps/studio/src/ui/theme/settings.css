@@ -1,0 +1,31 @@
+/* Settings rows: title, one line of consequence, control or status on the right. */
+.settings-group { margin-block-start: 24px; }
+.settings-group > h3 { margin: 0 0 4px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-block-size: 60px;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--hairline);
+}
+.settings-row-icon { flex: none; display: grid; place-items: center; inline-size: 32px; block-size: 32px; border-radius: var(--mw-radius-3); background: var(--tonal-fill); color: var(--muted); }
+.settings-row-copy { flex: 1 1 auto; min-inline-size: 0; }
+.settings-row-copy > h4 { margin: 0; color: var(--text); font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+.settings-row-copy > p { margin: 2px 0 0; color: var(--muted); font-size: var(--mw-font-size-4); line-height: 1.45; }
+.settings-row-end { display: inline-flex; flex: none; align-items: center; gap: 14px; }
+.settings-row-radio { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--mw-font-size-4); cursor: pointer; }
+.settings-row-radio > input { margin: 0; accent-color: var(--text); }
+.settings-row-locked { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--mw-font-size-4); }
+
+.status-dot { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--mw-font-size-4); white-space: nowrap; }
+.status-dot > i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--dim); }
+.status-dot[data-state="ready"] > i, .status-dot[data-state="on"] > i { background: var(--success); }
+.status-dot[data-state="checking"] > i { background: var(--muted); }
+.status-dot[data-state="failed"] { color: var(--danger); }
+.status-dot[data-state="failed"] > i { background: var(--danger); }
+.status-dot[data-state="unavailable"] { color: var(--dim); }
+@media (max-width: 560px) {
+  .settings-row { flex-wrap: wrap; }
+  .settings-row-end { inline-size: 100%; justify-content: flex-start; }
+}

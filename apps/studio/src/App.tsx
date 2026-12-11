@@ -2685,7 +2685,7 @@ export default function App() {
   const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false);
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
   const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
-  const [settingsRequest, setSettingsRequest] = useState<{ origin: HTMLElement | null; entry: "search" | "appearance" } | null>(null);
+  const [settingsRequest, setSettingsRequest] = useState<{ origin: HTMLElement | null; entry: "search" | "appearance" | "agent" } | null>(null);
   const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
   const [{ seconds: playhead, at: exactPlayhead, mediaClock: playheadMediaClock, scrubPreview }, setPlayheadPosition] =
     useState<{ seconds: number; at: RationalTime | null; mediaClock: symbol | null; scrubPreview: boolean }>({
@@ -6049,7 +6049,7 @@ export default function App() {
               side={assistantDockSide === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <div ref={editorAgentHost} className="agent-dock-mount" />
-            {createPortal(<AssistantDock proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
+            {createPortal(<AssistantDock onManageRunners={() => setSettingsRequest({ origin: null, entry: "agent" })} proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
               panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen || settingsAgentOpen}
               placementControl={settingsAgentOpen ? undefined : placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}

@@ -8,6 +8,8 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
   type AssistantAssetReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
+import RunnerChip from "./agent/RunnerChip";
+import { chatAppRequestText, useAgentRunner } from "./agent/agentRunners";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentActionsMenu from "./AgentActionsMenu";
 import AgentConversationPin from "./AgentConversationPin";
@@ -54,6 +56,7 @@ interface Props {
   onOpenConversation?: (link: AgentConversationLink) => Promise<void>;
   resumeConversation?: AgentConversationLink;
   onConversationResumed?: (link: AgentConversationLink) => void;
+  onManageRunners?: () => void;
 }
 
 type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
@@ -113,7 +116,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
   projectMedia, mediaPickup, onMediaPicked, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
-  onOpenConversation, resumeConversation, onConversationResumed }: Props) {
+  onOpenConversation, resumeConversation, onConversationResumed, onManageRunners }: Props) {
+  const runner = useAgentRunner();
   const { scope, rawProposal, proposalFile } = changeFilesDraft;
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
@@ -495,7 +499,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : [])] };
       setConversationHistoryOpen(false);
       updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, brand: undefined, historyOpen: true });
-      setPreparedNotice("Request " + (requests.length + 1) + " prepared locally and ready to download.");
+      if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
+        setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
+      setPreparedNotice(runner.preparedNotice(requests.length + 1));
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
     } catch (reason) {
@@ -883,8 +889,10 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               onClick={() => updateComposer({ brand: attachedBrand ? undefined : { id: savedBrand.id, version: savedBrand.version } })}>
               <Palette size={15} aria-hidden="true" /><span>Brand</span>
             </Button>}
+            <span className="assistant-composer-spacer" aria-hidden="true" />
+            <RunnerChip runner={runner} onManage={onManageRunners} />
             <Button variant="primary" type="submit" className="button button-primary assistant-prepare-request"
-              aria-label={assistantPrepareCopy.action} disabled={conversations?.loading || !scopeAvailable || !intention.trim() || unavailableMedia || Boolean(brand && !attachedBrand)}>
+              aria-label={runner.sendLabel} data-studio-tooltip={runner.sendLabel} disabled={conversations?.loading || !scopeAvailable || !intention.trim() || unavailableMedia || Boolean(brand && !attachedBrand)}>
               <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
             </Button>
           </div>

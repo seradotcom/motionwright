@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "r
 import { productionRuntimeCompatibility, workflowOverview } from "./api";
 import type { AssistantPosition } from "./AssistantDock";
 import ShortcutSheet from "./shortcuts/ShortcutSheet";
+import { AgentConnectionSettings, AgentPermissionSettings, AgentRunnerSettings } from "./settings/AgentSettings";
 import SingleKeyShortcutsSwitch from "./shortcuts/SingleKeyShortcutsSwitch";
 import type { ProductionRuntimeStatus, Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
@@ -103,7 +104,7 @@ export default function StudioOptions({
   onBrowseSaved?: () => void;
   onOpenDestination: (destination: SettingsDestination) => void;
   onOpenProjectTool: (tool: ProjectProductionTool) => void;
-  settingsRequest?: { origin: HTMLElement | null; entry: "search" | "appearance" } | null;
+  settingsRequest?: { origin: HTMLElement | null; entry: "search" | "appearance" | "agent" } | null;
   onSettingsOpened?: () => void;
   agent?: { open: boolean; setOpen: (open: boolean) => void; hostRef: Ref<HTMLDivElement> };
 }) {
@@ -124,7 +125,7 @@ export default function StudioOptions({
   }, [agent?.open]);
   const settingsOrigin = useRef<HTMLElement | null>(null);
   const settingsDestination = useRef<SettingsDestination | null>(null);
-  const [settingsEntry, setSettingsEntry] = useState<"search" | "appearance" | null>(null);
+  const [settingsEntry, setSettingsEntry] = useState<"search" | "appearance" | "agent" | null>(null);
   const [selectedSection, setSelectedSection] = useState<SettingsSection>("appearance");
   const [query, setQuery] = useState("");
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -166,7 +167,7 @@ export default function StudioOptions({
     if (!settingsRequest) return;
     setOpen(false);
     settingsOrigin.current = settingsRequest.origin;
-    setSelectedSection("appearance");
+    setSelectedSection(settingsRequest.entry === "agent" ? "assistant" : "appearance");
     setQuery("");
     setSettingsEntry(settingsRequest.entry);
     onSettingsOpened?.();
@@ -317,6 +318,9 @@ export default function StudioOptions({
               onClick={() => agent.setOpen(!agent.open)}>
               <AssistantAI size={16} aria-hidden="true" />{agent.open ? "Hide Agent" : "Open Agent"}
             </Button>}
+            <AgentRunnerSettings name={settingsId} />
+            <AgentPermissionSettings name={settingsId} />
+            <AgentConnectionSettings name={settingsId} />
           </>}
           {activeSection.id === "permissions" && <>
             {settingsEntry && <SettingsAccessCheck key={accessKey} project={project} desktopRuntime={desktopRuntime} kind="workflow" />}
