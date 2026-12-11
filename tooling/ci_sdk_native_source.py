@@ -36,8 +36,8 @@ TREES = {RED: "7b6f87c2709e5b1a3fc317fdee54214ba5aec712",
 REPAIR_PATHS = tuple("crates/driver-mlt-video/src/" + x + ".rs"
                      for x in ("color", "jobs", "runtime"))
 GATE_PINS = {
-    "tooling/ci_foundation_causal.py": "1d31c58aa7d63c927ceb2518282a433e0f728fc125da8978fb635b18cff354c2",
-    "tooling/ci_storage_apply_recovery.py": "9aea9a41d365a36fd1abae86ec5a0974236d62d9781a372eace0578ef2da1520",
+    "tooling/ci_foundation_causal.py": "186ce66273992b8816a9829d12f03eb05f453bfe7f21c39332e6fd7ef35f0576",
+    "tooling/ci_storage_apply_recovery.py": "2b65721352288b16efc908fac4c77cffd1d32ddf55cd4698da8d814d674a6607",
 }
 GATE_FILES = (WORKFLOW, HELPER, TEST, *GATE_PINS,
               "tooling/ci_test_runner.py", "Cargo.toml", "Cargo.lock", "SOURCE_LOCK.json")

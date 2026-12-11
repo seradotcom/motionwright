@@ -7010,9 +7010,9 @@ STUDIO68_PRODUCT_PINS = {'Cargo.lock': '0c6a330de85c99f0913f4fc9e1b2af794d8cae23
  'crates/service/examples/studio_review_session.rs': '35cc60ab2bf1c3bbe4dc1399ad59a7d7117ea2061ca6bf9f4b6b74a9cd363c98',
  'rust-toolchain.toml': '887f9be066a15585a2c583578e84b0fcb541126d81546276bad3d2ff00d61167'}
 STUDIO68_HELPER_PINS = {
-    "ci_storage_apply_recovery": "9aea9a41d365a36fd1abae86ec5a0974236d62d9781a372eace0578ef2da1520",
-    "ci_foundation_causal": "1d31c58aa7d63c927ceb2518282a433e0f728fc125da8978fb635b18cff354c2",
-    "ci_sdk_native_source": "65bcda73f16423ebb644a0979bca3a7927f8e7337c124702874bce51adcf8127",
+    "ci_storage_apply_recovery": "2b65721352288b16efc908fac4c77cffd1d32ddf55cd4698da8d814d674a6607",
+    "ci_foundation_causal": "186ce66273992b8816a9829d12f03eb05f453bfe7f21c39332e6fd7ef35f0576",
+    "ci_sdk_native_source": "b14b04c11bc094301ebb8ff7beca6cc28f51bcacf1f3139c0e24d0e48fe338cf",
 }
 STUDIO68_READER_PINS = {
     "tooling/service_readback/service_archive_readback_r3.py": "765cd032aa96bbc8822d65de0fa07e4df570412f1e45a7776737615d6aa91bca",

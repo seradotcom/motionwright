@@ -1029,7 +1029,7 @@ COMPOSED_COMPOSITION_PAIR["repair"]["targets"] = {
 CURRENT_PHASE_SELECTIONS = ("foundation-current", "foundation-composed-current")
 
 # Gate dependencies are independent of the frozen product source.
-COMPOSED_DEPENDENCY_HASHES = {'tooling/ci_storage_apply_recovery.py': '9aea9a41d365a36fd1abae86ec5a0974236d62d9781a372eace0578ef2da1520',
+COMPOSED_DEPENDENCY_HASHES = {'tooling/ci_storage_apply_recovery.py': '2b65721352288b16efc908fac4c77cffd1d32ddf55cd4698da8d814d674a6607',
  'tooling/tests/test_ci_storage_apply_recovery.py': '3118871b6c90bfec81061707d9f1f4da81d1919283908be4e4895d1696d4ddc8',
  '.github/workflows/storage-apply-process-recovery.yml': 'd14bc13fe1119275c25f617f7b5091728996110d269170780d8771e88817c15c',
  'docs/reliability/storage-apply-process-recovery.md': 'c1e4ec2eac4f25eb26698d0ef6501a197da3e86f03aaf769b02c145b9b09fa0c'}

@@ -50,8 +50,8 @@ MEMBERS = {
 }
 BINARY = (35513744, "af033fee782aecf28ffd536e6756c173df6ec20c711bd8fe561a815f6330d2c5")
 PINS = {
-    "tooling/ci_foundation_causal.py": "1d31c58aa7d63c927ceb2518282a433e0f728fc125da8978fb635b18cff354c2",
-    "tooling/ci_storage_apply_recovery.py": "9aea9a41d365a36fd1abae86ec5a0974236d62d9781a372eace0578ef2da1520",
+    "tooling/ci_foundation_causal.py": "186ce66273992b8816a9829d12f03eb05f453bfe7f21c39332e6fd7ef35f0576",
+    "tooling/ci_storage_apply_recovery.py": "2b65721352288b16efc908fac4c77cffd1d32ddf55cd4698da8d814d674a6607",
 }
 GATE_FILES = (WORKFLOW, HELPER, TEST, "tooling/ci_test_runner.py", *PINS)
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")

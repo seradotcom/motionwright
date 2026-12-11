@@ -511,15 +511,21 @@ class FoundationCausalTests(unittest.TestCase):
         original = text.split("\n  foundation-causal-g0:\n", 1)[0]
         # Remove the opt-in diagnostic scopes; normal jobs, source-admission
         # scopes and triggers must recover the exact integrated workflow bytes.
-        for scope in (*gate.SELECTIONS, "storage-api-regressions", "storage-service-current", "service-legacy-fixtures"):
+        opt_in = (*gate.SELECTIONS, "storage-api-regressions", "storage-service-current", "service-legacy-fixtures",
+                  "native-source-export", "desktop-source", "desktop-compile", "desktop-hyperframes",
+                  "desktop-blender", "desktop-playback", "desktop-saved-delivery", "desktop-workflow",
+                  "first-use-example", "native-otio-snapshot", "native-otio-real-media", "native-source-browser",
+                  "native-film-geometry", "native-film-hold", "native-geometry-readback")
+        for scope in opt_in:
             choice = "          - " + scope + "\n"
             self.assertEqual(original.count(choice), 1)
             original = original.replace(choice, "", 1)
-        guard = "    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'source-admission-contracts' && inputs.verification_scope != 'foundation-causal' && inputs.verification_scope != 'foundation-import-budget' && inputs.verification_scope != 'foundation-current' && inputs.verification_scope != 'foundation-projection-diagnostic' && inputs.verification_scope != 'foundation-composed-current' && inputs.verification_scope != 'foundation-coherent-current' && inputs.verification_scope != 'storage-api-regressions' && inputs.verification_scope != 'storage-service-current' && inputs.verification_scope != 'service-legacy-fixtures')\n"
+        guard = ("    if: github.event_name != 'workflow_dispatch' || (inputs.verification_scope != 'source-admission-contracts' && "
+                 + " && ".join("inputs.verification_scope != '" + scope + "'" for scope in opt_in) + ")\n")
         self.assertEqual(original.count(guard), 1)
         original = original.replace(guard, "    if: github.event_name != 'workflow_dispatch' || inputs.verification_scope != 'source-admission-contracts'\n", 1)
         self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
-                         "e83812ca63551875270d485b437b5ec04163a65f0c472f90532fb1f0e7f71eb2")
+                         "080329418ef36970d1677afa2fa806e31707a840d650d9f6d5305f886dd65e0e")
         self.assertIn("default: full", text)
         self.assertIn('options:\n          - full\n          - source-admission-contracts\n          - foundation-causal\n          - foundation-import-budget\n          - foundation-current\n          - foundation-projection-diagnostic\n          - foundation-composed-current\n          - foundation-coherent-current\n', text)
 
@@ -1787,7 +1793,7 @@ class ComposedCurrentCausalTests(unittest.TestCase):
             root, snapshot, "foundation-composed-current")
         self.assertEqual(observed["files"], gate.COMPOSED_DEPENDENCY_HASHES)
         self.assertEqual(hashlib.sha256(loaded.read_bytes()).hexdigest(),
-                         "9aea9a41d365a36fd1abae86ec5a0974236d62d9781a372eace0578ef2da1520")
+                         "2b65721352288b16efc908fac4c77cffd1d32ddf55cd4698da8d814d674a6607")
         self.assertEqual((observed["product_source"], observed["product_tree"]),
                          (self.pair["repair"]["sha"], self.pair["repair"]["tree"]))
         source, tree, _ = gate.custody.binding4_product_profile("current-process")
