@@ -549,12 +549,12 @@ fn capture_fixture(service: &StudioService, dir: &Path) -> (Project, CaptureSour
 }
 
 #[test]
-fn immutable_capture_bindings_survive_direct_service_rejections_and_durable_reopen() {
+fn captured_claim_edits_keep_the_original_capture_binding_across_durable_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("studio.sqlite3");
     let service = StudioService::open(&path).unwrap();
     let (before, capture) = capture_fixture(&service, directory.path());
-    let saved = apply(
+    let mut saved = apply(
         &service,
         &before,
         "register-original-capture",
@@ -562,14 +562,14 @@ fn immutable_capture_bindings_survive_direct_service_rejections_and_durable_reop
             record: capture.clone(),
         },
     );
-    let expected = ClaimEditableFields::from(
-        saved
-            .brief
-            .claims
-            .iter()
-            .find(|claim| claim.id == capture.claim_id)
-            .unwrap(),
-    );
+    let original = saved
+        .brief
+        .claims
+        .iter()
+        .find(|claim| claim.id == capture.claim_id)
+        .unwrap()
+        .clone();
+    let expected = ClaimEditableFields::from(&original);
     for (index, replacement) in [
         ClaimEditableFields {
             source: None,
@@ -587,22 +587,39 @@ fn immutable_capture_bindings_survive_direct_service_rejections_and_durable_reop
     .into_iter()
     .enumerate()
     {
-        assert_rejected(
+        let current = ClaimEditableFields::from(
+            saved
+                .brief
+                .claims
+                .iter()
+                .find(|claim| claim.id == capture.claim_id)
+                .unwrap(),
+        );
+        saved = apply(
             &service,
             &saved,
-            &format!("reject-capture-rebind-{index}"),
-            &Change::UpdateClaim {
+            &format!("edit-captured-claim-{index}"),
+            Change::UpdateClaim {
                 claim_id: capture.claim_id,
-                expected: expected.clone(),
+                expected: current,
                 replacement,
             },
+        );
+        assert_eq!(saved.production_design.captures, vec![capture.clone()]);
+        assert_eq!(
+            saved
+                .production_design
+                .capture_claim_bindings
+                .get(&capture.id),
+            Some(&original)
         );
     }
     drop(service);
     check_closed_database(&path);
     let reopened = StudioService::open(&path).unwrap();
-    assert_eq!(reopened.project(saved.id).unwrap(), saved);
-    assert_eq!(saved.production_design.captures, vec![capture]);
+    let restored = reopened.project(saved.id).unwrap();
+    assert_eq!(restored, saved);
+    assert_eq!(capture.retained_claim(&restored).unwrap(), &original);
 }
 
 #[test]
