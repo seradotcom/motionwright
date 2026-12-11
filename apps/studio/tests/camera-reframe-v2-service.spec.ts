@@ -22,6 +22,8 @@ test("saved Manim v2 Camera preserves its authored pair through raw recovery, tw
     let source=await service.apply(initial,{type:"add_scene",name:"Editable planar vector camera",
       objective:"Retain two original vector objects through bounded camera edits",duration_seconds:3});
     const sceneId=source.scenes.find(scene=>!initial.scenes.some(old=>old.id===scene.id))!.id;
+    // Choose Manim while the scene is empty; changing it later needs a fidelity review.
+    source=await service.apply(source,{type:"set_scene_renderer",scene_id:sceneId,renderer:"manim-community"});
     const prototype=initial.scenes.flatMap(scene=>scene.nodes)[0];
     expect(prototype).toBeDefined();
     for(const [index,kind] of ["rectangle","circle"].entries()){
@@ -34,7 +36,6 @@ test("saved Manim v2 Camera preserves its authored pair through raw recovery, tw
         relations:[],property_locks:[],keyframes:[]};
       source=await service.apply(source,{type:"add_canvas_node",scene_id:sceneId,node});
     }
-    source=await service.apply(source,{type:"set_scene_renderer",scene_id:sceneId,renderer:"manim-community"});
     const camera:CameraReframe={id:randomUUID(),scene_id:sceneId,component_version:2,
       start_center_x:960,start_center_y:540,end_center_x:1000,end_center_y:544,duration_frames:24};
     source=await service.apply(source,{type:"upsert_camera_reframe",reframe:camera});
