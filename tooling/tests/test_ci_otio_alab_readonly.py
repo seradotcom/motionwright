@@ -171,8 +171,8 @@ class DispatchTests(unittest.TestCase):
                 for child in suite: yield from ids(child)
             else: yield suite.id()
         roster = list(ids(unittest.defaultTestLoader.loadTestsFromModule(owner_controls)))
-        self.assertEqual(len(roster), 145)
-        self.assertEqual(len(set(roster)), 145)
+        self.assertEqual(len(roster), 147)
+        self.assertEqual(len(set(roster)), 147)
         self.assertIn(
             'test_bridge.BoundedKdenliveCutTests.test_mixed_separators_cannot_hide_a_network_path', roster,
         )
