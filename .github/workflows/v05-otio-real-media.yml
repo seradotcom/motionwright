@@ -382,9 +382,11 @@ jobs:
           complete = (
               result.wasSuccessful()
               and result.testsRun == len(discovered)
-              and len(result.skipped) == len(required_windows)
+              and len(result.skipped) == len(required_windows) + 1
               and {(test.id(), reason) for test, reason in result.skipped}
                   == {(name, "Real junction admission requires Windows") for name in required_windows}
+                  | {("test_bridge.BoundedKdenliveCutTests.test_mixed_separators_cannot_hide_a_network_path",
+                      "Windows native separators")}
               and not result.expectedFailures
               and not result.unexpectedSuccesses
           )
