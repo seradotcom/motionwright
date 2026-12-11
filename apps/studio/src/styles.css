@@ -754,13 +754,15 @@ textarea:focus-visible {
   position: absolute;
   inset: 50% auto auto 50%;
   translate: -50% -50%;
-  inline-size: 28px;
-  block-size: 28px;
+  inline-size: 32px;
+  block-size: 32px;
   border-radius: 50%;
   z-index: -1;
 }
-button:is(:hover, :focus-visible) > .panel-disclosure-hit::before { background: var(--tool-hover); }
-button:active > .panel-disclosure-hit::before { background: var(--surface-4); }
+button:hover:not(:disabled) > .panel-disclosure-hit::before { background: var(--tonal-fill); }
+button:active:not(:disabled) > .panel-disclosure-hit::before { background: var(--tonal-active); }
+button:has(> .panel-disclosure-hit):focus-visible { outline: none; box-shadow: none; }
+button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .panel-disclosure-icon { flex: none; --divider-shift: 0px; }
 .panel-disclosure-icon[data-open="false"] { --divider-shift: -2px; }
@@ -10144,7 +10146,8 @@ select:focus {
 }
 .assistant-placement-title > svg, .assistant-heading-title > svg { flex: none; }
 .assistant-placement-title > svg:last-child { margin-inline-start: auto; }
-.assistant-placement-title:is(:hover, [aria-expanded="true"]) { background: var(--tool-hover); }
+.assistant-placement-title:hover { background: var(--tonal-fill); }
+.assistant-placement-title[aria-expanded="true"] { background: var(--tonal-active); }
 .assistant-placement-title:active { cursor: grabbing; }
 .assistant-dock .assistant-header-actions .icon-button {
   position: relative;
@@ -10155,14 +10158,18 @@ select:focus {
   background: transparent;
 }
 
-.assistant-header-actions .icon-button:is(:hover, [aria-expanded="true"])::before {
+.assistant-header-actions .icon-button::before {
   position: absolute;
   inset: 6px;
   z-index: -1;
   border-radius: 50%;
-  background: var(--tool-hover);
+  background: transparent;
   content: "";
 }
+.assistant-header-actions .icon-button:hover:not(:disabled)::before { background: var(--tonal-fill); }
+.assistant-header-actions .icon-button:is([aria-expanded="true"], :active):not(:disabled)::before { background: var(--tonal-active); }
+.assistant-header-actions .icon-button:focus-visible { outline: none; box-shadow: none; }
+.assistant-header-actions .icon-button:focus-visible::before { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 @media (forced-colors: active) {
   .assistant-header-actions .icon-button[aria-expanded="true"]::before { border: 1px solid Highlight; }
@@ -10198,7 +10205,8 @@ select:focus {
 }
 
 .assistant-placement-choices button :last-child:not(:first-child) { margin-inline-start: auto; }
-.assistant-placement-choices button:is(:hover, [aria-pressed="true"]) { background: var(--accent-wash); }
+.assistant-placement-choices button:hover { background: var(--tonal-fill); }
+.assistant-placement-choices button[aria-pressed="true"] { background: var(--tonal-active); }
 .assistant-placement-choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 .assistant-placement-preview {
@@ -10586,31 +10594,33 @@ select:focus {
 
 .primary-workspaces button:has(> svg) { display: inline-flex; align-items: center; gap: 5px; }
 
-/* A single round visual surface preserves the existing control hit areas. */
+/*
+ * Controls whose hit area is larger than their visible shape: the ::before
+ * surface carries every state (hover, pressed, selected, focus) and the
+ * button itself paints nothing.
+ */
 :root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
   .preview-wrap .program-fullscreen-button,
   .preview-wrap .program-details-toggle,
   .preview-wrap .program-annotation-tools .icon-button
-),
-:root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
-  .preview-wrap .program-fullscreen-button,
-  .preview-wrap .program-details-toggle,
-  .preview-wrap .program-annotation-tools .icon-button
-):is(:hover,:focus-visible,:active,[aria-pressed="true"],[aria-expanded="true"],.active,[data-active]) {
+) {
   position: relative;
   isolation: isolate;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+:root :is(
+  .preview-wrap .program-fullscreen-button,
+  .preview-wrap .program-details-toggle,
+  .preview-wrap .program-annotation-tools .icon-button
+):is(:hover, :focus-visible, :active, [aria-pressed="true"], [aria-expanded="true"], .active, [data-active]) {
   border-color: transparent;
   background: transparent;
   color: var(--text);
   box-shadow: none;
 }
 :root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
   .preview-wrap .program-fullscreen-button,
   .preview-wrap .program-details-toggle,
   .preview-wrap .program-annotation-tools .icon-button
@@ -10618,8 +10628,8 @@ select:focus {
   position: absolute;
   inset: 50% auto auto 50%;
   translate: -50% -50%;
-  inline-size: 30px;
-  block-size: 30px;
+  inline-size: 32px;
+  block-size: 32px;
   border-radius: 50%;
   background: transparent;
   pointer-events: none;
@@ -10627,28 +10637,30 @@ select:focus {
   content: "";
 }
 :root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
   .preview-wrap .program-fullscreen-button,
   .preview-wrap .program-details-toggle,
   .preview-wrap .program-annotation-tools .icon-button
-):is(:hover,:focus-visible,[aria-pressed="true"],[aria-expanded="true"],.active,[data-active])::before,
-:root .preview-wrap :is(.program-play-button,.program-annotation-menu)::before {
-  background: var(--tool-hover);
-}
+):hover:not(:disabled)::before { background: var(--tonal-fill); }
 :root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
   .preview-wrap .program-fullscreen-button,
   .preview-wrap .program-details-toggle,
   .preview-wrap .program-annotation-tools .icon-button
-):active::before { background: var(--surface-4); }
+):is([aria-pressed="true"], [aria-expanded="true"], .active, [data-active], :active):not(:disabled)::before,
+:root .preview-wrap .program-annotation-menu[data-active]::before { background: var(--tonal-active); }
+:root :is(
+  .preview-wrap .program-fullscreen-button,
+  .preview-wrap .program-details-toggle,
+  .preview-wrap .program-annotation-tools .icon-button
+):focus-visible { outline: none; }
+:root :is(
+  .preview-wrap .program-fullscreen-button,
+  .preview-wrap .program-details-toggle,
+  .preview-wrap .program-annotation-tools .icon-button
+):focus-visible::before { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (forced-colors: active) {
   :root :is(
-  .app-shell:not([data-workspace-navigation="expanded"]) .workspace-bar button,
-  .preview-wrap .program-playback-controls > :is(.icon-button,.program-play-button),
   .preview-wrap .program-fullscreen-button,
   .preview-wrap .program-details-toggle,
   .preview-wrap .program-annotation-tools .icon-button
-):is(:hover,:focus-visible,[aria-pressed="true"],[aria-expanded="true"],.active)::before { border: 1px solid Highlight; }
+  ):is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], .active)::before { border: 1px solid Highlight; }
 }

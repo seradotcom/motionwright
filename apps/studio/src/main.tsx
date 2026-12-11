@@ -14,6 +14,7 @@ import "./ui/theme/timeline-surface.css";
 import "./ui/theme/settings.css";
 import "./ui/theme/setup.css";
 import "./ui/theme/program-player.css";
+import "./ui/theme/states.css";
 import { installStudioTooltips } from "./studioControlTooltips";
 
 let backdropPress: { dialog: HTMLDialogElement; pointer: number; released: boolean } | null = null;

@@ -1,0 +1,52 @@
+/*
+ * Interaction states, one rule set for the Studio.
+ * The element paints its own state with the tonal ramp (fill, hover, active).
+ * Only a control whose hit area is larger than its shape uses one ::before
+ * surface, and then that surface carries every state. Focus is an outline.
+ */
+
+/* Labels on controls and menu rows are not text to select while clicking or dragging. */
+:is(button, summary, [role="menuitem"], [role="menuitemradio"], [role="option"], label:has(> input[type="radio"])) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Disabled controls never react to the pointer. */
+:root :is(button, .mw-button, .mw-icon-button):disabled { cursor: default; }
+:root .mw-icon-button:disabled:hover { background: transparent; }
+
+/* Menu rows share one corner radius. */
+:root :is(.agent-attachment-picker, .agent-runner-popover, .assistant-placement-choices, .studio-options-panel, .program-view-menu)
+  :is(button, label) { border-radius: var(--mw-radius-3); }
+:root .assistant-fields .agent-suggestion { border-radius: var(--mw-radius-3); }
+
+/* A row that holds a button stays at rest while the inner button is hovered. */
+:root .assistant-project-references li:has(button:hover) { background: var(--tonal-fill); }
+
+/* The Agent title is a compact pill, not a full-width block. */
+:root .assistant-placement-title {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: 32px;
+  block-size: 32px;
+  padding-inline: 10px;
+  border-radius: var(--mw-radius-round);
+}
+
+/* The composer shows focus on its frame, not on the bare textarea. */
+:root .assistant-composer-frame:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root .assistant-composer-frame textarea:focus-visible { outline: none; }
+
+/* Field hover changes the fill only, never the border. */
+:root :is(.inspector, .assistant-dock) :is(select, textarea, input):hover:not(:disabled, :focus) { border-color: transparent; }
+
+/* Rail: when more workspaces sit below the fold, the list fades at its bottom edge. */
+@property --rail-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes rail-more-below { from { --rail-fade: 20px; } to { --rail-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .workspace-tool-list {
+    mask-image: linear-gradient(to bottom, black calc(100% - var(--rail-fade)), transparent);
+    animation: rail-more-below linear both;
+    animation-timeline: scroll(self block);
+  }
+}

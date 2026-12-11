@@ -214,27 +214,34 @@
   min-block-size: 36px;
   padding: 0;
 }
-:root .app-shell .preview-wrap .transport-dock > .transport-button { color: var(--muted); }
-:root .app-shell .preview-wrap .transport-dock > .transport-button::before { inline-size: 36px; block-size: 36px; }
-:root .app-shell .preview-wrap .transport-dock > .transport-button:is(:hover, :focus-visible):not(:disabled) { color: var(--text); }
-:root .app-shell .preview-wrap .transport-dock > .transport-button:is(:hover, :focus-visible):not(:disabled)::before { background: var(--tonal-fill); }
-:root .app-shell .preview-wrap .transport-dock > .transport-button:active:not(:disabled)::before { background: var(--tonal-active); }
-:root .app-shell .preview-wrap .transport-dock > .transport-button:disabled { opacity: 0.4; }
+:root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button) {
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+:root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button)::before { content: none; }
+:root .app-shell .preview-wrap .transport-dock > .transport-button { color: var(--muted); background: transparent; }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:hover:not(:disabled) { color: var(--text); background: var(--tonal-fill); }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:active:not(:disabled) { color: var(--text); background: var(--tonal-active); scale: 0.98; }
+:root .app-shell .preview-wrap .transport-dock > .transport-button:disabled { opacity: 0.4; cursor: default; }
 :root .app-shell .preview-wrap .transport-dock > .transport-button svg { inline-size: 16px; block-size: 16px; }
 
-:root .app-shell .preview-wrap .transport-dock > .program-play-button { color: var(--text); }
-:root .app-shell .preview-wrap .transport-dock > .program-play-button::before {
-  inline-size: 36px;
-  block-size: 36px;
+/* Play: an elevated piece. Hover lifts it one step; it never turns grey or paper. */
+:root .app-shell .preview-wrap .transport-dock > .program-play-button {
+  color: var(--text);
   background: var(--surface-4);
   box-shadow: 0 1px 2px color-mix(in srgb, black 28%, transparent);
 }
-:root[data-theme="light"] .app-shell .preview-wrap .transport-dock > .program-play-button::before {
+:root .app-shell .preview-wrap .transport-dock > .program-play-button:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface-4)); }
+:root .app-shell .preview-wrap .transport-dock > .program-play-button:active { background: color-mix(in srgb, var(--text) 14%, var(--surface-4)); scale: 0.98; }
+:root[data-theme="light"] .app-shell .preview-wrap .transport-dock > .program-play-button {
   background: var(--surface-1);
   box-shadow: 0 1px 1px color-mix(in srgb, black 16%, transparent), inset 0 0 0 1px var(--hairline);
 }
-:root .app-shell .preview-wrap .transport-dock > .program-play-button:hover::before { background: var(--tonal-hover); }
-:root .app-shell .preview-wrap .transport-dock > .program-play-button[data-playing]::before {
+:root[data-theme="light"] .app-shell .preview-wrap .transport-dock > .program-play-button:hover { background: var(--surface-2); }
+:root[data-theme="light"] .app-shell .preview-wrap .transport-dock > .program-play-button:active { background: var(--surface-3); }
+:root .app-shell .preview-wrap .transport-dock > .program-play-button[data-playing] {
   box-shadow: inset 0 0 0 1.5px var(--safelight), 0 1px 2px color-mix(in srgb, black 28%, transparent);
 }
 :root .app-shell .preview-wrap .transport-dock > .program-play-button svg { inline-size: 18px; block-size: 18px; }
@@ -242,7 +249,6 @@
 :root .app-shell .preview-wrap .transport-dock > :is(.transport-button, .program-play-button):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 50%;
 }
 
 /* ---------- Scene scrub ---------- */

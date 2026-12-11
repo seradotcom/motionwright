@@ -31,9 +31,15 @@
     border-radius: var(--mw-radius-round);
   }
 
-  .mw-icon-button:is(:hover, [aria-expanded="true"]):not(:disabled) {
+  .mw-icon-button:hover:not(:disabled) {
     color: var(--text);
     background: var(--tonal-fill);
+  }
+
+  /* Open is a selected state, not a hover. */
+  .mw-icon-button[aria-expanded="true"]:not(:disabled) {
+    color: var(--text);
+    background: var(--tonal-active);
   }
 
   .mw-icon-button:active:not(:disabled) {

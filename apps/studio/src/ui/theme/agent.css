@@ -84,7 +84,7 @@
   list-style: none;
 }
 
-.agent-suggestions > li + li { border-block-start: 1px solid var(--hairline); }
+.agent-suggestions { gap: 2px; }
 
 .assistant-fields .agent-suggestion {
   inline-size: 100%;
@@ -374,7 +374,7 @@
   background: transparent;
   color: var(--muted);
 }
-:root .assistant-chip-row .assistant-project-references .button.compact:hover { background: var(--tonal-hover); color: var(--text); }
+:root .assistant-chip-row .assistant-project-references .button.compact:hover { background: var(--tonal-fill); color: var(--text); }
 @media (pointer: coarse) {
   :root .assistant-chip-row .assistant-project-references .button.compact { inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px; }
 }
@@ -423,14 +423,15 @@
   padding-inline: 8px 10px;
   border: 0;
   border-radius: var(--mw-radius-round);
-  background: var(--tonal-active);
+  background: var(--tonal-fill);
   color: var(--text);
   font-size: var(--mw-font-size-4);
   font-weight: var(--mw-weight-medium);
 }
 :root .assistant-scope-chip > span { color: var(--muted); font-weight: var(--mw-weight-regular); }
 :root .assistant-scope-chip > svg { color: var(--muted); }
-:root .assistant-scope-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+:root .assistant-scope-chip:hover:not(:disabled) { background: var(--tonal-hover); }
+:root .assistant-scope-chip[aria-expanded="true"] { background: var(--tonal-active); }
 :root .assistant-scope-chip > bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 22ch; }
 
 .agent-attachment-target {
@@ -459,7 +460,7 @@
   font-size: var(--mw-font-size-5);
   cursor: pointer;
 }
-.agent-attachment-target > label:hover { background: var(--tonal-hover); }
+.agent-attachment-target > label:hover { background: var(--tonal-fill); }
 .agent-attachment-target > label[data-disabled] { color: var(--dim); cursor: default; }
 .agent-attachment-target > label > bdi { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-attachment-target > label > small { color: var(--dim); font-size: var(--mw-font-size-3); }
@@ -502,7 +503,7 @@
   font-weight: var(--mw-weight-medium);
 }
 :root .assistant-composer-actions > .button.compact.agent-runner-chip:hover:not(:disabled),
-:root .assistant-composer-actions > .button.compact.agent-runner-chip[aria-expanded="true"] { background: var(--tonal-hover); color: var(--text); }
+:root .assistant-composer-actions > .button.compact.agent-runner-chip[aria-expanded="true"] { background: var(--tonal-active); color: var(--text); }
 :root .agent-runner-chip > svg:last-child { color: var(--dim); }
 @container (max-width: 320px) { :root .agent-runner-chip > span { display: none; } }
 

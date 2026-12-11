@@ -60,7 +60,7 @@
   --field-border: var(--mw-graphite-5);
   --disabled-fill: var(--mw-graphite-3);
   --disabled-ink: var(--mw-graphite-9);
-  --tool-hover: var(--mw-graphite-4);
+  --tool-hover: var(--tonal-fill);
   --button-fill: var(--mw-graphite-4);
 
   --scrim: color-mix(in srgb, var(--mw-ink) 46%, transparent);
@@ -131,7 +131,7 @@
   --field-border: var(--mw-paper-5);
   --disabled-fill: var(--mw-paper-3);
   --disabled-ink: var(--mw-paper-7);
-  --tool-hover: var(--mw-paper-3);
+  --tool-hover: var(--tonal-fill);
   --button-fill: var(--mw-paper-3);
   --scrim: color-mix(in srgb, var(--mw-ink) 22%, transparent);
   --island-edge: inset 0 0 0 1px var(--hairline), 0 1px 2px color-mix(in srgb, var(--mw-ink) 4%, transparent);

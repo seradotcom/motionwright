@@ -17,7 +17,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     });
     await navigation.hover();
     const reference = await hoverPaint(navigation);
-    expect(reference).toEqual([expect.stringMatching(/^rgb\(/), "28px", "28px", "50%", "rgba(0, 0, 0, 0)"]);
+    expect(reference).toEqual([expect.stringMatching(/^(rgb|color)\(/), "32px", "32px", "50%", "rgba(0, 0, 0, 0)"]);
     for (const control of controls.slice(1)) {
       await control.hover();
       await expect.poll(() => hoverPaint(control)).toEqual(reference);

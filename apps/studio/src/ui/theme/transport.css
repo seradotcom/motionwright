@@ -26,23 +26,7 @@
 .program-playback-controls > .icon-button:hover:not(:disabled) { color: var(--text); background: var(--tonal-fill); }
 .program-playback-controls > .icon-button svg { inline-size: 16px; block-size: 16px; }
 
-/*
- * Round visuals are drawn by ::before inside the existing 44px hit areas (see the
- * "single round visual surface" rule in styles.css). These rules only resize and
- * tint that surface.
- */
-:root .app-shell .preview-wrap .program-playback-controls > .program-play-button::before {
-  inline-size: 36px;
-  block-size: 36px;
-  background: var(--tonal-fill);
-}
-:root .app-shell .preview-wrap .program-playback-controls > .program-play-button:hover::before { background: var(--tonal-hover); }
-:root .app-shell .preview-wrap .program-playback-controls > .program-play-button:active::before { background: var(--tonal-active); }
 .preview-footer .program-playback-controls > .program-play-button svg { inline-size: 18px; block-size: 18px; }
-
-:root .app-shell .preview-wrap :is(.program-playback-controls > .icon-button, .program-fullscreen-button):is(:hover, :focus-visible)::before {
-  background: var(--tonal-fill);
-}
 
 /* Scrub: a 4px line that thickens under the pointer; the filled part is the safelight. */
 .program-scrub {
@@ -110,7 +94,7 @@
   block-size: 32px;
   border-radius: var(--mw-radius-3);
 }
-:root .app-shell .preview-wrap .program-annotation-tools .icon-button:is(:hover, :focus-visible)::before { background: var(--tonal-fill); }
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button:hover::before { background: var(--tonal-fill); }
 :root .app-shell .preview-wrap .program-annotation-tools .icon-button[aria-pressed="true"] { color: var(--text); }
 :root .app-shell .preview-wrap .program-annotation-tools .icon-button[aria-pressed="true"]::before { background: var(--tonal-active); }
 .program-annotation-toolset .icon-button svg { inline-size: 18px; block-size: 18px; }

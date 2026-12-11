@@ -212,7 +212,7 @@
   background: transparent;
   color: var(--muted);
 }
-:root .timeline-zoom-stepper > .button:hover:not(:disabled) { background: var(--tonal-hover); color: var(--text); }
+:root .timeline-zoom-stepper > .button:hover:not(:disabled) { background: var(--tonal-fill); color: var(--text); }
 :root .timeline-zoom-stepper > .button:disabled { opacity: 0.4; }
 :root .app-shell .timeline-zoom-stepper select {
   appearance: none;
@@ -234,7 +234,7 @@
   text-align-last: center;
   cursor: pointer;
 }
-:root .app-shell .timeline-zoom-stepper select:hover { background: var(--tonal-hover); }
+:root .app-shell .timeline-zoom-stepper select:hover { background: var(--tonal-fill); }
 
 :root :is(.timeline-snap-pill, .timeline-timebase) {
   position: relative;

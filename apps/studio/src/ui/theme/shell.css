@@ -37,8 +37,10 @@ body {
 ::-webkit-scrollbar-thumb:hover { background: var(--surface-4); background-clip: padding-box; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
-:is(button, select, input, textarea, [tabindex]):focus-visible {
-  box-shadow: 0 0 0 var(--focus-ring-offset) var(--canvas), 0 0 0 calc(var(--focus-ring-offset) + var(--focus-ring-width)) var(--focus);
+/* Focus is an outline, so hairline box-shadows elsewhere can never erase it. */
+:is(button, select, input, textarea, summary, a, [tabindex]):not(.workspace-corner-resize):focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--focus);
+  outline-offset: var(--focus-ring-offset, 2px);
 }
 
 /* ---------- Command bar ---------- */
@@ -312,7 +314,7 @@ body {
   block-size: 32px;
   border-radius: var(--mw-radius-3);
   color: var(--accent-graphic);
-  background: var(--tonal-fill);
+  background: transparent;
 }
 
 /* ---------- Islands ---------- */
@@ -373,7 +375,7 @@ body {
   height: 44px;
   padding: 0 8px 0 14px;
   border-bottom: 0;
-  background: transparent;
+  background: var(--surface-1);
   color: var(--text);
   font-size: var(--mw-font-size-5);
   font-weight: var(--mw-weight-strong);
