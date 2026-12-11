@@ -17,7 +17,7 @@ from unittest import mock
 TOOLING = Path(__file__).resolve().parents[1]
 CONSUMER = TOOLING / "independent_startup.py"
 OUTER = TOOLING / "startup_capture_outer.py"
-REVIEWED_SHA = "a47c5e6920ff9748dfe708bac554be1f6150414b8b186277ba1b5e366265dc37"
+REVIEWED_SHA = "f82b423773bdc7ce2ecbd267fe211754e7604fed00d4308e37abd78814cc62ae"
 LAUNCHER = TOOLING / "startup_capture_launcher.py"
 LAUNCHER_SHA = "57e0ffbd7ec02bd2dc0fcb590e7ea286074e661f3c09f37f871cdcb536b9906b"
 

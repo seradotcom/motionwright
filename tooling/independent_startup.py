@@ -23,7 +23,7 @@ OBSERVER_SHA = "0ab7b0ceb993eac9a62e459382dbd5453f7582f28e0ebf9c2a67e76ec83093d0
 # Only this exact external watchdog source may supply the retained parent
 # and original custody receipt. Never select a source from untrusted plan data.
 REVIEWED_OUTER_SOURCES = frozenset({
-    "a47c5e6920ff9748dfe708bac554be1f6150414b8b186277ba1b5e366265dc37"
+    "f82b423773bdc7ce2ecbd267fe211754e7604fed00d4308e37abd78814cc62ae"
 })
 PINS = {
     "appimage": (91073016, "dcf5a7d59e6ccef19216b4fa4cfcc031683fb1bbf673c9812dd0ad66a4e5a732"),
