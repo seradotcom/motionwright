@@ -32,6 +32,8 @@ import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
 import type { AgentConversationLink } from "./agentConversations";
+import { inboxReview } from "./agent/agentBridgeApi";
+import { ProposalsWaiting } from "./agent/ProposalTray";
 import { ProgramAnnotations } from "./ProgramAnnotations";
 import { SceneScrub, TimeReadout, TransportDock, type SceneStep } from "./ProgramTransport";
 import { timelineMarkerTime } from "./timelineMarkerTime";
@@ -5940,15 +5942,16 @@ export default function App() {
         data-agent-workspace={agentAsWorkspace || undefined}
         style={showRailResize ? { "--project-rail-width": railWidth + "px" } as CSSProperties : undefined}>
         <nav id="studio-workspace-tools" className="workspace-bar" aria-label="Workspace tools">
-          {!activeProposalReview && <div className="workspace-agent-entry">
+          {!activeProposalReview && <div className="workspace-agent-entry"><ProposalsWaiting project={project}>{waiting =>
             <button type="button" className={"assistant-toggle" + (assistantOpen ? " active" : "")} ref={assistantToggle}
-              aria-controls="studio-assistant-panel" aria-expanded={assistantOpen} aria-label="Agent"
-              aria-current={agentAsWorkspace ? "page" : undefined}
+              aria-controls="studio-assistant-panel" aria-expanded={assistantOpen}
+              aria-label={waiting ? "Agent, " + waiting + (waiting === 1 ? " proposal waiting" : " proposals waiting") : "Agent"}
+              aria-current={agentAsWorkspace ? "page" : undefined} data-proposals-waiting={waiting > 0 || undefined}
               data-studio-tooltip={assistantOpen ? "Close Agent" : "Open Agent"}
               onClick={assistantOpen ? closeAssistantPanel : openAssistantPanel}>
               <AssistantEntryIcon />
               <span className="workspace-tool-label" aria-hidden="true">Agent</span>
-            </button>
+            </button>}</ProposalsWaiting>
           </div>}
           <div className="workspace-tool-list">
             {toolWorkspaces.map(({ name, icon: Icon }) => (
@@ -6103,7 +6106,11 @@ export default function App() {
                 </section>
               </header>
               <CreativePatchWorkbench project={project} scene={selectedScene} playhead={playhead} onSeek={seekTo}
-                displayProfile={selectedProfile} busy={busy} commit={commitScoped} refreshProject={refreshSavedBranch}
+                displayProfile={selectedProfile} busy={busy} refreshProject={refreshSavedBranch}
+                commit={activeProposalReview.fromFiles ? (change, requestId) => commitScoped(change, requestId).then(next => {
+                  inboxReview.settle(next.id, next.revision);
+                  return next;
+                }) : commitScoped}
                 repairDraft={null} onDismissRepair={() => {}} initialNodeId={activeProposalReview.nodeId}
                 assistantReview={compactAssistantReview ? "compact" : "wide"}
                 onOpenReview={openSourceReview}

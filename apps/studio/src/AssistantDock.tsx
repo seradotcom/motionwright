@@ -10,7 +10,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import RunnerChip from "./agent/RunnerChip";
 import { chatAppRequestText, useAgentRunner } from "./agent/agentRunners";
-import { agentBridge, bridgeAvailable, liveConnections, useBridgeState } from "./agent/agentBridgeApi";
+import { agentBridge, bridgeAvailable, inboxReview, liveConnections, useBridgeState } from "./agent/agentBridgeApi";
 import ProposalTray, { type ProposalReviewTarget } from "./agent/ProposalTray";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentActionsMenu from "./AgentActionsMenu";
@@ -124,9 +124,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const shareProjectContext = liveConnections(bridgeState).some(connection => connection.read_scope === "whole_project");
   // Agents with Whole project access read the saved project as the Studio last published it.
   useEffect(() => {
-    if (!shareProjectContext || !bridgeAvailable()) return;
-    agentBridge.publishContext(project.id).catch(() => { /* agents see the previous context and get stale_source */ });
-  }, [shareProjectContext, project.id, project.revision, project.generation, project.active_branch]);
+    if (!bridgeState?.enabled || !bridgeAvailable()) return;
+    // Requests prepared on an older revision can no longer be answered.
+    agentBridge.closeStaleRequests(project.id, project.revision).catch(() => { /* agents get stale_source instead */ });
+    if (shareProjectContext) agentBridge.publishContext(project.id).catch(() => { /* agents see the previous context and get stale_source */ });
+  }, [bridgeState?.enabled, shareProjectContext, project.id, project.revision, project.generation, project.active_branch]);
   const { scope, rawProposal, proposalFile } = changeFilesDraft;
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
@@ -530,6 +532,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   };
   const loadProposalFile = async (file: File) => {
     if (!filesVisible || !scopeAvailable) return;
+    inboxReview.clear();
     const read = Symbol();
     fileRead.current = read;
     onChangeFilesDraft({ proposalFile: null });
@@ -566,11 +569,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     }
   };
   /** A proposal from the inbox enters the same review as an imported change file. */
-  const reviewFromInbox = ({ kind, raw, name }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
+  const reviewFromInbox = ({ kind, raw, name, proposalId }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
     const scopeFor: Record<ProposalReviewTarget["kind"], EditingScope> = {
       objects: { nodeId: null }, objective: "objective", "new-scene": "new-scene", "scene-order": "scene-order",
     };
     setProposalFileError(null);
+    inboxReview.start(proposalId, project.id);
     onChangeFilesDraft({ scope: scopeFor[kind], proposalFile: { name, raw, revision: project.revision, nodeId: null, target: kind } });
     onOpenFiles(launcher);
   };
@@ -580,6 +584,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     if (fromFile && fileRead.current !== null) return;
     const raw = fromFile ? currentFile?.raw : rawProposal;
     if (!raw) return;
+    if (!fromFile) inboxReview.clear();
     if (fromFile) setProposalFileError(null);
     else setError(null);
     try {
@@ -943,7 +948,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           : <p className="production-help">Select a scene to review its changes.</p>}
         {planningReview && onUsePlanning && <AssistantPlanningReview
           project={project} proposal={planningReview} busy={busy} headingRef={planningHeading}
-          onUse={proposal => { onUsePlanning(proposal); setReviewedPlan(null); }}
+          onUse={proposal => {
+            onUsePlanning(proposal);
+            inboxReview.settle(project.id, undefined, "Taken into the editor as a draft.");
+            setReviewedPlan(null);
+          }}
           onBack={returnToPlanningInput} />}
         {scene && objectiveReview && objectiveEditing && onUseObjective && (
           <section className="assistant-exchange-step assistant-planning-review" aria-label="Scene objective comparison">
@@ -961,6 +970,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 onClick={() => {
                   try {
                     onUseObjective(objectiveReview.proposal);
+                    inboxReview.settle(project.id, undefined, "Taken into the editor as a draft.");
                     setObjectiveReview(null);
                   } catch (reason) { setObjectiveError(reason instanceof Error ? reason.message : String(reason)); }
                 }}>Use as objective draft</Button> : <Button variant="primary" className="button button-primary" disabled={busy}

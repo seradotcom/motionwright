@@ -538,3 +538,7 @@
 .proposal-tray-empty > p { margin: 0; font-size: var(--mw-font-size-5); }
 .proposal-tray-empty > small { color: var(--dim); font-size: var(--mw-font-size-3); }
 :root .proposal-tray-import { margin: 4px 2px 0; }
+.assistant-toggle[data-proposals-waiting] { position: relative; }
+.assistant-toggle[data-proposals-waiting]::after { content: ""; position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--info); }
+.proposal-row[data-waiting] { grid-template-columns: 16px minmax(0, 1fr); }
+.proposal-row-blocked { margin: 0; color: var(--muted); font-size: var(--mw-font-size-3); align-self: center; }

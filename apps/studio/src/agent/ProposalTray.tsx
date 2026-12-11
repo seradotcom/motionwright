@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { StatusDot, type StatusState } from "../settings/SettingsRow";
 import { ListChecks, Plug } from "../studioIcons";
 import type { Project, Scene } from "../types";
@@ -25,6 +25,12 @@ export function useProposalInbox(projectId: string): { items: InboxItem[]; refre
   return { items, refresh };
 }
 
+/** How many proposals wait for review on the open revision, for entries outside the Agent. */
+export function ProposalsWaiting({ project, children }: { project: Project; children: (waiting: number) => ReactNode }) {
+  const { items } = useProposalInbox(project.id);
+  return <>{children(items.filter(item => item.state === "waiting_for_review" && proposalCurrent(item, project)).length)}</>;
+}
+
 type Source = { project_id?: unknown; generation?: unknown; branch_id?: unknown; revision?: unknown; scene_id?: unknown };
 const sourceOf = (item: InboxItem): Source => (item.proposal.source && typeof item.proposal.source === "object" ? item.proposal.source : {}) as Source;
 
@@ -46,7 +52,7 @@ export function proposalRowState(item: InboxItem, current: boolean): RowState {
   }
 }
 
-export type ProposalReviewTarget = { kind: ProposalKind; raw: string; name: string };
+export type ProposalReviewTarget = { kind: ProposalKind; raw: string; name: string; proposalId: string };
 
 /**
  * The inbox button in the Agent header. "Review" hands the proposal to the
@@ -96,34 +102,34 @@ export default function ProposalTray({ project, scene, canReviewObjective, canRe
     return project.scenes.find(candidate => candidate.id === sceneId)?.name;
   };
   const review = (item: InboxItem, launcher: HTMLButtonElement) => {
-    const reason = blocked(item);
-    if (reason) { setNotice(reason); return; }
     popup.current?.hidePopover();
-    onReview({ kind: item.kind, raw: JSON.stringify(item.proposal), name: "Proposal from " + item.client }, launcher);
+    onReview({ kind: item.kind, raw: JSON.stringify(item.proposal), name: "Proposal from " + item.client, proposalId: item.proposal_id }, launcher);
   };
-  const record = (item: InboxItem, state: "applied" | "declined" | "stale") => {
+  const record = (item: InboxItem, state: "declined" | "stale") => {
     agentBridge.recordReview(item.proposal_id, state).then(refresh, reason => setNotice(reason instanceof Error ? reason.message : String(reason)));
   };
   const row = (item: InboxItem) => {
     const current = proposalCurrent(item, project);
     const status = proposalRowState(item, current);
     const target = sceneName(item);
-    const waitingNow = item.state === "waiting_for_review";
-    return <li key={item.proposal_id} className="proposal-row">
+    const waitingNow = item.state === "waiting_for_review" && current;
+    const reason = current ? blocked(item) : null;
+    const reviewable = current && (item.state === "waiting_for_review" || item.state === "declined");
+    return <li key={item.proposal_id} className="proposal-row" data-waiting={waitingNow || undefined}>
       <Plug size={16} aria-hidden="true" className="proposal-row-icon" />
       <div className="proposal-row-copy">
         <strong title={item.summary}>{item.summary}</strong>
         <small><span>From {item.client}{target ? ", " + target : ""}</span><time dateTime={new Date(item.created_at_ms).toISOString()}>{relativeTime(item.created_at_ms)}</time></small>
       </div>
-      <StatusDot state={status.state} label={status.label} />
-      {waitingNow && <div className="proposal-row-actions">
-        {current ? <>
-          <Button size="compact" variant="primary" className="button compact button-primary" onClick={event => review(item, event.currentTarget)}>Review</Button>
-          <Button size="compact" className="button compact" onClick={() => record(item, "declined")}>Decline</Button>
-        </> : <>
-          <Button size="compact" variant="ghost" className="button compact" onClick={() => record(item, "applied")}>Mark as applied</Button>
-          <Button size="compact" className="button compact" onClick={() => record(item, "stale")}>Dismiss</Button>
-        </>}
+      {!waitingNow && <StatusDot state={status.state} label={status.label} />}
+      {reviewable && <div className="proposal-row-actions">
+        {reason ? <p className="proposal-row-blocked">{reason}</p>
+          : <Button size="compact" variant={waitingNow ? "secondary" : "ghost"} className="button compact"
+            onClick={event => review(item, event.currentTarget)}>{waitingNow ? "Review" : "Review again"}</Button>}
+        {waitingNow && <Button size="compact" variant="ghost" className="button compact" onClick={() => record(item, "declined")}>Decline</Button>}
+      </div>}
+      {item.state === "waiting_for_review" && !current && <div className="proposal-row-actions">
+        <Button size="compact" variant="ghost" className="button compact" onClick={() => record(item, "stale")}>Dismiss</Button>
       </div>}
     </li>;
   };

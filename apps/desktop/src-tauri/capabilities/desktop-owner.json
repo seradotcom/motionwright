@@ -139,6 +139,7 @@
     "allow-agent-bridge-revoke-connection",
     "allow-agent-bridge-share-request",
     "allow-agent-bridge-close-request",
+    "allow-agent-bridge-close-stale-requests",
     "allow-agent-bridge-publish-context",
     "allow-agent-bridge-inbox",
     "allow-agent-bridge-record-review",

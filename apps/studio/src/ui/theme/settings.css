@@ -67,3 +67,9 @@
 .agent-consent-scope .studio-settings-segment span { min-block-size: 36px; }
 .agent-consent-scope > p { margin: 6px 0 0; color: var(--dim); font-size: var(--mw-font-size-3); }
 .agent-consent-egress { margin: 0 24px 8px; color: var(--muted); font-size: var(--mw-font-size-3); }
+.agent-setup-fields { display: grid; gap: 8px; margin: 10px 0 8px; }
+.agent-setup-fields > div { display: grid; gap: 2px; }
+.agent-setup-fields dt { color: var(--muted); font-size: var(--mw-font-size-4); }
+.agent-setup-fields dd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
+.agent-setup-fields code { min-inline-size: 0; font-family: var(--font-mono); font-size: var(--mw-font-size-4); overflow-wrap: anywhere; }
+:root .agent-setup-fields .button.compact { min-block-size: 28px; flex: none; }

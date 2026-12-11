@@ -93,16 +93,37 @@ export const agentBridge = {
   publishContext: (projectId: string) =>
     invoke<boolean>("agent_bridge_publish_context", { request: { project_id: projectId, include_brand: true, include_media: true } }),
   inbox: (projectId?: string) => invoke<InboxItem[]>("agent_bridge_inbox", { request: { project_id: projectId ?? null } }),
-  recordReview: async (proposalId: string, state: "applied" | "declined" | "stale", note?: string) => {
-    await invoke("agent_bridge_record_review", { request: { proposal_id: proposalId, state, note: note ?? null } });
+  recordReview: async (proposalId: string, state: "applied" | "declined" | "stale", note?: string, appliedRevision?: number) => {
+    await invoke("agent_bridge_record_review",
+      { request: { proposal_id: proposalId, state, note: note ?? null, applied_revision: appliedRevision ?? null } });
     announce();
   },
+  closeStaleRequests: (projectId: string, revision: number) =>
+    invoke<number>("agent_bridge_close_stale_requests", { request: { project_id: projectId, revision } }),
   activity: (limit = 50) => invoke<ActivityEntry[]>("agent_bridge_activity", { request: { limit } }),
   clearActivity: async () => {
     await invoke("agent_bridge_clear_activity");
     announce();
   },
   detectAgents: () => invoke<DetectedAgent[]>("agent_bridge_detect_agents"),
+};
+
+/**
+ * The inbox proposal the person is reviewing right now, if it came from the
+ * Proposals tray. Applying or using it records "Applied" for the agent.
+ */
+let reviewingFromInbox: { proposalId: string; projectId: string } | null = null;
+export const inboxReview = {
+  start: (proposalId: string, projectId: string) => { reviewingFromInbox = { proposalId, projectId }; },
+  clear: () => { reviewingFromInbox = null; },
+  current: () => reviewingFromInbox,
+  /** The person applied (or took into the editor) the proposal under review. */
+  settle: (projectId: string, appliedRevision?: number, note?: string) => {
+    const pending = reviewingFromInbox;
+    reviewingFromInbox = null;
+    if (!pending || pending.projectId !== projectId || !bridgeAvailable()) return;
+    void agentBridge.recordReview(pending.proposalId, "applied", note, appliedRevision).catch(() => { /* the tray still offers Dismiss */ });
+  },
 };
 
 export const liveConnections = (state: BridgeState | null) =>

@@ -437,3 +437,36 @@ fn two_agents_submitting_at_once_both_reach_the_inbox() {
     assert_eq!(setup.bridge.inbox(None).unwrap().len(), 10);
     assert_eq!(setup.bridge.activity(100).unwrap().len(), 10);
 }
+
+#[test]
+fn answered_and_outdated_requests_close_and_contexts_can_be_forgotten() {
+    let setup = setup(ReadScope::WholeProject);
+    assert!(setup.bridge.whole_project_readers().unwrap());
+    assert_eq!(
+        setup.bridge.close_requests_not_at(project_id(), 7).unwrap(),
+        0
+    );
+    assert_eq!(
+        setup.bridge.close_requests_not_at(project_id(), 8).unwrap(),
+        1
+    );
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[call(1, "list_requests", json!({}))],
+    );
+    assert_eq!(
+        content(&replies[0])["requests"].as_array().unwrap().len(),
+        0,
+        "closed requests are not offered"
+    );
+
+    let id = setup.bridge.connections().unwrap()[0].id;
+    setup
+        .bridge
+        .update_connection_access(id, ReadScope::AttachedItems, false)
+        .unwrap();
+    assert!(!setup.bridge.whole_project_readers().unwrap());
+    setup.bridge.clear_contexts().unwrap();
+    assert!(setup.bridge.context(project_id()).unwrap().is_none());
+}

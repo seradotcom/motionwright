@@ -134,6 +134,7 @@ fn main() {
             "agent_bridge_revoke_connection",
             "agent_bridge_share_request",
             "agent_bridge_close_request",
+            "agent_bridge_close_stale_requests",
             "agent_bridge_publish_context",
             "agent_bridge_inbox",
             "agent_bridge_record_review",

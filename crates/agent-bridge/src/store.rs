@@ -534,6 +534,54 @@ impl Bridge {
         }
     }
 
+    /// Removes every published project context, so nothing stays readable
+    /// once no connection may read whole projects.
+    pub fn clear_contexts(&self) -> Result<()> {
+        let dir = self.path(&["context"]);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "json") {
+                match fs::remove_file(&path) {
+                    Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether any live connection may read whole projects.
+    pub fn whole_project_readers(&self) -> Result<bool> {
+        Ok(self.settings()?.enabled
+            && self.connections()?.iter().any(|connection| {
+                connection.revoked_at_ms.is_none()
+                    && connection.read_scope == ReadScope::WholeProject
+            }))
+    }
+
+    /// Closes the project's open requests prepared on another revision, so
+    /// agents stop reading requests that can no longer be answered.
+    pub fn close_requests_not_at(&self, project_id: Uuid, revision: u64) -> Result<usize> {
+        let mut closed = 0;
+        for request in self.requests(Some(project_id))? {
+            let request_revision = request
+                .request
+                .get("source")
+                .and_then(|source| source.get("revision"))
+                .and_then(Value::as_u64);
+            if request.state == RequestState::Open && request_revision != Some(revision) {
+                self.close_request(project_id, request.request_id)?;
+                closed += 1;
+            }
+        }
+        Ok(closed)
+    }
+
     pub fn context(&self, project_id: Uuid) -> Result<Option<ProjectContext>> {
         self.read_json(&self.path(&["context", &format!("{project_id}.json")]))
     }

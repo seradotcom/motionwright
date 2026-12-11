@@ -5,7 +5,8 @@
  */
 export type SetupClientId = "claude-code" | "codex" | "gemini-cli" | "opencode" | "other";
 export type SetupClient = { id: SetupClientId; label: string };
-export type SetupSnippet = { where: string; text: string };
+/** Either one block to copy, or labelled values copied one by one. */
+export type SetupSnippet = { where: string; text: string; fields?: readonly { label: string; value: string }[] };
 
 export const setupClients: readonly SetupClient[] = [
   { id: "claude-code", label: "Claude Code" },
@@ -50,6 +51,11 @@ export function setupSnippet(client: SetupClientId, command: string, key: string
       return {
         where: "Register a stdio MCP server with this command and environment variable.",
         text: ["Command: " + command, "Environment variable: " + connectionEnv, "Value: " + key].join("\n"),
+        fields: [
+          { label: "Command", value: command },
+          { label: "Environment variable", value: connectionEnv },
+          { label: "Value", value: key },
+        ],
       };
   }
 }

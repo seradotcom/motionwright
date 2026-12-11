@@ -62,6 +62,14 @@ pub(crate) struct BridgeView {
     connections: Vec<ConnectionView>,
 }
 
+/// Nothing stays readable once no live connection may read whole projects.
+fn forget_contexts_without_readers(bridge: &Bridge) -> Result<(), String> {
+    if !bridge.whole_project_readers().map_err(bridge_error)? {
+        bridge.clear_contexts().map_err(bridge_error)?;
+    }
+    Ok(())
+}
+
 fn view(bridge: &Bridge) -> Result<BridgeView, String> {
     let settings = bridge.settings().map_err(bridge_error)?;
     let activity = bridge.activity(500).map_err(bridge_error)?;
@@ -113,6 +121,7 @@ pub(crate) fn agent_bridge_set_enabled(
 ) -> Result<BridgeView, String> {
     let bridge = bridge(&app)?;
     bridge.set_enabled(request.enabled).map_err(bridge_error)?;
+    forget_contexts_without_readers(&bridge)?;
     view(&bridge)
 }
 
@@ -170,6 +179,7 @@ pub(crate) fn agent_bridge_change_access(
     bridge
         .update_connection_access(request.id, request.read_scope, request.can_draft_projects)
         .map_err(bridge_error)?;
+    forget_contexts_without_readers(&bridge)?;
     view(&bridge)
 }
 
@@ -187,6 +197,7 @@ pub(crate) fn agent_bridge_revoke_connection(
 ) -> Result<BridgeView, String> {
     let bridge = bridge(&app)?;
     bridge.revoke_connection(request.id).map_err(bridge_error)?;
+    forget_contexts_without_readers(&bridge)?;
     view(&bridge)
 }
 
@@ -282,6 +293,25 @@ pub(crate) fn agent_bridge_close_request(
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct CloseStaleRequests {
+    project_id: Uuid,
+    revision: u64,
+}
+
+/// Closes shared requests prepared on another revision of this project.
+#[tauri::command]
+pub(crate) fn agent_bridge_close_stale_requests(
+    _owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+    request: CloseStaleRequests,
+) -> Result<usize, String> {
+    bridge(&app)?
+        .close_requests_not_at(request.project_id, request.revision)
+        .map_err(bridge_error)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PublishContextRequest {
     project_id: Uuid,
     include_brand: bool,
@@ -360,7 +390,7 @@ pub(crate) async fn agent_bridge_publish_context(
     request: PublishContextRequest,
 ) -> Result<bool, String> {
     let bridge = bridge(&app)?;
-    if !bridge.settings().map_err(bridge_error)?.enabled {
+    if !bridge.whole_project_readers().map_err(bridge_error)? {
         return Ok(false);
     }
     let service = state.service.clone();
@@ -447,13 +477,12 @@ pub(crate) fn agent_bridge_record_review(
         return Err("Record Applied, Declined or Out of date only.".into());
     }
     let bridge = bridge(&app)?;
-    if bridge
+    let Some(entry) = bridge
         .inbox_entry(request.proposal_id)
         .map_err(bridge_error)?
-        .is_none()
-    {
+    else {
         return Err("Proposal not found.".into());
-    }
+    };
     if bridge
         .review_state(request.proposal_id)
         .map_err(bridge_error)?
@@ -469,7 +498,14 @@ pub(crate) fn agent_bridge_record_review(
             note: request.note,
             applied_revision: request.applied_revision,
         })
-        .map_err(bridge_error)
+        .map_err(bridge_error)?;
+    // The request is answered; agents stop seeing it as open.
+    if let Some(request_id) = entry.request_id {
+        bridge
+            .close_request(entry.project_id, request_id)
+            .map_err(bridge_error)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]
