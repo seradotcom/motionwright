@@ -89,8 +89,9 @@ const appearanceChoices = [
 
 export default function StudioOptions({
   project, projectTitle, headingRef, theme, busy, desktopRuntime, projectLibraryAvailable, onAppearance, onBrowseSaved, onOpenDestination, onOpenProjectTool,
-  assistantPosition, onAssistantPositionChange, settingsRequest, onSettingsOpened, agent,
+  assistantPosition, onAssistantPositionChange, settingsRequest, onSettingsOpened, agent, onRunSetup,
 }: {
+  onRunSetup?: () => void;
   project: Project;
   projectTitle: string;
   assistantPosition: AssistantPosition["placement"];
@@ -277,6 +278,10 @@ export default function StudioOptions({
               <Icon size={16} aria-hidden="true" /><span>{label}</span>
             </button>)}
           </nav>
+          {onRunSetup && <Button size="compact" variant="ghost" className="button compact studio-settings-setup" onClick={() => {
+            dialog.current?.close();
+            onRunSetup();
+          }}>Run setup again</Button>}
         </div>
         {activeSection ? <section className="studio-settings-content" aria-labelledby={settingsId + "-section"}>
           <h3 id={settingsId + "-section"} ref={settingsHeading} tabIndex={-1}>{activeSection.label}</h3>

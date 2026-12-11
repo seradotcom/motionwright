@@ -204,6 +204,7 @@ import { seconds } from "./types";
 import { ariaKeyShortcuts, comboKeys, dispatchShortcut, shortcutHint, isTypingTarget, matchShortcut, ownsNavigationKeys, shortcutEntry } from "./shortcuts/registry";
 import { ShortcutKeys } from "./shortcuts/ShortcutSheet";
 import ShortcutSheetDialog from "./shortcuts/ShortcutSheetDialog";
+import SetupDialog, { setupProgress } from "./onboarding/SetupDialog";
 import {
   DEFAULT_EDITOR_RATE,
   formatEditorTimecode as formatTime,
@@ -2683,6 +2684,7 @@ export default function App() {
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
   const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
   const [settingsRequest, setSettingsRequest] = useState<{ origin: HTMLElement | null; entry: "search" | "appearance" | "agent" } | null>(null);
@@ -4051,6 +4053,12 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [playing, project, editorialDuration, editorialEnd, setPlayhead]);
 
+  // First run on the desktop app opens setup once; the browser preview stays a plain demo,
+  // and automated sessions (navigator.webdriver) never get a first-run dialog in their way.
+  const projectReady = Boolean(project);
+  useEffect(() => {
+    if (desktopBridge && projectReady && !navigator.webdriver && !setupProgress()) setSetupOpen(true);
+  }, [desktopBridge, projectReady]);
   const shortcutActions = useRef<Record<string, (direction: -1 | 1) => void>>({});
   shortcutActions.current = {
     "play-pause": () => setPlaying(current => !current),
@@ -5666,6 +5674,12 @@ export default function App() {
       run: () => stepFrame(1),
     },
     {
+      id: "setup", group: "View", label: "Set up Motionwright",
+      description: "Choose theme, how Agent requests run, permissions and shortcuts", keywords: "onboarding setup welcome preferences agent",
+      icon: Settings2, movesFocus: true,
+      run: () => setSetupOpen(true),
+    },
+    {
       id: "keyboard-shortcuts", group: "View", label: "Keyboard shortcuts",
       description: "Show every keyboard shortcut", keywords: "keys hotkeys keyboard help",
       shortcut: shortcutHint("shortcuts"), icon: Keyboard, movesFocus: true,
@@ -5721,7 +5735,7 @@ export default function App() {
               projectLibraryAvailable={desktopBridge} onOpenDestination={openSettingsDestination} onOpenProjectTool={openProjectTool}
               assistantPosition={assistantPosition.placement}
               onAssistantPositionChange={placement => saveAssistantPosition(changeAssistantPlacement(assistantPosition, placement))}
-              settingsRequest={settingsRequest} onSettingsOpened={() => setSettingsRequest(null)}
+              settingsRequest={settingsRequest} onSettingsOpened={() => setSettingsRequest(null)} onRunSetup={() => setSetupOpen(true)}
               agent={desktopBridge ? { open: settingsAgentOpen, setOpen: setSettingsAgentOpen, hostRef: setSettingsAgentHost } : undefined}
               onBrowseSaved={desktopBridge ? () => {
               const editorOrigin: SavedPagesEditorOrigin = {
@@ -5797,6 +5811,9 @@ export default function App() {
         </div>
       </header>
 
+      {setupOpen && <SetupDialog project={project} theme={theme} onTheme={setTheme}
+        placement={assistantPosition.placement} onPlacement={placement => saveAssistantPosition(changeAssistantPlacement(assistantPosition, placement))}
+        onClose={() => setSetupOpen(false)} onOpenLibrary={desktopBridge ? () => setLibraryOpen(true) : undefined} />}
       {shortcutSheetOpen && <ShortcutSheetDialog onClose={() => setShortcutSheetOpen(false)} />}
       {paletteOpen && <CommandPalette commands={editorCommands} onClose={() => setPaletteOpen(false)}
         listProjects={desktopBridge ? listProjectLibrary : undefined}
