@@ -51,16 +51,18 @@ class ReadOnlyOriginalContracts(unittest.TestCase):
                                  "enable_session_accessibility", "trace_controls", "main"])
 
     def test_source_is_pinned_to_original_built_client(self):
-        original = "d72fb522089434bc6cf705a1d3410dd9759e3f04"
-        for name in ("tooling/linux_first_use_accessible.py", "tooling/linux_gui_probe.py"):
-            with self.subTest(path=name):
-                old = subprocess.check_output(
-                    ["git", "-C", str(ROOT), "rev-parse", original + ":" + name],
-                    text=True).strip()
-                new = subprocess.check_output(
-                    ["git", "-C", str(ROOT), "rev-parse", "HEAD:" + name],
-                    text=True).strip()
-                self.assertEqual(old, new)
+        # The diagnostic reads one retained binary built from d72fb522. The
+        # probes have evolved since, so the workflow carries the original Git
+        # blob identities and the probe refuses any checkout whose probe
+        # sources differ from them. Check those pins without needing the
+        # historical commit, which a shallow checkout does not contain.
+        workflow = (ROOT / ".github/workflows/linux-atspi-readonly-original.yml").read_text(encoding="utf-8")
+        self.assertIn("ORIGINAL_SOURCE: 'd72fb522089434bc6cf705a1d3410dd9759e3f04'", workflow)
+        self.assertIn("ORIGINAL_ATSPI_CLIENT_BLOB: '545d9b0bcbf285971dfcdc4cae6cf1a08b56e46d'", workflow)
+        self.assertIn("ORIGINAL_GUI_PROBE_BLOB: 'd9afd40d628132290e044118cd87b0064631250d'", workflow)
+        source = (ROOT / "tooling/ci_linux_atspi_readonly_diagnostic.py").read_text(encoding="utf-8")
+        self.assertIn('git("rev-parse", "HEAD:" + path) != original_blob', source)
+        self.assertIn('raise ProbeError("READ_ONLY_PROBE_SOURCE_DIFFERS_FROM_BINARY")', source)
 
     def test_ephemeral_session_accessibility_enabled_before_app_launch(self):
         commands = []
