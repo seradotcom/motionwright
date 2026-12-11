@@ -458,7 +458,7 @@ fn capture_fixture() -> (Project, CaptureSourceRecord) {
 }
 
 #[test]
-fn immutable_capture_source_and_context_reject_edits_without_rebinding_original_evidence() {
+fn editing_a_captured_claim_keeps_the_capture_bound_to_its_original_claim() {
     let (mut project, capture) = capture_fixture();
     project
         .apply_change(&Change::RegisterCaptureSource {
@@ -466,14 +466,14 @@ fn immutable_capture_source_and_context_reject_edits_without_rebinding_original_
         })
         .unwrap();
     let claim_id = capture.claim_id;
-    let expected = ClaimEditableFields::from(
-        project
-            .brief
-            .claims
-            .iter()
-            .find(|claim| claim.id == claim_id)
-            .unwrap(),
-    );
+    let original = project
+        .brief
+        .claims
+        .iter()
+        .find(|claim| claim.id == claim_id)
+        .unwrap()
+        .clone();
+    let expected = ClaimEditableFields::from(&original);
     for replacement in [
         ClaimEditableFields {
             source: None,
@@ -490,14 +490,31 @@ fn immutable_capture_source_and_context_reject_edits_without_rebinding_original_
             ..expected.clone()
         },
     ] {
-        reject_unchanged(
-            &mut project,
-            &Change::UpdateClaim {
+        let mut edited = project.clone();
+        edited
+            .apply_change(&Change::UpdateClaim {
                 claim_id,
                 expected: expected.clone(),
-                replacement,
-            },
+                replacement: replacement.clone(),
+            })
+            .unwrap();
+        let current = edited
+            .brief
+            .claims
+            .iter()
+            .find(|claim| claim.id == claim_id)
+            .unwrap();
+        assert_eq!(ClaimEditableFields::from(current), replacement);
+        // The capture is never re-validated against the edited claim: it keeps
+        // the claim it was registered with as its historical source.
+        assert_eq!(edited.production_design.captures, vec![capture.clone()]);
+        assert_eq!(
+            edited
+                .production_design
+                .capture_claim_bindings
+                .get(&capture.id),
+            Some(&original)
         );
-        assert_eq!(project.production_design.captures, vec![capture.clone()]);
+        assert_eq!(capture.retained_claim(&edited).unwrap(), &original);
     }
 }
