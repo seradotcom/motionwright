@@ -8052,7 +8052,7 @@ mod tests {
 
         let mut oversized = project.clone();
         let shape = oversized.scenes[0].nodes[0].clone();
-        for _ in 0..2 {
+        for _ in 0..4 {
             let mut copy = shape.clone();
             copy.id = Uuid::now_v7();
             oversized.scenes[0].nodes.push(copy);
