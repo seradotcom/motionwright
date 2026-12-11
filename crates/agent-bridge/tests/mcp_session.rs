@@ -1,0 +1,439 @@
+//! End-to-end sessions against the real `motionwright-mcp` binary.
+
+use motionwright_agent_bridge::Bridge;
+use motionwright_agent_bridge::proposal::ProposalKind;
+use motionwright_agent_bridge::store::{
+    ContextNode, ContextScene, ProjectContext, ProjectSource, ProposalStatus, ReadScope,
+    RequestState, ReviewState, SharedRequest,
+};
+use serde_json::{Map, Value, json};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use uuid::Uuid;
+
+const PROJECT: &str = "0190f5a4-6c1e-7a00-8000-000000000001";
+const GENERATION: &str = "0190f5a4-6c1e-7a00-8000-0000000000aa";
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/proposals")
+        .join(format!("{name}.json"));
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn project_id() -> Uuid {
+    Uuid::parse_str(PROJECT).unwrap()
+}
+
+fn context(revision: u64) -> ProjectContext {
+    let node = |id: &str| ContextNode {
+        id: id.into(),
+        fields: Map::from_iter([("name".to_owned(), json!(id))]),
+    };
+    ProjectContext {
+        source: ProjectSource {
+            project_id: project_id(),
+            generation: Uuid::parse_str(GENERATION).unwrap(),
+            branch_id: "main".into(),
+            revision,
+        },
+        title: "Launch film".into(),
+        published_at_ms: 1,
+        scenes: vec![
+            ContextScene {
+                id: "scene-open".into(),
+                name: "Opening".into(),
+                objective: "Hook the viewer".into(),
+                nodes: vec![node("title"), node("logo")],
+            },
+            ContextScene {
+                id: "scene-close".into(),
+                name: "Close".into(),
+                objective: "Ask".into(),
+                nodes: vec![],
+            },
+        ],
+        brand_profile: None,
+        assets: vec![],
+    }
+}
+
+struct Setup {
+    dir: tempfile::TempDir,
+    bridge: Bridge,
+    key: String,
+    request_id: Uuid,
+}
+
+fn setup(scope: ReadScope) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let bridge = Bridge::new(dir.path().join("agent-bridge"));
+    bridge.set_enabled(true).unwrap();
+    let key = bridge.create_connection("Codex", scope, false).unwrap().key;
+    let request_id = Uuid::new_v4();
+    bridge
+        .publish_request(&SharedRequest {
+            request_id,
+            project_id: project_id(),
+            kind: ProposalKind::Objects,
+            intention: "Tighten the headline".into(),
+            created_at_ms: 10,
+            state: RequestState::Open,
+            request: fixture("objects-valid")["request"].clone(),
+        })
+        .unwrap();
+    bridge.publish_context(&context(7)).unwrap();
+    Setup {
+        dir,
+        bridge,
+        key,
+        request_id,
+    }
+}
+
+/// Sends every message, closes stdin and returns the replies in order.
+fn session(setup: &Setup, key: Option<&str>, messages: &[Value]) -> Vec<Value> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_motionwright-mcp"))
+        .env("MOTIONWRIGHT_BRIDGE_DIR", setup.bridge.root())
+        .env_remove("MOTIONWRIGHT_CONNECTION")
+        .envs(key.map(|key| ("MOTIONWRIGHT_CONNECTION", key)))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        for message in messages {
+            writeln!(stdin, "{message}").unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn call(id: u64, name: &str, arguments: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } })
+}
+
+fn content(reply: &Value) -> &Value {
+    &reply["result"]["structuredContent"]
+}
+
+fn error_code(reply: &Value) -> &str {
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    content(reply)["error"]["code"].as_str().unwrap()
+}
+
+#[test]
+fn an_agent_reads_a_shared_request_and_leaves_a_proposal_for_review() {
+    let setup = setup(ReadScope::WholeProject);
+    let proposal = fixture("objects-valid")["proposal"].clone();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } } }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+            call(3, "list_requests", json!({})),
+            call(4, "get_request", json!({ "request_id": setup.request_id })),
+            call(5, "get_proposal_contract", json!({ "kind": "objects" })),
+            call(
+                6,
+                "submit_proposal",
+                json!({ "request_id": setup.request_id, "proposal": proposal, "summary": "Shorter\nheadline" }),
+            ),
+        ],
+    );
+    assert_eq!(replies.len(), 6, "the notification gets no reply");
+    assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "motionwright");
+    let names: Vec<&str> = replies[1]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 9);
+    for forbidden in ["apply", "create", "write", "delete"] {
+        assert!(
+            !names.iter().any(|name| name.contains(forbidden)),
+            "{name:?} offers {forbidden}",
+            name = names
+        );
+    }
+    assert_eq!(
+        content(&replies[2])["requests"][0]["request_id"],
+        setup.request_id.to_string()
+    );
+    assert_eq!(
+        content(&replies[3])["request"]["schema"],
+        "motionwright.assistant-request/1"
+    );
+    assert_eq!(
+        content(&replies[4])["schema"],
+        "motionwright.assistant-proposal/1"
+    );
+    let submitted = content(&replies[5]);
+    assert_eq!(submitted["state"], "waiting_for_review", "{submitted}");
+    let proposal_id = submitted["proposal_id"].as_str().unwrap().to_owned();
+
+    let inbox = setup.bridge.inbox(Some(project_id())).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].client, "Codex");
+    assert_eq!(
+        inbox[0].summary, "Shorter headline",
+        "control characters never reach the inbox"
+    );
+    assert_eq!(inbox[0].request_id, Some(setup.request_id));
+
+    // The Studio declines it; the agent sees that, and can no longer withdraw.
+    setup
+        .bridge
+        .set_status(&ProposalStatus {
+            proposal_id: inbox[0].proposal_id,
+            state: ReviewState::Declined,
+            updated_at_ms: 20,
+            note: Some("Keep the old title".into()),
+            applied_revision: None,
+        })
+        .unwrap();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(
+                1,
+                "get_proposal_status",
+                json!({ "proposal_id": proposal_id }),
+            ),
+            call(
+                2,
+                "withdraw_proposal",
+                json!({ "proposal_id": proposal_id }),
+            ),
+        ],
+    );
+    assert_eq!(content(&replies[0])["state"], "declined");
+    assert_eq!(content(&replies[0])["note"], "Keep the old title");
+    assert_eq!(error_code(&replies[1]), "not_allowed");
+
+    let activity = setup.bridge.activity(50).unwrap();
+    assert!(
+        activity
+            .iter()
+            .any(|entry| entry.action == "submit_proposal"
+                && entry.client.as_deref() == Some("Codex"))
+    );
+}
+
+#[test]
+fn modern_clients_discover_the_server_and_unknown_versions_are_named() {
+    let setup = setup(ReadScope::WholeProject);
+    let meta = |version: &str| json!({ "io.modelcontextprotocol/protocolVersion": version });
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": { "_meta": meta("2026-07-28") } }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "_meta": meta("2026-07-28"), "name": "list_projects", "arguments": {} } }),
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": { "_meta": meta("1900-01-01") } }),
+            json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }),
+            json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "apply_proposal", "arguments": {} } }),
+        ],
+    );
+    assert_eq!(replies[0]["result"]["resultType"], "complete");
+    assert!(
+        replies[0]["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("2026-07-28"))
+    );
+    assert_eq!(content(&replies[1])["projects"][0]["title"], "Launch film");
+    assert_eq!(replies[2]["error"]["code"], -32022);
+    assert_eq!(replies[2]["error"]["data"]["requested"], "1900-01-01");
+    assert_eq!(replies[3]["error"]["code"], -32601);
+    assert_eq!(replies[4]["error"]["code"], -32602);
+}
+
+#[test]
+fn a_proposal_for_an_older_revision_is_refused_with_the_current_source() {
+    let setup = setup(ReadScope::WholeProject);
+    setup.bridge.publish_context(&context(8)).unwrap();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[call(
+            1,
+            "submit_proposal",
+            json!({ "request_id": setup.request_id, "proposal": fixture("objects-valid")["proposal"], "summary": "x" }),
+        )],
+    );
+    assert_eq!(error_code(&replies[0]), "stale_source");
+    assert_eq!(
+        content(&replies[0])["error"]["details"]["current_source"]["revision"],
+        8
+    );
+    assert!(setup.bridge.inbox(None).unwrap().is_empty());
+}
+
+#[test]
+fn whole_project_access_can_propose_without_a_request_and_sees_staleness_later() {
+    let setup = setup(ReadScope::WholeProject);
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(
+                1,
+                "get_project_context",
+                json!({ "project_id": PROJECT, "include": ["scenes"] }),
+            ),
+            call(
+                2,
+                "submit_proposal",
+                json!({ "proposal": fixture("order-valid")["proposal"], "summary": "Open on the ask" }),
+            ),
+            call(
+                3,
+                "submit_proposal",
+                json!({ "proposal": fixture("objects-out-of-scope")["proposal"], "summary": "x" }),
+            ),
+        ],
+    );
+    let context = content(&replies[0]);
+    assert_eq!(context["source"]["revision"], 7);
+    assert!(
+        context["scenes"][0].get("nodes").is_none(),
+        "objects only when asked for"
+    );
+    let proposal_id = content(&replies[1])["proposal_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(error_code(&replies[2]), "invalid_proposal");
+
+    setup
+        .bridge
+        .publish_context(&context_with_revision(9))
+        .unwrap();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[call(
+            1,
+            "get_proposal_status",
+            json!({ "proposal_id": proposal_id }),
+        )],
+    );
+    assert_eq!(content(&replies[0])["state"], "stale");
+}
+
+fn context_with_revision(revision: u64) -> ProjectContext {
+    context(revision)
+}
+
+#[test]
+fn attached_items_access_cannot_read_the_project_or_propose_without_a_request() {
+    let setup = setup(ReadScope::AttachedItems);
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(1, "get_project_context", json!({ "project_id": PROJECT })),
+            call(
+                2,
+                "submit_proposal",
+                json!({ "proposal": fixture("order-valid")["proposal"], "summary": "x" }),
+            ),
+            call(3, "list_projects", json!({})),
+        ],
+    );
+    assert_eq!(error_code(&replies[0]), "not_allowed");
+    assert_eq!(error_code(&replies[1]), "not_allowed");
+    assert_eq!(
+        content(&replies[2])["projects"][0]["title"],
+        Value::Null,
+        "no project content without Whole project"
+    );
+}
+
+#[test]
+fn revoked_connections_and_a_switched_off_server_are_refused() {
+    let setup = setup(ReadScope::WholeProject);
+    let replies = session(
+        &setup,
+        Some("mwc_wrong"),
+        &[
+            call(1, "list_requests", json!({})),
+            call(2, "get_studio_info", json!({})),
+        ],
+    );
+    assert_eq!(error_code(&replies[0]), "not_connected");
+    assert_eq!(content(&replies[1])["connection"], Value::Null);
+    assert!(
+        content(&replies[1])["setup"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("Studio as a server")
+    );
+
+    let id = setup.bridge.connections().unwrap()[0].id;
+    setup.bridge.revoke_connection(id).unwrap();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[call(1, "list_requests", json!({}))],
+    );
+    assert_eq!(error_code(&replies[0]), "not_connected");
+
+    setup.bridge.set_enabled(false).unwrap();
+    let replies = session(&setup, None, &[call(1, "list_requests", json!({}))]);
+    assert_eq!(error_code(&replies[0]), "server_off");
+}
+
+#[test]
+fn stray_files_in_the_bridge_folder_are_ignored() {
+    let setup = setup(ReadScope::WholeProject);
+    let inbox = setup.bridge.root().join("inbox").join(PROJECT);
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::write(inbox.join("..%2F..%2Fescape.json"), "{}").unwrap();
+    std::fs::write(inbox.join(format!("{}.json", Uuid::new_v4())), "not json").unwrap();
+    assert!(setup.bridge.inbox(None).unwrap().is_empty());
+    assert!(setup.dir.path().join("agent-bridge").exists());
+}
+
+#[test]
+fn two_agents_submitting_at_once_both_reach_the_inbox() {
+    let setup = setup(ReadScope::WholeProject);
+    let second = setup
+        .bridge
+        .create_connection("opencode", ReadScope::WholeProject, false)
+        .unwrap()
+        .key;
+    let proposal = fixture("objects-valid")["proposal"].clone();
+    std::thread::scope(|scope| {
+        for key in [&setup.key, &second] {
+            let setup = &setup;
+            let proposal = proposal.clone();
+            scope.spawn(move || {
+                let replies = session(
+                    setup,
+                    Some(key),
+                    &(0..5)
+                        .map(|id| call(id, "submit_proposal", json!({ "request_id": setup.request_id, "proposal": proposal, "summary": "x" })))
+                        .collect::<Vec<_>>(),
+                );
+                assert!(replies.iter().all(|reply| reply["result"]["isError"] == false));
+            });
+        }
+    });
+    assert_eq!(setup.bridge.inbox(None).unwrap().len(), 10);
+    assert_eq!(setup.bridge.activity(100).unwrap().len(), 10);
+}

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-scene-order-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "intention": "Reorder",
+    "playhead_seconds": 0,
+    "scenes": [
+      {
+        "id": "scene-open",
+        "name": "Opening",
+        "objective": "Hook the viewer"
+      },
+      {
+        "id": "scene-close",
+        "name": "Close",
+        "objective": "Ask"
+      }
+    ],
+    "response_contract": {
+      "schema": "motionwright.assistant-scene-order-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-scene-order-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "rationale": "Stronger open.",
+    "scene_ids": [
+      "scene-close",
+      "scene-open"
+    ]
+  },
+  "expect": "valid"
+}

@@ -2197,6 +2197,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "motionwright-agent-bridge"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "motionwright-desktop"
 version = "0.1.0"
 dependencies = [

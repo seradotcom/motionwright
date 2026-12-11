@@ -1,0 +1,24 @@
+[package]
+name = "motionwright-agent-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+license-file.workspace = true
+repository.workspace = true
+description = "Local bridge that lets agents on this computer read shared Studio requests and leave proposals for review."
+
+[[bin]]
+name = "motionwright-mcp"
+path = "src/bin/motionwright-mcp.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

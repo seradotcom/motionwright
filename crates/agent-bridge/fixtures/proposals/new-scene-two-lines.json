@@ -1,0 +1,40 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-new-scene-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "intention": "Add",
+    "playhead_seconds": 0,
+    "scenes": [
+      {
+        "id": "scene-open",
+        "name": "Opening",
+        "objective": "Hook the viewer"
+      },
+      {
+        "id": "scene-close",
+        "name": "Close",
+        "objective": "Ask"
+      }
+    ],
+    "response_contract": {
+      "schema": "motionwright.assistant-new-scene-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-new-scene-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "rationale": "x",
+    "name": "Call\nto action"
+  },
+  "expect": "on one line"
+}

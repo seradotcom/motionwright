@@ -1,0 +1,35 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-objective-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "scene_id": "scene-open"
+    },
+    "intention": "Sharper",
+    "playhead_seconds": 0,
+    "scene": {
+      "name": "Opening",
+      "objective": "Hook the viewer"
+    },
+    "scope": [],
+    "response_contract": {
+      "schema": "motionwright.assistant-objective-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-objective-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "scene_id": "scene-open"
+    },
+    "rationale": "Clearer.",
+    "objective": "Show one click replaces three steps"
+  },
+  "expect": "valid"
+}

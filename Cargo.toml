@@ -9,6 +9,7 @@ members = [
   "crates/hyperframes-profile",
   "crates/driver-hyperframes",
   "crates/native",
+  "crates/agent-bridge",
   "apps/desktop/src-tauri",
 ]
 

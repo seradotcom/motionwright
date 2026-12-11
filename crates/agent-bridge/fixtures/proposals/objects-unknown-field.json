@@ -1,0 +1,73 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "scene_id": "scene-open"
+    },
+    "intention": "Tighten the headline",
+    "playhead_seconds": 1.5,
+    "scene": {
+      "name": "Opening",
+      "objective": "Hook the viewer"
+    },
+    "scope": [
+      {
+        "id": "title",
+        "name": "Title",
+        "kind": "text",
+        "text": "Old title",
+        "transform": {
+          "x": 10,
+          "y": 20,
+          "width": 300,
+          "height": 80,
+          "rotation_deg": 0,
+          "opacity": 1
+        },
+        "property_locks": []
+      },
+      {
+        "id": "logo",
+        "name": "Logo",
+        "kind": "image",
+        "text": null,
+        "transform": {
+          "x": 10,
+          "y": 20,
+          "width": 300,
+          "height": 80,
+          "rotation_deg": 0,
+          "opacity": 1
+        },
+        "property_locks": []
+      }
+    ],
+    "response_contract": {
+      "schema": "motionwright.assistant-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "scene_id": "scene-open"
+    },
+    "rationale": "Reads faster.",
+    "edits": [
+      {
+        "kind": "text",
+        "node_id": "title",
+        "text": "a"
+      }
+    ],
+    "extra": 1
+  },
+  "expect": "unsupported fields"
+}
