@@ -9,7 +9,7 @@ use motionwright_domain::{
     Project, RenderImpactCause, RenderTailImpactReport, RenderTailInspectRequest, RevisionStamp,
     SourceFrameWindow,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use uuid::Uuid;
@@ -210,10 +210,13 @@ impl Store {
             work_units,
             admission.as_ref(),
         )?;
-        // The admission statement rechecks current authority atomically
-        // with the registration. A concurrent project commit cannot insert
-        // an obsolete generation/revision into this active index.
-        self.conn.execute(
+        // The admission statement rechecks current authority and the indexed
+        // quota atomically with the registration. A concurrent project commit
+        // cannot insert an obsolete generation/revision into this active
+        // index, and concurrent connections cannot all claim the last slot.
+        // An already registered key is retained without consuming quota.
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT OR IGNORE INTO render_window_cache_entries
              (project_id, generation, revision, deliverable_id,
               source_start, source_end, fingerprint_sha256)
@@ -221,7 +224,10 @@ impl Store {
              WHERE EXISTS (
                 SELECT 1 FROM projects
                 WHERE id=?1 AND generation=?2 AND revision=?3
-             )",
+             )
+             AND (
+                SELECT COUNT(*) FROM render_window_cache_entries WHERE project_id=?1
+             ) < ?8",
             params![
                 key.project_id.to_string(),
                 key.expected.generation.to_string(),
@@ -229,11 +235,11 @@ impl Store {
                 key.deliverable_id.to_string(),
                 key.source_window.start as i64,
                 key.source_window.end as i64,
-                key.fingerprint_sha256
+                key.fingerprint_sha256,
+                MAX_INDEXED_ENTRIES as i64,
             ],
         )?;
-        let admitted: Option<i64> = self
-            .conn
+        let admitted: Option<i64> = tx
             .query_row(
                 "SELECT 1 FROM render_window_cache_entries
              WHERE project_id=?1 AND generation=?2 AND revision=?3
@@ -251,12 +257,24 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
+        let quota_exceeded = admitted.is_none() && {
+            let found: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM render_window_cache_entries WHERE project_id=?1",
+                [key.project_id.to_string()],
+                |r| r.get(0),
+            )?;
+            found >= MAX_INDEXED_ENTRIES as i64
+        };
+        tx.commit()?;
         let admitted = match &admission {
             Some(admission) => admission.finish(self)?,
             None => admitted.is_some(),
         };
         if !admitted {
             validate_key(self, key)?;
+            if quota_exceeded {
+                return Err(invalid("indexed project cache quota exceeded"));
+            }
             return Err(invalid(
                 "cache registration was superseded by a concurrent edit",
             ));
