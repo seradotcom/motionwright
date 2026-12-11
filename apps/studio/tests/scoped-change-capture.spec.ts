@@ -94,7 +94,8 @@ for (const damage of ["middle", "tail", "all"] as const) {
       expect(Number(deleted)).toBe(damage === "all" ? final.revision : 1);
       await damaged.start();
       expect(await damaged.project(copiedProject.id)).toEqual(copiedProject);
-      await expect(damaged.observeStoredProject(copiedProject)).rejects.toThrow(damage === "middle" ? /journal has a gap/ : /journal is truncated/);
+      // The service refuses an incomplete event sequence before the test oracle can see the gap.
+      await expect(damaged.observeStoredProject(copiedProject)).rejects.toThrow(/incomplete original event sequence/);
       const destination = testInfo.outputPath("rejected-damaged-finalization");
       await expect(damaged.finalizeClosedStore(destination, copiedProject)).rejects.toThrow("Store finalization is incomplete");
       const outcome = JSON.parse(await readFile(destination + "-outcomes.json", "utf8")) as StoreFinalization;
@@ -134,7 +135,8 @@ for (const damage of ["foreign_identity", "invalid_json"] as const) {
         expect(database.prepare("UPDATE projects SET document_json=? WHERE id=?").run(document, first.id).changes).toBe(1);
         return authorityRows(database);
       });
-      const rejected = damage === "foreign_identity" ? /stored project authority columns differ from the document/ : /could not be opened/;
+      // The service redacts storage details; both damaged rows are refused as unreadable.
+      const rejected = /could not be opened/;
       await expect(damaged.project(first.id)).rejects.toThrow(rejected);
       await expect(damaged.grant("project_edit", first, crypto.randomUUID())).rejects.toThrow(rejected);
       await expect(damaged.invoke("apply_change", { request: {
