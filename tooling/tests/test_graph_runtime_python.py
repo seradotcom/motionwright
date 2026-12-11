@@ -24,7 +24,7 @@ class GraphRuntimePythonTests(unittest.TestCase):
         cls.workflow = (ROOT / ".github/workflows/studio-service-verification.yml").read_text(encoding="utf-8")
 
     def test_workflow_selects_only_graph_native_interpreter(self):
-        block = self.workflow.split("- name: Produce the original Graph builds and private R74 review carrier", 1)[1].split("\n      - ", 1)[0]
+        block = self.workflow.split("- name: Produce source-bound Graph builds and private originals", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("if: matrix.selection == 'phase1-native-graph'", block)
         self.assertIn("MOTIONWRIGHT_GRAPH_RUNTIME_PYTHON: /usr/bin/python3", block)
         self.assertIn("python -I -B tooling/ci_canvas_service.py graph produce --repo .", block)
