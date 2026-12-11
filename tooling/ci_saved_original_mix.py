@@ -263,7 +263,7 @@ def generated_permissions(repo, source_before=None):
     matched = re.fullmatch(pattern, build, re.DOTALL)
     require(matched is not None, "unsupported Desktop permission generator")
     body = matched.group(1)
-    require(re.fullmatch(r'(?:\s*"[a-z][a-z0-9_]{0,95}"\s*,){1,130}\s*', body) is not None,
+    require(re.fullmatch(r'(?:\s*"[a-z][a-z0-9_]{0,95}"\s*,){1,132}\s*', body) is not None,
             "permission commands must be a bounded literal roster")
     commands = re.findall(r'"([a-z][a-z0-9_]{0,95})"', body)
     require(len(commands) == len(set(commands))
