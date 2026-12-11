@@ -81,8 +81,8 @@ async function film(page: Page, profile?: DeliverableProfile) {
 }
 async function mix(page: Page, profile?: DeliverableProfile) {
   await button(page, "Audio").click();
-  const panel = page.locator('details[aria-label="Original three-bus native PCM audition"]');
-  if (await panel.getAttribute("open") === null) await panel.locator("summary").first().click();
+  const panel = page.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
+  { const toggle = panel.getByRole("button", { name: "Voice / music / SFX · original source mix", exact: true }); if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click(); }
   if (profile) await panel.getByRole("combobox", { name: "Delivery language / profile", exact: true }).selectOption(profile.id);
   await expect(panel.getByLabel("Original music asset", { exact: true })).toBeVisible();
   return panel;
@@ -733,7 +733,7 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
   const rights = panel.getByRole("checkbox", { name: /^I confirm I have permission to use these exact original sources/ });
   await expect(rights).toBeEnabled(); await rights.check();
   await expect(button(panel, "Create local original PCM audition")).toBeEnabled();
-  await expect(panel.getByLabel("Saved global mix and audition policy", { exact: true })).toContainText("-1 dBFS · fixed");
+  await expect(panel.getByLabel("Saved global mix and audition policy", { exact: true })).toContainText("-1 dBFS (fixed)");
   await field(panel, "SFX gain dB").fill("-7");
   await expect(rights).not.toBeChecked();
   await expect(button(panel, "Create local original PCM audition")).toBeDisabled();
@@ -763,8 +763,9 @@ test("Film and PCM guards use saved options and expose unsupported combinations 
   const originalVoice = beforeUnsupported.audio.active_voice_track_id!, otherVoice = project.audio.voice_tracks.at(-1)!.id;
   project = await service.apply(project, { type: "set_active_voice_track", track_id: originalVoice });
   project = await service.apply(project, { type: "upsert_deliverable", profile: { ...a, voice_track_id: otherVoice } });
+  // The delivery now realizes its own bound voice; that take has no aligned transcript yet.
   await page.reload(); panel = await mix(page, a);
-  await expect(panel.getByRole("region", { name: "Original mix audition requirements", exact: true })).toContainText("bound to a different voice take");
+  await expect(panel.getByRole("region", { name: "Original mix audition requirements", exact: true })).toContainText("requires every transcript interval for the delivery voice");
   await expect(button(panel, "Create local original PCM audition")).toBeDisabled();
   project = await service.apply(project, { type: "upsert_deliverable", profile: { ...a, voice_track_id: originalVoice } });
   const sfxAsset = project.assets.find(asset => asset.id === sfx)!;

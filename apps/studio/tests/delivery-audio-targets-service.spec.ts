@@ -101,8 +101,8 @@ async function openTargets(page: Page, selected: DeliverableProfile) {
   await expect(page.getByRole("region", { name: "Audio targets draft review", exact: true })).toBeVisible();
 }
 async function openMix(page: Page, selected: DeliverableProfile) {
-  await button(page, "Audio").click(); const panel = page.locator('details[aria-label="Original three-bus native PCM audition"]');
-  if (await panel.getAttribute("open") === null) await panel.locator("summary").first().click();
+  await button(page, "Audio").click(); const panel = page.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
+  { const toggle = panel.getByRole("button", { name: "Voice / music / SFX · original source mix", exact: true }); if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click(); }
   await panel.getByRole("combobox", { name: "Delivery language / profile", exact: true }).selectOption(selected.id);
 }
 async function revision(page: Page, expected: number) {

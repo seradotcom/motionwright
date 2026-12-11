@@ -14,8 +14,8 @@ const saveLabel = (group: Group) => group === "film" ? "Save scene intent" : "Sa
 const requests = (page: Page) => page.evaluate(() => window.__DELIVERY_RECIPE_AUTHORITY__.requests());
 async function reveal(page: Page, group: Group) {
   if (group === "mix") {
-    const panel = page.locator('details[aria-label="Original three-bus native PCM audition"]');
-    if (await panel.getAttribute("open") === null) await panel.locator("summary").first().click();
+    const panel = page.getByRole("region", { name: "Original three-bus native PCM audition", exact: true });
+    { const toggle = panel.getByRole("button", { name: "Voice / music / SFX · original source mix", exact: true }); if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click(); }
   }
   await expect(review(page, group)).toBeVisible();
 }
