@@ -470,7 +470,7 @@
 
 .timeline-point-disclosure { display: contents; }
 .timeline-point-toggle { min-inline-size: 26px; }
-.timeline-point-toggle[aria-expanded="true"] { background: var(--accent-wash); }
+.timeline-point-toggle[aria-expanded="true"] { background: var(--tonal-active); }
 .timeline-point-list:not([hidden]) {
   position: absolute;
   z-index: 9;

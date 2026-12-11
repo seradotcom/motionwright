@@ -64,12 +64,6 @@ textarea {
   outline: none;
 }
 
-button:focus-visible,
-select:focus-visible,
-input:focus-visible,
-textarea:focus-visible {
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
-}
 
 ::selection {
   color: var(--bg);

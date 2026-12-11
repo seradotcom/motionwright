@@ -78,3 +78,19 @@
 :root .scene-beat-editor .beat-coverage.needs-work { color: var(--warning); }
 :root .app-shell .brief-facts span,
 :root .app-shell :is(.review-history-note, .creative-alternatives-heading) .num { text-transform: none; letter-spacing: 0; font-size: var(--mw-font-size-3); }
+
+/* Pressed is one step above hover everywhere. */
+:root .workspace-bar button:active:not(:disabled),
+:root .app-shell .preview-wrap .program-bar-tools > .program-bar-tool:active:not(:disabled),
+:root .preview-wrap .program-view-options > button:active:not(:disabled),
+:root .assistant-placement-choices button:active:not(:disabled),
+:root .agent-attachment-target > label:active,
+:root .assistant-chip-row .assistant-project-references .button.compact:active:not(:disabled),
+:root .timeline-zoom-stepper > .button:active:not(:disabled),
+:root .assistant-placement-title:active { background: var(--tonal-active); }
+:root .app-shell .preview-wrap .program-annotation-tools .icon-button:active:not(:disabled)::before { background: var(--tonal-active); }
+
+/* Timeline header: ghost tools hover one step; secondary pills hover two. */
+:root .timeline-header .timeline-icon-tool:hover:not(:disabled) { background: var(--tonal-fill); color: var(--text); }
+:root .timeline-header :is(.timeline-point-toggle, .timeline-seek-trigger):hover:not(:disabled):not([aria-expanded="true"]) { background: var(--tonal-hover); color: var(--text); }
+:root .timeline-header :is(.timeline-icon-tool, .timeline-point-toggle, .timeline-seek-trigger):active:not(:disabled) { background: var(--tonal-active); }

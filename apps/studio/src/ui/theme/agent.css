@@ -502,8 +502,8 @@
   font-size: var(--mw-font-size-4);
   font-weight: var(--mw-weight-medium);
 }
-:root .assistant-composer-actions > .button.compact.agent-runner-chip:hover:not(:disabled),
-:root .assistant-composer-actions > .button.compact.agent-runner-chip[aria-expanded="true"] { background: var(--tonal-active); color: var(--text); }
+:root .assistant-composer-actions > .button.compact.agent-runner-chip:hover:not(:disabled) { background: var(--tonal-hover); color: var(--text); }
+:root .assistant-composer-actions > .button.compact.agent-runner-chip:is([aria-expanded="true"], :active:not(:disabled)) { background: var(--tonal-active); color: var(--text); }
 :root .agent-runner-chip > svg:last-child { color: var(--dim); }
 @container (max-width: 320px) { :root .agent-runner-chip > span { display: none; } }
 
