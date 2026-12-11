@@ -11,7 +11,8 @@ test("setup walks through its steps and shares choices with the Agent and Settin
   await setup.getByRole("button", { name: "Continue" }).click();
   await expect(setup.getByRole("heading", { name: "Choose how the Agent's requests run" })).toBeVisible();
   await setup.getByText("Chat app", { exact: true }).click();
-  await expect(setup.getByText(/^Running requests through an agent on this computer/)).toBeVisible();
+  await expect(setup.getByText("Your own agent: connect it later in Settings, Agent.")).toBeVisible();
+  await expect(setup.getByText(/^Your own API key, a local model/)).toBeVisible();
   await setup.getByRole("button", { name: "Continue" }).click();
   await expect(setup.getByText("Always on")).toBeVisible();
   await setup.getByRole("button", { name: "Continue" }).click();

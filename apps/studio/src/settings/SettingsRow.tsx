@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-export type StatusState = "ready" | "not-connected" | "checking" | "failed" | "unavailable" | "on" | "off";
+export type StatusState = "ready" | "not-connected" | "checking" | "failed" | "unavailable" | "on" | "off"
+  | "waiting" | "review" | "stale" | "connected";
 
 /** A dot and a word. Never a coloured capsule unless it failed. */
 export function StatusDot({ state, label }: { state: StatusState; label: string }) {

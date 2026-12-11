@@ -10,6 +10,8 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import RunnerChip from "./agent/RunnerChip";
 import { chatAppRequestText, useAgentRunner } from "./agent/agentRunners";
+import { agentBridge, bridgeAvailable, liveConnections, useBridgeState } from "./agent/agentBridgeApi";
+import ProposalTray, { type ProposalReviewTarget } from "./agent/ProposalTray";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentActionsMenu from "./AgentActionsMenu";
 import AgentConversationPin from "./AgentConversationPin";
@@ -118,6 +120,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
   onOpenConversation, resumeConversation, onConversationResumed, onManageRunners }: Props) {
   const runner = useAgentRunner();
+  const { state: bridgeState } = useBridgeState();
+  const shareProjectContext = liveConnections(bridgeState).some(connection => connection.read_scope === "whole_project");
+  // Agents with Whole project access read the saved project as the Studio last published it.
+  useEffect(() => {
+    if (!shareProjectContext || !bridgeAvailable()) return;
+    agentBridge.publishContext(project.id).catch(() => { /* agents see the previous context and get stale_source */ });
+  }, [shareProjectContext, project.id, project.revision, project.generation, project.active_branch]);
   const { scope, rawProposal, proposalFile } = changeFilesDraft;
   const [reviewedPlan, setReviewedPlan] = useState<AssistantPlanningProposal | null>(null);
   const planningHeading = useRef<HTMLHeadingElement>(null);
@@ -501,6 +510,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, brand: undefined, historyOpen: true });
       if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
         setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
+      if (runner.id === "studio-server") void agentBridge.shareRequest(project.id, raw).catch(reason =>
+        setPreparedNotice("The request could not be shared with your agent. " + (reason instanceof Error ? reason.message : String(reason))
+          + " Download it from the conversation instead."));
       setPreparedNotice(runner.preparedNotice(requests.length + 1));
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
@@ -552,6 +564,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         setReadingFile(null);
       }
     }
+  };
+  /** A proposal from the inbox enters the same review as an imported change file. */
+  const reviewFromInbox = ({ kind, raw, name }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
+    const scopeFor: Record<ProposalReviewTarget["kind"], EditingScope> = {
+      objects: { nodeId: null }, objective: "objective", "new-scene": "new-scene", "scene-order": "scene-order",
+    };
+    setProposalFileError(null);
+    onChangeFilesDraft({ scope: scopeFor[kind], proposalFile: { name, raw, revision: project.revision, nodeId: null, target: kind } });
+    onOpenFiles(launcher);
   };
   const review = (launcher: HTMLButtonElement, source: "file" | "paste") => {
     if (!scopeAvailable || reviewing || busy) return;
@@ -660,6 +681,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               setShowConversationPlan(false);
               updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
             }} />}
+        {hasEditingContext && <ProposalTray project={project} scene={scene ?? null}
+          canReviewObjective={Boolean(onUseObjective)} canReviewPlanning={Boolean(onUsePlanning)}
+          onReview={reviewFromInbox} onImport={onOpenFiles} />}
         {hasEditingContext && <AgentActionsMenu actions={[
           ...((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning ? [{
             label: "Import or export changes", icon: FileDiff,

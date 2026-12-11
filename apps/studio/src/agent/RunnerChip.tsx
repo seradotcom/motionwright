@@ -1,9 +1,16 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Download, MessageSquare } from "../studioIcons";
+import { ChevronDown, Download, MessageSquare, Plug } from "../studioIcons";
 import { Button, MenuChoice } from "../ui";
-import { agentRunnerFooter, agentRunners, chooseAgentRunner, type AgentRunner } from "./agentRunners";
+import { liveConnections, useBridgeState } from "./agentBridgeApi";
+import { agentRunnerFooter, agentRunners, chooseAgentRunner, sharedRunnerFooter, type AgentRunner } from "./agentRunners";
 
-const runnerIcons = { "request-file": Download, "chat-app": MessageSquare } as const;
+const runnerIcons = { "request-file": Download, "chat-app": MessageSquare, "studio-server": Plug } as const;
+
+/** Whether the person's own agent can pick up shared requests right now. */
+export function useSharedRunnerReady(): boolean {
+  const { state } = useBridgeState();
+  return liveConnections(state).length > 0;
+}
 
 /** The composer chip that says where a request runs, with its popover. */
 export default function RunnerChip({ runner, onManage, compact = false }: { runner: AgentRunner; onManage?: () => void; compact?: boolean }) {
@@ -12,6 +19,11 @@ export default function RunnerChip({ runner, onManage, compact = false }: { runn
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const Icon = runnerIcons[runner.id];
+  const sharedReady = useSharedRunnerReady();
+  const groups = [
+    { label: "Your own agent", runners: agentRunners.filter(item => item.id === "studio-server") },
+    { label: "Without a connection", runners: agentRunners.filter(item => item.id !== "studio-server") },
+  ];
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -41,16 +53,21 @@ export default function RunnerChip({ runner, onManage, compact = false }: { runn
         trigger.current?.focus();
       }}>
       <h4>Where this request goes</h4>
-      <div role="radiogroup" aria-label="Runner">
-        {agentRunners.map(item => {
+      {groups.map(group => <div key={group.label} role="radiogroup" aria-label={group.label} className="agent-runner-group">
+        <h5>{group.label}</h5>
+        {group.runners.map(item => {
+          const ready = item.id !== "studio-server" || sharedReady;
           return <MenuChoice key={item.id} rowClassName="agent-runner-row" indicator="check" icon={runnerIcons[item.id]}
             name={popupId + "-runner"} value={item.id} checked={item.id === runner.id}
-            label={item.menuLabel} description={item.menuDescription}
-            onChange={() => chooseAgentRunner(item.id)}
+            label={item.menuLabel} description={ready ? item.menuDescription : "Not connected. Connect an agent in Settings first."}
+            onChange={() => {
+              if (ready) chooseAgentRunner(item.id);
+              else { popup.current?.hidePopover(); onManage?.(); }
+            }}
             onKeyDown={event => { if (event.key === "Enter") popup.current?.hidePopover(); }} />;
         })}
-      </div>
-      <p className="agent-runner-footer">{agentRunnerFooter}</p>
+      </div>)}
+      <p className="agent-runner-footer">{runner.id === "studio-server" ? sharedRunnerFooter : agentRunnerFooter}</p>
       {onManage && <Button size="compact" variant="ghost" className="button compact agent-runner-manage"
         onClick={() => { popup.current?.hidePopover(); onManage(); }}>Manage in Settings</Button>}
     </div>

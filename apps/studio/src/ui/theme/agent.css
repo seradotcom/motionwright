@@ -504,3 +504,37 @@
   position-area: block-start span-inline-end;
   position-try-fallbacks: flip-block;
 }
+.agent-runner-group > h5 { margin: 8px 8px 2px; color: var(--dim); font-size: var(--mw-font-size-2, 11px); font-weight: var(--mw-weight-medium); }
+
+/* Proposals: what agents left for review */
+:root .proposal-tray-trigger[data-waiting] { position: relative; }
+:root .proposal-tray-trigger[data-waiting]::after { content: ""; position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--info); }
+.proposal-tray {
+  inline-size: min(360px, calc(100vw - 16px));
+  max-block-size: 480px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-2, var(--surface-1));
+  color: var(--text);
+  box-shadow: var(--shadow-popover, 0 18px 48px rgb(0 0 0 / 0.35));
+}
+.proposal-tray > h4 { margin: 4px 8px 6px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
+.proposal-tray h5 { margin: 8px 8px 2px; color: var(--dim); font-size: var(--mw-font-size-2); font-weight: var(--mw-weight-medium); }
+.proposal-tray ul { margin: 0; padding: 0; list-style: none; }
+.proposal-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; min-block-size: 56px; padding: 8px; border-radius: 10px; }
+.proposal-row:hover { background: var(--tonal-fill); }
+.proposal-row-icon { color: var(--muted); }
+.proposal-row-copy { display: grid; gap: 2px; min-inline-size: 0; }
+.proposal-row-copy > strong { overflow: hidden; font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.proposal-row-copy > small { display: flex; gap: 12px; min-inline-size: 0; font-size: var(--mw-font-size-3); }
+.proposal-row-copy > small > span { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.proposal-row-copy > small > time { flex: none; color: var(--dim); }
+.proposal-row-actions { grid-column: 2 / -1; display: flex; gap: 6px; }
+.proposal-tray-notice { margin: 4px 8px; color: var(--text); font-size: var(--mw-font-size-3); }
+.proposal-tray-empty { display: grid; gap: 2px; padding: 12px 8px; }
+.proposal-tray-empty > p { margin: 0; font-size: var(--mw-font-size-5); }
+.proposal-tray-empty > small { color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .proposal-tray-import { margin: 4px 2px 0; }

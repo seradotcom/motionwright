@@ -126,10 +126,11 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         <h2 id={titleId} ref={heading} tabIndex={-1}>Choose how the Agent's requests run</h2>
         <p className="setup-lede">You can change this at any time in Settings.</p>
         <div className="setup-choices" role="radiogroup" aria-label="Where requests run">
-          {agentRunners.map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
+          {agentRunners.filter(item => item.id !== "studio-server").map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
             title={item.label} description={item.description}
             onChoose={() => chooseAgentRunner(item.id)} />)}
         </div>
+        <p className="setup-footnote">Your own agent: connect it later in Settings, Agent.</p>
         <p className="setup-footnote">{agentRunnerFooter}</p>
         <p className="setup-footnote">{agentNotYetAvailable}</p>
       </>;

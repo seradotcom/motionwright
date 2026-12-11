@@ -1,0 +1,137 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
+
+/**
+ * The Studio side of the local agent bridge. Agents on this computer read what
+ * the person shares and leave proposals through `motionwright-mcp`; these calls
+ * only exist in the desktop app.
+ */
+export type ReadScope = "attached_items" | "whole_project";
+export type ReviewState = "waiting_for_review" | "applied" | "declined" | "stale" | "withdrawn";
+export type ProposalKind = "objects" | "objective" | "new-scene" | "scene-order";
+
+export type BridgeConnection = {
+  id: string;
+  client: string;
+  read_scope: ReadScope;
+  can_draft_projects: boolean;
+  created_at_ms: number;
+  revoked_at_ms: number | null;
+  last_used_ms: number | null;
+};
+export type BridgeState = {
+  enabled: boolean;
+  server_command: string | null;
+  server_available: boolean;
+  connections: BridgeConnection[];
+};
+export type CreatedConnection = { id: string; key: string; server_command: string | null };
+export type InboxItem = {
+  proposal_id: string;
+  project_id: string;
+  request_id: string | null;
+  kind: ProposalKind;
+  connection_id: string;
+  client: string;
+  summary: string;
+  created_at_ms: number;
+  proposal: Record<string, unknown>;
+  state: ReviewState;
+  reviewed_at_ms: number | null;
+};
+export type ActivityEntry = {
+  at_ms: number;
+  connection_id: string | null;
+  client: string | null;
+  action: string;
+  project_id: string | null;
+  outcome: "ok" | "refused";
+  detail: string | null;
+};
+export type DetectedAgent = {
+  id: string;
+  label: string;
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  acp_ready: boolean;
+  adapter_package: string | null;
+  adapter_install_command: string | null;
+};
+
+export const bridgeAvailable = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const changeEvent = "motionwright:agent-bridge";
+const announce = () => window.dispatchEvent(new Event(changeEvent));
+
+export const agentBridge = {
+  state: () => invoke<BridgeState>("agent_bridge_state"),
+  setEnabled: async (enabled: boolean) => {
+    const state = await invoke<BridgeState>("agent_bridge_set_enabled", { request: { enabled } });
+    announce();
+    return state;
+  },
+  createConnection: async (client: string, readScope: ReadScope, canDraftProjects: boolean) => {
+    const created = await invoke<CreatedConnection>("agent_bridge_create_connection",
+      { request: { client, read_scope: readScope, can_draft_projects: canDraftProjects } });
+    announce();
+    return created;
+  },
+  changeAccess: async (id: string, readScope: ReadScope, canDraftProjects: boolean) => {
+    const state = await invoke<BridgeState>("agent_bridge_change_access",
+      { request: { id, read_scope: readScope, can_draft_projects: canDraftProjects } });
+    announce();
+    return state;
+  },
+  revoke: async (id: string) => {
+    const state = await invoke<BridgeState>("agent_bridge_revoke_connection", { request: { id } });
+    announce();
+    return state;
+  },
+  shareRequest: (projectId: string, request: string) =>
+    invoke<{ request_id: string }>("agent_bridge_share_request", { request: { project_id: projectId, request } }),
+  publishContext: (projectId: string) =>
+    invoke<boolean>("agent_bridge_publish_context", { request: { project_id: projectId, include_brand: true, include_media: true } }),
+  inbox: (projectId?: string) => invoke<InboxItem[]>("agent_bridge_inbox", { request: { project_id: projectId ?? null } }),
+  recordReview: async (proposalId: string, state: "applied" | "declined" | "stale", note?: string) => {
+    await invoke("agent_bridge_record_review", { request: { proposal_id: proposalId, state, note: note ?? null } });
+    announce();
+  },
+  activity: (limit = 50) => invoke<ActivityEntry[]>("agent_bridge_activity", { request: { limit } }),
+  clearActivity: async () => {
+    await invoke("agent_bridge_clear_activity");
+    announce();
+  },
+  detectAgents: () => invoke<DetectedAgent[]>("agent_bridge_detect_agents"),
+};
+
+export const liveConnections = (state: BridgeState | null) =>
+  state?.enabled ? state.connections.filter(connection => connection.revoked_at_ms === null) : [];
+
+/** Bridge state shared by Settings, the runner chip and the proposal tray. */
+export function useBridgeState(): { state: BridgeState | null; error: string | null; refresh: () => void } {
+  const [state, setState] = useState<BridgeState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(() => {
+    if (!bridgeAvailable()) return;
+    agentBridge.state().then(next => { setState(next); setError(null); },
+      reason => setError(reason instanceof Error ? reason.message : String(reason)));
+  }, []);
+  useEffect(() => {
+    refresh();
+    window.addEventListener(changeEvent, refresh);
+    return () => window.removeEventListener(changeEvent, refresh);
+  }, [refresh]);
+  return { state, error, refresh };
+}
+
+/** Relative time for activity and inbox rows, in plain words. */
+export function relativeTime(at: number, now = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return minutes === 1 ? "1 minute ago" : minutes + " minutes ago";
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : hours + " hours ago";
+  const days = Math.round(hours / 24);
+  return days === 1 ? "Yesterday" : days + " days ago";
+}
