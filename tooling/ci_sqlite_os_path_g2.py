@@ -68,9 +68,9 @@ CAS_CASES = (
 )
 CAS_TEST_SOURCES = {
     "crates/storage/src/blob_hash_tests.rs":
-        "d9f63814bca307ded99f3686f9b5fe6e00c165ae56ee1f591dd731ba53e63a37",
+        "d62865640ab333f70ed27b0aeaa34c5ca9fe479cb58119351fa1f6010010df4e",
     "crates/storage/src/file_import.rs":
-        "faac675bc49db51b81f8b9b3b3a86e1108a11b1a3351243be65e6052b698ed10",
+        "9f611342d55082d921bffbb7ca20b95094868a77f26d3cf0b74d007514799d2a",
 }
 REVIEWED_INPUTS = (*REVIEWED_INPUTS, *CAS_TEST_SOURCES,
                    "crates/storage/src/apply_crash_tests.rs")
