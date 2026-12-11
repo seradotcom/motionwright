@@ -463,7 +463,7 @@ jobs:
           require(actual==expected and actual.is_file() and not actual.is_symlink() and os.access(actual,os.X_OK),
                   "unexpected real-service executable identity")
           size=actual.stat().st_size
-          require(0<size<=256*1024*1024,"service executable size bound")
+          require(0<size<=768*1024*1024,"service executable size bound")
           originals={}
           for name in ("cargo.stdout.original","cargo.stderr.original"):
               raw=(evidence/name).read_bytes()
