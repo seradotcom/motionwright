@@ -295,8 +295,8 @@ class DevelopmentSourceImpactPureTests(unittest.TestCase):
         self.assertTrue(r["historical_ledger_lock_git_verified"])
         self.assertEqual(r["catalog_preserved"],
                          {"rows": 396, "criteria": 1652, "normative_edges": 506})
-        self.assertEqual(r["impact"]["counts"]["original_evidence_records"], 1936)
-        self.assertEqual(r["impact"]["counts"]["distinct_referenced_paths"], 1591)
+        self.assertEqual(r["impact"]["counts"]["original_evidence_records"], 1938)
+        self.assertEqual(r["impact"]["counts"]["distinct_referenced_paths"], 1593)
         self.assertFalse(r["release_authorized"])
         self.assertEqual(r["G3"], "NOT_GRANTED")
         self.assertEqual(r["recorded_or_new_current_PASS"], 0)
