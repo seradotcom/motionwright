@@ -602,19 +602,22 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     });
   };
 
+  const scopeValue = planningTarget ?? (objectiveEditing ? "objective" : typeof scope === "object"
+    ? scope.nodeId === null ? "scene" : "object:" + scope.nodeId : "selection");
+  const scopeOptions: { value: string; label: string; detail?: string; disabled?: boolean }[] = scene ? [
+    ...(onUseObjective ? [{ value: "objective", label: "Scene objective" }] : []),
+    ...(onUsePlanning ? [{ value: "new-scene", label: "New blank scene" }] : []),
+    ...(onUsePlanning && project.scenes.length > 1 ? [{ value: "scene-order", label: "Scene order" }] : []),
+    ...(scene.nodes.length > 0 ? [{ value: "selection", label: "Follow editor selection" }] : []),
+    ...(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)
+      ? [{ value: "scene", label: "Whole scene", disabled: !scene.nodes.length }] : []),
+    ...(typeof scope === "object" && scope.nodeId && !scopeAvailable
+      ? [{ value: "object:" + scope.nodeId, label: "Object unavailable" }] : []),
+    ...scene.nodes.map(node => ({ value: "object:" + node.id, label: node.name, detail: node.kind })),
+  ] : [];
   const scopePicker = scene && <label className="production-field"><span>Editing scope</span>
-          <select value={planningTarget ?? (objectiveEditing ? "objective" : typeof scope === "object"
-            ? scope.nodeId === null ? "scene" : "object:" + scope.nodeId : "selection")}
-            onChange={event => changeScope(event.target.value)}>
-            {onUseObjective && <option value="objective">Scene objective</option>}
-            {onUsePlanning && <option value="new-scene">New blank scene</option>}
-            {onUsePlanning && project.scenes.length > 1 && <option value="scene-order">Scene order</option>}
-            {scene.nodes.length > 0 && <option value="selection">Follow editor selection</option>}
-            {(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)) &&
-              <option value="scene" disabled={!scene.nodes.length}>Whole scene</option>}
-            {typeof scope === "object" && scope.nodeId && !scopeAvailable
-              && <option value={"object:" + scope.nodeId}>Object unavailable</option>}
-            {scene.nodes.map(node => <option key={node.id} value={"object:" + node.id}>{node.name}</option>)}
+          <select value={scopeValue} onChange={event => changeScope(event.target.value)}>
+            {scopeOptions.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
           </select>
         </label>;
 
@@ -792,25 +795,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           }} onSubmit={event => { event.preventDefault(); prepare(); }}>
           {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
           <div className="assistant-chip-row">
-          {editableSceneScope && <details className="assistant-edit-scope" onKeyDown={event => {
-            if (event.key !== "Escape" || !event.currentTarget.open || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector("summary")?.focus();
-          }}>
-            <summary data-studio-tooltip={scopeLabel}>
-              <AssistantAI size={14} aria-hidden="true" /><span>Editing</span><bdi>{scopeLabel}</bdi><ChevronDown size={13} aria-hidden="true" />
-            </summary>
-            <div className="assistant-edit-scope-options">
-              <p className="assistant-scope-source">
-                <bdi>{scopeSource}</bdi>
-                {!planningTarget && <span>{sceneTime.toFixed(3)} s</span>}
-                <span>r{project.revision}</span>
-              </p>
-              {scopePicker}
-            </div>
-          </details>}
+          {editableSceneScope && <Button size="compact" className="button compact assistant-scope-chip"
+            aria-label={"Editing " + scopeLabel + ". Change what this request edits"} data-studio-tooltip={scopeSource ? scopeSource + ", " + scopeLabel : scopeLabel}
+            disabled={!scene} onClick={() => attachmentPicker.current?.showPopover()}>
+            <AssistantAI size={14} aria-hidden="true" /><span>Editing</span><bdi>{scopeLabel}</bdi>
+          </Button>}
           {!editableSceneScope && planningTarget && <strong className="assistant-static-scope">{scopeLabel}</strong>}
           {scene && !scopeAvailable && <p className="production-help assistant-request-help" role="status">
             {editableSceneScope ? "Choose an available editing scope to prepare a request." : "Add an object in Canvas to prepare a request."}
@@ -874,6 +863,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                   attached: references.some(reference => !reference.frameAnnotation && reference.sceneId === scene.id && reference.nodeId === node.id),
                   attach: () => { acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: node.id }, next)); },
                 }))}
+                target={editableSceneScope ? { value: scopeValue, options: scopeOptions, onChange: changeScope } : undefined}
                 disabled={conversations ? conversations.loading || !composerId || composerOwner !== composerId : false}
                 selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () =>
                   acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null }, next)),

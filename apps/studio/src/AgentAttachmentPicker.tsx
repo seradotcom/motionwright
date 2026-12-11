@@ -10,10 +10,16 @@ type AttachedAsset = Asset & { content_sha256: string };
 export type AttachableMedia = AssetDescription & { asset: AttachedAsset };
 /** A scene or object that can go with the next request as a reference. */
 export type AttachableProjectItem = { id: string; label: string; detail?: string; attached: boolean; attach: () => void };
+/** What the next request edits: one choice from a short list, shown above the attachments. */
+export type AgentTargetChoice = {
+  value: string;
+  options: readonly { value: string; label: string; detail?: string; disabled?: boolean }[];
+  onChange: (value: string) => void;
+};
 
 const visibleResultLimit = 12;
 
-export default function AgentAttachmentPicker({ trigger, popup, media, attached, selection, scenes = [], objects = [], disabled, onAttach, onDismiss, onClose }: {
+export default function AgentAttachmentPicker({ trigger, popup, media, attached, selection, scenes = [], objects = [], target, disabled, onAttach, onDismiss, onClose }: {
   trigger: RefObject<HTMLButtonElement | null>;
   popup: RefObject<HTMLDivElement | null>;
   media: readonly AttachableMedia[];
@@ -22,6 +28,7 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
   selection?: { label: string; attach: () => void };
   scenes?: readonly AttachableProjectItem[];
   objects?: readonly AttachableProjectItem[];
+  target?: AgentTargetChoice;
   onAttach: (asset: AttachedAsset) => void;
   onDismiss: () => void;
   onClose: () => void;
@@ -124,6 +131,14 @@ export default function AgentAttachmentPicker({ trigger, popup, media, attached,
           onChange={event => setQuery(event.target.value)} />
       </label>
       <div className="agent-attachment-scroll">
+        {target && target.options.length > 1 && !query && <fieldset className="agent-attachment-target">
+          <legend>Editing</legend>
+          {target.options.map(option => <label key={option.value} data-disabled={option.disabled || undefined}>
+            <input type="radio" name={popupId + "-target"} value={option.value} checked={target.value === option.value}
+              disabled={option.disabled} onChange={() => target.onChange(option.value)} />
+            <bdi>{option.label}</bdi>{option.detail && <small>{option.detail}</small>}
+          </label>)}
+        </fieldset>}
         {selection && <Button size="compact" className="button compact agent-attachment-selection" aria-label="Attach selection"
           onClick={() => select(selection.attach)}>
           <Plus size={15} aria-hidden="true" />

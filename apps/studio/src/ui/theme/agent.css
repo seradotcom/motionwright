@@ -415,3 +415,71 @@
 :root .agent-attachment-picker .button small { flex: none; color: var(--dim); font-size: var(--mw-font-size-3); }
 :root .agent-attachment-search > input { border: 0; box-shadow: none; background: var(--tonal-fill); border-radius: var(--mw-radius-3); }
 :root .agent-attachment-search > input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+
+/* Scope chip: opens the "+" menu at its Editing choices. */
+:root .assistant-chip-row .assistant-scope-chip.button {
+  gap: 6px;
+  min-block-size: 28px;
+  padding-inline: 8px 10px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-active);
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+:root .assistant-scope-chip > span { color: var(--muted); font-weight: var(--mw-weight-regular); }
+:root .assistant-scope-chip > svg { color: var(--muted); }
+:root .assistant-scope-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 16%, transparent); }
+:root .assistant-scope-chip > bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 22ch; }
+
+.agent-attachment-target {
+  display: grid;
+  gap: 0;
+  margin: 0 0 6px;
+  padding: 0 0 6px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.agent-attachment-target > legend {
+  padding: 6px 10px 4px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+}
+:root .app-shell .agent-attachment-target > label,
+.agent-attachment-target > label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 36px;
+  padding-inline: 10px;
+  border-radius: var(--mw-radius-2);
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  cursor: pointer;
+}
+.agent-attachment-target > label:hover { background: var(--tonal-hover); }
+.agent-attachment-target > label[data-disabled] { color: var(--dim); cursor: default; }
+.agent-attachment-target > label > bdi { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-attachment-target > label > small { color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .agent-attachment-target > label { justify-content: flex-start; text-align: start; }
+:root .agent-attachment-target input[type="radio"] {
+  appearance: none;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  min-inline-size: 16px;
+  min-block-size: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  box-shadow: none;
+}
+:root .agent-attachment-target input[type="radio"]:checked {
+  border-color: var(--text);
+  background: radial-gradient(circle, var(--text) 0 4px, transparent 4.5px);
+}
+:root .agent-attachment-target input[type="radio"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
