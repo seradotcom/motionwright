@@ -164,6 +164,10 @@ def layout(native, selected, family, editorial, text, size, box, viewport, color
     return raw, {"mock_only": True, "text": text}, [] if raw is None else [raw]
 
 
+def unexpected_font_inventory(package):
+    raise AssertionError("font inventory is outside these runtime-unit tests")
+
+
 def load_runtime():
     manim = ModuleType("manim")
     for name in ("Circle", "Polygon", "RoundedRectangle", "VMobject"):
@@ -177,6 +181,7 @@ def load_runtime():
     intake = ModuleType("manim_bundled_font_intake")
     intake.MAX_MEMBER = 256 * 1024
     intake.read_owned_file = lambda root, path, limit: Path(path).read_bytes()
+    intake.native_font_descriptors = unexpected_font_inventory
     probe = ModuleType("manim_graph_font_probe")
     probe.Rejected, probe.require = Rejected, require
     svg = ModuleType("manim_graph_svg_import")
