@@ -343,8 +343,10 @@
   :root .timeline-header .timeline-timebase > label { display: none; }
 }
 @container timeline (min-width: 671px) and (max-width: 1279px) {
-  :root .app-shell .timeline-header #editor-timebase { max-inline-size: 168px; text-overflow: ellipsis; }
+  :root .app-shell .timeline-header #editor-timebase { max-inline-size: 148px; text-overflow: ellipsis; }
   :root .timeline-header .timeline-point-toggle > span { display: none; }
+  :root .timeline-header .timeline-add-marker > .timeline-tool-label { display: none; }
+  :root .timeline-header .timeline-add-marker { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--button-radius); }
   :root .timeline-header .timeline-point-toggle { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--button-radius); }
 }
 @container timeline (max-width: 859px) {
@@ -372,4 +374,8 @@
   :root .app-shell .timeline-header #editor-timebase { max-inline-size: 124px; }
   :root .timeline-header { column-gap: 6px; }
   :root .timeline-header .timeline-navigation { gap: 4px 6px; }
+}
+@container timeline (min-width: 860px) and (max-width: 1099px) {
+  :root .timeline-with-navigation .timeline-header > .timeline-selection-context { max-inline-size: 72px; }
+  :root .app-shell .timeline-header #editor-timebase { max-inline-size: 120px; }
 }

@@ -1411,9 +1411,9 @@ export default function Timeline({
           {!playbackInProgram && <EditorPlaybackControls playing={playing} stepFrame={stepFrame} togglePlayback={togglePlayback} />}
           <Button size="compact"
             className="button compact timeline-add-marker" hidden={folded} data-shortcut="add-marker"
-            onClick={() => addMarker()}
+            aria-label="Marker" data-studio-tooltip="Add marker" onClick={() => addMarker()}
           >
-            <Plus size={12} /> Marker
+            <Plus size={12} /> <span className="timeline-tool-label">Marker</span>
           </Button>
           <TimelineSeekField key={rate.num + "/" + rate.den + "/" + mode}
             playhead={playhead} exactPlayhead={exactPlayhead} duration={duration} endTime={end.at} rate={rate} mode={mode}
