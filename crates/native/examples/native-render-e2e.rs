@@ -279,7 +279,9 @@ fn real_layer_order_tiles() -> [CanvasNode; 2] {
     front.y = 820.0;
     front.width = 155.0;
     front.height = 95.0;
-    front.z_index = 1;
+    // Below the title Group's layer: Native paints sibling subtrees in
+    // nonoverlapping layers, so the amber tile cannot share layer 1 with it.
+    front.z_index = 0;
     front.style.fill = Some("#E0A940".into());
     front.keyframes.clear();
     let mut back = real_linear_motion_tile();

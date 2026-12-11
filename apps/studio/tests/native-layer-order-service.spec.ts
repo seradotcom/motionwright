@@ -47,7 +47,7 @@ test("user promotes an overlapping Canvas layer and the exact Store can be reope
   expect(front).toHaveLength(1);
   expect(back).toHaveLength(1);
   expect({ z: front[0].z_index, parent: front[0].parent_id, color: front[0].style.fill,
-    x: front[0].x, y: front[0].y }).toEqual({ z: 1, parent: null, color: "#E0A940", x: 405, y: 820 });
+    x: front[0].x, y: front[0].y }).toEqual({ z: 0, parent: null, color: "#E0A940", x: 405, y: 820 });
   expect({ z: back[0].z_index, parent: back[0].parent_id, color: back[0].style.fill })
     .toEqual({ z: 3, parent: null, color: "#2569B8" });
   const service = await ScopedChangeService.create({

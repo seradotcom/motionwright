@@ -83,7 +83,7 @@ pub(super) fn check_project(
         || back.rotation_deg != 0.0
         || (front.x, front.y, front.width, front.height) != (405.0, 820.0, 155.0, 95.0)
         || (back.x, back.y, back.width, back.height) != (340.0, 790.0, 240.0, 145.0)
-        || front.z_index != if promoted { 5 } else { 1 }
+        || front.z_index != if promoted { 5 } else { 0 }
         || back.z_index != 3
         || front.style.fill.as_deref() != Some("#E0A940")
         || back.style.fill.as_deref() != Some("#2569B8")
