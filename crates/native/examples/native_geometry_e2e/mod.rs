@@ -128,8 +128,10 @@ fn check_project(
                     semwright_motion_authoring::NativeOp::Set { .. }
                 ) && instruction.duration == RationalTime::ZERO
                     && instruction.easing == semwright_motion_authoring::MotionEasing::Linear
-                    && (instruction.start == RationalTime::ZERO
-                        || instruction.start == RationalTime::new(1, 1).expect("source frame"))
+                    // Native anchors each Hold Set half a 30 fps frame after
+                    // its authored tick, so Motion Canvas applies it on that tick.
+                    && (instruction.start == RationalTime::new(1, 60).expect("source frame")
+                        || instruction.start == RationalTime::new(61, 60).expect("source frame"))
             })
     } else {
         instructions.len() == 4
