@@ -229,7 +229,7 @@ test("settings stays over the current workspace while checking access and changi
   await search.fill("unmatched");
   await expect(settings.getByRole("status")).toHaveText("No matching settings");
   await find("shortcuts", "Keyboard shortcuts");
-  await expect(settings.getByText("Move the editorial playhead one frame")).toBeVisible();
+  await expect(settings.getByText("Move the playhead one frame")).toBeVisible();
   await find("computer use", "Permissions");
   await expect(settings.getByText("Desktop control for agents is unavailable in Studio.")).toBeVisible();
   const settingsBounds = (await settings.boundingBox())!;

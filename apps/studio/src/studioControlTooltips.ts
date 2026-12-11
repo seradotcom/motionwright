@@ -1,4 +1,6 @@
-const selector = "[data-studio-tooltip], button[aria-label]";
+import { ariaKeyShortcuts, comboKeys, shortcutEntry } from "./shortcuts/registry";
+
+const selector = "[data-studio-tooltip], [data-shortcut], button[aria-label]";
 const hoverDelay = 420;
 const focusDelay = 130;
 const exitDelay = 150;
@@ -43,7 +45,7 @@ function repeatsVisibleText(element: HTMLElement, label: string) {
 function labelFor(element: HTMLElement) {
   if (element.hasAttribute("data-suppress-studio-tooltip")) return "";
   return element.dataset.studioTooltip?.trim()
-    || (!element.textContent?.trim() ? element.getAttribute("aria-label") ?? "" : "");
+    || (!element.textContent?.trim() || element.dataset.shortcut ? element.getAttribute("aria-label") ?? visibleText(element) : "");
 }
 
 export function installStudioTooltips() {
@@ -82,7 +84,8 @@ export function installStudioTooltips() {
       showTimer = 0;
       const label = labelFor(next);
       if (next !== anchor || !label || !next.getClientRects().length || next.matches("details[open] > summary")) return;
-      if (repeatsVisibleText(next, label)) return;
+      const shortcut = next.dataset.shortcut ? shortcutEntry(next.dataset.shortcut) : undefined;
+      if (!shortcut && repeatsVisibleText(next, label)) return;
       const bounds = next.getBoundingClientRect();
       if (bounds.bottom <= 0 || bounds.top >= window.innerHeight || bounds.right <= 0 || bounds.left >= window.innerWidth) return;
 
@@ -98,6 +101,18 @@ export function installStudioTooltips() {
         next.setAttribute("aria-describedby", existing ? existing + " " + descriptionId : descriptionId);
       }
       tip.textContent = label;
+      if (shortcut) {
+        const keys = document.createElement("span");
+        keys.className = "shortcut-keys";
+        keys.setAttribute("aria-hidden", "true");
+        for (const key of comboKeys(shortcut.combos[0])) {
+          const cap = document.createElement("kbd");
+          cap.textContent = key;
+          keys.append(cap);
+        }
+        tip.append(keys);
+        if (!next.hasAttribute("aria-keyshortcuts")) next.setAttribute("aria-keyshortcuts", ariaKeyShortcuts(shortcut.id) ?? "");
+      }
       const host = next.closest("dialog:modal") ?? document.fullscreenElement ?? document.body;
       host.append(tip);
       const size = tip.getBoundingClientRect();

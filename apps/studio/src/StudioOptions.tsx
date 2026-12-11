@@ -2,7 +2,8 @@ import { ArrowUpRight, Check, ChevronDown, FileText, HardDrive, Keyboard, Assist
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { productionRuntimeCompatibility, workflowOverview } from "./api";
 import type { AssistantPosition } from "./AssistantDock";
-import { studioShortcuts } from "./studioShortcuts";
+import ShortcutSheet from "./shortcuts/ShortcutSheet";
+import SingleKeyShortcutsSwitch from "./shortcuts/SingleKeyShortcutsSwitch";
 import type { ProductionRuntimeStatus, Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
 import { Button, IconButton } from "./ui";
@@ -296,9 +297,10 @@ export default function StudioOptions({
               </label>)}
             </div>
           </fieldset>}
-          {activeSection.id === "shortcuts" && <dl className="studio-settings-shortcuts">
-            {studioShortcuts.map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}
-          </dl>}
+          {activeSection.id === "shortcuts" && <div className="studio-settings-shortcuts">
+            <SingleKeyShortcutsSwitch />
+            <ShortcutSheet />
+          </div>}
           {activeSection.id === "assistant" && <>
             <fieldset className="studio-settings-position">
               <legend>Panel position</legend>

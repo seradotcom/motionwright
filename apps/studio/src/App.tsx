@@ -86,6 +86,7 @@ import {
   WifiOff,
   Workflow,
   X,
+  Keyboard,
 } from "./studioIcons";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -200,6 +201,9 @@ import type {
   SourceFrameWindow,
 } from "./types";
 import { seconds } from "./types";
+import { ariaKeyShortcuts, comboKeys, dispatchShortcut, shortcutHint, isTypingTarget, matchShortcut, ownsNavigationKeys, shortcutEntry } from "./shortcuts/registry";
+import { ShortcutKeys } from "./shortcuts/ShortcutSheet";
+import ShortcutSheetDialog from "./shortcuts/ShortcutSheetDialog";
 import {
   DEFAULT_EDITOR_RATE,
   formatEditorTimecode as formatTime,
@@ -2678,6 +2682,7 @@ export default function App() {
   const consumeTimelineEditorRequest = useCallback((nonce: number) => setTimelineEditorRequest(current => current?.nonce === nonce ? null : current), []);
   const [reviewSelection, setReviewSelection] = useState<{ owner: string; resource: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false);
   const paletteDestination = useRef<"workspace" | "project-search" | "timeline-seek" | null>(null);
   const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
   const [settingsRequest, setSettingsRequest] = useState<{ origin: HTMLElement | null; entry: "search" | "appearance" } | null>(null);
@@ -4046,6 +4051,17 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [playing, project, editorialDuration, editorialEnd, setPlayhead]);
 
+  const shortcutActions = useRef<Record<string, (direction: -1 | 1) => void>>({});
+  shortcutActions.current = {
+    "play-pause": () => setPlaying(current => !current),
+    pause: () => setPlaying(false),
+    play: () => setPlaying(true),
+    "step-frame": direction => stepFrame(direction),
+    shortcuts: () => setShortcutSheetOpen(true),
+    "workspace-narrative": () => chooseWorkspace("Narrative"),
+    "workspace-timeline": () => chooseWorkspace("Timeline"),
+    "workspace-review": () => chooseWorkspace("Review"),
+  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (libraryOpen || !project || event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector("dialog[open]")) return;
@@ -4055,38 +4071,29 @@ export default function App() {
         setPaletteOpen((open) => !open);
         return;
       }
-      if (paletteOpen || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (paletteOpen || event.altKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      if (
-        target &&
-        (target.isContentEditable ||
-          target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT")
-      ) {
-        return;
-      }
-      if (event.code === "Space") {
+      if (isTypingTarget(target)) return;
+      const entry = matchShortcut(event, ["editor"]);
+      if (!entry || entry.id === "palette") return;
+      const navigation = entry.combos.some(combo => combo.key.startsWith("Arrow") || combo.key === "Home" || combo.key === "End");
+      if (navigation && ownsNavigationKeys(target)) return;
+      if (entry.id === "play-pause") {
         // Native activation of the focused control owns Space. The transport
         // shortcut applies when focus is on the editorial surface itself.
         if (target?.closest("button, a[href], summary, [role='button'], [role='checkbox'], [role='switch'], [role='tab'], [role='menuitem']")) return;
-        event.preventDefault();
-        setPlaying((current) => !current);
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        stepFrame(-1);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        stepFrame(1);
-      } else if (event.key.toLowerCase() === "k") {
-        setPlaying(false);
-      } else if (event.key.toLowerCase() === "l") {
-        setPlaying(true);
       }
+      // The timeline surface handles its own arrows, Home, End and zoom keys.
+      if (target?.closest(".track-area") && navigation) return;
+      const direction: -1 | 1 = event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "Home" || event.key === "-" ? -1 : 1;
+      const local = shortcutActions.current[entry.id];
+      event.preventDefault();
+      if (local) local(direction);
+      else dispatchShortcut(entry.id, { direction });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [stepFrame, paletteOpen, libraryOpen, project]);
+  }, [paletteOpen, libraryOpen, project]);
 
   const transactProject = useCallback(async (operation: (source: Project) => Promise<Project>, expectedActiveBranch?: string) => {
     // Bind intent to the rendered snapshot; do not silently rebase an old UI callback.
@@ -5563,6 +5570,7 @@ export default function App() {
       keywords: name.toLowerCase() + " open page switch" + (name === "Jobs" ? " activity" : ""),
       icon,
       movesFocus: true,
+      shortcut: shortcutEntry("workspace-" + name.toLowerCase()) ? shortcutHint("workspace-" + name.toLowerCase()) : undefined,
       run: () => {
         paletteDestination.current = "workspace";
         chooseWorkspace(name);
@@ -5636,7 +5644,7 @@ export default function App() {
       label: playing ? "Pause design preview" : "Play design preview",
       description: "Control local preview playback",
       keywords: "play pause space video",
-      shortcut: "Space",
+      shortcut: shortcutHint("play-pause"),
       disabled: project.scenes.length === 0,
       icon: playing ? Pause : Play,
       run: () => setPlaying((current) => !current),
@@ -5645,7 +5653,7 @@ export default function App() {
       id: "transport-back", group: "Transport", label: "Step back one frame",
       description: "Move shared playhead to the previous frame",
       keywords: "left previous frame seek",
-      shortcut: "←", icon: SkipBack,
+      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[0]).join(" "), icon: SkipBack,
       disabled: project.scenes.length === 0,
       run: () => stepFrame(-1),
     },
@@ -5653,9 +5661,15 @@ export default function App() {
       id: "transport-forward", group: "Transport", label: "Step forward one frame",
       description: "Move shared playhead to the next frame",
       keywords: "right next frame seek",
-      shortcut: "→", icon: SkipForward,
+      shortcut: comboKeys(shortcutEntry("step-frame")!.combos[1]).join(" "), icon: SkipForward,
       disabled: project.scenes.length === 0,
       run: () => stepFrame(1),
+    },
+    {
+      id: "keyboard-shortcuts", group: "View", label: "Keyboard shortcuts",
+      description: "Show every keyboard shortcut", keywords: "keys hotkeys keyboard help",
+      shortcut: shortcutHint("shortcuts"), icon: Keyboard, movesFocus: true,
+      run: () => setShortcutSheetOpen(true),
     },
     {
       id: "appearance-settings", group: "View", label: "Open appearance settings",
@@ -5747,13 +5761,15 @@ export default function App() {
         <div className="command-navigation">
           <button type="button" className="quick-command-trigger" aria-label="Open command palette"
             data-studio-tooltip={desktopBridge ? "Search projects, workspaces and actions" : "Search workspaces and actions"}
-            onClick={() => setPaletteOpen(true)}>
+            aria-keyshortcuts={ariaKeyShortcuts("palette")} onClick={() => setPaletteOpen(true)}>
             <Search size={16} aria-hidden="true" />
             <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
+            <span aria-hidden="true" className="quick-command-keys"><ShortcutKeys combo={shortcutEntry("palette")!.combos[0]} /></span>
           </button>
           <nav className="primary-workspaces" aria-label="Editorial workspaces">
             {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name && !agentAsWorkspace ? "active" : ""}
-              aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined} onClick={() => chooseWorkspace(name)}>
+              aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined} data-shortcut={"workspace-" + name.toLowerCase()}
+              onClick={() => chooseWorkspace(name)}>
               {name === "Review" && <MessageCheck size={15} aria-hidden="true" />}{name}
             </button>)}
           </nav>
@@ -5781,6 +5797,7 @@ export default function App() {
         </div>
       </header>
 
+      {shortcutSheetOpen && <ShortcutSheetDialog onClose={() => setShortcutSheetOpen(false)} />}
       {paletteOpen && <CommandPalette commands={editorCommands} onClose={() => setPaletteOpen(false)}
         listProjects={desktopBridge ? listProjectLibrary : undefined}
         projectBusy={busy} onOpenProject={(id, origin) => {

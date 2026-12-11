@@ -19,12 +19,13 @@ test("Studio help uses the same tooltip with the pointer, keyboard and top layer
   const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
   await expect(clock).toHaveAccessibleDescription(/^\d{2}:\d{2}:\d{2}$/);
   await clock.hover();
-  await expect(tip).toHaveText("Go to timecode");
+  await expect(tip).toHaveText("Go to timecodeG");
+  await expect(tip.locator("kbd")).toHaveText("G");
   await page.mouse.move(0, 0);
   await page.keyboard.press("Tab");
   await clock.focus();
   await expect(clock).toBeFocused();
-  await expect(tip).toHaveText("Go to timecode");
+  await expect(tip).toHaveText("Go to timecodeG");
   await page.keyboard.press("Escape");
   await expect(clock).toBeFocused();
   await expect(tip).toHaveCount(0);

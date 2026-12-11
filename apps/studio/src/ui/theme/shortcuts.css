@@ -1,0 +1,121 @@
+/* Keyboard shortcuts: key caps, the sheet, and the dialog that holds it. */
+.shortcut-keys { display: inline-flex; align-items: center; gap: 2px; }
+.shortcut-keys + .shortcut-keys { margin-inline-start: 8px; }
+.shortcut-keys > kbd {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 16px;
+  block-size: 16px;
+  padding-inline: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--tonal-fill);
+  box-shadow: none;
+  color: var(--muted);
+  font-family: var(--mw-font-sans);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-medium);
+  line-height: 1;
+}
+.studio-control-tooltip .shortcut-keys { margin-inline-start: 8px; vertical-align: 1px; }
+.quick-command-trigger .quick-command-keys { margin-inline-start: 6px; }
+.quick-command-trigger .quick-command-keys .shortcut-keys > kbd { background: var(--tonal-active); }
+@media (max-width: 700px) { .quick-command-trigger .quick-command-keys { display: none; } }
+
+.shortcut-sheet { display: grid; gap: 18px; }
+@media (min-width: 720px) {
+  .shortcut-sheet-dialog .shortcut-sheet { grid-template-columns: 1fr 1fr; column-gap: 28px; }
+}
+.shortcut-sheet-group > h3 {
+  margin: 0 0 4px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+}
+.shortcut-sheet-group > dl { margin: 0; }
+.shortcut-sheet-group > dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 32px;
+  border-block-end: 1px solid var(--hairline);
+}
+.shortcut-sheet-group > dl > div:last-child { border-block-end: 0; }
+.shortcut-sheet-group dt { margin: 0; color: var(--text); font-size: var(--mw-font-size-5); }
+.shortcut-sheet-group dd { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; margin: 0; }
+.command-palette-guide .shortcut-sheet { margin-block: 14px; }
+
+.shortcut-sheet-dialog {
+  inline-size: min(760px, calc(100vw - 32px));
+  max-block-size: min(720px, calc(100dvh - 32px));
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--dialog-radius);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--dialog-edge), var(--shadow-dialog);
+}
+.shortcut-sheet-dialog[open] { animation: mw-dialog-in var(--mw-duration-3) var(--mw-ease-out); }
+.shortcut-sheet-dialog > header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 60px;
+  padding: 10px 12px 10px 22px;
+  background: var(--surface-2);
+}
+.shortcut-sheet-dialog > header > h2 { margin: 0; font-size: var(--mw-font-size-7); font-weight: var(--mw-weight-strong); }
+.shortcut-sheet-dialog > .shortcut-sheet { padding: 4px 22px 8px; }
+.shortcut-sheet-footer { margin: 0; padding: 10px 22px 18px; color: var(--dim); font-size: var(--mw-font-size-3); }
+
+.settings-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-block-size: 56px;
+  margin-block-end: 12px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--hairline);
+}
+.settings-switch-row > span { display: grid; gap: 2px; }
+.settings-switch-row strong { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+.settings-switch-row small { color: var(--muted); font-size: var(--mw-font-size-4); }
+:root .app-shell input[type="checkbox"][role="switch"],
+input[type="checkbox"][role="switch"] {
+  appearance: none;
+  flex: none;
+  inline-size: 36px;
+  block-size: 20px;
+  min-block-size: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  cursor: pointer;
+  transition: background-color var(--mw-duration-2) var(--mw-ease-out);
+}
+input[type="checkbox"][role="switch"]::before {
+  content: "";
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--mw-duration-2) var(--mw-ease-out), background-color var(--mw-duration-2) var(--mw-ease-out);
+}
+input[type="checkbox"][role="switch"]:checked { background: var(--text); }
+input[type="checkbox"][role="switch"]:checked::before { transform: translateX(16px); background: var(--surface-1); }
+input[type="checkbox"][role="switch"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  input[type="checkbox"][role="switch"], input[type="checkbox"][role="switch"]::before { transition: none; }
+}
+:root .shortcut-sheet-dialog > header > h2:is(:focus, :focus-visible) { outline: none; box-shadow: none; }

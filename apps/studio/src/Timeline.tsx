@@ -19,6 +19,7 @@ import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRa
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
 import { beatTimelineEnd, compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
+import { onShortcut } from "./shortcuts/registry";
 import { graphFrameTime } from "./semanticGraph";
 import { soundOffsetAt } from "./semanticSfx";
 import { keyframeFitsSceneDuration, motionPropertyLock } from "./canvasMotion";
@@ -70,8 +71,8 @@ type TimelineDrag = { pointerId: number; start: number; span: number; width: num
 
 const touchSeekThreshold = 8;
 
-function PlaybackButton({ label, icon, onClick }: { label: string; icon: StudioIcon; onClick: () => void }) {
-  return <IconButton className="icon-button" icon={icon} label={label} shape="round" iconSize={15} onClick={onClick} />;
+function PlaybackButton({ label, icon, onClick, shortcut }: { label: string; icon: StudioIcon; onClick: () => void; shortcut?: string }) {
+  return <IconButton className="icon-button" icon={icon} label={label} shape="round" iconSize={15} onClick={onClick} data-shortcut={shortcut} />;
 }
 type EditorPlaybackProps = {
   playing: boolean;
@@ -84,12 +85,12 @@ export function EditorPlaybackControls({ playing, togglePlayback, stepFrame, inP
   const playbackIcon = playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />;
   return <div className={"editor-playback-controls" + (inProgram ? " program-playback-controls" : "")}
     role="group" aria-label="Editorial playback">
-    <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} />
+    <PlaybackButton label="Step back one frame" icon={SkipBack} onClick={() => stepFrame(-1)} shortcut="step-frame" />
     {inProgram ? <Button className="button program-play-button"
-      aria-label={playLabel} data-studio-tooltip={playLabel} onClick={togglePlayback}>
+      aria-label={playLabel} data-studio-tooltip={playLabel} data-shortcut="play-pause" onClick={togglePlayback}>
       {playbackIcon}
-    </Button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} />}
-    <PlaybackButton label="Step forward one frame" icon={SkipForward} onClick={() => stepFrame(1)} />
+    </Button> : <PlaybackButton label={playLabel} icon={playing ? Pause : Play} onClick={togglePlayback} shortcut="play-pause" />}
+    <PlaybackButton label="Step forward one frame" icon={SkipForward} onClick={() => stepFrame(1)} shortcut="step-frame" />
   </div>;
 }
 
@@ -104,7 +105,6 @@ const timelineCopyEn = {
   hideEmptyTracks: "Hide empty tracks",
   durationUnmeasured: "Length unknown",
   previewing: "Previewing timeline position. Escape cancels.",
-  navigationHelp: "Drag to preview a position. Release to set the playhead. Escape cancels. Middle-drag pans. Left and Right step frames, Page Up and Page Down pan, plus and minus zoom, and Home and End go to the first and last frames.",
 } as const;
 
 const playheadLocationText = {
@@ -151,7 +151,7 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
     if (!event.currentTarget.contains(event.relatedTarget)) close(false);
   }}>
     <button type="button" ref={trigger} className="timecode timeline-seek-trigger"
-      aria-label="Go to timecode" data-studio-tooltip="Go to timecode" aria-expanded={open}
+      aria-label="Go to timecode" data-studio-tooltip="Go to timecode" data-shortcut="go-timecode" aria-expanded={open}
       aria-controls={open ? id : undefined} aria-describedby={id + "-position"}
       onClick={() => {
         if (open) close(true);
@@ -912,6 +912,38 @@ export default function Timeline({
       setViewWarning(reason instanceof Error ? reason.message : String(reason));
     }
   };
+  const addMarker = () => commit({
+    type: "add_marker",
+    at: exactPlayhead ?? timelineMarkerTime(playhead, rate),
+    label: "Marker " + (project.markers.length + 1),
+  });
+  const fitSelectedScene = () => {
+    const scene = project.scenes.find(item => item.id === selectedSceneId);
+    if (scene) fitWindow(Math.max(1, Math.min(4096, duration / seconds(scene.duration))), seconds(scene.start));
+  };
+  const shortcutActions = useRef<Record<string, (direction: -1 | 1) => void>>({});
+  shortcutActions.current = hidden ? {} : {
+    "step-second": direction => {
+      const value = Math.max(0, Math.min(duration, playhead + direction));
+      setSelection(null);
+      setPlayhead(value, true, null);
+      revealTimelineTime(value);
+    },
+    "scene-step": direction => {
+      const index = project.scenes.findIndex(scene => scene.id === selectedSceneId);
+      const next = project.scenes[Math.max(0, Math.min(project.scenes.length - 1, (index < 0 ? 0 : index) + direction))];
+      if (next) selectScene(next.id, true);
+    },
+    "go-ends": direction => direction < 0 ? seekToAddress({ num: "0", den: "1" }) : seekToLastFrame(),
+    "go-timecode": () => panelRef.current?.querySelector<HTMLButtonElement>(".timeline-header button[aria-label='Go to timecode']")?.click(),
+    "add-marker": () => { if (!folded) void addMarker(); },
+    zoom: direction => zoom(direction > 0 ? view.zoom * 2 : view.zoom / 2),
+    "fit-project": () => fitWindow(1, 0),
+    "fit-scene": fitSelectedScene,
+    "cycle-snap": () => setView(current => ({ ...current, snap: current.snap === "frames" ? "cues" : current.snap === "cues" ? "off" : "frames" })),
+    "toggle-timeline-size": () => setView(current => ({ ...current, expanded: !current.expanded, height: undefined })),
+  };
+  useEffect(() => onShortcut((id, direction) => shortcutActions.current[id]?.(direction ?? 1)), []);
   const ticks = timelineTicks(windowRange.start, windowRange.span, pixels, rate);
   // The Audio ledger retains every take. The VO lane represents the active
   // take used by narration and native mix intent, not overlapping alternatives.
@@ -1215,13 +1247,13 @@ export default function Timeline({
         <div className="timeline-navigation" hidden={folded} aria-label="Timeline view controls">
           <div className="timeline-tool-group timeline-view-primary" role="group" aria-label="Timeline layout">
             <Button size="compact" className="button compact timeline-icon-tool" aria-label={timelineCopyEn.fit}
-              data-studio-tooltip={timelineCopyEn.fit} onClick={() => fitWindow(1, 0)}>
+              data-studio-tooltip={timelineCopyEn.fit} data-shortcut="fit-project" onClick={() => fitWindow(1, 0)}>
               <ArrowLeftRight size={15} aria-hidden="true" />
               <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
               <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
             </Button>
             <Button size="compact" className="button compact timeline-icon-tool" aria-label={sizeLabel} aria-expanded={view.expanded}
-              data-studio-tooltip={sizeLabel} onClick={() =>
+              data-studio-tooltip={sizeLabel} data-shortcut="toggle-timeline-size" onClick={() =>
               setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
               <PanelBottomClose size={15} aria-hidden="true" />
               <span className="timeline-layout-full">{sizeLabel}</span>
@@ -1245,11 +1277,11 @@ export default function Timeline({
             <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
               <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
                 <span className="timeline-zoom-stepper">
-                <Button size="compact" className="button compact" aria-label="Zoom out timeline" data-studio-tooltip="Zoom out" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
+                <Button size="compact" className="button compact" aria-label="Zoom out timeline" data-studio-tooltip="Zoom out" data-shortcut="zoom" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
                 <label><span className="sr-only">Zoom </span><select aria-label="Timeline zoom" data-studio-tooltip="Zoom" value={view.zoom} onChange={event => zoom(Number(event.target.value))}>
                   {[...new Set([1,2,4,8,16,32,64,128,256,512,1024,2048,4096,view.zoom])].sort((a,b)=>a-b).map(value => <option key={value} value={value}>{value.toFixed(value % 1 ? 2 : 0)}×</option>)}
                 </select></label>
-                <Button size="compact" className="button compact" aria-label="Zoom in timeline" data-studio-tooltip="Zoom in" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
+                <Button size="compact" className="button compact" aria-label="Zoom in timeline" data-studio-tooltip="Zoom in" data-shortcut="zoom" disabled={view.zoom >= 4096} onClick={() => zoom(view.zoom * 2)}><Plus size={14} aria-hidden="true" /></Button>
                 </span>
                 <Button size="compact" className="button compact timeline-icon-tool" disabled={!selectedSceneId}
                   data-studio-tooltip="Fit scene" onClick={() => {
@@ -1269,7 +1301,7 @@ export default function Timeline({
                 <Button size="compact" className="button compact" onClick={revealPlayhead}>Show playhead</Button>
               </div>}
               <div className="timeline-tool-group" role="group" aria-label="View settings">
-                <label className="timeline-snap-pill" data-snap={view.snap} data-studio-tooltip="Snap"><Magnet size={15} aria-hidden="true" /><span className="sr-only">Snap </span><select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
+                <label className="timeline-snap-pill" data-snap={view.snap} data-studio-tooltip="Snap" data-shortcut="cycle-snap"><Magnet size={15} aria-hidden="true" /><span className="sr-only">Snap </span><select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
                   <option value="frames">Frames</option><option value="cues">Cues and frames</option><option value="off">Off</option>
                 </select></label>
               </div>
@@ -1360,12 +1392,8 @@ export default function Timeline({
         <div className="timeline-transport">
           {!playbackInProgram && <EditorPlaybackControls playing={playing} stepFrame={stepFrame} togglePlayback={togglePlayback} />}
           <Button size="compact"
-            className="button compact timeline-add-marker" hidden={folded}
-            onClick={() => commit({
-              type: "add_marker",
-              at: exactPlayhead ?? timelineMarkerTime(playhead, rate),
-              label: "Marker " + (project.markers.length + 1),
-            })}
+            className="button compact timeline-add-marker" hidden={folded} data-shortcut="add-marker"
+            onClick={() => addMarker()}
           >
             <Plus size={12} /> Marker
           </Button>
@@ -1397,7 +1425,7 @@ export default function Timeline({
           aria-label="Timeline navigation surface"
           data-view-start={windowRange.start}
           data-view-end={windowRange.end}
-          data-studio-tooltip={timelineCopyEn.navigationHelp}
+          data-studio-tooltip="Drag to scrub. Press ? for shortcuts"
           data-suppress-studio-tooltip={scrubbing || undefined}
           onBlur={event => {
             if (event.target === event.currentTarget) cancelDrag();

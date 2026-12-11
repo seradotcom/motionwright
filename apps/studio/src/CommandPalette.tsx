@@ -3,7 +3,7 @@ import type { StudioIcon } from "./studioIcons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { filterPaletteCommands, normalizeEditorSearch, type PaletteSearchItem } from "./editorCommandSearch";
-import { studioShortcuts } from "./studioShortcuts";
+import ShortcutSheet from "./shortcuts/ShortcutSheet";
 import type { ListProjectsRequest, ProjectLibraryPage, ProjectLibrarySummary } from "./projectLibrary";
 import "./command-palette.css";
 
@@ -174,11 +174,7 @@ export default function CommandPalette({ commands, onClose, listProjects, projec
         {showGuide ? (
           <div className="command-palette-guide" role="region" aria-label="Keyboard shortcut reference" ref={guideRef} tabIndex={0}>
             <p>Shortcuts operate on the current editor view. They never approve a render or commit a creative revision.</p>
-            <dl>
-              {studioShortcuts.map(([hotkey, meaning]) => (
-                <div key={hotkey}><dt><kbd>{hotkey}</kbd></dt><dd>{meaning}</dd></div>
-              ))}
-            </dl>
+            <ShortcutSheet />
             <p className="command-palette-caption">Transport keys pause while focus is in a text field or this palette.</p>
           </div>
         ) : (
