@@ -38,7 +38,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         source = WORKFLOW.read_text(encoding="utf-8")
         expected = {
             "crates/storage/src/lib.rs": "c99e1f15e0926a4ad02efc4b74fdacb9659325708b815f671bfe362b2354dabe",
-            "crates/storage/src/code_installations.rs": "bb680cf4df1c69efd96ade5aa67579e11dd347d483d26a732c292e1c82935758",
+            "crates/storage/src/code_installations.rs": "30d439bd8108a9b351827b528487434aa9de3b72ea7b48caa82ff7cba91c1803",
             "crates/storage/src/portability.rs": "5f21ef317d9e27d4ff7ed8eebb8daa22528143b4ab27f8c1fc68238bd585ccbd",
             "crates/storage/Cargo.toml": "6aaa94fe94f3a905aa9fa866c7119f4f31ae4dd350418eb363c9bd7befa1dc73",
             "crates/storage/src/bundle_export_unix.rs": "61a31e6d255ea0331b12957b02d8281cfe15f54f2f929e03d9fd78cd13beabb7",
@@ -53,7 +53,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         self.assertEqual(source.count('source_lock_reviewed_source="93fc4159bd6f5fac0a8de3e12821a4bdfc5dea13"'), 2)
         self.assertEqual(source.count('workspace_lock_source="8e216ee95643c30be712c37dbaf2e076c6eb6c80"'), 2)
         self.assertEqual(source.count('sqlite_path_reviewed_source="c014e126dc539cbf6f3e547851b51243a75208a0"'), 2)
-        self.assertEqual(source.count('code_installations_source="213c7178b8a6f748756ee777fc86f6fda3405dbd"'), 2)
+        self.assertEqual(source.count('code_installations_source="fdaa1f9985ca67a39810d123bc140bbd6f448ba8"'), 2)
         self.assertEqual(source.count('code_installations_source if rel=="crates/storage/src/code_installations.rs"'), 2)
         self.assertEqual(source.count('apply_receipt_reviewed_source="5096aa583edf65a4d5ca5f167264e54ea70ba8c1"'), 2)
         self.assertEqual(source.count('store_snapshot_source="e18ea05dcf62bfbfa5022ee53c669bc71935384d"'), 2)
