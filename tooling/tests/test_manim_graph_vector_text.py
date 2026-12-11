@@ -240,6 +240,7 @@ def fake_pango(events):
     native.config_new = lambda: 101
     native.config_free = lambda value: events.append(("config_free", value))
     native.add_font = lambda *_: 1
+    native.config_build = lambda *_: 1
     native.map_new = lambda *_: 102
     native.map_config = lambda *_: None
     native.context_new = lambda *_: 103
@@ -297,6 +298,15 @@ class MockPangoLayoutLifetimeTests(unittest.TestCase):
                            consume_layout=consume)
         self.assertIn(("unref", 104), events)
         self.assertEqual(events[-1], ("config_free", 101))
+
+    def test_unbuilt_private_font_database_is_rejected_before_any_pango_object(self):
+        events = []
+        native = fake_pango(events)
+        native.config_build = lambda *_: 0
+        native.map_new = lambda *_: self.fail("Pango map created without a font database")
+        with self.assertRaisesRegex(vector.Rejected, "native_font_database_unavailable"):
+            native.observe(["/mock/a.woff2"], "Instrument Sans", b"A", 20.0, True)
+        self.assertEqual(events, [("config_free", 101)])
 
 
 if __name__ == "__main__":
