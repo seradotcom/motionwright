@@ -298,3 +298,53 @@
   box-shadow: inset 0 0 0 1px var(--hairline);
   font-variant-numeric: tabular-nums;
 }
+
+/* One toolbar row: the view controls sit inside the header between the
+   output format and the transport. Narrow panels wrap them onto a second row. */
+:root .timeline-panel.timeline-with-navigation { grid-template-rows: auto minmax(0, 1fr); }
+:root .timeline-panel.timeline-with-navigation.timeline-folded { grid-template-rows: auto; }
+:root .timeline-with-navigation .timeline-header {
+  flex-wrap: wrap;
+  column-gap: 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+@media (min-width: 671px) {
+  :root .timeline-with-navigation .timeline-header { min-height: 44px; padding-block: 6px; }
+}
+:root .timeline-header > .timeline-navigation {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding: 0;
+  border-bottom: 0;
+  flex-wrap: nowrap;
+}
+:root .timeline-header > .timeline-navigation[hidden] { display: none; }
+:root .timeline-header > .timeline-transport { margin-inline-start: auto; }
+@media (max-width: 999px) {
+  :root .timeline-header > .timeline-navigation {
+    order: 10;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    padding-block: 6px 0;
+    border-top: 1px solid var(--hairline);
+  }
+}
+@media (max-width: 670px) {
+  :root .timeline-header > .timeline-navigation { grid-column: 1 / -1; padding-block: 2px 0; border-top: 0; }
+}
+@media (min-width: 671px) {
+  :root .timeline-with-navigation:not(.timeline-folded) .timeline-header { padding-block: 0; }
+  :root .app-shell .timeline-header :is(.timeline-timebase, .timeline-navigation) select {
+    block-size: 32px;
+    min-block-size: 32px;
+    font-size: var(--mw-font-size-5);
+  }
+  :root .app-shell .timeline-header .timeline-snap-pill,
+  :root .app-shell .timeline-header .timeline-zoom-stepper { block-size: 32px; min-block-size: 32px; }
+}
+@media (min-width: 1000px) and (max-width: 1279px) {
+  :root .timeline-with-navigation .timeline-header > .timeline-selection-context,
+  :root .timeline-header .timeline-timebase > label { display: none; }
+  :root .timeline-header .timeline-point-toggle > span { display: none; }
+  :root .timeline-header .timeline-point-toggle { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--mw-radius-round); }
+}
