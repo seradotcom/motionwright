@@ -938,7 +938,10 @@ pub enum InvocationOutcome {
 }
 
 fn sha256(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn bounded_text(value: &str, max: usize, field: &str) -> Result<()> {
@@ -1038,6 +1041,34 @@ mod tests {
             ..Default::default()
         };
         assert!(state.validate().is_err());
+    }
+
+    #[test]
+    fn measured_audio_digests_accept_only_the_canonical_lowercase_spelling() {
+        let lower = "ab".repeat(32);
+        let track = |source_sha256: String| VoiceTrack {
+            id: Uuid::now_v7(),
+            asset_id: Uuid::now_v7(),
+            label: "Voice".into(),
+            sample_rate_hz: 48_000,
+            channels: 1,
+            measured_duration: RationalTime::new(10, 1).unwrap(),
+            source_sha256,
+            loudness_lufs: None,
+            true_peak_dbfs: None,
+        };
+        track(lower.clone()).validate().unwrap();
+        // Digests are compared as exact strings downstream, so an uppercase
+        // alias must be refused here instead of failing a later comparison.
+        assert!(track(lower.to_ascii_uppercase()).validate().is_err());
+
+        let evidence = |source_sha256: String| AlignmentEvidence::Measured {
+            engine: "aligner".into(),
+            source_sha256,
+            confidence_millis: Some(900),
+        };
+        evidence(lower.clone()).validate().unwrap();
+        assert!(evidence(lower.to_ascii_uppercase()).validate().is_err());
     }
 
     #[test]
