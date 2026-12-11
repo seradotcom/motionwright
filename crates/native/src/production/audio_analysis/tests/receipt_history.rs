@@ -659,7 +659,7 @@ fn receipt_inventory_empty_is_not_completed_proof() {
 #[test]
 fn receipt_inventory_returns_only_public_hints_from_original_mux() {
     let (_root, service, source) = discovery_source();
-    let (_, decoded) = discovery_rows(&service, &source);
+    let (mux, decoded) = discovery_rows(&service, &source);
     let before = all_observations(&service, source.project_id);
     let inventory = discover(&service, &source).unwrap();
     assert_eq!(inventory.items.len(), 1);
@@ -668,8 +668,9 @@ fn receipt_inventory_returns_only_public_hints_from_original_mux() {
         decoded.id
     );
     assert_eq!(inventory.items[0].master_sha256, "5".repeat(64));
+    assert_eq!(inventory.items[0].mux_receipt_id, mux.id);
     let public = serde_json::to_value(inventory).unwrap();
-    assert_eq!(public["items"][0].as_object().unwrap().len(), 2);
+    assert_eq!(public["items"][0].as_object().unwrap().len(), 3);
     for private in [
         "caller_request_id",
         "audio_reopen",
