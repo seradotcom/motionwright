@@ -13,7 +13,7 @@ import {
   inspectBriefOutcome, briefOutcomeReviewMatches, retainReviewedBriefIntent,
 } from "./briefDraft";
 import type { BriefDraft, BriefField, BriefGroup, BriefRecoveryEntry, BriefSubmission, BriefOutcomeReview, UnreadableBriefRecovery } from "./briefDraft";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, Chip, DisclosureChevron } from "./ui";
 
 // The existing mutation coordinator must reject a failed or uncertain call.
 // A nonthrowing error-display callback cannot establish the original reply.
@@ -400,8 +400,8 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading brief-heading"><div className="brief-heading-copy"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2>
-      <p className="inspector-purpose">The intent behind the film, for your team. It is not sent with Agent requests yet; the Agent gets each scene's objective.</p></div>
+    <header className="workspace-heading brief-heading"><div className="brief-heading-copy"><div className="brief-heading-title"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2><Chip>Agent reads this</Chip></div>
+      <p className="inspector-purpose">The intent behind the film. Objective, audience, constraints and exclusions are sent with every Agent request.</p></div>
       <div className="brief-heading-actions">
         {onAddScene && !claimReview && project.scenes.length === 0 && (
           <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher

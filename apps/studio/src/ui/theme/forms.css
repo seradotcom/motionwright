@@ -285,6 +285,7 @@
 :root .app-shell .inspector-purpose { margin: 0 0 4px; color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; text-transform: none; letter-spacing: 0; }
 :root .app-shell .inspector-section-title:has(> .mw-chip) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 :root .brief-heading-copy { display: grid; gap: 4px; min-inline-size: 0; }
+:root .brief-heading-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 :root .app-shell .inspector-section-title:has(+ .inspector-purpose) { margin-bottom: 2px; }
 :root .app-shell .inspector-purpose + .field-label, :root .app-shell .inspector-purpose + textarea { margin-top: 8px; }
 /* Selects in a clipped strip keep their ring inside the box. */

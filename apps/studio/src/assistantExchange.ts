@@ -65,6 +65,17 @@ function projectSourceFor(project: Project) {
   };
 }
 
+function briefFor(project: Project) {
+  const { objective, audience, constraints, exclusions } = project.brief;
+  const brief = {
+    ...(objective.trim() ? { objective } : {}),
+    ...(audience.trim() ? { audience } : {}),
+    ...(constraints.length ? { constraints } : {}),
+    ...(exclusions.length ? { exclusions } : {}),
+  };
+  return Object.keys(brief).length ? { brief } : {};
+}
+
 function sourceFor(project: Project, scene: Scene) {
   return { ...projectSourceFor(project), scene_id: scene.id };
 }
@@ -111,6 +122,7 @@ export function createAssistantRequest(project: Project, scene: Scene, nodeId: s
     source: sourceFor(project, scene),
     intention,
     playhead_seconds: playhead,
+    ...briefFor(project),
     scene: { name: scene.name, objective: scene.objective },
     scope: scope.map(node => ({
       id: node.id, name: node.name, kind: node.kind, text: node.text,
@@ -147,6 +159,7 @@ export function createAssistantPlanningRequest(project: Project, playhead: numbe
     source: projectSourceFor(project),
     intention,
     playhead_seconds: playhead,
+    ...briefFor(project),
     scenes: project.scenes.map(scene => ({ id: scene.id, name: scene.name, objective: scene.objective })),
     ...(resolved.length ? { references: resolved } : {}),
     ...(frameAnnotations.length ? { frame_annotations: frameAnnotations } : {}),
