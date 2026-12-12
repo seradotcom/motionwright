@@ -12,7 +12,7 @@ test("SplitExplanation is editable in all aspects, preserves objects and survive
   const layout = page.getByLabel("Component layout");
   await expect(layout).toHaveValue("product_hero_reveal");
   await layout.selectOption("split_explanation");
-  await expect(page.getByRole("heading", { name: "SplitExplanation" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Split explanation" })).toBeVisible();
   await page.getByLabel("Left panel idea").fill("The first problem");
   await page.getByLabel("Right panel narrative").fill("A clear second part that remains editable.");
 
@@ -55,5 +55,5 @@ test("legacy family is the default and unsafe copy fails closed without stale pr
   await expect(page.locator(".production-study text")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add to scene", exact: true })).toBeDisabled();
   await layout.selectOption("product_hero_reveal");
-  await expect(page.getByRole("heading", { name: "ProductHeroReveal" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Product hero" })).toBeVisible();
 });

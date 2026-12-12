@@ -40,7 +40,7 @@ async function captureFixture(service:ScopedChangeService,project:Project,fixtur
   });
   await fixture.goto("/");
   await button(fixture,"Production").click();
-  await expect(fixture.getByRole("heading",{name:"ProductHeroReveal",exact:true})).toBeVisible();
+  await expect(fixture.getByRole("heading",{name:"Product hero",exact:true})).toBeVisible();
   await fixture.addStyleTag({content:"* { animation: none !important; transition: none !important; caret-color: transparent !important; }"});
   await fixture.evaluate(async()=>{await document.fonts.ready;});
   expect(await fixture.locator("input[type=password]:visible").count()).toBe(0);

@@ -5,7 +5,7 @@ import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
-import { Button, Disclosure } from "./ui";
+import { Button, Chip, Disclosure } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -77,6 +77,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section inspector-scene-identity">
         <h2 data-studio-tooltip={scene.name}>{scene.name}</h2>
+        <p className="inspector-purpose">How this scene is built and where it stands in review. Changes are saved to the project history.</p>
         <label className="field-label" htmlFor="renderer">Renderer</label>
         <select
           id="renderer"
@@ -161,7 +162,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       </section>
 
       <section className="inspector-section">
-        <div className="inspector-section-title">Objective</div>
+        <div className="inspector-section-title">Objective <Chip>Agent reads this</Chip></div>
+        <p className="inspector-purpose">What this scene must achieve. Sent to the Agent with every request about this scene.</p>
         <textarea aria-label="Inspector scene objective" value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={5} disabled={contentLocked} />
         <Button
           className="button full"
@@ -216,6 +218,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section">
         <div className="inspector-section-title">Locks</div>
+        <p className="inspector-purpose">Protect content, timing or position from accidental edits, by you or by the Agent.</p>
         {locks.length > 0 && (
           <div className="lock-list">
             {locks.map((lock) => (

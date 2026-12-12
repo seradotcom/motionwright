@@ -17,7 +17,7 @@
 
 /* ---------- Text, textarea, select, number: one box ---------- */
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *),
-:root :is(.mw-input, .mw-textarea, .mw-select) {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select) {
   box-sizing: border-box;
   inline-size: 100%;
   min-inline-size: 0;
@@ -29,7 +29,7 @@
   background-color: var(--field-fill);
   box-shadow: none;
   color: var(--text);
-  font: inherit;
+  font-family: inherit;
   font-size: var(--mw-font-size-5);
   font-weight: 450;
   line-height: 1.4;
@@ -43,44 +43,46 @@
   resize: vertical;
 }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)::placeholder,
-:root :is(.mw-input, .mw-textarea)::placeholder { color: var(--dim); opacity: 1; }
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea)::placeholder { color: var(--dim); opacity: 1; }
 
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):hover:not(:disabled, :focus, [readonly]),
-:root :is(.mw-input, .mw-textarea, .mw-select):hover:not(:disabled, :focus, [readonly]) {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select):hover:not(:disabled, :focus, [readonly]) {
   border-color: var(--field-border);
   background-color: var(--field-hover);
 }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):focus,
-:root :is(.mw-input, .mw-textarea, .mw-select):focus {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select):focus {
   border-color: var(--field-border);
   background-color: var(--field-fill);
 }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):focus-visible,
-:root :is(.mw-input, .mw-textarea, .mw-select):focus-visible {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)[aria-invalid="true"],
-:root :is(.mw-input, .mw-textarea, .mw-select)[aria-invalid="true"] { border-color: var(--danger); }
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select)[aria-invalid="true"] { border-color: var(--danger); }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)[readonly],
-:root :is(.mw-input, .mw-textarea)[readonly] {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea)[readonly] {
   border-color: var(--hairline);
   background-color: transparent;
   color: var(--muted);
 }
 :root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):disabled,
-:root :is(.mw-input, .mw-textarea, .mw-select):disabled {
+:root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select):disabled {
   border-color: transparent;
   background-color: var(--disabled-fill);
   color: var(--disabled-ink);
   cursor: default;
 }
 @media (prefers-reduced-motion: reduce) {
-  :root .app-shell :is(input, textarea, select), :root :is(.mw-input, .mw-textarea, .mw-select) { transition: none; }
+  :root .app-shell :is(input, textarea, select), :root :is(.mw-text-input, .mw-number-input, .mw-textarea, .mw-select) { transition: none; }
 }
 
+/* Numbers line up: number fields, spin buttons and decimal inputs use tabular figures. */
+:root .app-shell :is(input[role="spinbutton"], input[inputmode="decimal"], input[inputmode="numeric"]) { font-variant-numeric: tabular-nums; }
 /* Number: tabular figures, no spinner arrows. */
-:root .app-shell input[type="number"], :root .mw-input[type="number"] { font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+:root .app-shell input[type="number"], :root .mw-text-input, .mw-number-input[type="number"] { font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
 :root .app-shell input[type="number"]::-webkit-inner-spin-button,
 :root .app-shell input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
@@ -234,3 +236,60 @@
 :root .mw-form-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; color: var(--text); font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-strong); }
 :root .mw-form-section-purpose { margin: 0; color: var(--muted); font-size: var(--mw-font-size-4); line-height: 1.4; }
 :root .mw-field-hint { margin: 0; color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; }
+
+/* ---------- Colour field ---------- */
+:root .mw-color-control { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
+:root .mw-color-control > .mw-color-hex { flex: 1 1 auto; font-family: var(--mw-font-mono); font-size: var(--mw-font-size-4); text-transform: uppercase; }
+:root .mw-color-palette { display: flex; flex-wrap: wrap; gap: 6px; }
+:root .mw-color-chip {
+  inline-size: 20px;
+  block-size: 20px;
+  min-block-size: 20px;
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  background: var(--mw-chip-colour);
+  cursor: pointer;
+}
+:root .mw-color-chip:hover:not(:disabled) { box-shadow: 0 0 0 3px var(--tonal-fill); }
+:root .mw-color-chip[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--text); }
+:root .mw-color-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root .mw-color-chip:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Scrub slider ---------- */
+:root .mw-scrub { display: flex; align-items: center; gap: 10px; min-inline-size: 0; }
+:root .mw-scrub > .mw-range { flex: 1 1 auto; }
+:root .mw-scrub-reading { flex: none; min-inline-size: 6ch; color: var(--muted); font-size: var(--mw-font-size-4); text-align: end; }
+:root .mw-range::-webkit-slider-runnable-track {
+  block-size: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--text) var(--mw-range-fill), var(--tonal-active) var(--mw-range-fill));
+}
+:root .mw-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-block-start: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+:root .mw-range:hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--tonal-fill); }
+:root .mw-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+
+/* Chip that says who reads a form section. */
+:root .mw-form-section-title > .mw-chip { font-weight: var(--mw-weight-medium); }
+
+/* One line under a section title that says what it is for and who reads it. */
+:root .app-shell .inspector-purpose { margin: 0 0 4px; color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; text-transform: none; letter-spacing: 0; }
+:root .app-shell .inspector-section-title:has(> .mw-chip) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:root .brief-heading-copy { display: grid; gap: 4px; min-inline-size: 0; }
+:root .app-shell .inspector-section-title:has(+ .inspector-purpose) { margin-bottom: 2px; }
+:root .app-shell .inspector-purpose + .field-label, :root .app-shell .inspector-purpose + textarea { margin-top: 8px; }
+/* Selects in a clipped strip keep their ring inside the box. */
+:root .app-shell :is(.media-filters, .production-tool-select) select:not(.timeline-header *):focus-visible { outline-offset: -2px; }
+/* Touch: fields grow to a 44px target; the compact Production and Media strips do so on narrow screens too. */
+@media (pointer: coarse) { :root { --field-height: 44px; } }
+@media (max-width: 640px) {
+  :root .app-shell :is(.media-filters, .production-tool-select) select:not(.timeline-header *) { min-block-size: 44px; }
+}

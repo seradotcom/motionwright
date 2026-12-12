@@ -21,3 +21,6 @@ export type { SegmentedItem } from "./primitives/SegmentedControl";
 export { Switch, Checkbox } from "./primitives/Switch";
 export { Chip } from "./primitives/Chip";
 export { Disclosure, DisclosureChevron } from "./primitives/Disclosure";
+export { FormSection } from "./primitives/FormSection";
+export { ColorField } from "./primitives/ColorField";
+export { ScrubSlider } from "./primitives/ScrubSlider";

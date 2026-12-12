@@ -11,7 +11,7 @@ test("MetricEvidence is authored, reflowed, persisted and never labeled as verif
 
   const layout=page.getByLabel("Component layout");
   await layout.selectOption("metric_evidence");
-  await expect(page.getByRole("heading", { name:"MetricEvidence" })).toBeVisible();
+  await expect(page.getByRole("heading", { name:"Metric with source" })).toBeVisible();
   await page.getByLabel("Authored fact / metric").fill("42% growth");
   await page.getByLabel("Evidence context").fill("An illustrative claim requiring a dated and verified source.");
   await page.getByLabel("Evidence label").fill("DATA");
@@ -40,7 +40,7 @@ test("invalid metric copy fails closed without preview reuse or document mutatio
   await page.getByRole("button", { name:"Production", exact:true }).click();
   const layout=page.getByLabel("Component layout");
   await layout.selectOption("metric_evidence");
-  await expect(page.getByRole("heading", { name:"MetricEvidence" })).toBeVisible();
+  await expect(page.getByRole("heading", { name:"Metric with source" })).toBeVisible();
   const revision=await page.locator(".command-bar .revision-chip").innerText();
   await page.getByLabel("Authored fact / metric").fill("T".repeat(70));
   await expect(page.locator(".production-inspector [role=alert]")).toContainText("layout budget");
@@ -48,5 +48,5 @@ test("invalid metric copy fails closed without preview reuse or document mutatio
   await expect(page.getByRole("button", { name:"Add to scene", exact:true })).toBeDisabled();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(revision);
   await layout.selectOption("product_hero_reveal");
-  await expect(page.getByRole("heading", { name:"ProductHeroReveal" })).toBeVisible();
+  await expect(page.getByRole("heading", { name:"Product hero" })).toBeVisible();
 });

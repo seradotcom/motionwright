@@ -60,7 +60,7 @@ test("pinned first-party browser scenario yields a repeatable redacted screensho
     await page.goto("/");
     await expect(page.getByRole("button", { name: "Production", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Production", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "ProductHeroReveal", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Product hero", exact: true })).toBeVisible();
     await expect(page.getByRole("img", { name: /ProductHeroReveal 16:9/ })).toBeVisible();
     await expect(page.locator(".revision-chip")).toBeVisible();
     await page.addStyleTag({

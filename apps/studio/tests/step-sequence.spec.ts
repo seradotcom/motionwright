@@ -10,7 +10,7 @@ test("StepSequence is an editable persisted native procedure card across 16:9, 9
   await page.getByLabel("Production working scene").selectOption({label:"Step 02 / Inspect"});
   const layout=page.getByLabel("Component layout");
   await layout.selectOption("step_sequence");
-  await expect(page.getByRole("heading",{name:"StepSequence"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Step in a sequence"})).toBeVisible();
   await page.getByLabel("Step heading").fill("Inspect the intended result");
   await page.getByLabel("What happens at this step").fill(
     "Read the real project state and confirm what changed before approving another action."
@@ -50,7 +50,7 @@ test("StepSequence invalid copy fails closed without creating nodes or increment
   await page.goto("/");
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Component layout").selectOption("step_sequence");
-  await expect(page.getByRole("heading",{name:"StepSequence"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Step in a sequence"})).toBeVisible();
   const before=await page.locator(".command-bar .revision-chip").innerText();
   await page.getByLabel("Step heading").fill("X".repeat(24));
   await expect(page.locator(".production-inspector [role=alert]")).toContainText("wider");
@@ -58,7 +58,7 @@ test("StepSequence invalid copy fails closed without creating nodes or increment
   await expect(page.locator(".production-study text")).toHaveCount(0);
   await expect(page.locator(".command-bar .revision-chip")).toHaveText(before);
   await page.getByLabel("Component layout").selectOption("product_hero_reveal");
-  await expect(page.getByRole("heading",{name:"ProductHeroReveal"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Product hero"})).toBeVisible();
 });
 
 test("delivery StepSequence preserves its original index and disclosure while reflowing local copy",async({page})=>{

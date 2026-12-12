@@ -11,7 +11,7 @@ test("Two original craft layouts reflow as editable studies without evidence mis
   await openProductionTool(page, "Components");
   await expect(page.getByRole("heading",{name:"Components",exact:true})).toBeFocused();
   await page.getByLabel("Component layout").selectOption("contrast_comparison");
-  await expect(page.getByRole("heading",{name:"ContrastComparison",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Before and after",exact:true})).toBeVisible();
   await page.getByLabel("Before: original concept").fill("A deliberate original idea");
   await page.getByLabel("After: original concept").fill("A clearly authored future direction");
   await expect(page.getByRole("img",{name:/ContrastComparison 16:9/})).toBeVisible();
@@ -24,7 +24,7 @@ test("Two original craft layouts reflow as editable studies without evidence mis
   await expect(page.getByRole("button",{name:"Update component"})).toBeVisible();
 
   await page.getByLabel("Component layout").selectOption("editorial_quote");
-  await expect(page.getByRole("heading",{name:"EditorialQuote",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Quote",exact:true})).toBeVisible();
   await page.getByLabel("Illustrative quotation").fill("An original, illustrative thought");
   await page.getByLabel("Original quote context").fill("Authored editorial context, not a sourced endorsement");
   await expect(page.getByRole("img",{name:/EditorialQuote 16:9/})).toBeVisible();

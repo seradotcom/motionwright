@@ -12,7 +12,7 @@ test("creative workstation adds an editable component and commits a scoped propo
   await expect(page.locator(".tree-row")).toHaveCount(5);
   await page.getByRole("button",{name:"Production",exact:true}).click();
   await page.getByLabel("Production working scene").selectOption({label:"Hero design study"});
-  await expect(page.getByRole("heading",{name:"ProductHeroReveal",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Product hero",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Add to scene",exact:true})).toBeEnabled();
   await page.getByRole("button",{name:"Add to scene",exact:true}).click();
   await expect(page.getByRole("button",{name:"Update component",exact:true})).toBeVisible();

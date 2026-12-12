@@ -8,6 +8,8 @@ export type FieldProps = {
   hint?: ReactNode;
   error?: ReactNode;
   state?: FieldState;
+  /** Characters used against the limit, shown beside the label. */
+  counter?: { value: number; max: number };
   /** Use an existing control id so labels and specs that rely on it keep working. */
   id?: string;
   className?: string;
@@ -20,7 +22,7 @@ const FieldContext = createContext<FieldControl | null>(null);
 
 const STATE_TEXT: Record<FieldState, string> = { draft: "Draft", mixed: "Mixed", locked: "Locked" };
 
-export function Field({ label, hint, error, state, id, className, children }: FieldProps) {
+export function Field({ label, hint, error, state, counter, id, className, children }: FieldProps) {
   const generated = useId();
   const controlId = id ?? generated + "control";
   const hintId = hint ? generated + "hint" : undefined;
@@ -32,6 +34,9 @@ export function Field({ label, hint, error, state, id, className, children }: Fi
       <div className="mw-field-heading">
         <label className="mw-field-label" htmlFor={controlId}>{label}</label>
         {state && <span className="mw-field-state" id={stateId}>{STATE_TEXT[state]}</span>}
+        {counter && <span className="mw-field-counter" aria-hidden="true"
+          data-level={counter.value > counter.max ? "over" : counter.value >= counter.max * 0.9 ? "near" : undefined}>
+          {counter.value}/{counter.max}</span>}
       </div>
       <FieldContext.Provider value={{ id: controlId, describedBy, invalid: Boolean(error), locked: state === "locked" }}>
         {children}

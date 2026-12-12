@@ -5,7 +5,7 @@ import NativeInspectionWorkbench from "./NativeInspectionWorkbench";
 import NativeContrastWorkbench from "./NativeContrastWorkbench";
 import type { NativeFindingSource } from "./nativeFindingDraft";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
-import { ArrowLeft, ArrowUpRight, Check, FileBox, FolderOpen, Layers, Plus, RefreshCw, Save } from "./studioIcons";
+import { ArrowLeft, ArrowUpRight, Check, FileBox, FolderOpen, Layers, Maximize, Plus, RefreshCw, Save } from "./studioIcons";
 import type { CanvasNode, Change, Project, Scene, DeliverableProfile, MotionCanvasRenderEvidence, SceneBoundaryContextRequest, SceneBoundaryEndpoint, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
 import { lastFramingTime } from "./deliveryNavigation";
@@ -55,11 +55,21 @@ import { craftProductCameraPreset,craftSourceBoardMode,craftGraphKind,craftAutho
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import "./production-design.css";
 import "./component-workspace.css";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, Chip, ColorField, DisclosureChevron, Field, FormSection, IconButton, ScrubSlider, SegmentedControl, Select, TextInput, Textarea } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 type ProductionCommit = (change: Change) => Promise<Project>;
 const previewIdentity = "00000000-0000-4000-8000-000000000005";
+const componentLayoutNames = {
+  product_hero_reveal: "Product hero",
+  typography_focus: "Single statement",
+  typography_contrast: "Two ideas",
+  split_explanation: "Split explanation",
+  contrast_comparison: "Before and after",
+  editorial_quote: "Quote",
+  metric_evidence: "Metric with source",
+  step_sequence: "Step in a sequence",
+} satisfies Record<NonNullable<HeroConfig["layout"]>, string>;
 const aspects = [{ label:"16:9", width:1920,height:1080 },{ label:"9:16",width:1080,height:1920 },{label:"1:1",width:1080,height:1080}];
 type ComponentView = "saved" | "proposed" | "compare";
 export type ComponentCanvasView = { nodeId:string; aspect:string; mode:ComponentView };
@@ -555,115 +565,130 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   const background = canvasBackground(project.visual_language.palette);
   const locked = project.locks.some(lock => ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) && ["content","position","style","timing","renderer"].includes(lock.kind));
   const canApply = !!scene && scene.renderer === "motion-canvas" && seconds(scene.duration)>=2 && !editor.blocked && !locked && (instance ? revisionReview.ready : !viewIssue && !viewLoading);
+  const humanName = componentLayoutNames[draft.layout ?? "product_hero_reveal"];
+  const entranceNotice = draft.motion && !!scene && localTime < 0.3 && hasProposed;
+  const applyReason = !scene ? null
+    : scene.renderer!=="motion-canvas" || seconds(scene.duration)<2 ? null
+    : locked ? "This scene is locked against content, style or timing changes. Unlock it in the Inspector to apply."
+    : editor.blocked ? "Waiting for the previous save to finish."
+    : !instance && viewLoading ? "Preparing the preview."
+    : !instance && viewIssue ? "The preview could not be built, so the component cannot be applied yet."
+    : instance && !revisionReview.ready ? "Review the changes below before updating."
+    : null;
   return <section className="production-plan component-workspace" aria-label="Component authoring">
     <header className="component-heading">
       <h2 ref={headingRef} tabIndex={-1}>Components</h2>
-      <p>Build reusable, editable compositions for the working scene.</p>
+      <p>What you type here appears on screen in the film. It is saved as editable objects in the working scene.</p>
     </header>
     <div className="component-layout">
       <section className="component-viewer" aria-label="Component study viewer">
-        <h3>Composition study</h3>
+        <h3 className="sr-only">Composition study</h3>
         <div className="component-view-controls">
-          <div className="production-segmented" aria-label="Preview aspect">
-            {aspects.map(value=><button type="button" key={value.label} aria-pressed={value===aspect}
-              onClick={()=>setAspect(value)}>{value.label}</button>)}
+          <SegmentedControl label="Preview aspect" items={aspects.map(value => ({ value: value.label, label: value.label }))}
+            value={aspect.label} onChange={label => setAspect(aspects.find(value => value.label === label) ?? aspects[0])} />
+          {instance && <SegmentedControl label="Composition view" value={previewMode}
+            items={(["saved","proposed","compare"] as const).map(value => ({ value, disabled: value!=="saved" && Boolean(viewIssue),
+              label: value==="saved"?"Saved":value==="proposed"?"Proposed":"Compare" }))}
+            onChange={value => setMode(value)} />}
+        </div>
+        <div className={"component-stage"+(hasSaved && hasProposed?" component-previews-compare":"")}
+          onDoubleClick={() => { if (expandedNodes && scene) setExpanded(true); }}>
+          <div className={"component-previews"+(hasSaved && hasProposed?" component-previews-compare":"")}>
+            {hasSaved && scene && <figure className="component-preview">
+              {hasProposed && <figcaption>{savedSample?"Saved":"Saved authoring view"}</figcaption>}
+              <div className="component-preview-mat" style={{aspectRatio:savedSample?aspect.width+"/"+aspect.height:"16 / 9"}}>
+                {savedSample && savedStudy
+                  ? <CompositionStudy nodes={savedSample.nodes} width={aspect.width} height={aspect.height}
+                    time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)}
+                    textOverrides={resolvedProfileTextOverrides(savedSample.nodes,savedStudy.profile)} label={"Saved component "+aspect.label}/>
+                  : <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
+                    cameraReframes={project.production_design?.camera_reframes} time={localTime}
+                    background={background} ink={inheritedTextInk(project.visual_language.palette)} label="Saved component authoring view"/>}
+              </div>
+            </figure>}
+            {hasProposed && <figure className="component-preview">
+              {hasSaved && <figcaption>Proposed</figcaption>}
+              <div className="component-preview-mat" style={{aspectRatio:aspect.width+"/"+aspect.height}}>
+                <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime}
+                  background={background} ink={inheritedTextInk(project.visual_language.palette)}
+                  textOverrides={visual?.context?resolvedProfileTextOverrides(nodes,visual.context.profile):displayProfile?.text_overrides}
+                  label={familyName+" "+aspect.label+", editorial frame at "+localTime.toFixed(3)+" seconds"}/>
+                {entranceNotice && <div className="component-stage-notice">
+                  <p>Nothing on screen yet at {localTime.toFixed(2)} s. The entrance starts here.</p>
+                  <Button size="compact" variant="secondary" onClick={()=>onSeek(seconds(scene!.start)+Math.min(2,maxTime))}>Show settled frame</Button>
+                </div>}
+              </div>
+            </figure>}
           </div>
-          {instance && <div className="production-segmented" aria-label="Composition view">
-            {(["saved","proposed","compare"] as const).map(value=><button type="button" key={value}
-              aria-pressed={previewMode===value} disabled={value!=="saved" && Boolean(viewIssue)} onClick={()=>setMode(value)}>
-              {value==="saved"?"Saved":value==="proposed"?"Proposed":"Compare"}</button>)}
-          </div>}
+          <IconButton icon={Maximize} label="Enlarge study" className="component-enlarge" disabled={!expandedNodes || !scene}
+            onClick={()=>setExpanded(true)} />
         </div>
-        <div className={"component-previews"+(hasSaved && hasProposed?" component-previews-compare":"")}>
-          {hasSaved && scene && <figure className="component-preview">
-            <figcaption>{savedSample?"Saved":"Saved authoring view"}</figcaption>
-            <div className="component-preview-mat" style={{aspectRatio:savedSample?aspect.width+"/"+aspect.height:"16 / 9"}}>
-              {savedSample && savedStudy
-                ? <CompositionStudy nodes={savedSample.nodes} width={aspect.width} height={aspect.height}
-                  time={localTime} background={background} ink={inheritedTextInk(project.visual_language.palette)}
-                  textOverrides={resolvedProfileTextOverrides(savedSample.nodes,savedStudy.profile)} label={"Saved component "+aspect.label}/>
-                : <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
-                  cameraReframes={project.production_design?.camera_reframes} time={localTime}
-                  background={background} ink={inheritedTextInk(project.visual_language.palette)} label="Saved component authoring view"/>}
-            </div>
-          </figure>}
-          {hasProposed && <figure className="component-preview">
-            <figcaption>Proposed</figcaption>
-            <div className="component-preview-mat" style={{aspectRatio:aspect.width+"/"+aspect.height}}>
-              <CompositionStudy nodes={nodes} width={aspect.width} height={aspect.height} time={localTime}
-                background={background} ink={inheritedTextInk(project.visual_language.palette)}
-                textOverrides={visual?.context?resolvedProfileTextOverrides(nodes,visual.context.profile):displayProfile?.text_overrides}
-                label={familyName+" "+aspect.label+", editorial frame at "+localTime.toFixed(3)+" seconds"}/>
-            </div>
-          </figure>}
-        </div>
-        {viewLoading && <p role="status">Preparing the editable study…</p>}
+        {viewLoading && <p role="status" className="production-help">Preparing the editable study…</p>}
         {viewIssue && <p role={error?"status":"alert"} className="production-error">{"Preview unavailable at " + aspect.label + ". " + viewIssue}</p>}
-        {sampled.boundaryIssues.length>0 && <p role="status">{sampled.boundaryIssues.length} objects cross the output safe area.</p>}
-        <div className="production-button-row">
-          <button type="button" className="secondary-button" disabled={!expandedNodes || !scene} onClick={()=>setExpanded(true)}>
-            Enlarge study
-          </button>
-          {instance && <button type="button" className="secondary-button" onClick={()=>focus(reviewHeading.current)}>Review changes</button>}
-        </div>
-        <label className="production-field component-clock"><span>Scene time ({localTime.toFixed(2)} s)</span>
-          <input aria-label="Component playhead" type="range" min={0} max={maxTime}
-            step={displayProfile?1/seconds(displayProfile.frame_rate):1/30} value={localTime} disabled={!scene}
-            onChange={event=>onSeek(seconds(scene!.start)+Number(event.target.value))}/>
-        </label>
-        <div className="production-button-row">
-          <button type="button" className="secondary-button" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(.65,maxTime))}>Entrance</button>
-          <button type="button" className="secondary-button" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(2,maxTime))}>Settled</button>
+        {sampled.boundaryIssues.length>0 && <p role="status" className="production-help">{sampled.boundaryIssues.length} objects cross the output safe area.</p>}
+        <div className="component-transport">
+          <span className="component-transport-label" aria-hidden="true">Scene time</span>
+          <div className="component-transport-row">
+            <Button size="compact" variant="secondary" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(.65,maxTime))}>Entrance</Button>
+            <Button size="compact" variant="secondary" disabled={!scene} onClick={()=>onSeek(seconds(scene!.start)+Math.min(2,maxTime))}>Settled</Button>
+            <ScrubSlider aria-label="Component playhead" min={0} max={maxTime} value={localTime}
+              step={displayProfile?1/seconds(displayProfile.frame_rate):1/30} disabled={!scene} reading={localTime.toFixed(2)+" s"}
+              onChange={event=>onSeek(seconds(scene!.start)+Number(event.target.value))}/>
+            {instance && <Button size="compact" variant="secondary" onClick={()=>focus(reviewHeading.current)}>Review changes</Button>}
+          </div>
         </div>
       </section>
       <section className="production-inspector component-inspector" aria-label={familyName+" controls"}>
-        <h3>{familyName}</h3>
-        {instance && <p className="production-help">Saved component v{instance.component_version}</p>}
-        <label className="production-field"><span>Library definition</span>
-          <select aria-label="Component library version" value={version}
-            onChange={event => editor.edit({ ...input, requestedVersion: Number(event.target.value) as ProductHeroVersion })}>
-            {PRODUCT_HERO_DEFINITIONS.map(definition => <option key={definition.version} value={definition.version}>Version {definition.version}</option>)}
-          </select>
-        </label>
-        <label className="production-field"><span>Composition family</span><select aria-label="Component layout" value={draft.layout ?? "product_hero_reveal"} onChange={e => setDraft({...draft, layout:e.target.value as NonNullable<HeroConfig["layout"]>})}>
-          <option value="product_hero_reveal">ProductHeroReveal</option>
-          <option value="typography_focus">TypographyFocus</option>
-          <option value="typography_contrast">TypographyContrast</option>
-          <option value="split_explanation">SplitExplanation</option>
-          <option value="contrast_comparison">ContrastComparison</option>
-          <option value="editorial_quote">EditorialQuote</option>
-          <option value="metric_evidence">MetricEvidence</option>
-          <option value="step_sequence">StepSequence</option>
-        </select></label>
-        {example?.kind==="hero"&&<div className="production-notice"><p>{catalogChoice?.title} library example. Loading changes only the authoring draft, never the saved component.</p>
-          <button type="button" className="secondary-button" disabled={editor.blocked||productionHasWork(editor.draft)||!!instance}
-            onClick={()=>setDraft(example.config)}>Load library example</button>
-          {!!instance&&<p className="production-help">Choose an empty component slot to use an example without replacing an attached instance.</p>}</div>}
-        {([ ["eyebrow","Eyebrow",48], ["headline",draft.layout==="split_explanation"?"Left panel idea":draft.layout==="metric_evidence"?"Authored fact / metric":draft.layout==="step_sequence"?"Step heading":draft.layout==="contrast_comparison"?"Before: original concept":draft.layout==="editorial_quote"?"Illustrative quotation":draft.layout==="typography_contrast"?"Primary idea":"Headline",64], ["body",draft.layout==="split_explanation"?"Right panel narrative":draft.layout==="metric_evidence"?"Evidence context":draft.layout==="step_sequence"?"What happens at this step":draft.layout==="contrast_comparison"?"After: original concept":draft.layout==="editorial_quote"?"Original quote context":draft.layout==="typography_contrast"?"Supporting idea":"Supporting copy",150], ["wordmark",draft.layout==="split_explanation"?"Right panel label":draft.layout==="metric_evidence"?"Evidence label":draft.layout==="step_sequence"?"Step index (e.g. 01 / 03)":"Wordmark",8] ] as const).map(([field,label,max]) =>
-          <label className="production-field" key={field}><span>{label}<small>{Array.from(draft[field]).length}/{max}</small></span>
-            {field === "headline" || field === "body" ? <textarea aria-label={label} rows={field==="headline"?3:4} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>
-              : <input aria-label={label} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>} </label>)}
-        <div className="production-color-fields">
-          <label className="production-field"><span>Foreground</span><input aria-label="Hero foreground" type="color" value={draft.foreground} onChange={e => setDraft({...draft,foreground:e.target.value})}/></label>
-          <label className="production-field"><span>Accent</span><input aria-label="Hero accent" type="color" value={draft.accent} onChange={e => setDraft({...draft,accent:e.target.value})}/></label>
+        <div className="component-inspector-title">
+          <h3>{humanName}</h3>
+          <p className="component-code-name" data-studio-tooltip="Name of its objects in Canvas"><span className="num">{familyName}</span>
+            {instance && <span>Saved component v{instance.component_version}</span>}</p>
         </div>
-        <label className="production-check"><input type="checkbox" checked={draft.motion} onChange={e => setDraft({...draft,motion:e.target.checked})}/> Animate entrance</label>
-        {draft.layout==="metric_evidence" && <p className="production-help">SOURCE NOT VERIFIED is protected while this component remains attached. Detaching preserves its objects but releases that semantic guard without verifying the claim.</p>}
-        {!instance && error && <p className="production-error" role="alert">{error}</p>}
-        {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
-        {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
-        {instance && changes!==undefined && retained!==undefined && <p className="production-help">
-          {changes} changed fields. {retained} manual values kept.
-        </p>}
-        <button className="primary-button" disabled={!canApply} onClick={() => void editor.send("save")}>
-          <Save size={14} aria-hidden="true"/>{instance?"Update component":"Add to scene"}</button>
-        <ProductionDraftFeedback editor={editor} project={project}/>
-        {instance && <>
-          {target && <label className="production-field"><span>Component object</span>
-            <select aria-label="Component Canvas object" value={target.id} onChange={event=>setTargetId(event.target.value)}>
+        <FormSection title="Layout" purpose="How the text is arranged on screen.">
+          <Field label="Layout">
+            <Select aria-label="Component layout" value={draft.layout ?? "product_hero_reveal"} onChange={e => setDraft({...draft, layout:e.target.value as NonNullable<HeroConfig["layout"]>})}>
+              {(Object.keys(componentLayoutNames) as NonNullable<HeroConfig["layout"]>[]).map(value =>
+                <option key={value} value={value}>{componentLayoutNames[value]}</option>)}
+            </Select>
+          </Field>
+          <Field label="Layout version" hint="Newer versions can move or restyle the objects. Your text is kept.">
+            <Select aria-label="Component library version" value={version}
+              onChange={event => editor.edit({ ...input, requestedVersion: Number(event.target.value) as ProductHeroVersion })}>
+              {PRODUCT_HERO_DEFINITIONS.map(definition => <option key={definition.version} value={definition.version}>Version {definition.version}</option>)}
+            </Select>
+          </Field>
+          {example?.kind==="hero"&&<div className="production-notice"><p>{catalogChoice?.title} library example. Loading changes only the authoring draft, never the saved component.</p>
+            <button type="button" className="secondary-button" disabled={editor.blocked||productionHasWork(editor.draft)||!!instance}
+              onClick={()=>setDraft(example.config)}>Load library example</button>
+            {!!instance&&<p className="production-help">Choose an empty component slot to use an example without replacing an attached instance.</p>}</div>}
+        </FormSection>
+        <FormSection title="Text on screen" badge={<Chip>On screen</Chip>} purpose="Shown in the film exactly as typed, in this order.">
+          {([ ["eyebrow","Eyebrow",48], ["headline",draft.layout==="split_explanation"?"Left panel idea":draft.layout==="metric_evidence"?"Authored fact / metric":draft.layout==="step_sequence"?"Step heading":draft.layout==="contrast_comparison"?"Before: original concept":draft.layout==="editorial_quote"?"Illustrative quotation":draft.layout==="typography_contrast"?"Primary idea":"Headline",64], ["body",draft.layout==="split_explanation"?"Right panel narrative":draft.layout==="metric_evidence"?"Evidence context":draft.layout==="step_sequence"?"What happens at this step":draft.layout==="contrast_comparison"?"After: original concept":draft.layout==="editorial_quote"?"Original quote context":draft.layout==="typography_contrast"?"Supporting idea":"Supporting copy",150], ["wordmark",draft.layout==="split_explanation"?"Right panel label":draft.layout==="metric_evidence"?"Evidence label":draft.layout==="step_sequence"?"Step index (e.g. 01 / 03)":"Wordmark",8] ] as const).map(([field,label,max]) =>
+            <Field key={field} label={label} counter={{ value: Array.from(draft[field]).length, max }}>
+              {field === "headline" || field === "body"
+                ? <Textarea aria-label={label} rows={field==="headline"?2:3} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>
+                : <TextInput aria-label={label} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/>}
+            </Field>)}
+        </FormSection>
+        <FormSection title="Colour" purpose="Text and highlight colour for this component only. The project palette does not change.">
+          <div className="mw-field-row">
+            <ColorField label="Foreground" name="Hero foreground" value={draft.foreground} palette={project.visual_language.palette}
+              onChange={value => setDraft({...draft,foreground:value})}/>
+            <ColorField label="Accent" name="Hero accent" value={draft.accent} palette={project.visual_language.palette}
+              onChange={value => setDraft({...draft,accent:value})}/>
+          </div>
+        </FormSection>
+        <FormSection title="Motion" purpose="How the text arrives.">
+          <label className="production-check"><input type="checkbox" checked={draft.motion} onChange={e => setDraft({...draft,motion:e.target.checked})}/> Animate entrance</label>
+          <p className="mw-field-hint">On: the text fades in at the start of the scene. Off: it is there from the first frame.</p>
+          {draft.layout==="metric_evidence" && <p className="production-help">SOURCE NOT VERIFIED is protected while this component remains attached. Detaching preserves its objects but releases that semantic guard without verifying the claim.</p>}
+        </FormSection>
+        {instance && <FormSection title="In the scene" purpose="The objects this component placed in the working scene. Edit them one by one in Canvas.">
+          {target && <Field label="Component object">
+            <Select aria-label="Component Canvas object" value={target.id} onChange={event=>setTargetId(event.target.value)}>
               {objects.map(node=><option key={node.id} value={node.id}>{node.name.split(" / ").at(-1)?.replaceAll("_"," ")}</option>)}
-            </select>
-          </label>}
+            </Select>
+          </Field>}
           <div className="production-button-row">
             <button ref={canvasLauncher} type="button" className="secondary-button" disabled={!target}
               onClick={()=>target&&onOpenCanvas({nodeId:target.id,aspect:aspect.label,mode})}>
@@ -671,7 +696,19 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
             </button>
             <button className="text-button" disabled={editor.blocked || locked} onClick={() => void editor.send("detach")}>Detach, keep objects</button>
           </div>
-        </>}
+        </FormSection>}
+        <div className="component-apply">
+          {!instance && error && <p className="production-error" role="alert">{error}</p>}
+          {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
+          {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
+          {instance && changes!==undefined && retained!==undefined && <p className="production-help">
+            {changes} changed fields. {retained} manual values kept.
+          </p>}
+          {applyReason && !canApply && <p className="production-help component-apply-reason">{applyReason}</p>}
+          <button className={scene ? "primary-button" : "secondary-button"} disabled={!canApply} onClick={() => void editor.send("save")}>
+            <Save size={14} aria-hidden="true"/>{instance?"Update component":"Add to scene"}</button>
+          <ProductionDraftFeedback editor={editor} project={project}/>
+        </div>
       </section>
     </div>
     {instance && scene && <ComponentRevisionReview review={revisionReview} headingRef={reviewHeading} savedNodes={scene.nodes}
