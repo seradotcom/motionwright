@@ -29,8 +29,9 @@ export function Field({ label, hint, error, state, counter, id, className, child
   const errorId = error ? generated + "error" : undefined;
   const stateId = state ? generated + "state" : undefined;
   const describedBy = [stateId, hintId, errorId].filter(Boolean).join(" ") || undefined;
+  const over = !!counter && counter.value > counter.max;
   return (
-    <div className={className ? "mw-field " + className : "mw-field"} data-state={state} data-invalid={error ? true : undefined}>
+    <div className={className ? "mw-field " + className : "mw-field"} data-state={state} data-invalid={error || over ? true : undefined}>
       <div className="mw-field-heading">
         <label className="mw-field-label" htmlFor={controlId}>{label}</label>
         {state && <span className="mw-field-state" id={stateId}>{STATE_TEXT[state]}</span>}
@@ -38,7 +39,7 @@ export function Field({ label, hint, error, state, counter, id, className, child
           data-level={counter.value > counter.max ? "over" : counter.value >= counter.max * 0.9 ? "near" : undefined}>
           {counter.value}/{counter.max}</span>}
       </div>
-      <FieldContext.Provider value={{ id: controlId, describedBy, invalid: Boolean(error), locked: state === "locked" }}>
+      <FieldContext.Provider value={{ id: controlId, describedBy, invalid: Boolean(error) || over, locked: state === "locked" }}>
         {children}
       </FieldContext.Provider>
       {hint && <p className="mw-field-hint" id={hintId}>{hint}</p>}

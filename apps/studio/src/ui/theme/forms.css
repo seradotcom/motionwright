@@ -35,8 +35,8 @@
   line-height: 1.4;
   transition: background-color 120ms var(--mw-ease-out), border-color 120ms var(--mw-ease-out);
 }
-:root .app-shell textarea:not(.assistant-instruction),
-:root .mw-textarea {
+:root .app-shell textarea:not(.assistant-instruction):not(.timeline-header *),
+:root .mw-textarea.mw-textarea {
   min-block-size: calc(3lh + 18px);
   padding: 8px 10px;
   line-height: 1.5;
@@ -98,15 +98,16 @@
 :root[data-theme="light"] :is(.app-shell select, .mw-select) { color-scheme: light; }
 :root .app-shell select[multiple], :root .app-shell select[size] { padding-block: 4px; }
 /* The chevron: 14px, 10px from the edge, in the muted ink of each theme. */
+:root { --select-chevron-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23BDBCB8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
+:root[data-theme="light"] { --select-chevron-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A4742' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
 :root .app-shell select:not([multiple], [size]):not(.timeline-header *),
 :root .mw-select:not([multiple], [size]) {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23BDBCB8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-chevron-image);
   background-position: right 10px center;
   background-size: 14px 14px;
   background-repeat: no-repeat;
 }
-:root[data-theme="light"] :is(.app-shell select, .mw-select):not([multiple], [size]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A4742' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
-:root .app-shell select:not([multiple], [size]):not(.timeline-header *):disabled { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236C6C73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
+:root .app-shell select:not([multiple], [size]):not(.timeline-header *):disabled { opacity: 0.7; }
 @media (forced-colors: active) {
   :root .app-shell select:not([multiple], [size]):not(.timeline-header *) { appearance: auto; padding-inline-end: 10px; background-image: none; }
 }
@@ -293,3 +294,13 @@
 @media (max-width: 640px) {
   :root .app-shell :is(.media-filters, .production-tool-select) select:not(.timeline-header *) { min-block-size: 44px; }
 }
+
+/* Canvas inspectors: field labels at the same size as everywhere else. */
+:root .app-shell :is(.canvas-draft-inspector, .canvas-object-inspector, .canvas-structure-editor, .motion-editor, .native-motion-authoring) label {
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root .app-shell .motion-playhead { font-size: var(--mw-font-size-3); }

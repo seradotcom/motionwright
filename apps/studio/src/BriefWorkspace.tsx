@@ -401,7 +401,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
     }
   }}>
     <header className="workspace-heading brief-heading"><div className="brief-heading-copy"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2>
-      <p className="inspector-purpose">The intent behind the film, for your team. The Agent does not read the brief yet; it reads each scene's objective.</p></div>
+      <p className="inspector-purpose">The intent behind the film, for your team. It is not sent with Agent requests yet; the Agent gets each scene's objective.</p></div>
       <div className="brief-heading-actions">
         {onAddScene && !claimReview && project.scenes.length === 0 && (
           <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher

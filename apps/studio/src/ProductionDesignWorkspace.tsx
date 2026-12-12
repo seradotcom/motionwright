@@ -11,6 +11,7 @@ import { seconds } from "./types";
 import { lastFramingTime } from "./deliveryNavigation";
 import { reviewBoundaryAppearance } from "./boundaryAppearanceReview";
 import CompositionStudy from "./CompositionStudy";
+import { previewTransform } from "./canvasMotion";
 import SceneCompositionStudy from "./SceneCompositionStudy";
 import { buildComponentSceneStudy, buildSavedComponentSceneStudy, type ComponentSceneStudy } from "./componentSceneStudy";
 import { resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
@@ -566,7 +567,9 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
   const locked = project.locks.some(lock => ["project:"+project.id,"scene:"+scene?.id].includes(lock.resource) && ["content","position","style","timing","renderer"].includes(lock.kind));
   const canApply = !!scene && scene.renderer === "motion-canvas" && seconds(scene.duration)>=2 && !editor.blocked && !locked && (instance ? revisionReview.ready : !viewIssue && !viewLoading);
   const humanName = componentLayoutNames[draft.layout ?? "product_hero_reveal"];
-  const entranceNotice = draft.motion && !!scene && localTime < 0.3 && hasProposed;
+  const invisible = (list: readonly CanvasNode[] | undefined) => !!list && list.length > 0 && list.every(node => previewTransform(node, localTime).opacity <= 0.01);
+  const entranceNotice = !!scene && hasProposed && invisible(nodes);
+  const savedEntranceNotice = !!scene && hasSaved && !hasProposed && invisible(savedSample?.nodes);
   const applyReason = !scene ? null
     : scene.renderer!=="motion-canvas" || seconds(scene.duration)<2 ? null
     : locked ? "This scene is locked against content, style or timing changes. Unlock it in the Inspector to apply."
@@ -604,6 +607,10 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
                   : <SceneCompositionStudy scene={scene} frameRate={displayProfile?.frame_rate}
                     cameraReframes={project.production_design?.camera_reframes} time={localTime}
                     background={background} ink={inheritedTextInk(project.visual_language.palette)} label="Saved component authoring view"/>}
+                {savedEntranceNotice && <div className="component-stage-notice">
+                  <p>Nothing on screen yet at {localTime.toFixed(2)} s. The entrance starts here.</p>
+                  <Button size="compact" variant="secondary" onClick={()=>onSeek(seconds(scene!.start)+Math.min(2,maxTime))}>Show settled frame</Button>
+                </div>}
               </div>
             </figure>}
             {hasProposed && <figure className="component-preview">
@@ -702,13 +709,13 @@ function HeroWorkbench({ project, scene, commit, commitCamera, busy, playhead, o
           {!scene && <button className="primary-button" disabled={busy} onClick={() => commit({type:"add_scene",name:"Product hero",objective:"An original, editable product reveal",duration_seconds:6})}><Plus size={14}/> Create a six-second scene</button>}
           {scene && (scene.renderer!=="motion-canvas" || seconds(scene.duration)<2) && <p className="production-error">Select a Motion Canvas scene at least two seconds long. Existing scene settings will not be replaced automatically.</p>}
           {instance && changes!==undefined && retained!==undefined && <p className="production-help">
-            {changes} changed fields. {retained} manual values kept.
+            {changes} changed {changes === 1 ? "field" : "fields"}. {retained} manual {retained === 1 ? "value" : "values"} kept.
           </p>}
           {applyReason && !canApply && <p className="production-help component-apply-reason">{applyReason}</p>}
           <button className={scene ? "primary-button" : "secondary-button"} disabled={!canApply} onClick={() => void editor.send("save")}>
             <Save size={14} aria-hidden="true"/>{instance?"Update component":"Add to scene"}</button>
-          <ProductionDraftFeedback editor={editor} project={project}/>
         </div>
+        <ProductionDraftFeedback editor={editor} project={project}/>
       </section>
     </div>
     {instance && scene && <ComponentRevisionReview review={revisionReview} headingRef={reviewHeading} savedNodes={scene.nodes}

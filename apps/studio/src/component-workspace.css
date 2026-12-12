@@ -68,3 +68,6 @@
   .component-layout { align-items: start; }
   .component-viewer { position: sticky; inset-block-start: 0; }
 }
+.production-inspector.component-inspector { overflow: visible; }
+.production-tool-content:has(> .component-workspace, > * > .component-workspace) { container-type: size; }
+.component-preview-mat { max-block-size: clamp(140px, calc(100cqb - 130px), 520px); }
