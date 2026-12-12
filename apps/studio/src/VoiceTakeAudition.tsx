@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AudioLines, ChevronRight } from "./studioIcons";
+import { AudioLines } from "./studioIcons";
 import {readOriginalVoiceAudition} from "./api";
 import {voiceAuditionSource} from "./voiceAudition";
 import {audioReviewScope, buildAudioReviewClock, type AudioReviewActions} from "./audioReviewClock";
 import {useLocalAudioElement} from "./audioReviewPlayback";
 import type {Project} from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 /** Review any retained measured take without selecting it for the project,
  * changing its transcript, or claiming native mix / mastering evidence. */
@@ -81,7 +81,7 @@ export default function VoiceTakeAudition({ project, desktopMode, audioReview, r
         </select>
       </label>
       <details className="detail-disclosure">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Source details</summary>
+        <summary><DisclosureChevron /> Source details</summary>
         {track && <p className="production-help">{track.sample_rate_hz.toLocaleString("en-US")} Hz,
           {" "}{track.channels} {track.channels === 1 ? "channel" : "channels"}. SHA-256 {track.source_sha256.slice(0,16)}…</p>}
         <p className="production-help">Local playback supports PCM16 WAV, mono or stereo, 8–96 kHz, up to 180 seconds and 16 MiB.</p>

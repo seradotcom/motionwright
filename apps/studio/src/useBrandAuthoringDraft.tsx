@@ -13,6 +13,7 @@ import {
 import type {
   BrandCustody, BrandDraft, BrandOperation, BrandOutcome, BrandRaw, BrandRecoveryEntry, BrandTarget,
 } from "./brandAuthoringDraft";
+import { DisclosureChevron } from "./ui";
 
 type ObservedBrandCopy = { key: string; writerId: string; raw: string | null };
 interface BrandSession {
@@ -391,7 +392,7 @@ export function BrandDraftFeedback({ editor, project, compactRecovery = false }:
     {conflict && !unknown && <section className="production-notice" aria-label={label + " source conflict"}>
       <strong>Review the saved Project before using a new base.</strong>
       <p>This input began at r{draft.baseRevision}; the displayed Project is r{project.revision}. Earlier input and proposals remain unchanged.</p>
-      <details><summary>Compare saved values and raw input</summary>
+      <details><summary><DisclosureChevron />Compare saved values and raw input</summary>
         <pre>{JSON.stringify({ saved: brandSavedRaw(project, draft.target), input: draft.raw }, null, 2)}</pre>
       </details>
       <button type="button" className={secondaryAction} disabled={working || !!session.storageError} onClick={() => editor.choose("draft")}>Keep my {label} input on this saved revision</button>
@@ -399,7 +400,7 @@ export function BrandDraftFeedback({ editor, project, compactRecovery = false }:
     </section>}
     {!compactRecovery && download}
     {(compactRecovery || copies.length > 0 || session.limited) && <details aria-label={label + " recovery copies"}>
-      <summary>{compactRecovery ? "Draft recovery" : "Local " + label + " recovery copies"}</summary>
+      <summary><DisclosureChevron />{compactRecovery ? "Draft recovery" : "Local " + label + " recovery copies"}</summary>
       {compactRecovery && download}
       {(copies.length > 0 || session.limited) && <>
         <p>Copies retain their original project, generation, branch and editor. Restoring a copy does not write the Project.</p>
@@ -412,7 +413,7 @@ export function BrandDraftFeedback({ editor, project, compactRecovery = false }:
           <p>{copy.value.draft.pending ? "Unconfirmed attempt" : "Retained input"}</p>
         </> : <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (copy.value.draft.pending ? ", UNKNOWN attempt" : ", Retained input")
           : "Unreadable copy; original bytes remain retained."}</p>}
-        {copy.value && <details><summary>Inspect retained input and proposal</summary>
+        {copy.value && <details><summary><DisclosureChevron />Inspect retained input and proposal</summary>
           <pre>{JSON.stringify({ input: copy.value.draft.raw, proposal: copy.value.draft.proposal }, null, 2)}</pre>
         </details>}
         {copy.value && <button type="button" className={secondaryAction} disabled={working || !!draft.pending || !!session.recoveryProblem}

@@ -5,6 +5,7 @@ import type { NativeSourceFields } from "./nativeSourceDraft";
 import { BLENDER_PRODUCT_RECIPE_MIME, PRODUCT_COATINGS, PRODUCT_CAMERA_CURVES,
   blenderProductMetadata, blenderProductSceneIssues, blenderRecipeFile, newBlenderProductInput,
   parseBlenderProductInput,withProductCameraPreset,withoutProductCameraMotion,type ProductCameraPreset,type BlenderProductRecipeInput } from "./blenderProductRecipe";
+import { DisclosureChevron } from "./ui";
 
 interface Props {
   project: Project; scene: Scene; capsuleId: string; fields: NativeSourceFields;
@@ -99,7 +100,7 @@ export default function BlenderProductRecipeEditor({project,scene,capsuleId,fiel
       <label className="production-field"><span>Product annotation</span><textarea aria-label="Product annotation" rows={3} maxLength={128} value={input.annotation} onChange={e=>patch("annotation",e.target.value)}/></label>
       {file && <div className="production-help">
         <strong>{file.name}</strong><p>Exact source: {file.byteLength} bytes. SHA-256: <span className="mono" style={{overflowWrap:"anywhere"}}>{file.sha256}</span></p>
-        <details><summary>Review recipe JSON</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{file.text}</pre></details>
+        <details><summary><DisclosureChevron />Review recipe JSON</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{file.text}</pre></details>
       </div>}
       <button type="button" className="secondary-button" disabled={!file || blocked || issues.length>0} onClick={exportFile}><Download size={14} aria-hidden="true"/>Download recipe and prepare source input</button>
     </fieldset> : null}

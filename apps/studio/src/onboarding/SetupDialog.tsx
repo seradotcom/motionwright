@@ -9,7 +9,7 @@ import { shortcutEntry } from "../shortcuts/registry";
 import SingleKeyShortcutsSwitch from "../shortcuts/SingleKeyShortcutsSwitch";
 import { Check, Moon, Sun, X } from "../studioIcons";
 import type { Project } from "../types";
-import { Button, IconButton } from "../ui";
+import { Button, IconButton, SegmentedChoice } from "../ui";
 
 export type SetupPlacement = "left" | "right" | "floating";
 const storageKey = "motionwright.onboarding";
@@ -119,12 +119,8 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         </div>
         <fieldset className="setup-segment">
           <legend>Agent panel</legend>
-          <div className="studio-settings-segment">
-            {([["left", "Left"], ["right", "Right"], ["floating", "Floating"]] as const).map(([value, label]) => <label key={value}>
-              <input type="radio" className="sr-only" name={name + "-placement"} checked={placement === value} onChange={() => onPlacement(value)} />
-              <span>{label}</span>
-            </label>)}
-          </div>
+          <SegmentedChoice name={name + "-placement"} value={placement} onChange={onPlacement}
+            items={[{ value: "left", label: "Left" }, { value: "right", label: "Right" }, { value: "floating", label: "Floating" }]} />
         </fieldset>
       </>;
       case 2: return <>

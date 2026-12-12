@@ -2,6 +2,7 @@ import { useState, type Ref } from "react";
 import { FolderOpen } from "./studioIcons";
 import type { PaidGenerationJob } from "./paidGenerationTypes";
 import type { Asset, Project } from "./types";
+import { DisclosureChevron } from "./ui";
 
 export type GenerationResultDraft = { reviewer: string; note: string; batchCap: string };
 export type GenerationMediaView = { jobId: string; assetId: string | null; draft: GenerationResultDraft };
@@ -67,7 +68,7 @@ export default function GenerationOutputReview({ project, job, busy, canReview, 
       </div>
     </>}
     <details>
-      <summary>Output fingerprint</summary>
+      <summary><DisclosureChevron />Output fingerprint</summary>
       <p>{job.reported_output_sha256}</p>
     </details>
   </div>;

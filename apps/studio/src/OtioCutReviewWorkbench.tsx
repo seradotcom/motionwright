@@ -13,7 +13,7 @@ import {
   otioHasAbsoluteAnchors, reconcileOtioMediaBindings,
   type OtioEditPreview, type OtioOwnerCutReview,
 } from "./otioCutReview";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type ProposalOrigin = "json" | "file" | "bundle";
 type BridgeReadState = "reading" | "ready" | "unavailable";
@@ -379,7 +379,7 @@ export default function OtioCutReviewWorkbench({
           <p>{bridgeStatusCopy.closure}</p>
           <p>{bridgeStatusCopy.revision} r{item.revision}</p>
           <details className="otio-bridge-details">
-            <summary>{bridgeStatusCopy.details}</summary>
+            <summary><DisclosureChevron />{bridgeStatusCopy.details}</summary>
             <dl>
               <div><dt>{bridgeStatusCopy.attemptId}</dt><dd><code>{item.attempt_id}</code></dd></div>
               <div><dt>{bridgeStatusCopy.diagnosticFolder}</dt><dd><code>{item.workspace_name}</code></dd></div>
@@ -397,7 +397,7 @@ export default function OtioCutReviewWorkbench({
         : <p role="alert" className="portable-error">{runtimeCheck.message}</p>)}
     </>}
     <details className="portable-operation">
-      <summary>Create the original media-bound OTIO bundle</summary>
+      <summary><DisclosureChevron />Create the original media-bound OTIO bundle</summary>
       <p className="portable-runtime-note">
         Start with saved Motionwright MP4 assets and the same original files you own.
         Export creates a new folder containing a source-bound OTIO timeline, original
@@ -663,7 +663,7 @@ export default function OtioCutReviewWorkbench({
           <span>{selected.preview.missing_references_retained} missing {selected.preview.missing_references_retained===1?"reference":"references"}</span>
         </p>
         <details className="otio-source-provenance">
-          <summary>Source provenance</summary>
+          <summary><DisclosureChevron />Source provenance</summary>
           <code>{selected.preview.source_project_sha256}</code>
         </details>
       </div>
@@ -692,7 +692,7 @@ export default function OtioCutReviewWorkbench({
         })}
       </ul>
       <details open className="otio-import-limits">
-        <summary>Import limits</summary>
+        <summary><DisclosureChevron />Import limits</summary>
         <p>Studio applies scene order and end trims. Original media and permissions stay with the project.</p>
         <ul className="otio-cut-losses">{selected.preview.loss_report.map((description,index)=><li key={index}>{description}</li>)}</ul>
       </details>

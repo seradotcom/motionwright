@@ -32,7 +32,7 @@ import type {
   ProductionJobState,
   Project,
 } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const receiptStateLabelsEn: Record<ProductionJobState, string> = {
   queued: "Queued",
@@ -350,7 +350,7 @@ function JobRow({
             <div><dt>Local observations</dt><dd>{job.local_observations}</dd></div>
             {job.provider_generation != null && <div><dt>Provider generation</dt><dd>{job.provider_generation}</dd></div>}
           </dl>
-          <details className="job-identities"><summary>Technical references</summary>
+          <details className="job-identities"><summary><DisclosureChevron />Technical references</summary>
             <dl className="job-detail-facts">
               <div><dt>{receiptTitleCopyEn.reference}</dt><dd className="mono"><bdi>{job.job_ref}</bdi></dd></div>
               <div><dt>Provider ID</dt><dd className="mono">{job.provider}</dd></div>

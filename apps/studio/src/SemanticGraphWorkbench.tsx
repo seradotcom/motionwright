@@ -18,6 +18,7 @@ import { settleGraphMutation, unknownGraphMutationFailure } from "./semanticGrap
 import type { GraphMutationFailure } from "./semanticGraphMutationError";
 import { decodeGraphContextFailure } from "./semanticGraphContextFailure";
 import type { GraphContextFailure } from "./semanticGraphContextFailure";
+import { DisclosureChevron } from "./ui";
 
 export interface SemanticGraphWorkbenchProps {
   project: Project; scene: Scene | null; displayProfile: DeliverableProfile | null; busy: boolean;
@@ -927,7 +928,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
       {raw.content.vertices.map((v, index) => {
         const prefix = "Vertex " + (index + 1), path = "/content/vertices/" + v.id;
         const change = (fn: (vertex: GraphRaw["content"]["vertices"][number]) => void, field: string) => edit(next => fn(next.content.vertices.find(item => item.id === v.id)!), path + field);
-        return <details key={v.id} open={index === 0} data-graph-vertex={v.id}><summary>{prefix}, {v.label || "Untitled concept"}</summary>
+        return <details key={v.id} open={index === 0} data-graph-vertex={v.id}><summary><DisclosureChevron />{prefix}, {v.label || "Untitled concept"}</summary>
           <TextField label={prefix + " label"} multiline value={v.label} onChange={value => change(vertex => { vertex.label = value; }, "/label")} />
           <TextField label={prefix + " meaning"} value={v.meaning} multiline onChange={value => change(vertex => { vertex.meaning = value; }, "/meaning")} />
           <label className="production-field"><span>{prefix} unit type</span><select aria-label={prefix + " unit type"} value={v.unit.kind} onChange={e => change(vertex => { vertex.unit = e.target.value === "qualitative" ? { kind: "qualitative" } : { kind: "symbol", symbol: "" }; }, "/unit")}><option value="qualitative">Qualitative</option><option value="symbol">Measured unit symbol</option></select></label>
@@ -962,7 +963,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
       {raw.content.edges.map((e, index) => {
         const prefix = "Edge " + (index + 1), path = "/content/edges/" + e.id;
         const change = (fn: (edge: GraphRaw["content"]["edges"][number]) => void, field: string) => edit(next => fn(next.content.edges.find(item => item.id === e.id)!), path + field);
-        return <details key={e.id} data-graph-edge={e.id}><summary>{prefix}, {e.label || "Untitled relation"}</summary>
+        return <details key={e.id} data-graph-edge={e.id}><summary><DisclosureChevron />{prefix}, {e.label || "Untitled relation"}</summary>
           <TextField label={prefix + " label"} multiline value={e.label} onChange={value => change(edge => { edge.label = value; }, "/label")} />
           {(["from", "to"] as const).map(side => <div key={side}>
             <label className="production-field"><span>{prefix + " " + side + " vertex"}</span><select aria-label={prefix + " " + side + " vertex"} value={e[side === "from" ? "from_vertex_id" : "to_vertex_id"]} onChange={event => change(edge => { edge[side === "from" ? "from_vertex_id" : "to_vertex_id"] = event.target.value; }, "/" + side + "_vertex_id")}>
@@ -1038,7 +1039,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
         <h3>Synthetic flow events</h3>{raw.content.events.map((event, index) => {
           const prefix = "Event " + (index + 1), path = "/content/events/" + event.id;
           const change = (fn: (value: typeof event) => void, field: string) => edit(next => { if (next.content.kind === "system_flow") fn(next.content.events.find(item => item.id === event.id)!); }, path + field);
-          return <details key={event.id} data-graph-event={event.id}><summary>{prefix}, {event.label}</summary>
+          return <details key={event.id} data-graph-event={event.id}><summary><DisclosureChevron />{prefix}, {event.label}</summary>
             <TextField label={prefix + " label"} multiline value={event.label} onChange={value => change(item => { item.label = value; }, "/label")} />
             <label className="production-field"><span>{prefix} edge</span><select aria-label={prefix + " edge"} value={event.edge_id} onChange={e => change(item => { item.edge_id = e.target.value; }, "/edge_id")}>{raw.content.edges.map(edge => <option key={edge.id} value={edge.id}>{edge.label}</option>)}</select></label>
             <RationalFields label={prefix + " start"} value={event.at} onChange={(value, part) => change(item => { item.at = value; }, "/at/" + part)} />
@@ -1086,7 +1087,7 @@ function GraphEditor(props: SemanticGraphWorkbenchProps & { initial: SemanticGra
       <div className="production-button-row"><button className="primary-button" data-graph-save-gate={saveGate} disabled={!canSave} onClick={() => void send("save")}>{saved ? "Save Graph changes" : "Save semantic Graph"}</button>
         {saved && <button className="text-button" disabled={!canRemove} onClick={() => void send("remove")}>Remove saved Graph</button>}
         <button className="secondary-button" onClick={() => download()}>Download complete Graph input</button></div>
-      <details><summary>Recoverable Graph copies ({session.copies.length}{session.copiesLimited ? "+" : ""})</summary>
+      <details><summary><DisclosureChevron />Recoverable Graph copies ({session.copies.length}{session.copiesLimited ? "+" : ""})</summary>
         <button className="secondary-button" onClick={() => { copies(session); notify(session); }}>Refresh Graph copies</button>
         {session.copies.map(copy => <div key={copy.key}><p>{copy.writerId}, {copy.value ? copy.value.draft.pending ? "Unconfirmed attempt retained" : "Author input" : "Unreadable bytes retained"}</p>
           <button className="secondary-button" onClick={() => download(copy.raw, "motionwright-graph-copy-" + copy.writerId + ".json")}>Download copy {copy.writerId.slice(0, 8)}</button>

@@ -4,7 +4,7 @@ import type { RationalTime } from "./types";
 import { seconds } from "./types";
 import { exactFramePosition, formatEditorTimecode, parseEditorSeekTime, projectFrameIndex, type TimecodeMode } from "./timecode";
 import type { TimelineClockPosition } from "./timelineNavigation";
-import { Button } from "./ui";
+import { Button, Switch } from "./ui";
 
 export type ProgramGuides = {
   grid: boolean;
@@ -82,9 +82,9 @@ export function ProgramGuideOptions({ guides, onChange, quality, windowCaptureNo
     </Button>
     <div ref={menu} id={menuId} className="program-view-menu" hidden={!open}>
       <strong>Picture guides</strong>
-      <label><span>Grid</span><input type="checkbox" checked={guides.grid}
+      <label><span>Grid</span><Switch checked={guides.grid}
         onChange={event => onChange({ ...guides, grid: event.target.checked })} /></label>
-      <label><span>Rulers</span><input type="checkbox" checked={guides.rulers}
+      <label><span>Rulers</span><Switch checked={guides.rulers}
         onChange={event => onChange({ ...guides, rulers: event.target.checked })} /></label>
       <label><span>Safe zone</span><select value={guides.safeZone} onChange={event => {
         const value = event.target.value;

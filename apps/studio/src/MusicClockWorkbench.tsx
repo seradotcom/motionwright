@@ -12,6 +12,7 @@ import {
   musicClockOriginSamples,
   parseMarkedBeatGrid,
 } from "./musicClock";
+import { DisclosureChevron } from "./ui";
 
 type MusicClock = Extract<ProductionClock,{kind:"music"}>;
 type Props = {
@@ -136,7 +137,7 @@ export default function MusicClockWorkbench({
       </select>
     </label>
     {selected && <details className="music-clock-source" aria-label="Selected audio fingerprint">
-      <summary>Audio file identity</summary>
+      <summary><DisclosureChevron />Audio file identity</summary>
       <p>SHA-256 <code>{selected.content_sha256}</code></p>
     </details>}
     <p className="production-help" role="status" aria-label="Music source to timeline mapping">

@@ -1,8 +1,8 @@
-import { ChevronRight, Save, Trash2 } from "./studioIcons";
+import { Save, Trash2 } from "./studioIcons";
 import { useRef, type KeyboardEvent, type Ref } from "react";
 import type { Project } from "./types";
 import { recipeHasWork, type useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type RecipeDraftController = ReturnType<typeof useDeliveryRecipeDraft>;
 export type RecipeFieldDescription = { label: string; controlId?: string };
@@ -147,7 +147,7 @@ export function RecipeDraftReview({
       </div>)}
     </section>}
     {pendingControls.length > 0 && <details aria-label={title + " pending fields"}>
-      <summary>Review pending fields ({pendingControls.length})</summary>
+      <summary><DisclosureChevron />Review pending fields ({pendingControls.length})</summary>
       {pendingControls.map(field => <div key={field}>
         <strong>{label(field)}</strong>
         {comparison(field)}
@@ -169,7 +169,7 @@ export function RecipeDraftReview({
       {cannotReplace && downloadInput}
     </div>
     <details className="delivery-recovery" aria-label={title + " recovery copies"}>
-      <summary><ChevronRight size={14} aria-hidden="true" />{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
+      <summary><DisclosureChevron />{controller.copies.length > 0 ? "Recovery copies (" + controller.copies.length + ")" : "Draft recovery"}</summary>
       <p className="production-help">Recover a draft from another editing window. Copies are kept on this device.</p>
       <div className="delivery-editor-actions">
         <Button className="button" onClick={controller.refreshCopies}>Refresh {title.toLowerCase()} copies</Button>

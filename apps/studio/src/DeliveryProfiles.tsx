@@ -70,7 +70,7 @@ import type {
   PortableMediaVerification,
   Project,
 } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -342,7 +342,7 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
   const previewLimit = 16_384;
   return <details data-retained-profile-id={copy.profileId} data-retained-origin={copy.source}
     onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{copy.source === "window" ? "Window input" : "Recovery copy"} for profile {copy.profileId.slice(0, 8)}
+    <summary><DisclosureChevron />{copy.source === "window" ? "Window input" : "Recovery copy"} for profile {copy.profileId.slice(0, 8)}
       {copy.draft ? " (r" + copy.draft.revision + ", " + fields.length + " fields)" : " (unreadable original retained)"}</summary>
     {open && <>
       <p className="production-help">Removed profile {copy.profileId}. This snapshot is separate from the saved Project.</p>
@@ -359,7 +359,7 @@ function RetainedProfileCopyReview({ copy }: { copy: RetainedProfileMetadataCopy
                 style={{ resize: "vertical", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} />
             </label>
             {edit.value.length > previewLimit && <p className="production-help">Showing the first {previewLimit.toLocaleString()} characters. The download contains the complete input.</p>}
-            <details><summary>Saved value before editing{sent ? " and submitted input" : ""}</summary>
+            <details><summary><DisclosureChevron />Saved value before editing{sent ? " and submitted input" : ""}</summary>
               <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Saved before: {edit.base.slice(0, previewLimit)}</p>
               {sent && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Input sent: {sent.raw.slice(0, previewLimit)}</p>}
             </details>
@@ -2076,7 +2076,7 @@ export default function DeliveryProfiles({
 
             <details ref={profileCustomization} className="delivery-profile-customization detail-disclosure" data-delivery-disclosure
               open={previewHost === undefined ? true : undefined}>
-              <summary><ChevronRight size={14} aria-hidden="true" />Customize profile</summary>
+              <summary><DisclosureChevron />Customize profile</summary>
               <div className="delivery-profile-customization-fields">
                 <section className="delivery-settings-group" aria-label="Format">
                   <h4 ref={frameRateHeading} tabIndex={-1}>Format</h4>
@@ -2424,7 +2424,7 @@ export default function DeliveryProfiles({
               </section>}
               {Object.keys(profileDraft.edits).length > 0 && <details open={profileDraft.conflicts.length > 0 || profileDraft.awaiting}
                 aria-label="Output profile pending fields">
-                <summary>Review pending output fields ({Object.keys(profileDraft.edits).length})</summary>
+                <summary><DisclosureChevron />Review pending output fields ({Object.keys(profileDraft.edits).length})</summary>
                 {Object.entries(profileDraft.edits).map(([field, edit]) => {
                   const label = field.startsWith("text:")
                     ? "Delivery text " + (project.scenes.flatMap(scene => scene.nodes).find(node => node.id === field.slice(5))?.name ?? field.slice(5))
@@ -2450,7 +2450,7 @@ export default function DeliveryProfiles({
                 })}
               </details>}
               <details className="delivery-recovery" aria-label="Output profile recovery copies">
-                <summary><ChevronRight size={14} aria-hidden="true" />Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
+                <summary><DisclosureChevron />Profile recovery copies{profileDraft.copies.length > 0 ? " (" + profileDraft.copies.length + ")" : ""}</summary>
                 <p className="production-help">Separate editing windows are listed only for this project generation, branch and profile. Recovery keeps the original copy.</p>
                 <Button className="button" onClick={profileDraft.refreshCopies}>Refresh profile copies</Button>
                 {profileDraft.copies.map((copy, index) => <div key={copy.key}>
@@ -2569,7 +2569,7 @@ export default function DeliveryProfiles({
                       )}
                       {projectionBlocked && currentPreflight.reason && (
                         <details className="delivery-recovery delivery-projection-diagnostics">
-                          <summary><ChevronRight size={14} aria-hidden="true" />Projection details</summary>
+                          <summary><DisclosureChevron />Projection details</summary>
                           <p>{currentPreflight.reason}</p>
                         </details>
                       )}
@@ -2673,7 +2673,7 @@ export default function DeliveryProfiles({
                     onClick={jumpToDeliverySection}>Open Master</a>}
                 </div>}
                 {desktopMode && !freshEmptyCut && <details className="delivery-runtime-checks detail-disclosure">
-                  <summary><ChevronRight size={14} aria-hidden="true" />Runtime checks</summary>
+                  <summary><DisclosureChevron />Runtime checks</summary>
                   <Button size="compact" className="button compact" disabled={runtimeProbeBusy || busy !== null}
                     onClick={() => setRuntimeProbeSerial(previous => previous + 1)}>
                     {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
@@ -2757,7 +2757,7 @@ export default function DeliveryProfiles({
                 </div>
               )}
               <details className="delivery-recovery">
-                <summary>Render settings</summary>
+                <summary><DisclosureChevron />Render settings</summary>
                 <div className="delivery-render-settings">
                   <label>
                     Saved frame rate
@@ -3080,7 +3080,7 @@ export default function DeliveryProfiles({
                 </div>
               )}
               <details className="delivery-mp4-settings detail-disclosure" open={activeExportToken ? true : undefined}>
-                <summary hidden={Boolean(activeExportToken)}><ChevronRight size={14} aria-hidden="true" />MP4 options</summary>
+                <summary hidden={Boolean(activeExportToken)}><DisclosureChevron />MP4 options</summary>
                 <div className="caption-controls delivery-mp4-controls">
                   <label className="caption-path">
                     <span className="field-label">MP4 destination</span>
@@ -3139,7 +3139,7 @@ export default function DeliveryProfiles({
             </section>
 
             <details className="delivery-media-verification detail-disclosure" data-delivery-disclosure>
-              <summary><ChevronRight size={14} aria-hidden="true" />Verify an existing MP4</summary>
+              <summary><DisclosureChevron />Verify an existing MP4</summary>
               <section className="caption-export-panel" aria-label="Verify portable MP4 integrity">
                 <header>
                   <div>

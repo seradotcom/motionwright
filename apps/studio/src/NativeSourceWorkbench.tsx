@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronRight, Download, RefreshCw, Save } from "./studioIcons";
+import { Download, RefreshCw, Save } from "./studioIcons";
 import BlenderSourceInspector from "./BlenderSourceInspector";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
 import { BLENDER_RECIPE_MEDIA_TYPE } from "./blenderSourceApi";
@@ -11,6 +11,7 @@ import {
 import { prepareNativeSourceSpec, useNativeSourceDraft, type NativeSourceField } from "./nativeSourceDraft";
 import BlenderProductRecipeEditor from "./BlenderProductRecipeEditor";
 import { blenderProductSceneIssues,type ProductCameraPreset } from "./blenderProductRecipe";
+import { DisclosureChevron } from "./ui";
 
 export interface NativeSourceSaveRequest {
   path: string;
@@ -203,7 +204,7 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
       <strong>{capsule.label}</strong>
       {sourceAsset?.name !== capsule.label && <span>{sourceAsset?.name ?? "Source asset unavailable"}</span>}
       <details className="detail-disclosure">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Source details</summary>
+        <summary><DisclosureChevron /> Source details</summary>
         <dl>
           <dt>Media type</dt><dd>{sourceAsset?.media_type ?? "Unknown"}</dd>
           <dt>SHA-256</dt><dd>{capsule.source_sha256}</dd>
@@ -253,7 +254,7 @@ function SourceEditor({ project, scene, target, busy, saveSource, refreshProject
       <label className="production-field"><span>Original editor</span><input value={editor.fields.editorHint} onChange={event => edit("editorHint", event.target.value)}/></label>
     </div>
     <details className="production-diff-details">
-      <summary>Declared editable parameters</summary>
+      <summary><DisclosureChevron />Declared editable parameters</summary>
       <label className="production-field"><span>Editable parameters (JSON array)</span>
         <textarea rows={4} value={editor.fields.parameters} onChange={event => edit("parameters", event.target.value)} spellCheck={false}/>
       </label>

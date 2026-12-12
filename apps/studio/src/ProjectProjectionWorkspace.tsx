@@ -7,7 +7,7 @@ import {
 } from "./projectProjection";
 import type { RelationKind } from "./types";
 import "./project-projection-workspace.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 interface Props {
   view: Extract<StudioProjectView, { kind: "projection" }>;
@@ -148,7 +148,7 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
                 </span>
               </button>
               <details className="saved-scene-time">
-                <summary>Exact timing</summary>
+                <summary><DisclosureChevron />Exact timing</summary>
                 <dl>
                   <div><dt>Start</dt><dd>{scene.start.num}/{scene.start.den} s</dd></div>
                   <div><dt>Duration</dt><dd>{scene.duration.num}/{scene.duration.den} s</dd></div>
@@ -208,7 +208,7 @@ export default function ProjectProjectionWorkspace({ view, busy, libraryOpen, re
                   </dl>}
                   {node.relations.length > 8 && <p>{node.relations.length - 8} more saved relationships in this node are not shown in this preview.</p>}
                   <details className="saved-node-id">
-                    <summary>{links.length ? "Technical identifiers" : "Node ID"}</summary>
+                    <summary><DisclosureChevron />{links.length ? "Technical identifiers" : "Node ID"}</summary>
                     <code>{node.id}</code>
                     {links.length > 0 && <dl className="saved-node-references">
                       {links.map(link => <div key={link.key}>

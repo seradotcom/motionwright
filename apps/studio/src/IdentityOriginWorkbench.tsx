@@ -7,6 +7,7 @@ import {
 } from "./identityOrigin";
 import type { IdentityOriginRecord, IdentityUseReview } from "./identityOrigin";
 import "./production-records.css";
+import { DisclosureChevron } from "./ui";
 
 const iso=(ms:number)=>new Date(ms).toISOString().replace(/\.\d{3}Z$/,"Z");
 const explain=(error:unknown)=>error instanceof Error?error.message:String(error);
@@ -235,7 +236,7 @@ export default function IdentityOriginWorkbench({project,commit,busy,resume,onRe
             <div><dt>Declared uses</dt><dd>{selected.allowed_purposes.map(value=>value.replaceAll("_"," ")).join(", ")}</dd></div>
           </dl>
           <details>
-            <summary>Source evidence</summary>
+            <summary><DisclosureChevron />Source evidence</summary>
             <dl className="production-record-metadata">
               <div><dt>Origin</dt><dd>{selected.origin_description}</dd></div>
               <div><dt>Rights declaration</dt><dd>{selected.created_by_declaration}</dd></div>
@@ -301,7 +302,7 @@ export default function IdentityOriginWorkbench({project,commit,busy,resume,onRe
           <div><dt>Declared media</dt><dd>{provenance.allowed_modalities.join(", ")}</dd></div>
           <div><dt>Declared uses</dt><dd>{provenance.allowed_purposes.map(value=>value.replaceAll("_"," ")).join(", ")}</dd></div>
         </dl>
-        <details><summary>Declaration and disclosure</summary>
+        <details><summary><DisclosureChevron />Declaration and disclosure</summary>
           <p>{provenance.created_by_declaration}</p>
           <p>{provenance.synthetic_disclosure}</p>
         </details>

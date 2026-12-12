@@ -4,6 +4,7 @@ import type { HeroConfig } from "./creativeProduction";
 import type { CanvasNode, Project } from "./types";
 import { componentRevisionCurrent, componentRevisionField, inspectComponentRevision } from "./componentRevisionPreview";
 import type { ComponentRevisionPreview } from "./componentRevisionPreview";
+import { DisclosureChevron } from "./ui";
 
 export function useComponentRevisionReview(project: Project, sceneId: string | null,
   instanceId: string | null, config: HeroConfig, sequence: number, requestedVersion?: number) {
@@ -39,7 +40,7 @@ const fieldLabels: Record<string, string> = {
 function Value({ value }: { value: unknown }) {
   if (value === null || value === undefined) return <span>None</span>;
   if (typeof value === "string") return <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{value === "" ? "(empty)" : value}</span>;
-  if (typeof value === "object") return <details><summary>Inspect exact values</summary>
+  if (typeof value === "object") return <details><summary><DisclosureChevron />Inspect exact values</summary>
     <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 240, overflow: "auto" }}>{JSON.stringify(value, null, 2)}</pre></details>;
   return <span>{String(value)}</span>;
 }
@@ -67,7 +68,7 @@ export default function ComponentRevisionReview({ review, renderScene, headingRe
       <p>{preview.rows.length} component objects retain their identities. {preview.unrelatedNodeIds.length} other scene object{preview.unrelatedNodeIds.length === 1 ? " remains" : "s remain"} unchanged.</p>
       {preview.rows.every(row => row.changedFields.length === 0) && <p>No saved object values change in this comparison.</p>}
       {preview.rows.filter(row => row.changedFields.length || row.retainedFields.length).map(row => <details key={row.id} open={row.retainedFields.length > 0}>
-        <summary>{row.role}. {row.changedFields.length} changed field{row.changedFields.length === 1 ? "" : "s"}{row.retainedFields.length ? `, ${row.retainedFields.length} authored field${row.retainedFields.length === 1 ? "" : "s"} kept` : ""}</summary>
+        <summary><DisclosureChevron />{row.role}. {row.changedFields.length} changed field{row.changedFields.length === 1 ? "" : "s"}{row.retainedFields.length ? `, ${row.retainedFields.length} authored field${row.retainedFields.length === 1 ? "" : "s"} kept` : ""}</summary>
         {row.changedFields.length > 0 && <table><thead><tr><th>Property</th><th>Saved</th><th>After this change</th></tr></thead>
           <tbody>{row.changedFields.map(path => <tr key={path}><th>{fieldLabels[path] ?? path}</th>
             <td><Value value={componentRevisionField(row.before, path)}/></td><td><Value value={componentRevisionField(row.after, path)}/></td></tr>)}</tbody></table>}

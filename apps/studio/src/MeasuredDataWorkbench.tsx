@@ -15,6 +15,7 @@ import { useCreativeWorkbenchDraft, WorkbenchDraftFeedback } from "./useCreative
 import type { CraftDefinition } from "./craftLibrary";
 import { lastFramingTime } from "./deliveryNavigation";
 import "./measured-data-workspace.css";
+import { DisclosureChevron } from "./ui";
 
 type MeasuredViewOrigin = {
   action: "media" | "output" | "revision";
@@ -261,7 +262,7 @@ function MeasuredEditor({project,scene,busy,commit,playhead,onSeek,displayProfil
         </table>
       </div>}
       <details className="measured-details">
-        <summary>Source details</summary>
+        <summary><DisclosureChevron />Source details</summary>
         {sourceValid && <p className="measured-fingerprint"><strong>SHA-256</strong> {currentAsset.content_sha256}</p>}
         <label className="production-field"><span>Draft numeric rows (read-only)</span>
           <textarea aria-label="Measured numeric rows JSON" rows={5} value={rowsText} readOnly spellCheck={false}/>

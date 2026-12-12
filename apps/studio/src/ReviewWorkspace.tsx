@@ -8,7 +8,7 @@ import type { Change, CreativeReview, Project, RationalTime, ReviewKind, ReviewS
 import { seconds } from "./types";
 import { graphReviewAnchor, isGraphReviewResource } from "./semanticGraph";
 import { canvasReviewResource, isCanvasReviewResource, reviewAnchorClaim, reviewAnchorDestination, reviewAnchorProfile, reviewResourceScene } from "./reviewResource";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const reviewLabel: Record<ReviewStatus, string> = {
   open: "OPEN", resolved: "RESOLVED", dismissed: "DISMISSED", needs_recheck: "NEEDS RECHECK",
@@ -311,7 +311,7 @@ export default function ReviewWorkspace({
                   <p className="review-history-note">The original deliverable or language is unavailable on this branch.</p>
                 )}
                 <details className="review-anchor-details">
-                  <summary>Anchor details</summary>
+                  <summary><DisclosureChevron />Anchor details</summary>
                   <p className="mono">{review.anchor.resource}</p>
                   <p className="review-history-note" aria-label="Stored review deliverable and language">
                     Stored deliverable: <span className="mono">{review.anchor.profile_id ?? "none"}</span>

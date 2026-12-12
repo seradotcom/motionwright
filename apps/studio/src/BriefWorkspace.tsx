@@ -13,7 +13,7 @@ import {
   inspectBriefOutcome, briefOutcomeReviewMatches, retainReviewedBriefIntent,
 } from "./briefDraft";
 import type { BriefDraft, BriefField, BriefGroup, BriefRecoveryEntry, BriefSubmission, BriefOutcomeReview, UnreadableBriefRecovery } from "./briefDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 // The existing mutation coordinator must reject a failed or uncertain call.
 // A nonthrowing error-display callback cannot establish the original reply.
@@ -439,10 +439,10 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
           {" "}This observation does not identify or acknowledge the earlier request.</p>
         {reviewedFields.filter(field => field.highlight).map(renderReviewedField)}
         {otherReviewedFields.length > 0 && <details className="editor-outcome-history">
-          <summary>{otherReviewedFields.length === reviewedFields.length ? "Submitted fields" : "Other submitted fields"}</summary>
+          <summary><DisclosureChevron />{otherReviewedFields.length === reviewedFields.length ? "Submitted fields" : "Other submitted fields"}</summary>
           {otherReviewedFields.map(renderReviewedField)}
         </details>}
-        <details className="editor-outcome-history"><summary>Inspected revision history</summary>
+        <details className="editor-outcome-history"><summary><DisclosureChevron />Inspected revision history</summary>
           <ol role="list">{outcomeReview.events.map(event => <li key={event.revision}>
             <strong>r{event.revision}</strong>
             <span>{event.change.type.replaceAll("_", " ")}</span>
@@ -467,7 +467,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
         <Button size="compact" className="button compact" aria-label={"Discard unreadable brief draft " + copy.sessionId}
           onClick={() => discardUnreadable(copy.key)}>Discard unreadable copy</Button>
       </div>)}
-      {earlierCopies.length > 0 && <details><summary>{earlierCopies.length} earlier brief recovery {earlierCopies.length === 1 ? "copy" : "copies"}</summary>
+      {earlierCopies.length > 0 && <details><summary><DisclosureChevron />{earlierCopies.length} earlier brief recovery {earlierCopies.length === 1 ? "copy" : "copies"}</summary>
         {earlierCopies.map(entry => <div key={entry.key} className="sheet-actions">
           <div className="brief-recovery-copy">
             <strong>{entry.value.draft ? "Local draft" : "Clean checkpoint"}</strong>
@@ -511,7 +511,7 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
         <div><span>Claims</span><strong>{project.brief.claims.length}</strong></div>
         <div><span>Model receipts</span><strong>{project.model_invocations.length}</strong></div></div>
       <p>{BRIEF_FIELDS.filter(field => briefFieldHasInput(draft.fields[field])).length} fields with local input.</p>
-      <details className="brief-recovery-limits"><summary>Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
+      <details className="brief-recovery-limits"><summary><DisclosureChevron />Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
       {contentLocked && <p role="status">Project content is locked. You can keep drafting; saving requires the existing project lock to be released.</p>}
       <Button size="compact" className="button compact" disabled={pending || briefHasUnconfirmedSubmission(draft) || !briefDraftHasWork(draft)} onClick={() => {
         submitted.current = null; setError(null); replace(createBriefDraft(projectRef.current));

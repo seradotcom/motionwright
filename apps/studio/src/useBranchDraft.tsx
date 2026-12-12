@@ -11,7 +11,7 @@ import {
   readBranchCopies, readBranchRecoveryPointer, recoverBranchAfterReadFailure, reconcileBranchDraft, retainBranchFailure, retainBranchOrigin, separateBranchIntent, validateBranchName, writeBranchCopy,
 } from "./branchDraft";
 import type { BranchCustody, BranchDraft, BranchOutcome } from "./branchDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Copies = ReturnType<typeof readBranchCopies>;
 interface BranchSession {
@@ -351,7 +351,7 @@ export function BranchRecovery({ editor }: { editor: ReturnType<typeof useBranch
       <Button size="compact" className="button compact" disabled={editor.busy} onClick={editor.advance}>Use the displayed source branch</Button>
     </p>}
     {(branchHasWork(session.draft) || session.copies.length > 0 || session.backupError) && <details>
-      <summary>Branch recovery copies</summary>
+      <summary><DisclosureChevron />Branch recovery copies</summary>
       <p>Copies keep author input separately from saved project history. Restoring a copy never creates a branch.</p>
       <Button size="compact" className="button compact" onClick={editor.download}>Export branch recovery copy</Button>
       {session.copies.filter(copy => copy.writerId !== session.custody.writerId).map(copy => <div key={copy.key}>

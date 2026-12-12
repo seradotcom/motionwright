@@ -7,7 +7,7 @@ import { AgentConnectionSettings, AgentPermissionSettings, AgentRunnerSettings }
 import SingleKeyShortcutsSwitch from "./shortcuts/SingleKeyShortcutsSwitch";
 import type { ProductionRuntimeStatus, Project } from "./types";
 import type { ProjectProductionTool } from "./ProductionDesignWorkspace";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, SegmentedChoice } from "./ui";
 
 const settingsSections = [
   { id: "appearance", label: "Appearance", keywords: "theme light dark colors", Icon: Sun },
@@ -310,13 +310,8 @@ export default function StudioOptions({
           {activeSection.id === "assistant" && <>
             <fieldset className="studio-settings-position">
               <legend>Panel position</legend>
-              <div className="studio-settings-segment">
-                {assistantPositions.map(([placement, label]) => <label key={placement}>
-                  <input type="radio" className="sr-only" name={settingsId + "-assistant-position"} value={placement}
-                    checked={assistantPosition === placement} onChange={() => onAssistantPositionChange(placement)} />
-                  <span>{label}</span>
-                </label>)}
-              </div>
+              <SegmentedChoice name={settingsId + "-assistant-position"} value={assistantPosition}
+                items={assistantPositions.map(([value, label]) => ({ value, label }))} onChange={onAssistantPositionChange} />
             </fieldset>
             {agent && <Button ref={settingsAgentLauncher} className="button"
               aria-expanded={agent.open} aria-controls={settingsId + "-agent"}

@@ -4,7 +4,7 @@ import { revealDeliverySection } from "./deliveryNavigation";
 import type { Change, Project } from "./types";
 import { fontCopyCandidates, fontCopyHasClearedRights, fontCopyRightsRequired, prepareFontCopyChange, savedFontCopyRaw, type FontCopyRaw } from "./fontPortableCopyDraft";
 import { BrandDraftFeedback, useBrandAuthoringDraft } from "./useBrandAuthoringDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const reviewCopyEn = {
   title: "Review original font",
@@ -90,7 +90,7 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
     </div>}
     {raw.assetId && <div className="font-copy-submit">
       {raw.contentSha256 && <details className="font-copy-details">
-        <summary>Original SHA-256</summary>
+        <summary><DisclosureChevron />Original SHA-256</summary>
         <code>{raw.contentSha256}</code>
       </details>}
       {needsUseRights && <p className="font-copy-validation" role="status">{fontCopyRightsRequired}</p>}
@@ -122,7 +122,7 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
             </span>
           </header>
           <details className="font-copy-details">
-            <summary>Source details</summary>
+            <summary><DisclosureChevron />Source details</summary>
             <dl>
               {(!current || needsRights) && <div><dt>Recorded permission</dt>
                 <dd>{copy.permission === "allowed" ? "Copy allowed" : "Copy prohibited"}</dd>
@@ -146,7 +146,7 @@ export default function FontPortableCopyEditor({ project, commit, busy, desktopM
       })}
     </section>}
     <details className="font-copy-details font-copy-requirements">
-      <summary>Copy requirements</summary>
+      <summary><DisclosureChevron />Copy requirements</summary>
       <p>An allowed copy needs cleared use rights in Visual language. Studio checks the original bytes and redistribution restrictions before export.</p>
       <p>Removing an allowed declaration blocks copying. A saved declaration does not verify a license or approve publication.</p>
     </details>

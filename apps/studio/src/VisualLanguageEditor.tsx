@@ -18,7 +18,7 @@ import {
   visualDraftIssue, visualDraftScope, visualSubmissionMatches, writeVisualRecovery,
 } from "./visualLanguageDraft";
 import type { VisualDraftField, VisualLanguageDraft, VisualLanguageInput, VisualRecoveryEntry } from "./visualLanguageDraft";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -436,7 +436,7 @@ function VisualLanguageDraftEditor({ project, commit, onBack, ...reference }: Ed
           </div>
         </section>}
         {(earlier.length > 0 || copies.unreadable.length > 0 || copies.limited) && <details>
-          <summary>Local visual recovery copies</summary>
+          <summary><DisclosureChevron />Local visual recovery copies</summary>
           <p>Other windows' input stays separate until you restore a copy.</p>
           <Button size="compact" className="button compact" onClick={refreshCopies}>Refresh visual recovery copies</Button>
           {copies.limited && <p role="status">The recovery scan reached its size or count limit. Existing copies were kept. Download and remove copies you no longer need before inspecting more.</p>}

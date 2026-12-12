@@ -21,7 +21,7 @@ import { useAgentConversations, type AgentConversationLink, type AgentConversati
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
-import { Button, IconButton } from "./ui";
+import { Button, Chip, IconButton, MenuRow } from "./ui";
 
 interface Props {
   project: Project;
@@ -769,15 +769,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       </div>}
       {!conversationPlanVisible && mediaReferences.length > 0 && <ul className="assistant-project-references" aria-label="Media references">
         {mediaReferences.map(({ reference, asset }) => <li key={reference.id + ":" + reference.sha256}>
-          <Link2 size={14} aria-hidden="true" />
-          <span><bdi>{asset?.name ?? reference.label}</bdi>{!asset && <small>Unavailable</small>}</span>
-          <Button size="compact" className="button compact" aria-label={"Remove media reference " + (asset?.name ?? reference.label)}
-            onClick={() => {
-              updateComposer({ assetReferences: assetReferences.filter(item => item !== reference) });
-              setReferenceNotice({ text: "Removed " + (asset?.name ?? reference.label) + "." });
-              const target = instructionInput.current ?? historyButton.current;
-              target?.focus();
-            }}><X size={15} aria-hidden="true" /></Button>
+          <Chip size="control" icon={Link2} removeLabel={"Remove media reference " + (asset?.name ?? reference.label)} onRemove={() => {
+            updateComposer({ assetReferences: assetReferences.filter(item => item !== reference) });
+            setReferenceNotice({ text: "Removed " + (asset?.name ?? reference.label) + "." });
+            const target = instructionInput.current ?? historyButton.current;
+            target?.focus();
+          }}><bdi>{asset?.name ?? reference.label}</bdi>{!asset && <small>Unavailable</small>}</Chip>
         </li>)}
       </ul>}
       {!hasEditingContext && <p className="inspector-empty">Select a scene to define the editing context.</p>}
@@ -812,14 +809,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           </p>}
           {resolvedReferences.length > 0 && <ul ref={referenceList} className="assistant-project-references" aria-label="Project references">
             {resolvedReferences.map(({ reference, label, available }, index) => <li key={reference.frameAnnotation?.id ?? reference.sceneId + ":" + reference.nodeId}>
-              {reference.nodeId ? <Layers size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
-              <span><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</span>
-              <Button size="compact" className="button compact" aria-label={"Remove reference " + label} onClick={() => removeReference(index)}>
-                <X size={15} aria-hidden="true" />
-              </Button>
+              <Chip size="control" icon={reference.nodeId ? Layers : Film} removeLabel={"Remove reference " + label}
+                onRemove={() => removeReference(index)}><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</Chip>
             </li>)}
           </ul>}
-          {attachedBrand && <p className="assistant-brand-context"><Palette size={14} aria-hidden="true" /> <bdi>{attachedBrand.label}</bdi></p>}
+          {attachedBrand && <Chip size="control" icon={Palette} className="assistant-brand-context"><bdi>{attachedBrand.label}</bdi></Chip>}
           {brand && !attachedBrand && <div className="assistant-brand-context">
             <p role="status">The saved brand profile changed.</p>
             <IconButton icon={X} iconSize={14} className="icon-button" label="Remove unavailable brand profile"
@@ -1264,11 +1258,11 @@ export function AssistantPlacementControl({ current, canFloat, projectTitle, she
       </span><ChevronDown size={14} aria-hidden="true" /></button></h2>
     {floating && <span id={floatingHelp} className="sr-only">Move the floating panel with the arrow keys.</span>}
     {open && <div id={menu} role="group" aria-label="Agent position" className="assistant-placement-choices">
-      {positions.filter(({ value }) => value !== "floating" || canFloat).map(({ value, label, icon: Icon }) => <button type="button" key={value}
-        aria-pressed={current.placement === value} onClick={() => {
+      {positions.filter(({ value }) => value !== "floating" || canFloat).map(({ value, label, icon }) => <MenuRow key={value}
+        icon={icon} label={label} selected={current.placement === value} aria-pressed={current.placement === value} onClick={() => {
           onChange(changeAssistantPlacement(current, value));
           closeMenu();
-        }}><Icon size={16} aria-hidden="true" />{label}{current.placement === value && <Check size={14} aria-hidden="true" />}</button>)}
+        }} />)}
     </div>}
     {preview && shell && createPortal(<div aria-hidden="true" className="assistant-placement-preview"
       data-preview-placement={preview.placement} style={assistantFloatStyle(preview)}>

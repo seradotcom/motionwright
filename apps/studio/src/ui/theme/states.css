@@ -21,7 +21,6 @@
 :root .assistant-fields .agent-suggestion { border-radius: var(--mw-radius-3); }
 
 /* A row that holds a button stays at rest while the inner button is hovered. */
-:root .assistant-project-references li:has(button:hover) { background: var(--tonal-fill); }
 
 /* The Agent title is a compact pill, not a full-width block. */
 :root .assistant-placement-title {
@@ -83,9 +82,7 @@
 :root .workspace-bar button:active:not(:disabled),
 :root .app-shell .preview-wrap .program-bar-tools > .program-bar-tool:active:not(:disabled),
 :root .preview-wrap .program-view-options > button:active:not(:disabled),
-:root .assistant-placement-choices button:active:not(:disabled),
 :root .agent-attachment-target > label:active,
-:root .assistant-chip-row .assistant-project-references .button.compact:active:not(:disabled),
 :root .timeline-zoom-stepper > .button:active:not(:disabled),
 :root .assistant-placement-title:active { background: var(--tonal-active); }
 :root .app-shell .preview-wrap .program-annotation-tools .icon-button:active:not(:disabled)::before { background: var(--tonal-active); }

@@ -6,7 +6,7 @@ import { bootstrap, projectHistory } from "./api";
 import { sameValue } from "./creativeProduction";
 import { buildDeliverySettingPropagation, deliveryFamilyRows, displayDeliverySetting,
   readDeliverySetting, SHARED_DELIVERY_FIELDS, type SharedDeliveryField } from "./deliveryFamily";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Retained = { raw: string | null; error: string | null };
 const custodyEvent="motionwright:delivery-family-custody";
@@ -130,7 +130,7 @@ export default function DeliveryFamilyWorkbench({project,source,blocked,currentP
       <span>Copy one saved setting into explicitly selected descendants.</span></div></header>
     {(retained.raw!==null||retained.error)&&<section aria-label="Retained delivery family attempt">
       <p role="status">{retained.error??"An exact previous update is retained. It will not be replayed automatically."}</p>
-      {retained.raw!==null&&<><details><summary>Review original attempted values</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{retained.raw.slice(0,256000)}</pre></details>
+      {retained.raw!==null&&<><details><summary><DisclosureChevron />Review original attempted values</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{retained.raw.slice(0,256000)}</pre></details>
         <Button className="button" disabled={pending} onClick={()=>void inspect()}>Inspect saved family history</Button>
         {inspection&&<><p>{inspection.matched?"The exact change is present at its original next revision.":"No exact matching change was found at its original next revision."} The saved project has advanced; the original attempt cannot newly commit at that earlier revision. This is a history comparison, not a native render or independent receipt.</p>
           <Button className="button" disabled={pending||blocked} onClick={separate}>Release reviewed attempt and start separate selection</Button></>}

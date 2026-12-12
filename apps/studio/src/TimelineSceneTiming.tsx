@@ -11,7 +11,7 @@ import { timelineSelectionScope } from "./timelineSelection";
 import { validateSemanticSfx } from "./semanticSfx";
 import { seconds } from "./types";
 import type { Project, ProjectEvent, RationalTime, Scene, SceneTimingChange, SceneTrimReverseChange } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 export interface SavedSceneTiming {
   scope: string;
@@ -503,7 +503,7 @@ export default function TimelineSceneTiming({ project, sceneId, playhead, rate, 
             <strong>{timingPreviewText.soundEffects}</strong>
             <p>{preview.moved_sound_effects === 1 ? timingPreviewText.soundOne : timingPreviewText.soundMany(preview.moved_sound_effects)}</p>
             {soundStarts.length > 0 && <details className="scene-timing-sound-starts">
-              <summary>{timingPreviewText.cueStartTimes}</summary>
+              <summary><DisclosureChevron />{timingPreviewText.cueStartTimes}</summary>
               <ul>
                 {soundStarts.map(cue => <li key={cue.id}>
                   <span>{cue.name}</span>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DeliverableProfile, Project, Scene } from "./types";
 import { stageDraftFocusTransfer, type ScopedChangeDraft } from "./scopedChangeDraft";
 import type { FocusTransferInput } from "./focusTransfer";
+import { DisclosureChevron } from "./ui";
 
 export default function FocusTransferControls({project,scene,profile,draft,disabled,onChange}:{
   project:Project;scene:Scene|null;profile:DeliverableProfile|null;draft:ScopedChangeDraft;disabled:boolean;
@@ -18,7 +19,7 @@ export default function FocusTransferControls({project,scene,profile,draft,disab
     }catch(reason){issue=reason instanceof Error?reason.message:String(reason);}
   }
   return <details className="canvas-arrangement">
-    <summary>Focus transfer</summary>
+    <summary><DisclosureChevron />Focus transfer</summary>
     <p className="production-help">Two original objects exchange visibility over one exact frame interval. The first fades out and the second fades in; there is no new renderer or rasterized replacement.</p>
     <div className="production-plan-grid">
       <label className="production-field"><span>From object</span><select aria-label="Focus transfer from" value={fromId} disabled={disabled} onChange={e=>setFrom(e.target.value)}>

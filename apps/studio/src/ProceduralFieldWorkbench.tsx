@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, ExternalLink, Save, Unlink } from "./studioIcons";
+import { ExternalLink, Save, Unlink } from "./studioIcons";
 import type { CameraState, CanvasNode, Change, Project, Scene } from "./types";
 import { seconds } from "./types";
 import SceneCompositionStudy from "./SceneCompositionStudy";
@@ -17,6 +17,7 @@ import { previewTransform } from "./canvasMotion";
 import { sampledSceneCamera } from "./cameraReframe";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import "./procedural-field-workspace.css";
+import { DisclosureChevron } from "./ui";
 
 export type ProceduralCanvasView = { nodeId: string | null; fullStage: boolean };
 export type ProceduralCanvasResume = ProceduralCanvasView & { pattern: CraftDefinition | null };
@@ -207,7 +208,7 @@ function ProceduralEditor({project,scene,commit,busy,onOpenCanvas,displayProfile
     <WorkbenchDraftFeedback editor={editor} project={project}/>
     {displayProfile && scene && <details className="detail-disclosure procedural-details" open={outputOpen}
       onToggle={event => setOutputOpen(event.currentTarget.open)}>
-      <summary><ChevronRight size={14} aria-hidden="true"/> Output layout</summary>
+      <summary><DisclosureChevron /> Output layout</summary>
       {outputOpen && <section aria-label="Procedural output layout">
         <p className="production-help">Editorial preview for {displayProfile.name}. Native preview provides rendered pixels.</p>
         {current?.result && proposedScene && <ProfileCompositionStudy project={current.result} scene={proposedScene}
@@ -242,7 +243,7 @@ function ProceduralEditor({project,scene,commit,busy,onOpenCanvas,displayProfile
             onChange={event => setDraft(value => ({...value,[key]:event.target.value}))}/>
         </label>)}
     </div>
-    <details className="detail-disclosure procedural-details"><summary><ChevronRight size={14} aria-hidden="true"/> Placement</summary>
+    <details className="detail-disclosure procedural-details"><summary><DisclosureChevron /> Placement</summary>
       <div className="production-plan-grid">
         <label className="production-field"><span>Fill (#RRGGBB)</span>
           <input aria-label="Procedural fill" value={draft.fill} maxLength={7}
@@ -256,7 +257,7 @@ function ProceduralEditor({project,scene,commit,busy,onOpenCanvas,displayProfile
       </div>
       {draft.opacity_percent !== "100" && <p className="production-help">Native Film requires 100% base opacity.</p>}
     </details>
-    <details className="detail-disclosure procedural-details"><summary><ChevronRight size={14} aria-hidden="true"/> Entrance</summary>
+    <details className="detail-disclosure procedural-details"><summary><DisclosureChevron /> Entrance</summary>
       <div className="production-plan-grid">
         {dimensions.filter(([key]) => key === "reveal_step_frames" || key === "reveal_duration_frames").map(([key,label])=>
           <label className="production-field" key={key}><span>{label}</span>

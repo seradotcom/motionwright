@@ -86,38 +86,6 @@
 .settings-switch-row > span { display: grid; gap: 2px; }
 .settings-switch-row strong { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
 .settings-switch-row small { color: var(--muted); font-size: var(--mw-font-size-4); }
-:root .app-shell input[type="checkbox"][role="switch"],
-input[type="checkbox"][role="switch"] {
-  appearance: none;
-  flex: none;
-  inline-size: 36px;
-  block-size: 20px;
-  min-block-size: 20px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--mw-radius-round);
-  background: var(--tonal-active);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  cursor: pointer;
-  transition: background-color var(--mw-duration-2) var(--mw-ease-out);
-}
-input[type="checkbox"][role="switch"]::before {
-  content: "";
-  display: block;
-  inline-size: 16px;
-  block-size: 16px;
-  margin: 2px;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: transform var(--mw-duration-2) var(--mw-ease-out), background-color var(--mw-duration-2) var(--mw-ease-out);
-}
-input[type="checkbox"][role="switch"]:checked { background: var(--text); }
-input[type="checkbox"][role="switch"]:checked::before { transform: translateX(16px); background: var(--surface-1); }
-input[type="checkbox"][role="switch"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) {
-  input[type="checkbox"][role="switch"], input[type="checkbox"][role="switch"]::before { transition: none; }
-}
 :root .shortcut-sheet-dialog > header > h2:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
 .shortcut-sheet-group dd { flex-wrap: nowrap; white-space: nowrap; }
 .shortcut-sheet-group dt { min-inline-size: 0; }

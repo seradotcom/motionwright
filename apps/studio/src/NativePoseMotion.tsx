@@ -4,7 +4,7 @@ import { MAX_POSE_WAYPOINTS, nativePoseEdit, type NativePoseDraft } from "./nati
 import { bootstrap, projectHistory } from "./api";
 import { acknowledgePose, decodePoseRecovery, freshPoseRecovery, parsePoseRaw, poseConflict,
   poseRecoveryKey, poseScope, preparePose, rebasePose, writePoseRecovery, inspectPoseOutcome, poseReviewMatches, retainSeparatePose, type PoseOutcomeReview, type PoseRaw, type PoseRecovery, type PoseWaypointRaw } from "./nativePoseRecovery";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = {
   project: Project; scene: Scene; node: CanvasNode;
@@ -266,7 +266,7 @@ export default function NativePoseMotion(props: Props) {
     {backupError && <div role="alert">
       <p>Pose recovery is blocked: {backupError} No automatic mutation will be sent.</p>
       {!corrupt && !busy && <Button className="button" onClick={() => backup(session, session.draft)}>Retry local backup only</Button>}
-      <details><summary>Copy retained input</summary><textarea aria-label="Pose recovery copy" readOnly value={JSON.stringify(draft, null, 2)} /></details>
+      <details><summary><DisclosureChevron />Copy retained input</summary><textarea aria-label="Pose recovery copy" readOnly value={JSON.stringify(draft, null, 2)} /></details>
     </div>}
     {error && <p role="alert">{error}</p>}
     {unresolved && <div role="alert">

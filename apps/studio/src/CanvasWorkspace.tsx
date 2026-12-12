@@ -56,7 +56,7 @@ import {
   acknowledgeCanvasReparent, canvasHierarchyReviewIssue, editCanvasReparentPolicy, reviewCanvasHierarchySubmission,
 } from "./canvasWorkspaceDraft";
 import type { CanvasDraftField, CanvasDraftGroup, CanvasRecoveryEntry, CanvasWorkspaceDraft } from "./canvasWorkspaceDraft";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<Project | void>;
 type CanvasOpacityPreview = { scope: string; value: number };
@@ -640,7 +640,7 @@ function CanvasDraftInspector({ project, scene, node, commit, dragPreview, onOpa
       <Button size="compact" className="button compact" onClick={() => download(JSON.stringify(session.current.draft, null, 2), "canvas-object-draft-" + node.id + ".json")}>Download Canvas draft</Button>
     </section>}
     {(earlier.length > 0 || copies.unreadable.length > 0 || copies.limited) && <details>
-      <summary>Local Canvas recovery copies</summary>
+      <summary><DisclosureChevron />Local Canvas recovery copies</summary>
       <p>Other windows' input stays separate until you explicitly restore a copy.</p>
       <Button size="compact" className="button compact" onClick={refreshCopies}>Refresh Canvas recovery copies</Button>
       {copies.limited && <p role="status">Only the first 128 copies for this object were inspected. Discard copies you no longer need to inspect more; none were removed automatically.</p>}
@@ -1837,7 +1837,7 @@ export default function CanvasWorkspace({
                   </div>
                 )}
                 <details className="motion-keyframe-context" open={exactKeyTime !== null}>
-                  <summary>Time precision</summary>
+                  <summary><DisclosureChevron />Time precision</summary>
                   <p>Keyframe time {formatSceneKeyTime(motionTime)}</p>
                   {profile && <p>Preview profile {profile.name}</p>}
                 </details>

@@ -9,6 +9,7 @@ import {
   type MusicConformReview,
   type MusicConformTarget,
 } from "./musicClock";
+import { DisclosureChevron } from "./ui";
 
 type MusicClock = Extract<ProductionClock,{kind:"music"}>;
 type Props = {
@@ -132,7 +133,7 @@ export default function MusicConformWorkbench({
         <div><span>Source revision</span><strong>Revision {review.base_revision}</strong></div>
       </div>
       <details className="music-clock-source">
-        <summary>Source identity</summary>
+        <summary><DisclosureChevron />Source identity</summary>
         <p>SHA-256 <code>{review.source_sha256}</code></p>
       </details>
       <div className="music-conform-changes">

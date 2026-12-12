@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
-import { ChevronRight, CircleCheck, Play } from "./studioIcons";
+import { CircleCheck, Play } from "./studioIcons";
 import NativeAvReview from "./NativeAvReview";
 import SavedMasterDelivery from "./SavedMasterDelivery";
 import type {DeliveryProjectState} from "./deliveryProfileDraft";
 import { jumpToDeliverySection, revealDeliverySection } from "./deliveryNavigation";
 import { streamClockIssue, type HybridDeliveryAttempt, type HybridReceiptReview, type HybridSourcePreflight } from "./hybridNative";
 import type {Project} from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 export const hybridMasterSectionId = "delivery-hybrid-master";
 
@@ -36,7 +36,7 @@ export default function HybridNativeDelivery({
     <header><div><strong>Native hybrid master</strong>
       <span>Combine Motion Canvas and Manim with the original voice track in one MP4.</span></div></header>
     <details className="delivery-recovery">
-      <summary><ChevronRight size={14} aria-hidden="true" /> Hybrid output requirements</summary>
+      <summary><DisclosureChevron /> Hybrid output requirements</summary>
       <p>Use one Manim scene next to one or more Motion Canvas scenes. Keep the scenes contiguous and
         frame-aligned, with a total duration of 1–6 seconds at 1920 × 1080 and 30 fps. The original stereo
         48 kHz WAV must match the cut length. Save the scene intent and profile before checking sources.</p>
@@ -84,7 +84,7 @@ export default function HybridNativeDelivery({
         <strong>{attempt.failure.status === "unknown" ? "Original outcome is unknown." : "The original operation stopped."}</strong>
       </div>
       <details className="delivery-recovery">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Operation details</summary>
+        <summary><DisclosureChevron /> Operation details</summary>
         <p>{attempt.failure.message}</p>
       </details>
     </>}

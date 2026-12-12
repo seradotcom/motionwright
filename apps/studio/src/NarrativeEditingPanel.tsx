@@ -10,7 +10,7 @@ import { acknowledgeEditorialSubmission, adoptEditorialFile, compareEditorialFie
   rebaseReviewedEditorialFields, restoreEditorialCopy, retainEditorialFailure, retryEditorialCustody, EDITORIAL_COPY_PREFIX } from "./narrativeEditingDraft";
 import type { EditorialDraft, EditorialOutcomeReview, EditorialOutcomeTransport, EditorialSession } from "./narrativeEditingDraft";
 import type { Change, Project } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = { project: Project; commit: (change: Change) => Promise<Project>; outcomeTransport?: EditorialOutcomeTransport; canvasConcept?: CanvasConceptEntry };
 type Live = EditorialSession & { inFlight: boolean; error: string | null; backupError: string | null; notice: string | null; notify?: () => void };
@@ -195,7 +195,7 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       <p>Proposal {proposal.id}, from r{proposal.source.base_revision}. {proposal.reason}</p>
       <p>{proposal.feasibility.command_allowed ? "The domain guard allowed this exact candidate at the recorded revision." : "Candidate conflict: " + proposal.feasibility.rejection}</p>
       <p>Approved editorial text retained: {proposal.script_snapshot?.approval ? proposal.script_snapshot.sha256 : "No approved script was present."}</p>
-      <details><summary>Inspect original wording, affected scenes, preferences and hard locks</summary>
+      <details><summary><DisclosureChevron />Inspect original wording, affected scenes, preferences and hard locks</summary>
         {proposal.script_snapshot && <pre>{proposal.script_snapshot.text}</pre>}
         <pre>{JSON.stringify(proposal.feasibility, null, 2)}</pre>
       </details>
@@ -223,7 +223,7 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       <Button size="compact" className="button compact" disabled={session.inFlight || reviewing} onClick={() => void inspectOutcome()}>Inspect current editorial project and history</Button>
       {review && editorialReviewCurrent(session, project, review) && <>
         <p>Read r{review.observed.revision}; {review.events.length} contiguous later revisions. Matching command observations: {review.matchingRevisions.join(", ") || "none"}.</p>
-        <details><summary>Inspect retained operation and current saved narrative</summary><pre>{pending.changeJson}</pre><pre>{JSON.stringify(review.observed.narrative, null, 2)}</pre></details>
+        <details><summary><DisclosureChevron />Inspect retained operation and current saved narrative</summary><pre>{pending.changeJson}</pre><pre>{JSON.stringify(review.observed.narrative, null, 2)}</pre></details>
         <Button size="compact" className="button compact" disabled={session.inFlight || !!session.backupError} onClick={() => attempt(() => {
           const next = rebaseReviewedEditorialFields(session, projectRef.current, review, window.localStorage, window.sessionStorage);
           invalidateFileRead(); setReview(next); setReviewConfirmed(true);
@@ -247,7 +247,7 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       {reorderImpact && <p>{reorderImpact.affected_relations.length} declared relationships change; {reorderImpact.conflicting_relation_ids.length} continuity/order conflicts; {reorderImpact.unbound_moved_beat_ids.length} moved beats have no realization binding. Renderer dependencies remain unassessed.</p>}
       <Button size="compact" className="button compact" disabled={blocked || !!orderError || fieldConflict("order") || sameEditorialValue(ordered, project.narrative.beats.map(beat => beat.id))}
         onClick={() => edit({ kind: "reorder", expected_order: project.narrative.beats.map(beat => beat.id), ordered_ids: ordered }, ["order"])}>Save editorial beat order</Button>
-      {state.last_reorder && <details><summary>Saved reorder impact and exact affected IDs</summary><pre>{JSON.stringify(state.last_reorder, null, 2)}</pre></details>}
+      {state.last_reorder && <details><summary><DisclosureChevron />Saved reorder impact and exact affected IDs</summary><pre>{JSON.stringify(state.last_reorder, null, 2)}</pre></details>}
     </fieldset>
     <fieldset><legend>Add an editorial beat</legend>
       {input("New editorial beat label", newKeys[0])}{input("New editorial objective", newKeys[1], "", true)}
@@ -336,7 +336,7 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
       <p>No script shortening, audio speed change or native generation is performed. A hard conflict is retained as a reviewable result.</p>
       {state.timing_proposals.map(durationProposal)}
     </fieldset>
-    <details><summary>Editorial recovery and portable author input</summary>
+    <details><summary><DisclosureChevron />Editorial recovery and portable author input</summary>
       <Button size="compact" className="button compact" onClick={() => attempt(exportInput)}>Export editorial author input</Button>
       <label>Import editorial author input<input type="file" accept="application/json,.json" disabled={readingFile} onChange={event => void readFile(event.target.files?.[0])} /></label>
       {fileCandidate && <div>Candidate: {fileCandidate.name}. No input has been replaced.

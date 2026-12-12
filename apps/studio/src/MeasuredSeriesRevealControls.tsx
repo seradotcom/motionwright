@@ -2,6 +2,7 @@ import {useState} from "react";
 import type {DeliverableProfile,Project,Scene} from "./types";
 import {measuredSeriesRevealEdits,type MeasuredSeriesRevealInput} from "./measuredSeriesReveal";
 import {stageDraftMeasuredSeriesReveal,type ScopedChangeDraft} from "./scopedChangeDraft";
+import { DisclosureChevron } from "./ui";
 const fields=[["left","Common left edge (px)",240],["top","First label top (px)",120],["rowSpacing","Row spacing (px)",210],
   ["labelGap","Label-to-bar gap (px)",16],["barHeight","Bar height (px)",40],
   ["startFrame","Start frame",0],["stepFrames","Frames between reveals",30],["fadeFrames","Fade frames",15]] as const;
@@ -26,7 +27,7 @@ export default function MeasuredSeriesRevealControls({project,scene,profile,draf
     }catch(reason){issue=reason instanceof Error?reason.message:String(reason);}
   }
   return <details className="canvas-arrangement">
-    <summary>Measured series reveal</summary>
+    <summary><DisclosureChevron />Measured series reveal</summary>
     <p className="production-help">Reveal every dated measurement in a saved table in calendar order. All original label/bar pairs use one zero-based axis. The reveal frames are editorial timing, not a continuous elapsed-time axis.</p>
     <div className="production-plan-grid">
       <label className="production-field"><span>Saved dated source table</span>

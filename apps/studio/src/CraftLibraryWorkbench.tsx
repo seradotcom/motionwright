@@ -7,6 +7,7 @@ import {
 } from "./craftLibrary";
 import type { CanvasNode } from "./types";
 import "./craft-library.css";
+import { DisclosureChevron } from "./ui";
 
 const formats = [
   { label: "16:9", width: 1920, height: 1080 },
@@ -164,7 +165,7 @@ export default function CraftLibraryWorkbench({ onOpen, restored, onRestored }: 
           <p>{definition.limits}</p>
         </section>}
         <details>
-          <summary>{definition.example ? "Source details and example parameters" : "Source details"}</summary>
+          <summary><DisclosureChevron />{definition.example ? "Source details and example parameters" : "Source details"}</summary>
           <p>{definition.id}</p>
           {definition.example && <>
             <p>{definition.limits}</p>

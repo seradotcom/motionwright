@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { ChevronRight, RefreshCw } from "./studioIcons";
+import { RefreshCw } from "./studioIcons";
 import BlenderExecutionPanel from "./BlenderExecutionPanel";
 import {
   readBlenderSource, readBlenderAttempt,
@@ -7,7 +7,7 @@ import {
   type BlenderSourceSnapshot, type BlenderAttemptProjection,
 } from "./blenderSourceApi";
 import type { Project } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 interface Props { project: Project; sceneId: string; capsuleId: string; busy: boolean;
   refreshProject?: () => Promise<Project>; executionBlocked?: boolean; }
@@ -31,7 +31,7 @@ function Recipe({ value }: { value: BlenderRecipe }) {
       <div><dt>Annotation</dt><dd className="blender-annotation">{value.annotation}</dd></div>
     </dl>
     <details className="source-relink-identity">
-      <summary><ChevronRight size={16} aria-hidden="true"/> Recipe settings</summary>
+      <summary><DisclosureChevron /> Recipe settings</summary>
       <dl className="blender-source-facts">
         <div><dt>Coating</dt><dd>{value.coating}</dd></div>
         <div><dt>Roughness</dt><dd>{value.roughness}</dd></div>
@@ -71,7 +71,7 @@ function Lineage({ project, value }: { project: Project; value: BlenderLineage }
       <div><dt>Edited annotation</dt><dd className="blender-annotation">{value.annotation.after}</dd></div>
     </dl>
     <details className="source-relink-identity">
-      <summary><ChevronRight size={16} aria-hidden="true"/> Source digests</summary>
+      <summary><DisclosureChevron /> Source digests</summary>
       <dl className="blender-source-facts">
         <div className="blender-source-digest"><dt>Original SHA-256</dt><dd><code>{value.original.sha256}</code></dd></div>
         <div className="blender-source-digest"><dt>Edited SHA-256</dt><dd><code>{value.edited.sha256}</code></dd></div>
@@ -150,7 +150,7 @@ export default function BlenderSourceInspector({ project, sceneId, capsuleId, bu
         <h5 tabIndex={-1} ref={resultHeading}>{sourceFile ?? "Saved Blender source"}</h5>
         <p>Source bytes verified</p>
         <details className="source-relink-identity">
-          <summary><ChevronRight size={16} aria-hidden="true"/> File identity</summary>
+          <summary><DisclosureChevron /> File identity</summary>
           <dl className="blender-source-facts">
             <div><dt>Source type</dt><dd>{source.source_kind === "authored_recipe" ? "Authored recipe" : "Edited Blender source"}</dd></div>
             <div className="blender-source-digest"><dt>SHA-256</dt><dd><code>{source.current_source.sha256}</code></dd></div>

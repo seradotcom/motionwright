@@ -12,6 +12,7 @@ import {
 import type {
   EvaluatorFieldName, EvaluatorOperation, EvaluatorOutcomeReview, EvaluatorSession,
 } from "./creativeEvaluatorDraft";
+import { DisclosureChevron } from "./ui";
 
 type Live = EvaluatorSession & {
   inFlight: boolean; backupError: string | null; error: string | null; notice: string | null;
@@ -219,7 +220,7 @@ export function EvaluatorDraftFeedback({ editor }: { editor: ReturnType<typeof u
           I compared the saved result and want to prepare a separate evaluator operation.</label>
       </div>}
     </section>}
-    <details><summary>Evaluator recovery copies</summary>
+    <details><summary><DisclosureChevron />Evaluator recovery copies</summary>
       <button className="secondary-button" onClick={editor.downloadCurrent}>Download current evaluator input</button>
       {original && <div role="group" aria-label="Original evaluator recovery bytes">
         <p>The first observed source bytes are retained, including unreadable content.</p>

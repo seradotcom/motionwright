@@ -12,7 +12,7 @@ import {
   readHyperframesRenderAdmission, readHyperframesRenderHistory,
   type HyperframesRenderAdmission, type HyperframesRenderHistory, type HyperframesRenderIntent, type HyperframesRenderResponse,
 } from "./hyperframesRenderApi";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const hyperframesRenderCopyEn = {
   savedProject: "Saved project revision",
@@ -282,7 +282,7 @@ export default function HyperframesRenderPanel({ project, source, desktopMode }:
       </>}
       {verifiedProfile && <p role="status">Installed HyperFrames files verified for this selection.
         The selected provider connection must use this same runtime and still requires its own permission.</p>}
-      <details><summary>Use a separately provisioned runtime</summary>
+      <details><summary><DisclosureChevron />Use a separately provisioned runtime</summary>
         <label className="production-field" htmlFor={id + "-runtime"}><span>Runtime lock SHA-256</span>
           <input id={id + "-runtime"} value={runtime} autoComplete="off" spellCheck={false} maxLength={64}
             onChange={event => { setRuntime(event.target.value); setVerifiedProfile(null); }}/></label>

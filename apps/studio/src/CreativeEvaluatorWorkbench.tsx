@@ -5,6 +5,7 @@ import EvaluatorExperimentWorkbench from "./EvaluatorExperimentWorkbench";
 import { EvaluatorDraftFeedback, useCreativeEvaluatorDraft } from "./useCreativeEvaluatorDraft";
 import { seconds, type Change, type Project, type Scene } from "./types";
 import { EVALUATOR_SCHEMA, validateEvaluator } from "./creativeEvaluator";
+import { DisclosureChevron } from "./ui";
 
 export type EvaluationCanvasTarget = { launcher: string; nodeId?: string; sceneTime?: number };
 
@@ -154,7 +155,7 @@ export default function CreativeEvaluatorWorkbench({project,scene,commit,busy,on
         </li>)}</ul>
       </section>:null}
       <details>
-        <summary>Source details</summary>
+        <summary><DisclosureChevron />Source details</summary>
         <dl>
           <dt>Scene ID</dt><dd>{report.scene_id}</dd>
           <dt>Evaluator ID</dt><dd>{report.evaluator_id}</dd>

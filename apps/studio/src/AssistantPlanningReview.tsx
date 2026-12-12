@@ -2,7 +2,7 @@ import { useState, type Ref } from "react";
 import { ArrowDown, ArrowUp } from "./studioIcons";
 import { assistantPlanningMatches, type AssistantPlanningProposal } from "./assistantExchange";
 import type { Project } from "./types";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, DisclosureChevron } from "./ui";
 
 export default function AssistantPlanningReview({ project, proposal, busy, inConversation = false, headingRef, onUse, onBack }: {
   project: Project;
@@ -83,7 +83,7 @@ export default function AssistantPlanningReview({ project, proposal, busy, inCon
       <Button size="compact" className="button compact" onClick={onBack}>{inConversation ? "Back to conversation" : "Back to change files"}</Button>
     </div>
     {foldReason && <details className="assistant-paste-exchange">
-      <summary>Proposal reason</summary>
+      <summary><DisclosureChevron />Proposal reason</summary>
       <p dir="auto">{proposal.rationale}</p>
     </details>}
   </section>;

@@ -2,6 +2,7 @@ import {useState} from "react";
 import type {DeliverableProfile,Project,Scene} from "./types";
 import type {MaskWindowInput} from "./maskWindow";
 import {stageDraftMaskWindow,type ScopedChangeDraft} from "./scopedChangeDraft";
+import { DisclosureChevron } from "./ui";
 
 export default function MaskWindowControls({project,scene,profile,draft,disabled,onChange}:{
   project:Project;scene:Scene|null;profile:DeliverableProfile|null;draft:ScopedChangeDraft;disabled:boolean;
@@ -22,7 +23,7 @@ export default function MaskWindowControls({project,scene,profile,draft,disabled
     }catch(reason){issue=reason instanceof Error?reason.message:String(reason);}
   }
   return <details className="canvas-arrangement">
-    <summary>Mask window</summary>
+    <summary><DisclosureChevron />Mask window</summary>
     <p className="production-help">Move an original shape through its saved rectangular Clip. Reveal begins fully hidden and ends at the saved visible pose. Conceal starts inside the Clip and ends at the saved hidden pose. The Clip never changes position, and opacity is not animated.</p>
     <div className="production-plan-grid">
       <label className="production-field"><span>Original Clip child</span><select aria-label="Mask window child" value={childId} disabled={disabled} onChange={event=>setChild(event.target.value)}>

@@ -3,6 +3,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { applyDraftMotionRange, draftMotionInput, updateDraftMotionRangeInput } from "./scopedChangeDraft";
 import { defaultMotionRangeInput, retimeMotionRows } from "./timelineMotionRange";
 import type { RationalTime } from "./types";
+import { DisclosureChevron } from "./ui";
 
 export default function MotionRangeEditor({ draft, duration, disabled, onChange, timelineRange }: {
   draft: ScopedChangeDraft; duration?: RationalTime; disabled: boolean; onChange: (draft: ScopedChangeDraft) => void;
@@ -20,7 +21,7 @@ export default function MotionRangeEditor({ draft, duration, disabled, onChange,
   } catch(reason) { issue = reason instanceof Error ? reason.message : String(reason); }
   const edit = (patch: Partial<typeof input>) => onChange(updateDraftMotionRangeInput(draft,{...input,...patch}));
   return <details className="scoped-motion-range" open={draft.editor.motionRangeRaw !== undefined || timelineRange !== undefined}>
-    <summary>Move or fit the whole animation</summary>
+    <summary><DisclosureChevron />Move or fit the whole animation</summary>
     <p className="production-help">Move preserves all relative intervals. Fit scales every keyframe time into the new interval. Values, curves and holds stay authored; times are exact scene-relative seconds or fractions.</p>
     <div className="production-transform-grid">
       <label className="production-field"><span>Operation</span><select aria-label="Animation range operation" value={input.mode} disabled={disabled}

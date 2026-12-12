@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { adoptWorkflowDraft, closeKnownWorkflowAttempt, exportWorkflowDraft, importWorkflowDraft, persistWorkflowSession,
   readWorkflowPayload, restoreWorkflowCopy, retryWorkflowCustody, workflowCommand, workflowCopies, workflowDiagnostic } from "./workflowActionDraft";
 import type { WorkflowSession, WorkflowStore, WorkflowPointers } from "./workflowActionDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = {
   session: WorkflowSession; storage: WorkflowStore; pointers: WorkflowPointers; inFlight: boolean; backupError: string | null;
@@ -49,8 +49,8 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
       {pending.diagnostic && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pending.diagnostic}</p>}
       <dl><dt>Original request</dt><dd className="mono" style={{ overflowWrap: "anywhere" }}>{request.request_id}</dd>
         <dt>Original source</dt><dd>Project {request.project_id}; generation {request.generation}; revision {request.revision}.</dd></dl>
-      <details><summary>Original action and arguments</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pending.requestJson}</pre></details>
-      {pending.failure && <details><summary>Reported failure and receipt observation</summary>
+      <details><summary><DisclosureChevron />Original action and arguments</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{pending.requestJson}</pre></details>
+      {pending.failure && <details><summary><DisclosureChevron />Reported failure and receipt observation</summary>
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(pending.failure, null, 2)}</pre></details>}
       {pending.outcome === "UNKNOWN" ? <div>
         <p>Refresh reads current workflow evidence. Read the original stored result to recover a complete response already saved by Native. Missing, incomplete or uncertain records keep this action blocked.</p>
@@ -71,7 +71,7 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
     <div className="workflow-form"><label><span>Import workflow author input</span><input type="file" accept="application/json,.json"
       disabled={inFlight || reading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }} /></label></div>
     {reading && <p role="status">Reading author input…</p>}{fileError && <p role="alert">{fileError}</p>}
-    <details><summary>Independent local recovery copies</summary>
+    <details><summary><DisclosureChevron />Independent local recovery copies</summary>
       <p>Each writer keeps its own copy. Restoring merges input into a new writer and preserves any later input already in this editor.</p>
       <div className="workflow-form"><label><span>Workflow recovery copy</span><select value={selectedCopy} onChange={event => setSelectedCopy(event.target.value)}>
         <option value="">Choose an exact copy</option>{copies.entries.map(copy => <option key={copy.key} value={copy.key}>{copy.writer} — {copy.error ? "unreadable; export available" : copy.draft?.pending ? "original action retained" : "author input"}</option>)}
@@ -86,7 +86,7 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
       {copies.error && <p role="alert">{copies.error}</p>}{copies.limited && <p role="alert">The copy list is incomplete. No missing entry is treated as evidence that an action was not sent.</p>}
       {chosen?.error && <p role="alert">{chosen.error}</p>}
     </details>
-    {session.draft.lastOutcome && <details><summary>Retained response from an earlier action</summary>
+    {session.draft.lastOutcome && <details><summary><DisclosureChevron />Retained response from an earlier action</summary>
       <p>This is the saved response associated with that original invocation. It does not observe the current backend state or resolve a different unconfirmed action.</p>
       <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(session.draft.lastOutcome, null, 2)}</pre>
     </details>}

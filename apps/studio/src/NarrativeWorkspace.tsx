@@ -20,7 +20,7 @@ import {
 } from "./narrativeRecovery";
 import type { NarrativeRecoveryObservation } from "./narrativeRecovery";
 import type { Change, Project, Scene } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 // App supplies the existing original-response coordinator (the same callback
 // used by Camera). A swallowed error or a Project observation is not a receipt.
@@ -510,7 +510,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         </dl>
         <p>{review.matchingValueRevisions.length ? "History contains matching values at " + review.matchingValueRevisions.map(value => "r" + value).join(", ") + "."
           : "No matching change values occur in the inspected history."} This observation does not identify or acknowledge the earlier request.</p>
-        {review.events.length > 0 && <details className="editor-outcome-history"><summary>Inspected revision history</summary>
+        {review.events.length > 0 && <details className="editor-outcome-history"><summary><DisclosureChevron />Inspected revision history</summary>
           <ol role="list">{review.events.map(event => <li key={event.revision}>
             <strong>r{event.revision}</strong><span>{event.change.type.replaceAll("_", " ")}</span>
             <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}</time>
@@ -538,7 +538,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       </div>
     </section>}
     {(earlierCopies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery"}>
-      <summary>Local {short} recovery copies</summary><p>These copies belong to this project generation, branch, and field. Restoring a copy never commits it.</p>
+      <summary><DisclosureChevron />Local {short} recovery copies</summary><p>These copies belong to this project generation, branch, and field. Restoring a copy never commits it.</p>
       {session.limited && <p role="status">Only the first 64 copies were inspected. Nothing was removed automatically.</p>}
       {earlierCopies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
         <p>{copy.value ? (narrativeUnconfirmed(copy.value.draft) ? "Unconfirmed earlier save" : "Local input") + " (" + new Date(copy.value.updatedAt).toLocaleString() + ")"

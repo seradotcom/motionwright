@@ -1,8 +1,7 @@
-import { ChevronRight } from "./studioIcons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { conceptContinuity } from "./narrativeEditing";
 import type { ConceptAppearance, ConceptContinuity, Project } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 export type CanvasConceptEntry = { appearanceId: string; onReturn: () => void };
 
@@ -127,7 +126,7 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
         {saved.concepts.map(entry => <option key={entry.id} value={entry.id}>{entry.meaning}</option>)}
       </select></label>
       <details className="concept-details">
-        <summary><ChevronRight size={15} aria-hidden="true" />Concept ID</summary>
+        <summary><DisclosureChevron />Concept ID</summary>
         <code>{concept.id}</code>
       </details>
       {input("Concept meaning", meaningKey, concept.meaning)}
@@ -142,7 +141,7 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
         save({ ...saved, representations: [...saved.representations, next] }, [newRepresentationKey]);
       }}>Add representation</Button>
       {representations.length > 0 && <details className="concept-details">
-        <summary ref={linksSummary}><ChevronRight size={15} aria-hidden="true" />Saved concept appearances</summary>
+        <summary ref={linksSummary}><DisclosureChevron />Saved concept appearances</summary>
         {appearances.length > 0 ? <ul className="concept-appearances" aria-label="Saved concept appearances">
           {appearances.map(entry => {
             const owner = project.scenes.find(candidate => candidate.id === entry.scene_id);
@@ -211,7 +210,7 @@ export default function ConceptContinuityEditor({ project, canvasEntry, blocked,
         }}>Remove scene appearance</Button>}
       </fieldset>}
       {representations.length > 0 && <details className="concept-details">
-        <summary><ChevronRight size={15} aria-hidden="true" />Saved representations</summary>
+        <summary><DisclosureChevron />Saved representations</summary>
         <ul aria-label="Saved representations">
           {representations.map(entry => <li key={entry.id}>{entry.label}</li>)}
         </ul>

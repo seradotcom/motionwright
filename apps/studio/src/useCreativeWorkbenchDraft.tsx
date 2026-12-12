@@ -12,6 +12,7 @@ import {
   releaseWorkbenchOutcome, resolveWorkbenchDraft, retainWorkbenchFailure, retainReviewedWorkbenchIntent, writeWorkbenchCopy,
 } from "./creativeWorkbenchDraft";
 import type { WorkbenchCustody, WorkbenchDraft, WorkbenchInput, WorkbenchOperation, WorkbenchOutcomeReview, WorkbenchRecoveryEntry, WorkbenchTarget, MeasuredByteProof } from "./creativeWorkbenchDraft";
+import { DisclosureChevron } from "./ui";
 type WorkbenchCommit = (change: Change) => Promise<Project>;
 const workbenchHasInput = (draft: WorkbenchDraft) => draft.intent;
 
@@ -267,24 +268,24 @@ export function WorkbenchDraftFeedback({ editor, project }: { editor: WorkbenchE
       {review && <div aria-label={label + " outcome review"}>
         <p>Read saved r{review.project.revision} and {review.events.length} consecutive history records. {review.matchingValueRevisions.length} contain matching values; this does not identify the original request.</p>
         {project.revision <= draft.pending.revision && <p>The original attempt could still commit at this revision. Keep its copy until the saved project advances before starting another save.</p>}
-        <details><summary>Submitted and saved parameters</summary><pre>{JSON.stringify({ submitted: draft.pending.submitted, saved: workbenchSavedInput(review.project, draft.target, draft.input) }, null, 2)}</pre></details>
+        <details><summary><DisclosureChevron />Submitted and saved parameters</summary><pre>{JSON.stringify({ submitted: draft.pending.submitted, saved: workbenchSavedInput(review.project, draft.target, draft.input) }, null, 2)}</pre></details>
         <button className="secondary-button" disabled={busy || editor.reviewing || project.revision <= draft.pending!.revision || !workbenchOutcomeMatches(draft, project, review)} onClick={editor.continueEditing}>Keep earlier {label} attempt and continue editing</button>
       </div>}
     </section>}
     {conflict && !workbenchUnconfirmed(draft) && <section className="production-notice" role="region" aria-label={label + " conflict"}>
       <strong>Review the current saved revision before applying this draft.</strong><p>Your input started at r{draft.baseRevision}; the current project is r{project.revision}.</p>
-      <details><summary>Compare saved and authored parameters</summary><pre>{JSON.stringify({ base: draft.base, saved: workbenchSavedInput(project, draft.target, draft.input), input: draft.input }, null, 2)}</pre></details>
+      <details><summary><DisclosureChevron />Compare saved and authored parameters</summary><pre>{JSON.stringify({ base: draft.base, saved: workbenchSavedInput(project, draft.target, draft.input), input: draft.input }, null, 2)}</pre></details>
       <button className="secondary-button" disabled={busy} onClick={() => editor.choose("draft")}>Keep my {label} input</button>
       <button className="secondary-button" disabled={busy} onClick={() => editor.choose("saved")}>Use saved {label} values</button>
     </section>}
     {workbenchHasInput(draft) && !conflict && !workbenchUnconfirmed(draft) && <button className="text-button" disabled={busy} onClick={() => editor.choose("saved")}>Use saved {label} values</button>}
     <button className="text-button" type="button" onClick={editor.download}>Download {label} draft</button>
     {(copies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery copies"}>
-      <summary>Local {label} recovery copies</summary><p>Copies are scoped to this project generation, branch, and editor target. Restoring never writes a Project.</p>
+      <summary><DisclosureChevron />Local {label} recovery copies</summary><p>Copies are scoped to this project generation, branch, and editor target. Restoring never writes a Project.</p>
       {session.limited && <p>Only the first 64 copies were inspected. No copy was removed automatically.</p>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
         <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (workbenchUnconfirmed(copy.value.draft) ? ", Unconfirmed attempt" : ", Local input") : "Unreadable copy; original bytes were preserved."}</p>
-        {copy.value && <details><summary>Inspect copied input</summary><pre>{JSON.stringify(copy.value.draft.input, null, 2)}</pre></details>}
+        {copy.value && <details><summary><DisclosureChevron />Inspect copied input</summary><pre>{JSON.stringify(copy.value.draft.input, null, 2)}</pre></details>}
         {copy.value && <button className="secondary-button" disabled={busy || workbenchUnconfirmed(draft)} onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
         <button className="text-button" disabled={busy} onClick={() => editor.discard(copy)}>Discard {label} copy {index + 1}</button>
       </div>)}

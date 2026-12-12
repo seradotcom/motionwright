@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, FileCheck2, FolderOpen, Info, RefreshCw, Save } from "./studioIcons";
+import { ArrowLeft, FileCheck2, FolderOpen, Info, RefreshCw, Save } from "./studioIcons";
 import type { Change, Claim, Project } from "./types";
 import { validateCaptureRecord } from "./captureSource";
 import type { CaptureSourceRecord } from "./captureSource";
 import RegisteredCapturePreview from "./CaptureImageDialog";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
+import { DisclosureChevron } from "./ui";
 
 function blankCaptureDraft(revision: number) {
   return { base: revision, claimText: "", claimId: "", screenshotId: "", manifestId: "", fixtureId: "",
@@ -233,7 +234,7 @@ export default function CaptureSourceWorkbench({project,busy,commit,draft:retain
         </label>)}
       </div>
       <details className="detail-disclosure">
-        <summary><ChevronRight size={15} aria-hidden="true" />Capture requirements</summary>
+        <summary><DisclosureChevron />Capture requirements</summary>
         <p>Use a reviewed local Studio capture at 1440 × 940 in Chromium, with no credentials or external requests. The revision mask covers <code>.revision-chip</code> in opaque <code>#0B0B0B</code>.</p>
         <p>Verify the original bundle with the independent decoded-pixel check. Registration records source metadata for human review.</p>
       </details>
@@ -251,7 +252,7 @@ export default function CaptureSourceWorkbench({project,busy,commit,draft:retain
         {registered.map(c=><li key={c.id}>
           <details className="detail-disclosure capture-record">
             <summary>
-              <ChevronRight size={15} aria-hidden="true" />
+              <DisclosureChevron />
               <FileCheck2 size={17} aria-hidden="true" />
               <span><strong>Studio capture at r{c.source_revision}</strong>
                 <small>Studio {c.app_version} in {c.viewport_width} × {c.viewport_height}</small></span>

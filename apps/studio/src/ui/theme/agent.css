@@ -276,21 +276,6 @@
   box-shadow: var(--dialog-edge), var(--shadow-popover);
 }
 .agent-actions-menu[hidden] { display: none; }
-.assistant-dock .agent-actions-menu .agent-action {
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: 10px;
-  min-block-size: 52px;
-  padding: 8px 10px;
-  border-radius: var(--mw-radius-3);
-  color: var(--text);
-  text-align: start;
-  white-space: normal;
-}
-.agent-actions-menu .agent-action > svg { margin-block-start: 2px; color: var(--muted); flex: none; }
-.agent-action-copy { display: grid; gap: 2px; }
-.agent-action-copy strong { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
-.agent-action-copy small { color: var(--dim); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; }
 
 .agent-welcome-steps {
   display: grid;
@@ -348,8 +333,7 @@
 :root .assistant-edit-scope > summary > svg { color: var(--muted); }
 :root .assistant-edit-scope > summary:hover,
 :root .assistant-edit-scope[open] > summary { background: color-mix(in srgb, var(--text) 16%, transparent); }
-:root .assistant-chip-row .assistant-project-references > li,
-:root .assistant-chip-row .assistant-brand-context {
+:root .assistant-chip-row div.assistant-brand-context {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -361,23 +345,8 @@
   background: var(--tonal-fill);
   font-size: var(--mw-font-size-4);
 }
-:root .assistant-chip-row .assistant-brand-context { padding-inline-end: 10px; }
-:root .assistant-chip-row .assistant-project-references .button.compact {
-  inline-size: 24px;
-  min-inline-size: 24px;
-  block-size: 24px;
-  min-block-size: 24px;
-  padding: 0;
-  justify-content: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-}
-:root .assistant-chip-row .assistant-project-references .button.compact:hover { background: var(--tonal-fill); color: var(--text); }
-@media (pointer: coarse) {
-  :root .assistant-chip-row .assistant-project-references .button.compact { inline-size: 44px; min-inline-size: 44px; block-size: 44px; min-block-size: 44px; }
-}
+:root .assistant-chip-row .mw-chip { max-inline-size: 22ch; }
+:root .assistant-chip-row div.assistant-brand-context { padding-inline-end: 10px; }
 
 /* "+" opens the attach menu: a 32px circle. */
 :root .assistant-composer-actions > .button.compact[popovertarget]:not(.agent-runner-chip) {
@@ -465,25 +434,6 @@
 .agent-attachment-target > label > bdi { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-attachment-target > label > small { color: var(--dim); font-size: var(--mw-font-size-3); }
 :root .agent-attachment-target > label { justify-content: flex-start; text-align: start; }
-:root .agent-attachment-target input[type="radio"] {
-  appearance: none;
-  flex: none;
-  inline-size: 16px;
-  block-size: 16px;
-  min-inline-size: 16px;
-  min-block-size: 16px;
-  margin: 0;
-  padding: 0;
-  border: 1.5px solid var(--muted);
-  border-radius: var(--mw-radius-round);
-  background: transparent;
-  box-shadow: none;
-}
-:root .agent-attachment-target input[type="radio"]:checked {
-  border-color: var(--text);
-  background: radial-gradient(circle, var(--text) 0 4px, transparent 4.5px);
-}
-:root .agent-attachment-target input[type="radio"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Runner chip: where the request runs. Tonal capsule with a fine edge. */
 .assistant-composer-spacer { flex: 1 1 auto; }

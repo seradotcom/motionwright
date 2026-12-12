@@ -9,7 +9,7 @@ import { branchUnknown } from "./branchDraft";
 import { unavailableBranchCombination } from "./branchCombinationDraft";
 import type { BranchCombinationCapability } from "./branchCombinationDraft";
 import type { BranchCombinationField, CanvasNode, Change, Project } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 export interface CombinationCanvasTarget {
   sceneId: string;
@@ -243,7 +243,7 @@ export default function BranchCombinationEditor({
       {!!raw.picks.length&&!preview&&<div className="branch-combination-fields" aria-label="Combination source fields">
         {raw.picks.map((pick,index)=>{
           const current=scene?.nodes.find(node=>node.id===pick.node_id),donated=other?.nodes.find(node=>node.id===pick.node_id);
-          return <details key={pick.node_id+pick.field+index}><summary>{current?.name ?? pick.node_id} ({labels[pick.field]})</summary>
+          return <details key={pick.node_id+pick.field+index}><summary><DisclosureChevron />{current?.name ?? pick.node_id} ({labels[pick.field]})</summary>
             <h4>Current base</h4><FieldValue node={current} field={pick.field}/>
             <h4>Saved donor</h4><FieldValue node={donated} field={pick.field}/>
             <Button size="compact" className="button compact" onClick={()=>editor.editCombination({picks:raw.picks.filter((_,i)=>i!==index)})}>Remove this retained choice</Button>
@@ -281,7 +281,7 @@ export default function BranchCombinationEditor({
               const before = preview.preview.before.find(node => node.id === pick.node_id);
               const after = candidateById.get(pick.node_id);
               return <details key={pick.node_id + pick.field} open={index === 0 || undefined}>
-                <summary>{before?.name ?? pick.node_id} ({labels[pick.field]})</summary>
+                <summary><DisclosureChevron />{before?.name ?? pick.node_id} ({labels[pick.field]})</summary>
                 <div className="branch-combination-exact-values">
                   <div><h5>Before</h5><FieldValue node={before} field={pick.field}/></div>
                   <div><h5>Candidate</h5><FieldValue node={after} field={pick.field}/></div>

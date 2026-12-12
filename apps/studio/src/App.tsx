@@ -27,7 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
-import { Button, IconButton as SharedIconButton } from "./ui";
+import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
@@ -854,26 +854,27 @@ export function PreviewSurface({
   const scrubMarkers = useMemo(() => project.markers.map(marker => seconds(marker.at)), [project.markers]);
   const designShown = !showingNative && !showingWindow && !showingAv && !showingHistorical;
   const hasOtherSource = receipt?.kind === "current" || Boolean(recovery.frame) || Boolean(nativeAv) || Boolean(currentWindowReceipt);
-  const sourceSwitch = hasOtherSource && <div className="program-source-switch" role="group" aria-label="Preview source">
-    <Button size="compact" className="button compact program-source-segment" aria-label="Show design" aria-pressed={designShown}
-      onClick={() => selectPreviewSource("design")}>Design</Button>
-    {receipt?.kind === "current" && <Button size="compact" className="button compact program-source-segment" aria-label="Show native frames"
-      aria-pressed={showingNative} disabled={!showingNative && nativeFrame === null}
-      data-studio-tooltip={nativeFrame === null
+  const previewSources: SegmentedItem<"design" | "frames" | "window" | "av" | "recovery">[] = [
+    { value: "design", label: "Design", name: "Show design" },
+    ...(receipt?.kind === "current" ? [{ value: "frames" as const, label: "Frames", name: "Show native frames",
+      disabled: !showingNative && nativeFrame === null,
+      tooltip: nativeFrame === null
         ? "No verified local frame grant was returned with this native render."
-        : "Read-only sampled PNG preview. Does not alter project or certify live AV playback."}
-      onClick={() => selectPreviewSource("frames")}>Frames</Button>}
-    {currentWindowReceipt && <Button size="compact" className="button compact program-source-segment" aria-label="Show window frames"
-      aria-pressed={showingWindow} disabled={!showingWindow && windowFrame === null}
-      data-studio-tooltip={windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
-        : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master."}
-      onClick={() => selectPreviewSource("window")}>Window</Button>}
-    {nativeAv && <Button size="compact" className="button compact program-source-segment" aria-label="Review final AV" aria-pressed={showingAv}
-      data-studio-tooltip="Review the exact source-bound native H.264/AAC master. This is not a general media import."
-      onClick={() => { onPauseEditorial(); selectPreviewSource("av"); }}>Final AV</Button>}
-    {recovery.frame && <Button size="compact" className="button compact program-source-segment" aria-label="Show earlier render"
-      aria-pressed={showingHistorical} onClick={() => selectPreviewSource("recovery")}>Earlier</Button>}
-  </div>;
+        : "Read-only sampled PNG preview. Does not alter project or certify live AV playback." }] : []),
+    ...(currentWindowReceipt ? [{ value: "window" as const, label: "Window", name: "Show window frames",
+      disabled: !showingWindow && windowFrame === null,
+      tooltip: windowFrame === null ? "The source playhead is outside this half-open window. No boundary frame will be substituted."
+        : "Read original window PNGs. Partial coverage remains preview-only and cannot supply a master." }] : []),
+    ...(nativeAv ? [{ value: "av" as const, label: "Final AV", name: "Review final AV",
+      tooltip: "Review the exact source-bound native H.264/AAC master. This is not a general media import." }] : []),
+    ...(recovery.frame ? [{ value: "recovery" as const, label: "Earlier", name: "Show earlier render" }] : []),
+  ];
+  const previewSourceValue = designShown ? "design" : showingNative ? "frames" : showingWindow ? "window" : showingAv ? "av" : showingHistorical ? "recovery" : null;
+  const sourceSwitch = hasOtherSource && <SegmentedControl label="Preview source" className="program-source-switch" items={previewSources}
+    value={previewSourceValue} onChange={source => {
+      if (source === "av") onPauseEditorial();
+      selectPreviewSource(source);
+    }} />;
   const windowCapture = onWindowEditors && (compactProgram || desktopMode) && <details ref={nativeWindowDetails} className="program-window-capture"
           onKeyDown={event => {
             const origin = qualityOrigin.current;
@@ -948,7 +949,7 @@ export function PreviewSurface({
               {currentWindowReceipt.response.window.raster && <p>Provider-rendered {currentWindowReceipt.response.window.raster.scale} raster: {currentWindowReceipt.response.window.raster.width} x {currentWindowReceipt.response.window.raster.height}. Not full-resolution fidelity evidence.</p>}
               <p>Source frames {currentWindowReceipt.response.window.source_window.start} to {currentWindowReceipt.response.window.source_window.end} (end excluded). Coverage {currentWindowReceipt.response.window.validation.native_frame_coverage}.</p>
               <details className="program-window-details">
-                <summary>Capture details</summary>
+                <summary><DisclosureChevron />Capture details</summary>
                 {cutRange && <p>Exact selected-cut seconds [{cutRange.start.num}/{cutRange.start.den}, {cutRange.end.num}/{cutRange.end.den}).</p>}
                 <p>Source [{currentWindowReceipt.response.window.source_window.start}, {currentWindowReceipt.response.window.source_window.end}); segment [{currentWindowReceipt.response.window.segment_window.start}, {currentWindowReceipt.response.window.segment_window.end}); original prefix [0, {currentWindowReceipt.response.window.original_prefix.end}); local PNG [0, {currentWindowReceipt.response.preview.frame_count}).</p>
                 <p>{currentWindowReceipt.response.window.cost.original_prefix_pngs} original prefix PNGs; {currentWindowReceipt.response.window.cost.selected_pngs} selected; {currentWindowReceipt.response.window.cost.reused_original_pngs} reused; {currentWindowReceipt.response.window.cost.start_calls_observed} fresh authenticated start calls. Internal simulation: not observed.</p>
@@ -1874,7 +1875,7 @@ function DeliverView({
             </div>
             {currentExportFeedback?.kind === "success" && (
               <details className="portable-export-destination">
-                <summary>Show destination</summary>
+                <summary><DisclosureChevron />Show destination</summary>
                 <p><bdi>{currentExportFeedback.destination}</bdi></p>
               </details>
             )}
@@ -1920,7 +1921,7 @@ function DeliverView({
           </div>
         )}
         <details className="portable-scope-details detail-disclosure" data-delivery-disclosure>
-          <summary><ChevronRight size={14} aria-hidden="true" />Import a project</summary>
+          <summary><DisclosureChevron />Import a project</summary>
           <div className="portable-operation import-operation">
             <div className="portable-operation-copy">
               <strong>Inspect and import</strong>
@@ -1986,7 +1987,7 @@ function DeliverView({
           </div>
         </details>
         <details className="portable-scope-details detail-disclosure">
-          <summary><ChevronRight size={14} aria-hidden="true" />Bundle details</summary>
+          <summary><DisclosureChevron />Bundle details</summary>
           <div className="portable-plan">
             <div><span>Content locks</span><strong>{portableReport.saved_lock_count}</strong></div>
             <div><span>Measured tables</span><strong>{portableReport.saved_measured_table_count}</strong></div>
@@ -2011,7 +2012,7 @@ function DeliverView({
           )}
         </details>
         <details ref={portableFontOptions} className="portable-scope-details detail-disclosure">
-          <summary><ChevronRight size={14} aria-hidden="true" />Font permissions</summary>
+          <summary><DisclosureChevron />Font permissions</summary>
           <FontPortableCopyEditor project={project} commit={commitRecipe} busy={portableBusy !== null} desktopMode={desktopMode}
             reviewRequest={activeFontReview ?? undefined} onBackToExport={() => {
               if (!activeFontReview) return;

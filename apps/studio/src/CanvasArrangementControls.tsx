@@ -5,6 +5,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { stageDraftArrangement, updateDraftArrangement } from "./scopedChangeDraft";
 import type { Project, Scene } from "./types";
 import "./canvas-arrangement.css";
+import { DisclosureChevron } from "./ui";
 
 interface Props {
   draft: ScopedChangeDraft; project: Project; scene: Scene | null;
@@ -28,7 +29,7 @@ export default function CanvasArrangementControls({ draft, project, scene, disab
   const current = scene?.nodes.find(node => node.id === draft.editor.nodeId);
   const missing = selection.nodeIds.filter(id => !scene?.nodes.some(node => node.id === id));
   return <details className="canvas-arrangement" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Arrange object frames</summary>
+    <summary><DisclosureChevron />Arrange object frames</summary>
     <section aria-label="Canvas arrangement tools">
       <p className="production-help">Align or distribute sibling objects using their saved frames. Animation paths move with each object; timing, curves, scale, rotation and opacity stay intact.</p>
       <p className="production-help">Stage the arrangement, then compare the full scene before applying it. Your selection and other pending edits are kept when you leave this view.</p>

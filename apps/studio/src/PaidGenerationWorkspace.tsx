@@ -12,6 +12,7 @@ import {
 import GenerationOutputReview, { generationOutputAsset, type GenerationMediaView,
  type GenerationResultDraft } from './GenerationOutputReview';
 import './production-records.css';
+import { DisclosureChevron } from "./ui";
 
 const hex=/^[0-9a-f]{64}$/;
 const desktop=():boolean=>typeof window!=='undefined'&&'__TAURI_INTERNALS__'in window;
@@ -237,7 +238,7 @@ export default function PaidGenerationWorkspace({
     mediaLauncher={entry?.jobId===job.spec.id?resumeLauncher:undefined} onOpenMedia={onOpenMedia}
     onReview={recordOutput} onReviewBatch={(job,cap)=>void previewBatch(job,cap)}/>}
    <details>
-    <summary>Request details</summary>
+    <summary><DisclosureChevron />Request details</summary>
     <dl className="production-record-metadata">
      <div><dt>Provider</dt><dd>{job.spec.provider_id}</dd></div>
      <div><dt>Intent fingerprint</dt><dd>{job.spec.logical_idempotency_sha256}</dd></div>
@@ -272,7 +273,7 @@ export default function PaidGenerationWorkspace({
     {(!native||observed) && currentRows.length===0 && <p>No saved requests for {scene ? "this scene" : "this project"}.</p>}
     {currentRows.map(renderRequest)}
     {otherRows.length>0 && <details ref={otherScenes}>
-      <summary>Requests from other scenes ({otherRows.length})</summary>
+      <summary><DisclosureChevron />Requests from other scenes ({otherRows.length})</summary>
       {otherRows.map(renderRequest)}
     </details>}
    </section>
@@ -286,7 +287,7 @@ export default function PaidGenerationWorkspace({
      {cap!==null && <div><dt>Attempt cap</dt><dd>{displayMoney(cap)}</dd></div>}
      {currentReview.output && <div><dt>Original file</dt><dd>{currentReview.output.name}</dd></div>}
     </dl>
-    {currentReview.output && <details><summary>Output fingerprint</summary><p>{currentReview.output.digest}</p></details>}
+    {currentReview.output && <details><summary><DisclosureChevron />Output fingerprint</summary><p>{currentReview.output.digest}</p></details>}
     <div className="production-button-row">
      <button type="button" className="primary-button" disabled={busy||working}
        onClick={()=>void save()}>Save ledger record</button>

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, FileText, RefreshCw, Search, TriangleAlert } from "./studioIcons";
+import { ArrowLeft, ArrowUpRight, CircleCheck, CircleDashed, FileText, RefreshCw, Search, TriangleAlert } from "./studioIcons";
 import { assetIntegrityPage } from "./api";
 import { assetReferences } from "./assetReferences";
 import { normalizeEditorSearch } from "./editorCommandSearch";
 import type {
   AssetIntegrityPage, AssetIntegrityRecord, AssetIntegrityStatus, Project,
 } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const descriptions: Record<AssetIntegrityStatus, string> = {
   verified: "SHA-256 verified",
@@ -242,7 +242,7 @@ export default function DependenciesWorkspace({
             {backToMedia}
           </div>
           <details className="dependency-file-details">
-            <summary><ChevronRight size={14} aria-hidden="true" />{copy.details}</summary>
+            <summary><DisclosureChevron />{copy.details}</summary>
             <dl>
               <div><dt>{copy.type}</dt><dd>{focusedAsset.media_type}</dd></div>
               {result?.size_bytes != null && <div><dt>{copy.size}</dt><dd>{copy.bytes(result.size_bytes)}</dd></div>}

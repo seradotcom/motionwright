@@ -5,6 +5,7 @@ import type {Change,Project,Scene} from "./types";
 import type {CreativeEvaluatorBundle} from "./creativeEvaluator";
 import {experimentScope,experimentSelectedScenes} from "./evaluatorExperimentDraft";
 import {ExperimentDraftFeedback,useEvaluatorExperimentDraft} from "./useEvaluatorExperimentDraft";
+import { DisclosureChevron } from "./ui";
 
 interface ExperimentProps {
   project:Project;scene:Scene|null;selectedEvaluator:CreativeEvaluatorBundle|null;
@@ -123,7 +124,7 @@ function ExperimentEditor({project,scene,selectedEvaluator,commit,pinBaseline,bu
           })}
         </div>
         <p className="production-help">{result.addedCriterionIds.length} added criteria. {result.removedCriterionIds.length} removed criteria. Human questions always remain not assessed.</p>
-        <details><summary>Recipe digests and changed criterion IDs</summary>
+        <details><summary><DisclosureChevron />Recipe digests and changed criterion IDs</summary>
           <dl className="evaluator-comparison-identities">
             <div><dt>Baseline SHA-256</dt><dd>{result.baselineSha256}</dd></div>
             <div><dt>Candidate SHA-256</dt><dd>{result.candidateSha256}</dd></div>

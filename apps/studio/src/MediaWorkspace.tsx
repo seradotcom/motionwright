@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, ChevronRight, File, FileText, Film, FolderOpen, Image, Play, Plus, Search, Shapes, X } from "./studioIcons";
+import { ArrowLeft, ArrowUp, ArrowUpRight, AssistantAI, AudioLines, Box, File, FileText, Film, FolderOpen, Image, Play, Plus, Search, Shapes, X } from "./studioIcons";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { assetPosterSupported, assetPreviewSupported } from "./assetPreview";
 import MediaPoster from "./MediaPoster";
@@ -6,7 +6,7 @@ import { normalizeEditorSearch } from "./editorCommandSearch";
 import OriginalAssetPreviewButton from "./OriginalAssetPreview";
 import type { Asset, Project } from "./types";
 import "./media-workspace.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type MediaFileSelection = { query: string; assetType: string; assetId: string };
 export type MediaBrowseState = Omit<MediaFileSelection, "assetId"> & { assetId: string | null };
@@ -365,7 +365,7 @@ export default function MediaWorkspace({ project, assets, busy, desktopMode, ren
               selectedRow.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
             }}><ArrowUp size={14} aria-hidden="true" /> Back to selected file</Button>
             {selected.asset.content_sha256 && <details className="detail-disclosure media-digest">
-              <summary><ChevronRight size={14} aria-hidden="true" /> Source digest</summary>
+              <summary><DisclosureChevron /> Source digest</summary>
               <code>{selected.asset.content_sha256}</code>
             </details>}
           </section>}

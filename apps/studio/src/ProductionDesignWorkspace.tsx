@@ -55,7 +55,7 @@ import { craftProductCameraPreset,craftSourceBoardMode,craftGraphKind,craftAutho
 import type { NativeReviewRepairDraft } from "./nativeReviewRepair";
 import "./production-design.css";
 import "./component-workspace.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 type ProductionCommit = (change: Change) => Promise<Project>;
@@ -412,7 +412,7 @@ function ProductionDraftFeedback({ editor, project }: { editor: ProductionEditor
       <button className="secondary-button" disabled={busy || editor.reviewing} onClick={() => void editor.readOutcome()}>Read saved {label} and history</button>
       {review && <div style={{ minWidth: 0 }} aria-label={label + " outcome review"}>
         <p>Read saved r{review.project.revision} and {review.events.length} consecutive history records. {review.matchingValueRevisions.length} contain matching values; this does not identify the original request.</p>
-        <details><summary>Submitted and saved parameters</summary><pre tabIndex={0} role="region" aria-label={label + " submitted and saved parameters"}>{JSON.stringify({ submitted: draft.pending.value,
+        <details><summary><DisclosureChevron />Submitted and saved parameters</summary><pre tabIndex={0} role="region" aria-label={label + " submitted and saved parameters"}>{JSON.stringify({ submitted: draft.pending.value,
           saved: draft.target.kind === "source" ? (review.project.production_design?.capsules.filter(capsule => capsule.id === draft.pending?.id) ?? [])
             : productionDraftValue(draft, review.project) }, null, 2)}</pre></details>
         {productionUnconfirmed(draft) && review.project.revision <= review.pending.revision && <p role="status">
@@ -424,7 +424,7 @@ function ProductionDraftFeedback({ editor, project }: { editor: ProductionEditor
     </section>}
     {conflict && !productionUnconfirmed(draft) && <section className="production-notice" role="region" aria-label={label + " conflict"}>
       <strong>Review the current saved revision before applying this draft.</strong><p>Your input started at r{draft.baseRevision}; the current project is r{project.revision}.</p>
-      <details style={{ minWidth: 0 }}><summary>Compare saved and authored parameters</summary><pre tabIndex={0} role="region" aria-label={label + " saved and authored parameters"}>{JSON.stringify(draft.target.kind === "source"
+      <details style={{ minWidth: 0 }}><summary><DisclosureChevron />Compare saved and authored parameters</summary><pre tabIndex={0} role="region" aria-label={label + " saved and authored parameters"}>{JSON.stringify(draft.target.kind === "source"
         ? { baseRevision: draft.baseRevision, savedRevision: project.revision, input: draft.input,
           savedCapsules: project.production_design?.capsules.filter(capsule => capsule.scene_id === sourceSceneId) ?? [] }
         : { base: draft.base, saved: productionDraftValue(draft, project), input: draft.input }, null, 2)}</pre></details>
@@ -434,11 +434,11 @@ function ProductionDraftFeedback({ editor, project }: { editor: ProductionEditor
     {productionHasInput(draft) && !conflict && !productionUnconfirmed(draft) && <button className="text-button" disabled={busy} onClick={() => editor.choose("saved")}>{draft.target.kind === "source" ? "Reset Source attachment input" : "Use saved " + label + " values"}</button>}
     <button className="text-button" type="button" onClick={() => editor.download()}>Download {label} draft</button>
     {(copies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery copies"}>
-      <summary>Local {label} recovery copies</summary><p>Copies are scoped to this project generation, branch, and editor target. Restoring never writes a Project.</p>
+      <summary><DisclosureChevron />Local {label} recovery copies</summary><p>Copies are scoped to this project generation, branch, and editor target. Restoring never writes a Project.</p>
       {session.limited && <p>Only the first 64 copies were inspected. No copy was removed automatically.</p>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
         <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (productionUnconfirmed(copy.value.draft) ? ", Unconfirmed attempt" : ", Local input") : "Unreadable copy; original bytes were preserved."}</p>
-        {copy.value && <details><summary>Inspect copied input</summary><pre tabIndex={0} role="region" aria-label={label + " copied input " + (index + 1)}>{JSON.stringify(copy.value.draft.input, null, 2)}</pre></details>}
+        {copy.value && <details><summary><DisclosureChevron />Inspect copied input</summary><pre tabIndex={0} role="region" aria-label={label + " copied input " + (index + 1)}>{JSON.stringify(copy.value.draft.input, null, 2)}</pre></details>}
         {copy.value && <button className="secondary-button" disabled={busy || session.recoveryProblem !== null || productionUnconfirmed(draft)} onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
         <button className="text-button" type="button" onClick={() => editor.download(copy.raw)}>Download {label} copy {index + 1}</button>
         <button className="text-button" disabled={busy || session.firstRead?.key === copy.key || draft.origins?.some(origin => origin.key === copy.key)} onClick={() => editor.discard(copy)}>Discard {label} copy {index + 1}</button>
@@ -967,7 +967,7 @@ function NativeSourceRelinkEditor({ project, target, commit, busy, onOpenMedia, 
     </label>}
     {selected && <p className="production-help">{sourceRelinkCopy.effects}</p>}
     {capsule && <details className="source-relink-identity">
-      <summary>{sourceRelinkCopy.identity}</summary>
+      <summary><DisclosureChevron />{sourceRelinkCopy.identity}</summary>
       <dl>
         <div><dt>{sourceRelinkCopy.currentDigest}</dt><dd className="mono">{capsule.source_sha256}</dd></div>
         {selected && <div><dt>{sourceRelinkCopy.replacementDigest}</dt><dd className="mono">{input.assetSha256}</dd></div>}
@@ -1136,7 +1136,7 @@ function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displa
           </section>
           {(capsule.fidelity.losses.length > 0 || propertyLosses.length > 0) &&
             <details className="production-capsule-details">
-              <summary>Fidelity limitations</summary>
+              <summary><DisclosureChevron />Fidelity limitations</summary>
               {capsule.fidelity.losses.map(loss => <p key={loss}>{loss}</p>)}
               {propertyLosses.length > 0 && (
                 <ul className="production-capsule-property-losses" aria-label="Declared property losses">
@@ -1148,7 +1148,7 @@ function SourcesWorkbench({project,scene,commitCamera,busy,sourceServices,displa
               )}
             </details>}
           <details className="production-capsule-details source-relink-identity">
-            <summary>{sourceRelinkCopy.identity}</summary>
+            <summary><DisclosureChevron />{sourceRelinkCopy.identity}</summary>
             <dl><div><dt>{sourceRelinkCopy.currentDigest}</dt><dd className="mono">{capsule.source_sha256}</dd></div></dl>
           </details>
         </article>;
@@ -1192,7 +1192,7 @@ function BoundaryEndpointEditor({ label, raw, edit, project, scene, profile, bus
         <dt>Camera center</dt><dd>{endpoint.camera ? `${endpoint.camera.center_x}, ${endpoint.camera.center_y}` : "Not authored"}</dd>
         <dt>Zoom / rotation / safe margin</dt><dd>{endpoint.camera ? `${endpoint.camera.zoom} / ${endpoint.camera.rotation_deg}° / ${endpoint.camera.safe_margin}` : "Not authored"}</dd>
       </dl>
-      <details><summary>Inspect {label} objects</summary><ul className="production-help">{endpoint.nodes.map(node => <li key={node.id}>{node.name}, {node.kind}, {node.id}</li>)}</ul></details>
+      <details><summary><DisclosureChevron />Inspect {label} objects</summary><ul className="production-help">{endpoint.nodes.map(node => <li key={node.id}>{node.name}, {node.kind}, {node.id}</li>)}</ul></details>
       <fieldset className="production-claims"><legend>{label === "entry" ? "Entry" : "Exit"} asset references</legend>
         {availableAssets.map(asset => <label key={asset.id}><input type="checkbox" disabled={busy} checked={endpoint.assets.some(item => item.asset_id === asset.id)}
           onChange={event => edit(JSON.stringify({ ...endpoint, assets: event.target.checked
@@ -1293,7 +1293,7 @@ function SceneBoundaryEditor({ project, scene, boundaryId, commitCamera, busy, o
         <strong>{input.boundSource ? "Source bound at revision " + input.boundSource.authored_revision : "Source is not bound"}</strong>
         <p className="production-help">Binding reads the selected source. Later project changes require an explicit rebind before native execution when those dependencies differ.</p>
         <button className="secondary-button" disabled={blocked || !scene} onClick={() => void bind()}>{binding ? "Reading boundary source…" : input.boundSource ? "Rebind boundary source" : "Bind boundary source"}</button>
-        <details><summary>Inspect source binding</summary><pre tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ source: input.boundSource, predecessor: input.boundPredecessor }, null, 2)}</pre></details>
+        <details><summary><DisclosureChevron />Inspect source binding</summary><pre tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ source: input.boundSource, predecessor: input.boundPredecessor }, null, 2)}</pre></details>
       </section>
       <label className="production-field"><span>Declaration state</span><select aria-label="Boundary definition" value={input.definitionKind} onChange={event => patch({ definitionKind: event.target.value as ProductionBoundaryInput["definitionKind"] })}><option value="draft_incomplete">Draft, incomplete allowed</option><option value="explicit">Explicit, both endpoints required</option></select></label>
       {locked && <p className="production-notice" role="status">A project or scene lock protects this declaration. Your editable input remains retained.</p>}
@@ -1326,7 +1326,7 @@ function SceneBoundaryEditor({ project, scene, boundaryId, commitCamera, busy, o
         <button className="secondary-button" disabled={!appearances} onClick={() => patch({ appearancesJson: JSON.stringify([...appearances!, { predecessor_node_id: "", successor_node_id: "" }], null, 2) })}>Add inherited appearance</button>
         <label className="production-field"><span>Appearance mapping data</span><textarea aria-label="Boundary appearance mapping" rows={5} spellCheck={false} value={input.appearancesJson} onChange={event => patch({ appearancesJson: event.target.value })}/></label>
       </section>}
-      <details className="production-diff-details"><summary>Compare saved declaration and authored input</summary><pre tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ saved: saved ?? null, input }, null, 2)}</pre></details>
+      <details className="production-diff-details"><summary><DisclosureChevron />Compare saved declaration and authored input</summary><pre tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ saved: saved ?? null, input }, null, 2)}</pre></details>
     </section>
   </div>;
 }

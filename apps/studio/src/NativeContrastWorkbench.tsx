@@ -10,6 +10,7 @@ import {
 import type { DeliverableProfile,MotionCanvasRenderEvidence,Project,Scene } from "./types";
 import { seconds } from "./types";
 import "./native-contrast.css";
+import { DisclosureChevron } from "./ui";
 
 interface NativeOriginal {
   url:string;frameIndex:number;pngSha256:string;width:number;height:number;scope:string;
@@ -228,7 +229,7 @@ export default function NativeContrastWorkbench({
             </button>
           </div>
           <details className="native-contrast-identity">
-            <summary>Frame identity</summary>
+            <summary><DisclosureChevron />Frame identity</summary>
             <p>PNG SHA-256 <code>{original.pngSha256}</code></p>
           </details>
           <p className="production-help">Measurements use the original PNG resolution.</p>

@@ -4,7 +4,7 @@ import HyperframesRenderPanel from "./HyperframesRenderPanel";
 import type { Project } from "./types";
 import { exportHyperframesSource, readHyperframesSource,
   type HyperframesSourceFormat, type HyperframesSourceSnapshot } from "./hyperframesSourceApi";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 export default function HyperframesSourceWorkbench({ project, desktopMode }: { project: Project; desktopMode: boolean }) {
   const id = useId();
@@ -72,7 +72,7 @@ export default function HyperframesSourceWorkbench({ project, desktopMode }: { p
       <div><span>Saved revision</span><strong>r{inspected.project.revision}</strong></div>
       <div><span>Composition</span><strong>{inspected.width} × {inspected.height}, {inspected.frame_count} frames at 30 fps</strong></div>
       <div><span>Native format</span><strong>HyperFrames {inspected.hyperframes_version}</strong></div>
-      <details><summary>Source identity</summary><p className="mono">{inspected.fingerprint}</p>
+      <details><summary><DisclosureChevron />Source identity</summary><p className="mono">{inspected.fingerprint}</p>
         <p>HTML {inspected.html_bytes} bytes</p><p>JSON {inspected.source_bytes} bytes</p></details>
     </div>}
     <fieldset className="portable-operation" disabled={!desktopMode || phase !== null || !inspected}>

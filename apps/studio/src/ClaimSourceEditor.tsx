@@ -7,7 +7,7 @@ import { useClaimSourceDraft } from "./useClaimSourceDraft";
 import { useReviewDraft } from "./reviewDraft";
 import { ReviewRecoveryStatus, ReviewResolution } from "./ReviewWorkspace";
 import "./claim-source-editor.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change | ClaimSourceChange) => Promise<Project>;
 export type ClaimReviewEntry = {
@@ -125,7 +125,7 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
       </div>
       <div role="status">{needsRecheck && <span className="status-pill status-stale">Review needs recheck</span>}</div>
     </header>
-    {saved && <details className="claim-identity"><summary>Claim identity</summary><code>{saved.id}</code></details>}
+    {saved && <details className="claim-identity"><summary><DisclosureChevron />Claim identity</summary><code>{saved.id}</code></details>}
     {!saved && target !== "new" && <p role="status">This claim is absent from the current saved branch.
       Its local input remains here for recovery or export; another claim has not replaced the selected draft.</p>}
     <label><span className="field-label">Claim text</span>
@@ -193,7 +193,7 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
       <Button variant="primary" className="button button-primary" disabled={editor.blocked} onClick={() => void editor.save()}>
         {target === "new" ? "Add claim" : "Save claim changes"}</Button>
     </div>
-    <details className="claim-recovery"><summary>Claim draft recovery, {session.copies.length} copies</summary>
+    <details className="claim-recovery"><summary><DisclosureChevron />Claim draft recovery, {session.copies.length} copies</summary>
       <p>Copies retain complete raw input and uncertain attempts. They do not carry permission to change a project.</p>
       <div className="sheet-actions"><Button size="compact" className="button compact" onClick={() => editor.download()}>Export claim draft</Button>
         <label className="button compact">Import claim draft<input type="file" aria-label="Import claim draft" accept="application/json,.json"
@@ -278,7 +278,7 @@ function ClaimReviewSource({ project, claim, note, onOpenSavedAsset }: {
         summary.scrollIntoView({ block: "center" });
       }
     }}>
-      <summary>Note from Review <span className="num">r{note.anchor.revision}</span></summary>
+      <summary><DisclosureChevron />Note from Review <span className="num">r{note.anchor.revision}</span></summary>
       <p dir="auto">{note.body}</p>
     </details>
     {note.anchor.revision !== project.revision && <p>The source at the note’s revision is unavailable here.</p>}

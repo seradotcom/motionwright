@@ -5,6 +5,7 @@ import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { reflowSceneForProfile, resolvedProfileTextOverrides, sampleProfileLayout } from "./profileComposition";
 import { proceduralGridDimensions, proceduralGridDimensionsForOutput } from "./proceduralField";
 import type { CaptureSourceImages } from "./useCaptureSourceImages";
+import { DisclosureChevron } from "./ui";
 
 type Props = { project: Project; scene: Scene; profile: DeliverableProfile; time: number; label: string;
   imageSources?: CaptureSourceImages; compact?: boolean };
@@ -44,7 +45,7 @@ export default function ProfileCompositionStudy({ project, scene, profile, time,
           textOverrides={resolvedProfileTextOverrides(sampled.nodes,profile)} label={label} imageSources={imageSources}/>
       </div>
       {sampled.boundaryIssues.length > 0 && <details className="profile-study-warnings" aria-label={label + " boundary warnings"}>
-        <summary>{sampled.boundaryIssues.length} {sampled.boundaryIssues.length === 1 ? "object needs" : "objects need"} a bounds review</summary>
+        <summary><DisclosureChevron />{sampled.boundaryIssues.length} {sampled.boundaryIssues.length === 1 ? "object needs" : "objects need"} a bounds review</summary>
         <ul>{sampled.boundaryIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
       </details>}
       {!compact && <p className="production-help profile-study-note">Layout at {time.toFixed(3)} s. Use Native preview to check rendered pixels.</p>}

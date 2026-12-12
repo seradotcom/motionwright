@@ -5,7 +5,7 @@ import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -174,7 +174,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       </section>
 
       <details className="inspector-section inspector-recovery" aria-label="Inspector draft recovery" open={recoveryNeeded || undefined}>
-        <summary>Draft recovery</summary>
+        <summary><DisclosureChevron />Draft recovery</summary>
         {editor.storageError && <p role="alert">{editor.storageError}</p>}
         {editor.error && <p role="alert">{editor.error}</p>}
         {editor.notice && <p role="status">{editor.notice}</p>}

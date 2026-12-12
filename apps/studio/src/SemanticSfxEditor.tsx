@@ -1,4 +1,3 @@
-import { ChevronRight } from "./studioIcons";
 import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Change, Project, RationalTime } from "./types";
 import { seconds } from "./types";
@@ -16,7 +15,7 @@ import {
 import { sfxLiveTargets, useSemanticSfxDraft } from "./useSemanticSfxDraft";
 import type { CraftSoundPreset } from "./craftLibrary";
 import "./semantic-sfx-editor.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = {
   project: Project;
@@ -430,7 +429,7 @@ function UnavailableSfxDraft({ target, catalogue, select, refreshCatalogue, open
               <Button size="compact" className="button compact" onClick={() => exportCopy(copy)}>Export sound recovery copy</Button>
             </div>
             <details className="sfx-details">
-              <summary>Raw recovery copy</summary>
+              <summary><DisclosureChevron />Raw recovery copy</summary>
               <textarea className="sfx-raw" rows={5} readOnly value={copy.raw}
                 aria-label={"Raw sound recovery copy " + copy.writerId} spellCheck={false} />
             </details>
@@ -597,7 +596,7 @@ function SfxDraftEditor({
           </label>
         </div>
         <details className="sfx-details sfx-file-identity">
-          <summary><ChevronRight size={14} aria-hidden="true" />File identity</summary>
+          <summary><DisclosureChevron />File identity</summary>
           <div className="sfx-field-grid">
             <label className="sfx-field" htmlFor={id + "-asset"}>
               <span className="field-label">Source asset ID</span>
@@ -690,7 +689,7 @@ function SfxDraftEditor({
         </section>
       ) : (
         <details className="sfx-details">
-          <summary>Compare base, saved sound and proposal</summary>
+          <summary><DisclosureChevron />Compare base, saved sound and proposal</summary>
           {comparison}
         </details>
       )}
@@ -728,7 +727,7 @@ function SfxDraftEditor({
               )}
               {!isNew && (
                 <details className="sfx-details">
-                  <summary>Sound values in the read project</summary>
+                  <summary><DisclosureChevron />Sound values in the read project</summary>
                   {inspectedCue ? <pre className="sfx-raw">{JSON.stringify(inspectedCue, null, 2)}</pre> :
                     <p className="sfx-help">This sound ID is absent from the read project.</p>}
                 </details>
@@ -762,7 +761,7 @@ function SfxDraftEditor({
 
       {!isNew && (
         <details className="sfx-details sfx-file-identity">
-          <summary><ChevronRight size={14} aria-hidden="true" />Event details</summary>
+          <summary><DisclosureChevron />Event details</summary>
           <dl className="sfx-identity">
             <div><dt>Sound ID</dt><dd className="sfx-id">{target}</dd></div>
             <div><dt>Edit base</dt><dd>Revision {draft.baseRevision}</dd></div>
@@ -826,7 +825,7 @@ function SfxDraftEditor({
                       onClick={() => void act(() => api.download(copy.raw))}>Export sound recovery copy</Button>
                   </div>
                   <details className="sfx-details">
-                    <summary>Raw recovery copy</summary>
+                    <summary><DisclosureChevron />Raw recovery copy</summary>
                     <textarea className="sfx-raw" rows={5} readOnly value={copy.raw}
                       aria-label={"Raw sound recovery copy " + copy.writerId} spellCheck={false} />
                   </details>

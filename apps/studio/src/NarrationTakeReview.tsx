@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpenCheck, ChevronRight, GitCompareArrows, LockKeyhole } from "./studioIcons";
+import { ArrowRight, BookOpenCheck, GitCompareArrows, LockKeyhole } from "./studioIcons";
 import { nativeNarrationReplacementImpact, nativeNarrationSourceSnapshot } from "./api";
 import type { NarrationReplacementResponse, NarrationReviewBaseline } from "./narrationReviewTypes";
 import { projectTimelineDuration } from "./timelineNavigation";
 import { formatBeatTime } from "./sceneBeatTiming";
 import { seconds, type Change, type Project, type TranscriptSegment } from "./types";
 import "./narration-review.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = {
   project: Project;
@@ -191,7 +191,7 @@ export default function NarrationTakeReview({
   } : null, [comparison, project, baseline]);
 
   return <details className="audio-narration-source-review" open={baseline ? true : undefined}>
-    <summary><ChevronRight size={15} aria-hidden="true" /> Narration source review</summary>
+    <summary><DisclosureChevron /> Narration source review</summary>
     <p className="narration-review-help">
       {desktopMode
         ? "Keep a measured take as a reference and compare it with a newer saved revision."
@@ -222,7 +222,7 @@ export default function NarrationTakeReview({
           ? "Needs timing review" : "Manual or high-confidence measured timing"}</dd></div>
       </dl>
       <details className="narration-review-details">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Source identity</summary>
+        <summary><DisclosureChevron /> Source identity</summary>
         <dl className="narration-review-identities">
           <div><dt>Source SHA-256</dt><dd><code>{baseline.exact_content_sha256}</code></dd></div>
           <div><dt>Imported audio SHA-256</dt><dd><code>{baseline.voice_track.source_sha256}</code></dd></div>
@@ -277,7 +277,7 @@ export default function NarrationTakeReview({
           onClick={() => setVisibleSegments(value => value + segmentBatchSize)}>{copy.more}</Button>}
       </>}
       <details className="narration-review-details" aria-label="Narration source dependency map">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Downstream review</summary>
+        <summary><DisclosureChevron /> Downstream review</summary>
         <dl className="narration-review-identities">
           <div><dt>Local overlaps</dt><dd>{timeline.locally_overlapping_scene_ids.length
             ? timeline.locally_overlapping_scene_ids.map(id => presentation.sceneNames.get(id) ?? id).join(", ")

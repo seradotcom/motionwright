@@ -11,6 +11,7 @@ import type { NativeSampleEvidence } from "./nativeInspection";
 import type { Change, DeliverableProfile, MotionCanvasRenderEvidence, Project, Scene } from "./types";
 import { seconds } from "./types";
 import "./production-records.css";
+import { DisclosureChevron } from "./ui";
 
 interface Sample extends NativeSampleEvidence { url:string; }
 
@@ -142,7 +143,7 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
       {finding.source ? <section className="native-inspection-source" aria-label="Finding source reference">
         <div><strong>Frame {finding.source.frameIndex}</strong><span>Revision {finding.source.revision}</span></div>
         <details>
-          <summary>Frame identity</summary>
+          <summary><DisclosureChevron />Frame identity</summary>
           <dl className="production-record-metadata">
             <div><dt>Scene ID</dt><dd>{finding.source.sceneId}</dd></div>
             <div><dt>Profile ID</dt><dd>{finding.source.profileId}</dd></div>
@@ -176,7 +177,7 @@ export default function NativeInspectionWorkbench({project,scene,displayProfile,
         <button className="secondary-button" disabled={editor.busy||editor.reviewing} onClick={editor.readOutcome}>{editor.reviewing?"Reading saved review history…":"Read saved review outcome"}</button>
         {editor.review&&<><p role="status">Read r{editor.review.project.revision}; {editor.review.matchingValueRevisions.length} history changes match the submitted values. This observation does not acknowledge the original response.</p><button className="secondary-button" disabled={editor.busy} onClick={editor.continueEditing}>Keep unknown copy and author a separate finding</button></>}
       </section>}
-      <details><summary>Finding recovery copies</summary>
+      <details><summary><DisclosureChevron />Finding recovery copies</summary>
         <p>Local copies retain author input and source references only. They do not contain native access tokens, effect grants or creative acceptance.</p>
         <button className="secondary-button" onClick={()=>editor.download()}>Download current finding input</button>
         {editor.session.limited&&<p role="alert">Only the first bounded set of copies is listed. Preserve the local data before reducing it.</p>}

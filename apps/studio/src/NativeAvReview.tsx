@@ -1,4 +1,4 @@
-import { ChevronRight, CircleDashed, RefreshCw, TriangleAlert } from "./studioIcons";
+import { CircleDashed, RefreshCw, TriangleAlert } from "./studioIcons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { shouldMirrorLocalMediaClock, useLocalMediaElement } from "./audioReviewPlayback";
 import type {NativeAvPlayback,SavedHybridTiming} from "./nativeAvMedia";
@@ -10,7 +10,7 @@ import {
   formatAudioMilli, nativeAvReadScope,
 } from "./nativeAvAudioQc";
 import type { DeliveryAudioQcReport, NativeAvAudioQcResponse, NativeAudioQcReceiptHint, NativeAudioQcReceiptInventoryResponse, Project } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type NativeAvSource =
   | {exportToken:string;receiptHint?:never;muxReceiptHint?:never;sourceRevision?:never}
@@ -524,7 +524,7 @@ function AudioQcReport({ report }: { report: DeliveryAudioQcReport }) {
     </table>
     <p className="delivery-truth-note">Listening and caption review are separate from these measurements.</p>
     <details>
-      <summary><ChevronRight size={15} aria-hidden="true" /> Measurement details</summary>
+      <summary><DisclosureChevron /> Measurement details</summary>
       <p>Loudness difference: {formatAudioMilli(qc.lufs_delta_milli)} {report.units.lufs_delta_milli}.
         Reported tolerance: ±{formatAudioMilli(qc.lufs_tolerance_milli)} {report.units.lufs_tolerance_milli}.</p>
       <table>

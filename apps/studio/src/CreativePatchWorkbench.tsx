@@ -31,7 +31,7 @@ import type { DraftEdit, ReviewedScopedChange, ScopedChangeDraft } from "./scope
 import type { CanvasNode, DeliverableProfile, Project, Scene, ScopedMutationChange } from "./types";
 import { seconds } from "./types";
 import "./production-design.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Preview = Awaited<ReturnType<typeof previewCreativePatch>>;
 type Review = ReviewedScopedChange & { preview: Preview };
@@ -506,7 +506,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
           Profile text overrides take precedence over the original Canvas node text. Revise the variant in Deliver to change this displayed copy.</p>}
       {preview && !assistantReview && <details className="production-diff-details scoped-enlarged-comparison" open={comparisonExpanded}
         onToggle={event => setComparisonExpanded(event.currentTarget.open)}>
-        <summary>Enlarge comparison</summary>
+        <summary><DisclosureChevron />Enlarge comparison</summary>
         {comparisonExpanded && <>
           <label className="production-field"><span>Frame</span>
             <select aria-label="Comparison frame" value={enlargedSide} onChange={event => setEnlargedSide(event.target.value === "before" ? "before" : "after")}>
@@ -542,7 +542,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
         })}
       </ul>}
       {preview && <details className="production-diff-details">
-        <summary>Exact changed object values</summary>
+        <summary><DisclosureChevron />Exact changed object values</summary>
         <pre>{JSON.stringify(preview.after.map((after, index) => ({
           object: after.name, before: preview.before[index] as CanvasNode, after,
         })), null, 2)}</pre>
@@ -659,7 +659,7 @@ function ScopedEditor({ project, scene, commit, refreshProject, busy, playhead, 
       <p className="production-help">Keep the current value to remove only that proposed property. Other edits remain available for review.</p>
       {conflicts.map(conflict => <article key={conflict.nodeId + conflict.kind}>
         <strong>{conflict.label} / {conflict.kind}, {conflict.reason === "missing" ? "object unavailable" : conflict.reason === "structure" ? "object structure changed" : "value changed"}</strong>
-        <details className="production-diff-details"><summary>Compare original, current and proposed values</summary><pre>{JSON.stringify({ original: conflict.before, current: conflict.current, proposed: conflict.proposed }, null, 2)}</pre></details>
+        <details className="production-diff-details"><summary><DisclosureChevron />Compare original, current and proposed values</summary><pre>{JSON.stringify({ original: conflict.before, current: conflict.current, proposed: conflict.proposed }, null, 2)}</pre></details>
         <button className="secondary-button" disabled={lockedUi} onClick={() => update(keepCurrentDraftValue(draft, conflict, scene))}>Keep current {conflict.kind} for {conflict.label}</button>
       </article>)}</section>}
     {activeReview && <>{comparison}{reviewActions}</>}

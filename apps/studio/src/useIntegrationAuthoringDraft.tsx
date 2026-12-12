@@ -10,7 +10,7 @@ import {
   resolveIntegrationDraft, retainIntegrationFailure, retainReviewedIntegrationIntent, settleIntegrationFailure, writeIntegrationCopy, integrationReviewOrigins, recoverIntegrationSource, repairIntegrationPointer, hasInterruptedIntegrationIntent, retryRetainedIntegrationIntent,
 } from "./integrationAuthoringDraft";
 import type { IntegrationCustody, IntegrationDraft, IntegrationField, IntegrationInput, IntegrationOutcomeReview, IntegrationAction, IntegrationRecoveryEntry, IntegrationRecoveryObservation } from "./integrationAuthoringDraft";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type IntegrationSession = { draft: IntegrationDraft; custody: IntegrationCustody; preparing: boolean; inFlight: boolean;
   error: string | null; backupError: string | null; recoveryProblem: string | null; notice: string | null;
@@ -286,7 +286,7 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
         <h3>Review the changed integration source</h3>
         <p>Your input started at r{draft.baseRevision}; the selected project is r{project.revision}.
           Review the saved descriptors, bindings and resource identities before choosing a new base.</p>
-        <details><summary>Compare saved integration source</summary>
+        <details><summary><DisclosureChevron />Compare saved integration source</summary>
           <h4>Earlier source</h4><pre>{JSON.stringify(draft.base,null,2)}</pre>
           <h4>Current source</h4><pre>{JSON.stringify(current,null,2)}</pre>
         </details>
@@ -296,7 +296,7 @@ export function IntegrationRecoveryFeedback({editor}:{editor:IntegrationEditor})
           onClick={()=>editor.choose("empty")}>Start separate empty integration input</Button>
       </section>}
       <details>
-        <summary>Local integration copies ({session.copies.length}{session.limited?"+":""})</summary>
+        <summary><DisclosureChevron />Local integration copies ({session.copies.length}{session.limited?"+":""})</summary>
         <p>These are author-input copies, not package trust, remote acceptance or permission to replay a request.</p>
         {session.copies.map(copy=><article key={copy.key}>
           <strong>{copy.value?"Retained input":"Unreadable original bytes"} (copy {copy.writerId.slice(0,8)})</strong>

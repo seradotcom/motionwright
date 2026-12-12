@@ -1,4 +1,4 @@
-import { ChevronRight, FolderOpen, Maximize2 } from "./studioIcons";
+import { FolderOpen, Maximize2 } from "./studioIcons";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {Change,CanvasNode,Project,Scene,DeliverableProfile,RationalTime} from "./types";
 import type {CaptureBoardMode,CaptureBoardRaw,CaptureBoardRawEntry,CaptureBoardRole} from "./captureBoard";
@@ -9,6 +9,7 @@ import CompositionStudy from "./CompositionStudy";
 import { CaptureImageDialog } from "./CaptureImageDialog";
 import {useCaptureSourceImages} from "./useCaptureSourceImages";
 import {seconds} from "./types";
+import { DisclosureChevron } from "./ui";
 
 type Props={project:Project;scene:Scene|null;displayProfile:DeliverableProfile|null;commit:(change:Change)=>Promise<Project>;
   busy:boolean;playhead:number;onSeek:(time:number)=>void;onOpenRender:()=>void;preferredMode?:CaptureBoardMode;
@@ -158,7 +159,7 @@ function BoardEditor({project,scene,displayProfile,commit,busy,playhead,onSeek,o
         <label className="production-field"><span>Source-use permission</span><textarea aria-label={"Board source permission "+(index+1)} value={entry.permission_note} maxLength={320}
           disabled={editor.busy} onChange={event=>patch(index,"permission_note",event.target.value)}/></label>
         {captures.filter(source=>source.id===entry.capture_id).map(source=><details key={source.id} className="detail-disclosure capture-record">
-          <summary><ChevronRight size={14} aria-hidden="true" />Source details (r{source.source_revision})</summary>
+          <summary><DisclosureChevron />Source details (r{source.source_revision})</summary>
           <dl>
             <dt>Scope</dt><dd>{source.declared_scope}</dd>
             <dt>PNG SHA-256</dt><dd><code>{source.screenshot_sha256}</code></dd>

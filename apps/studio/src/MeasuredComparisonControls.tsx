@@ -2,6 +2,7 @@ import {useState} from "react";
 import type {Project,Scene} from "./types";
 import {measuredComparisonRows,measuredComparisonEdits,type MeasuredComparisonInput} from "./measuredComparison";
 import {stageDraftMeasuredComparison,type ScopedChangeDraft} from "./scopedChangeDraft";
+import { DisclosureChevron } from "./ui";
 
 const fields=[["left","Common left edge",240],["top","First label top",180],["rowSpacing","Row spacing",280],
   ["labelGap","Label-to-bar gap",20],["barHeight","Bar height",48]] as const;
@@ -26,7 +27,7 @@ export default function MeasuredComparisonControls({project,scene,draft,disabled
     }catch(reason){issue=reason instanceof Error?reason.message:String(reason);}
   }
   return <details className="canvas-arrangement">
-    <summary>Measured state comparison</summary>
+    <summary><DisclosureChevron />Measured state comparison</summary>
     <p className="production-help">Lay out two comparable saved measurements on one zero-based bar axis. Each state needs one source-bound label and bar in this scene. Register and bind the original data in Measured data first.</p>
     {rows.length<2&&<p className="production-help" role="status">Two unambiguous label/bar pairs are required. No sample measurements are invented.</p>}
     <div className="production-plan-grid">

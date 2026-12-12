@@ -18,6 +18,7 @@ import {
 } from "./componentDistillationDraft";
 import type { DistillationAuthorRaw, DistillationCustody, DistillationDraft, DistillationInstanceRaw, DistillationOutcomeReview, DistillationRaw,
   DistillationRecoveryEntry, DistillationRecoveryPointer, DistillationReviewRaw, DistillationTarget } from "./componentDistillationDraft";
+import { DisclosureChevron } from "./ui";
 
 type Props = { project: Project; busy: boolean; commit: (change: Change) => Promise<Project>;
   onSelectScene?: (id: string) => void; onOpenCanvas?: () => void; headingRef?: Ref<HTMLHeadingElement>; onOpenInstance?: (instanceId: string) => void;
@@ -251,7 +252,7 @@ function DraftFeedback({ editor }: { editor: ReturnType<typeof useDraft> }) {
       <button type="button" className="secondary-button" disabled={busy || reviewing} onClick={() => void editor.readOutcome()}>Read saved {label} and history</button>
       {review && <div aria-label={label + " outcome review"}>
         <p>Read r{review.project.revision} and {review.events.length} consecutive history records. Matching value records: {review.matchingValueRevisions.join(", ") || "none"}. This is comparison, not an acknowledgement.</p>
-        <details><summary>Inspect the submitted source decision</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(draft.pending.raw, null, 2)}</pre></details>
+        <details><summary><DisclosureChevron />Inspect the submitted source decision</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(draft.pending.raw, null, 2)}</pre></details>
         {review.project.revision <= draft.pending.revision && <p role="status">The original attempt can still commit on this revision. Keep it UNKNOWN and inspect again after the saved revision advances.</p>}
         <button type="button" className="secondary-button" disabled={busy || reviewing || !distillationOutcomeMatches(draft, review.project, review) || review.project.revision <= draft.pending.revision} onClick={editor.continueEditing}>Keep earlier {label} attempt and continue editing</button>
       </div>}
@@ -264,11 +265,11 @@ function DraftFeedback({ editor }: { editor: ReturnType<typeof useDraft> }) {
     {draft.intent && !conflict && !distillationUnconfirmed(draft) && <button type="button" className="text-button" disabled={busy} onClick={() => editor.choose("saved")}>Use saved {label} values</button>}
     <button type="button" className="text-button" onClick={editor.download}>Download {label} draft</button>
     {(copies.length > 0 || session.limited) && <details role="region" aria-label={label + " recovery copies"}>
-      <summary>Local {label} recovery copies</summary><p>Copies stay with their project generation, branch and proposal. Restoring sends no Project change.</p>
+      <summary><DisclosureChevron />Local {label} recovery copies</summary><p>Copies stay with their project generation, branch and proposal. Restoring sends no Project change.</p>
       {session.limited && <p>Only the first 64 copies were inspected. No copy was removed automatically.</p>}
       {copies.map((copy, index) => <div role="group" aria-label={label + " recovery copy " + (index + 1)} key={copy.key}>
         <p>{copy.value ? new Date(copy.value.updatedAt).toLocaleString() + (distillationUnconfirmed(copy.value.draft) ? ", Unconfirmed attempt" : ", Local input") : "Unreadable copy; original bytes were preserved."}</p>
-        {copy.value && <details><summary>Inspect copied input</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(copy.value.draft.raw, null, 2)}</pre></details>}
+        {copy.value && <details><summary><DisclosureChevron />Inspect copied input</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(copy.value.draft.raw, null, 2)}</pre></details>}
         {copy.value && <button type="button" className="secondary-button" disabled={busy || !!session.recoveryProblem || distillationUnconfirmed(draft)} onClick={() => editor.restore(copy)}>Restore {label} copy {index + 1}</button>}
         <button type="button" className="text-button" onClick={() => editor.downloadCopy(copy)}>Download {label} copy {index + 1}</button>
         <button type="button" className="text-button" disabled={busy || session.recoveryObservation.firstRead?.key === copy.key} onClick={() => editor.discard(copy)}>Discard {label} copy {index + 1}</button>

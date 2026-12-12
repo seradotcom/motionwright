@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { StudioIcon } from "./studioIcons";
 import { Ellipsis } from "./studioIcons";
-import { Button, IconButton } from "./ui";
+import { IconButton, MenuRow } from "./ui";
 
 export type AgentAction = {
   label: string;
@@ -49,14 +49,12 @@ export default function AgentActionsMenu({ actions }: { actions: AgentAction[] }
       aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(value => !value)} />
     <div id={menuId} ref={menu} className="agent-actions-menu" role="group" aria-label="Agent actions" hidden={!open}>
       {open && actions.map(({ label, description, icon, disabled, onSelect }) =>
-        <Button key={label} variant="ghost" className="agent-action" icon={icon} disabled={disabled} aria-label={label}
+        <MenuRow key={label} className="agent-action" icon={icon} label={label} description={description} disabled={disabled}
           onClick={() => {
             setOpen(false);
             const launcher = toggle.current;
             if (launcher) onSelect(launcher);
-          }}>
-          <span className="agent-action-copy"><strong>{label}</strong><small>{description}</small></span>
-        </Button>)}
+          }} />)}
     </div>
   </div>;
 }

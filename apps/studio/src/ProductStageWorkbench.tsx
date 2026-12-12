@@ -20,6 +20,7 @@ import {
   PRODUCT_STAGE_DISCLOSURE
 } from "./productStage";
 import type { ProductStageConfig } from "./productStage";
+import { DisclosureChevron } from "./ui";
 const aspects=[
   {label:"16:9",width:1920,height:1080},
   {label:"9:16",width:1080,height:1920},
@@ -291,7 +292,7 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
           </div>
           {linked && <div className="stage-source-receipt">
             <strong>{linkedAsset?.name??"Original tile unavailable"}</strong>
-            {linkedSource && <details><summary>Source receipt</summary>
+            {linkedSource && <details><summary><DisclosureChevron />Source receipt</summary>
               <p>Source r{linkedSource.source_revision}</p><p>{linkedSource.screenshot_sha256}</p>
             </details>}
             {originalError && <p className="production-help" role="status">{originalError}</p>}

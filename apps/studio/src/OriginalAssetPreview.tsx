@@ -3,7 +3,7 @@ import {CircleDashed,Image as ImageIcon,Play,TriangleAlert,X} from "./studioIcon
 import type {Asset,Project} from "./types";
 import {assetPreviewSupported,closeAssetPreview,openAssetPreview,type AssetPreviewDescriptor} from "./assetPreview";
 import "./original-asset-preview.css";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, DisclosureChevron } from "./ui";
 
 export default function OriginalAssetPreviewButton({project,asset,displayName=asset.name,disabled,showLabel=false,launcherRef,onInspectDependency}:{
   project:Project;asset:Asset;displayName?:string;disabled:boolean;showLabel?:boolean;
@@ -123,7 +123,7 @@ function OriginalAssetPreview({project,asset,displayName,onClose,onInspectDepend
           {ready&&!error&&duration!==null&&<span>{duration.toFixed(2)} seconds</span>}
         </div>
         <details>
-          <summary>Source details</summary>
+          <summary><DisclosureChevron />Source details</summary>
           <dl>
             <dt>Revision</dt><dd>r{descriptor.revision}</dd>
             <dt>Size</dt><dd>{(descriptor.size_bytes/1024/1024).toFixed(2)} MiB</dd>

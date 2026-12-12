@@ -3,6 +3,7 @@ import {readNativePreviewFrame} from "./api";
 import {comparisonPair,compareRgbaBand,emptyPixelDelta,exactComparisonSize,verifyExactComparisonPng,type PixelDelta} from "./nativeExactComparison";
 import type {NativeInspectionPlan,NativeSampleEvidence} from "./nativeInspection";
 import type {Project} from "./types";
+import { DisclosureChevron } from "./ui";
 
 type Result={firstUrl:string;secondUrl:string;diffUrl:string;stats:PixelDelta};
 function imageBlob(bytes:Uint8Array):Blob {
@@ -112,7 +113,7 @@ export default function NativeExactFrameComparison({project,plan,first,second,bu
         <dt>Changed bounds (exclusive end)</dt><dd>{result.stats.bounds?JSON.stringify(result.stats.bounds):"None in decoded pixels"}</dd>
       </dl>
       <p className="production-help">Source r{plan.revision}, frames {first.frameIndex} and {second.frameIndex}. Black is zero decoded channel difference; white is 255. Neither image nor this diagnostic authorizes a new render or a creative approval.</p>
-      <details><summary>Exact source PNG identities</summary><p className="mono">Frame {first.frameIndex}: {first.pngSha256}</p><p className="mono">Frame {second.frameIndex}: {second.pngSha256}</p></details>
+      <details><summary><DisclosureChevron />Exact source PNG identities</summary><p className="mono">Frame {first.frameIndex}: {first.pngSha256}</p><p className="mono">Frame {second.frameIndex}: {second.pngSha256}</p></details>
     </>}
   </section>;
 }

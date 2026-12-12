@@ -7,7 +7,7 @@ import {
 } from "./fileImport";
 import type { Project } from "./types";
 import "./file-import.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 /** Observed after canonical publication; never persisted as execution authority. */
 export interface FileImportConfirmation {
@@ -176,7 +176,7 @@ export default function FileImportRecovery({ project, busy, confirmation, onReco
           </p>
           {foreign && <p>This request belongs to an earlier restored version of this project. Its recovery copy has been kept.</p>}
           <details>
-            <summary>Original import details</summary>
+            <summary><DisclosureChevron />Original import details</summary>
             {!foreign && !confirmsSelected && <p>
               Check the original result before importing again. Your later saved edits will be loaded with it.
             </p>}

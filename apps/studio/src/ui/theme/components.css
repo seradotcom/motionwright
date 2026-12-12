@@ -1,0 +1,256 @@
+/*
+ * Shared components. Every menu row, segmented control, switch, checkbox,
+ * chip and disclosure in the Studio reads these rules, so a change here
+ * reaches all of them. States follow states.css: the element paints itself.
+ */
+
+/* ---------- Menu row ---------- */
+:root .mw-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--mw-radius-3);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-medium);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color var(--motion-fast);
+}
+:root .mw-menu-row[data-size="tall"] { min-block-size: 52px; align-items: center; }
+:root .mw-menu-row:hover:not(:disabled, [data-disabled]) { background: var(--tonal-fill); }
+:root .mw-menu-row:active:not(:disabled, [data-disabled]) { background: var(--tonal-active); }
+:root .mw-menu-row:is([aria-pressed="true"], [aria-checked="true"], [data-selected], :has(> input:checked)) { background: var(--tonal-active); }
+:root .mw-menu-row:is(:disabled, [data-disabled]) { color: var(--dim); cursor: default; }
+:root .mw-menu-row:focus-visible,
+:root .mw-menu-row:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+:root .mw-menu-row > input:focus-visible { outline: none; }
+.mw-menu-row-icon { flex: none; color: var(--muted); }
+.mw-menu-row-copy { display: grid; flex: 1 1 auto; gap: 2px; min-inline-size: 0; }
+.mw-menu-row-label { overflow: hidden; text-overflow: ellipsis; }
+.mw-menu-row-copy > small { color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.35; }
+.mw-menu-row-check { flex: none; margin-inline-start: auto; color: var(--text); }
+
+/* ---------- Radio ---------- */
+/* Every visible radio in the Studio reads this, not only the ones built from MenuChoice. */
+:root .mw-radio,
+:root .app-shell input[type="radio"]:not(.sr-only) {
+  appearance: none;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  min-inline-size: 16px;
+  min-block-size: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  box-shadow: none;
+}
+:root :is(.mw-radio, .app-shell input[type="radio"]:not(.sr-only)):checked {
+  border-color: var(--text);
+  background: radial-gradient(circle, var(--text) 0 4px, transparent 4.5px);
+}
+:root :is(.mw-radio, .app-shell input[type="radio"]:not(.sr-only)):disabled { opacity: 0.4; }
+
+/* ---------- Segmented control ---------- */
+:root .mw-segmented {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root .mw-segmented > .mw-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-inline-size: 0;
+  min-block-size: 24px;
+  block-size: 24px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+:root .mw-segmented[data-size="32"] > .mw-segment { min-block-size: 28px; block-size: 28px; padding-inline: 12px; font-size: var(--mw-font-size-5); }
+:root .mw-segmented > .mw-segment:hover:not(:disabled, [data-disabled], [aria-pressed="true"], :has(> input:checked)) { color: var(--text); background: var(--tonal-fill); }
+:root .mw-segmented > .mw-segment:active:not(:disabled) { scale: 0.98; }
+:root .mw-segmented > .mw-segment:is([aria-pressed="true"], :has(> input:checked)) {
+  background: var(--surface-4);
+  color: var(--text);
+  box-shadow: 0 1px 2px color-mix(in srgb, black 24%, transparent);
+}
+:root[data-theme="light"] .mw-segmented > .mw-segment:is([aria-pressed="true"], :has(> input:checked)) {
+  background: var(--surface-1);
+  box-shadow: 0 1px 1px color-mix(in srgb, black 12%, transparent);
+}
+:root .mw-segmented > .mw-segment:is(:disabled, [data-disabled]) { opacity: 0.4; cursor: default; }
+:root .mw-segmented > .mw-segment:is(:focus-visible, :has(> input:focus-visible)) { outline: 2px solid var(--focus); outline-offset: 0; }
+/* In a form the track fills its row and splits it evenly. */
+:root .mw-segmented[data-choice] { display: flex; inline-size: 100%; max-inline-size: 360px; }
+:root .mw-segmented[data-choice] > .mw-segment { flex: 1 1 0; }
+@media (forced-colors: active) {
+  :root .mw-segmented > .mw-segment:is([aria-pressed="true"], :has(> input:checked)) { outline: 1px solid Highlight; }
+}
+
+/* ---------- Switch ---------- */
+:root .app-shell .mw-switch,
+:root .mw-switch,
+:root input[type="checkbox"][role="switch"] {
+  appearance: none;
+  flex: none;
+  inline-size: 36px;
+  block-size: 20px;
+  min-block-size: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  cursor: pointer;
+  transition: background-color var(--mw-duration-2) var(--mw-ease-out);
+}
+:root :is(.mw-switch, input[type="checkbox"][role="switch"])::before {
+  content: "";
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--mw-duration-2) var(--mw-ease-out), background-color var(--mw-duration-2) var(--mw-ease-out);
+}
+:root :is(.mw-switch, input[type="checkbox"][role="switch"]):checked { background: var(--text); }
+:root :is(.mw-switch, input[type="checkbox"][role="switch"]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+:root :is(.mw-switch, input[type="checkbox"][role="switch"]):checked::before { transform: translateX(16px); background: var(--surface-1); }
+:root .mw-switch:disabled { opacity: 0.4; cursor: default; }
+@media (prefers-reduced-motion: reduce) { :root .mw-switch, :root :is(.mw-switch, input[type="checkbox"][role="switch"])::before { transition: none; } }
+
+/* ---------- Checkbox ---------- */
+/* Every visible checkbox in the Studio reads this; switches have their own look. */
+:root .app-shell .mw-checkbox,
+:root .mw-checkbox,
+:root .app-shell input[type="checkbox"]:not([role="switch"], .sr-only) {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 16px;
+  block-size: 16px;
+  min-inline-size: 16px;
+  min-block-size: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--muted);
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+:root :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):checked {
+  border-color: var(--text);
+  background: var(--text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+:root:not([data-theme="light"]) :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):checked {
+  background: var(--text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+:root :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):disabled { opacity: 0.4; cursor: default; }
+:root :is(.mw-checkbox, .mw-radio, .app-shell input:is([type="checkbox"], [type="radio"]):not(.sr-only)):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- Chip ---------- */
+:root .mw-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 22px;
+  padding-inline: 8px;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  color: var(--muted);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+}
+:root .mw-chip[data-size="control"] { block-size: 28px; padding-inline: 10px; gap: 6px; color: var(--text); font-size: var(--mw-font-size-4); }
+:root .mw-chip:has(> .mw-chip-remove) { padding-inline-end: 4px; }
+.mw-chip-label { display: inline-flex; align-items: baseline; gap: 6px; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.mw-chip-label > bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mw-chip-label > small { flex: none; color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .mw-chip > svg { flex: none; color: var(--muted); }
+:root .mw-chip > .mw-chip-remove {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  min-block-size: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+:root .mw-chip > .mw-chip-remove:hover { background: var(--tonal-fill); color: var(--text); }
+:root .mw-chip > .mw-chip-remove:active { background: var(--tonal-active); }
+:root .mw-chip > .mw-chip-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+@media (pointer: coarse) {
+  /* The hit area grows past the capsule; the visible circle stays 20px. */
+  :root .mw-chip > .mw-chip-remove { position: relative; }
+  :root .mw-chip > .mw-chip-remove::after { content: ""; position: absolute; inset: -12px; }
+}
+
+/* ---------- Disclosure ---------- */
+/* Every summary led by DisclosureChevron reads this: one row, one chevron, one hover.
+   Layout has no specificity so a section that needs a taller row (44px touch targets) keeps it. */
+:where(.app-shell summary:has(> .mw-disclosure-chevron:first-child), .mw-disclosure > summary) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding-inline: 4px 8px;
+  border-radius: var(--mw-radius-3);
+  list-style: none;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color var(--motion-fast);
+}
+:root summary:has(> .mw-disclosure-chevron:first-child)::-webkit-details-marker { display: none; }
+:root summary:has(> .mw-disclosure-chevron:first-child):hover { background: var(--tonal-fill); }
+:root summary:has(> .mw-disclosure-chevron:first-child):active { background: var(--tonal-active); }
+:root summary:has(> .mw-disclosure-chevron:first-child):focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+:root .mw-disclosure-chevron { flex: none; color: var(--muted); transition: rotate var(--motion-fast); }
+:root details[open] > summary > .mw-disclosure-chevron { rotate: 90deg; transform: none; }
+@media (prefers-reduced-motion: reduce) { :root .mw-disclosure-chevron { transition: none; } }

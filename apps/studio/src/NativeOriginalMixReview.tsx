@@ -12,7 +12,7 @@ import { parseOriginalMixSamples, savedDeliveryRecipe, silenceReleaseFields, val
 import { useDeliveryRecipeDraft } from "./deliveryRecipeDraft";
 import { ORIGINAL_MIX_SAMPLE_PEAK_GUARD_DBFS, type OriginalMixPreviewOptions } from "./nativeMixTypes";
 import type { Change, Project, VoiceTrack } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const explain = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 const wavTypes = ["audio/wav", "audio/x-wav", "audio/wave"];
@@ -291,7 +291,7 @@ export default function NativeOriginalMixReview({
     <div id={panelId} hidden={!expanded && !requestedProfile}>
     <p className="production-help">Set up voice, music and effects for this output profile. Save the recipe before auditioning.</p>
     <details className="original-mix-source-help">
-      <summary>Source requirements</summary>
+      <summary><DisclosureChevron />Source requirements</summary>
       <ul className="production-help">
         <li>Use the original stereo 48 kHz voice. A saved voice cut selects the original scene ranges.</li>
         <li>Choose a music start sample to use part of a longer WAV.</li>
@@ -426,7 +426,7 @@ export default function NativeOriginalMixReview({
         Saved master release: fade {savedMix.silence_release.fade_samples} samples, then {savedMix.silence_release.silence_samples} silent samples at the end of the original cut.
       </p>}
       <details className="original-mix-source-help">
-        <summary>How silence is verified</summary>
+        <summary><DisclosureChevron />How silence is verified</summary>
         <p className="production-help">The fade applies to all three buses within the saved cut and preserves the source timing and cut length.
           PCM verification confirms digital silence in the original mix. Review the encoded output and narration intelligibility separately.</p>
       </details>
@@ -543,7 +543,7 @@ function OriginalMixDependencyReview({ project, profileId, saved, draft }: {
       { label: "Original SFX base", value: (side: Side) => side.sfxBase && assetLabel(side.sfxBase) },
       { label: "Selected SFX cues", value: (side: Side) => side.sfxCues.length ? <ul>{side.sfxCues.map(cue => <li key={cue.id}>
         {cue.event}, {project.scenes.find(scene => scene.id === cue.sceneId)?.name ?? cue.sceneId}
-        <details><summary>Source and cue identity</summary><code>{cue.sourceSha256}</code>
+        <details><summary><DisclosureChevron />Source and cue identity</summary><code>{cue.sourceSha256}</code>
           <div>Asset <code>{cue.assetId}</code></div><div>Cue <code>{cue.id}</code></div>
         </details>
       </li>)}</ul> : null },

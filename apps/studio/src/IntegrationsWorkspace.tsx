@@ -26,7 +26,7 @@ import type {
   ProductionRuntimeCompatibility,
   RightsStatus,
 } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const kindLabels: Record<ExtensionKind, string> = {
   "remotion-renderer": "Remotion renderer",
@@ -392,7 +392,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             tone={runtimePresentation.tone}
             body={runtimePresentation.body}
             details={runtimeCompatibility && <details className="integration-runtime-diagnostics">
-              <summary>Runtime diagnostics</summary>
+              <summary><DisclosureChevron />Runtime diagnostics</summary>
               {runtimeCompatibility.reason && <p>{runtimeCompatibility.reason}</p>}
               <dl>
                 <div><dt>SDK version</dt><dd>{nativeSdk.version}</dd></div>
@@ -409,7 +409,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
           <div>
             <h4 ref={runtimeSetupHeading} tabIndex={-1}>Connect a Semwright runtime</h4>
             <p>Choose the connection file for this project.</p>
-            <details><summary>Connection requirements</summary><p>The owner-provided JSON must name <code className="mono">project:{project.id}</code>. Studio checks the executable digest and supported version.</p></details>
+            <details><summary><DisclosureChevron />Connection requirements</summary><p>The owner-provided JSON must name <code className="mono">project:{project.id}</code>. Studio checks the executable digest and supported version.</p></details>
           </div>
           <div className="integration-runtime-actions">
             <Button variant={fromDelivery ? "primary" : "secondary"}
@@ -449,7 +449,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
           </p>
         </section>
         <details className="integration-runtime-details">
-          <summary>Other runtime capabilities</summary>
+          <summary><DisclosureChevron />Other runtime capabilities</summary>
             <BoundaryRow
               name="Remote Semwright Platform"
               status="UPSTREAM GATE"

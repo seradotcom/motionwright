@@ -7,7 +7,7 @@ import {revealDeliverySection} from "./deliveryNavigation";
 import {createNativeAvReadGuard} from "./nativeAvAudioQc";
 import type {HistoricalSavedMasterHint,HistoricalSavedMasterInventory,SavedMasterHint,SavedMasterInventory} from "./savedNativeMedia";
 import type {Project} from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const savedMasterCopyEn = {
   results: (count:number) => count === 1 ? "1 saved MP4" : count + " saved MP4s",
@@ -114,7 +114,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
       </Button>
     </header>
     {project.revision>0&&<details className="saved-master-file-details saved-master-revision-filter">
-      <summary>Earlier revisions</summary>
+      <summary><DisclosureChevron />Earlier revisions</summary>
       <div className="delivery-field-grid">
         <label>
           <span className="field-label">Source revision</span>
@@ -147,7 +147,7 @@ export default function SavedNativeMasters({project,deliverableId,blocked=false,
           <Button size="compact" className="button compact" aria-label={"Review saved original "+item.mux_receipt_id}
             onClick={event=>openReview(event.currentTarget,item)}>Review saved original</Button>
           <details className="saved-master-file-details">
-            <summary>Original identity</summary>
+            <summary><DisclosureChevron />Original identity</summary>
             <dl>
               <div><dt>Receipt</dt><dd><code>{item.mux_receipt_id}</code></dd></div>
               <div><dt>SHA-256</dt><dd><code>{item.master_sha256}</code></dd></div>

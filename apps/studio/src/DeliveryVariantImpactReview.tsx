@@ -1,9 +1,9 @@
-import { ChevronRight, CircleHelp } from "./studioIcons";
+import { CircleHelp } from "./studioIcons";
 import { useMemo } from "react";
 import { inspectVariantImpact, type VariantBaseline, type VariantCutOrder, type VariantImpact, type VariantImpactReport } from "./deliveryVariantImpact";
 import type { DeliverableProfile, Project } from "./types";
 import "./delivery-variant-impact.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const LABEL:Record<VariantImpact,string>={
   picture:"Picture and layout",sound:"Narration and mix",
@@ -52,7 +52,7 @@ function SceneOrder({ order, labels }: {
       {reordered && <strong>{variantComparisonCopyEn.reordered}</strong>}
     </div>}
     <details className="variant-impact-order">
-      <summary><ChevronRight size={14} aria-hidden="true" />{variantComparisonCopyEn.fullOrder}</summary>
+      <summary><DisclosureChevron />{variantComparisonCopyEn.fullOrder}</summary>
       <div className="variant-impact-values">
         {([[labels.before, order.before], [labels.after, order.after]] as const).map(([label, scenes]) => <div key={label}>
           <strong>{label}</strong>
@@ -79,7 +79,7 @@ function ImpactComparison({ report, basis, profile, kind, onBack }: {
     report.count===1?"1 changed field":report.count+" changed fields";
   return <details className="variant-impact-set" data-variant-basis={kind}>
     <summary>
-      <ChevronRight size={15} aria-hidden="true"/>
+      <DisclosureChevron />
       <strong>{labels.heading}</strong>
       <span>{count}</span>
     </summary>
@@ -140,7 +140,7 @@ function ImpactComparison({ report, basis, profile, kind, onBack }: {
         </>}
       </>}
       <details className="variant-impact-provenance">
-        <summary><ChevronRight size={14} aria-hidden="true" /> Comparison details</summary>
+        <summary><DisclosureChevron /> Comparison details</summary>
         <dl>
           <div><dt>Revision</dt><dd>r{report.revision}</dd></div>
           <div><dt>Generation</dt><dd><code>{report.generation}</code></dd></div>

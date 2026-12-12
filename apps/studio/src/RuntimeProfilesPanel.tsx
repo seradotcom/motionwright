@@ -5,7 +5,7 @@ import { acknowledgeRuntimeProfileResult, chooseRuntimeProfile, discardUnsentRun
   RUNTIME_RETENTION_EVENT, type RuntimeInstallation, type RuntimeInventory, type RuntimePlan, type RuntimeRetention } from "./runtimeProfileApi";
 import type { Project } from "./types";
 import "./runtime-profiles.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 const size=(bytes:number)=>bytes<1024?`${bytes} B`:bytes<1024**2?`${(bytes/1024).toFixed(2)} KiB`:`${(bytes/1024**2).toFixed(2)} MiB`;
 const stateLabel: Record<RuntimeInstallation["state"], string> = {
   installed: "Installed. Original files verified.",
@@ -132,7 +132,7 @@ export default function RuntimeProfilesPanel({project,desktop}:{project:Project;
       </dl>
       <div className="integration-runtime-actions"><Button className="button secondary" disabled={!!busy} onClick={()=>void read(item)}>Read original files</Button>
         <Button className="button secondary" disabled={!!busy||!item.rollback_available||effectBlocked} onClick={()=>void rollback(item)}><ArchiveRestore size={14} aria-hidden="true"/>Roll back and keep files</Button></div>
-      {item.state==="installed"&&<details><summary>Paths for the separately authorized provider</summary>
+      {item.state==="installed"&&<details><summary><DisclosureChevron />Paths for the separately authorized provider</summary>
         <dl>{[["Node",item.node_path],["Runtime entry",item.entry_path],["Runtime lock",item.lock_path],["Runtime lock SHA-256",item.lock_sha256]].map(([label,value])=>
           <div key={label}><dt>{label}</dt><dd><code>{value}</code><Button className="button secondary" disabled={!!busy} aria-label={`Copy ${label}`} onClick={()=>void copy(value)}><ClipboardCopy size={12} aria-hidden="true"/></Button></dd></div>)}</dl>
         <p>These paths identify verified local files. They do not start a Host, change its policy or supply a session credential.</p>

@@ -50,7 +50,7 @@ import {
 } from "./audioDraft";
 import type { AudioDraft, AudioDraftGroup, AudioRecovery, AudioRecoveryCopy, AudioSubmission, ActiveVoiceOutcomeReview } from "./audioDraft";
 import { bootstrap, projectHistory, waveformPage as loadWaveformPage } from "./api";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<void>;
 
@@ -258,7 +258,7 @@ function AudioDraftFeedback({ editor, group, fieldId }: { editor: AudioEditor; g
         </div>
       </section>)}
     </section>}
-    {(editor.copies.length > 0 || editor.limited) && <details><summary>Local {label.toLowerCase()} recovery copies</summary>
+    {(editor.copies.length > 0 || editor.limited) && <details><summary><DisclosureChevron />Local {label.toLowerCase()} recovery copies</summary>
       {editor.limited && <p role="status">Only the first 128 copies were inspected. Nothing was removed automatically.</p>}
       {editor.copies.map((copy, index) => <div className="audio-draft-recovery-copy" role="group" aria-label={"Local audio copy " + (index + 1)} key={copy.key}>
         <span>{copy.value ? "Saved locally " + new Date(copy.value.updatedAt).toLocaleString() : "Unreadable copy, original bytes preserved"}</span>
@@ -523,7 +523,7 @@ function AudioRetainedDrafts({ project, visibleTakeId, draftTakeId }: {
   return <section className="audio-editor-section" aria-label="Retained audio drafts">
     <header><div><strong>Retained audio drafts</strong><span>Inputs from removed items or another take remain available. They never recreate a removed source automatically.</span></div></header>
     {error && <p className="production-notice" role="alert">Local recovery could not be fully read: {error}</p>}
-    {copies.slice(0, limit).map(copy => <details key={copy.key}><summary>{audioGroupName(copy.value!.draft.group)} (retained input)</summary>
+    {copies.slice(0, limit).map(copy => <details key={copy.key}><summary><DisclosureChevron />{audioGroupName(copy.value!.draft.group)} (retained input)</summary>
       <dl>{Object.entries(copy.value!.draft.fields).map(([field, value]) => <div key={field}><dt>{audioFieldLabels[field]}</dt>
         <dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" }}>{value.raw || "(empty)"}</dd></div>)}</dl>
       <Button size="compact" className="button compact" onClick={() => {
@@ -1141,7 +1141,7 @@ function ActiveVoiceSelection({ project, commit }: { project: Project; commit: C
         <Button size="compact" className="button compact" disabled={pending || reviewing} onClick={continueSelection}>Keep earlier record and choose another selection</Button>
       </section>}
     </section>}
-    {copies.length > 0 && <details className="audio-recovery"><summary>Retained selection records ({copies.length})</summary>
+    {copies.length > 0 && <details className="audio-recovery"><summary><DisclosureChevron />Retained selection records ({copies.length})</summary>
       {copies.map(copy => <div key={copy.key}>
         <span>{copy.value ? copy.value.draft.awaiting?.selection?.outcome + " at r" + copy.value.draft.awaiting?.revision : "Unreadable local record"}</span>
         {copy.value && <Button size="compact" className="button compact" disabled={pending || reviewing || unknown} onClick={() => inspectCopy(copy)}>Inspect retained selection {copy.writer.slice(0, 8)}</Button>}

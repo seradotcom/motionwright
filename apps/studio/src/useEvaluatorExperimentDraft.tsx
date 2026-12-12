@@ -11,6 +11,7 @@ import {
   retryExperimentCustody, EXPERIMENT_COPY_PREFIX,
   type ExperimentComparison, type ExperimentFieldName, type ExperimentOutcomeReview, type ExperimentSession,
 } from "./evaluatorExperimentDraft";
+import { DisclosureChevron } from "./ui";
 
 type Live = ExperimentSession & {
   preparing: boolean; inFlight: boolean; error: string | null; backupError: string | null; notice: string | null;
@@ -218,7 +219,7 @@ export function ExperimentDraftFeedback({ editor }: { editor: ReturnType<typeof 
           I compared the saved outcome and intend a separate new registration.</label>
       </div>}
     </section>}
-    <details><summary>Experiment recovery copies</summary>
+    <details><summary><DisclosureChevron />Experiment recovery copies</summary>
       <button className="secondary-button" onClick={editor.downloadCurrent}>Download current experiment input</button>
       {editor.original && <button className="secondary-button" onClick={() => editor.downloadCopy(editor.original!)}>Download original experiment recovery bytes</button>}
       {editor.copyError && <p role="alert">{editor.copyError}</p>}

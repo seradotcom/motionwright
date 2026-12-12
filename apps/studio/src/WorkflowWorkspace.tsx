@@ -25,7 +25,7 @@ import type {
   WorkflowActionResult,
   WorkflowOverview,
 } from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Row = Record<string, unknown>;
 
@@ -862,7 +862,7 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
             <span className="mono" style={{ overflowWrap: "anywhere" }}>Original request {receipt.request_id}</span>
           </header>
           <p>Broker request <code>{receipt.broker_request_id}</code>; source r{receipt.receipt.identity.revision}; replayed {String(receipt.replayed)}.</p>
-          <details><summary>Recorded native receipt identity</summary><pre>{JSON.stringify(receipt.receipt, null, 2)}</pre></details>
+          <details><summary><DisclosureChevron />Recorded native receipt identity</summary><pre>{JSON.stringify(receipt.receipt, null, 2)}</pre></details>
           <pre>{JSON.stringify(receipt.result, null, 2)}</pre>
         </section>
       ) : null}

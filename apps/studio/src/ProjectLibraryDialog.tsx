@@ -17,6 +17,7 @@ import ProjectLibraryCover from "./ProjectLibraryCover";
 import { canPreviewProjectScene } from "./ProjectSceneThumbnail";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
+import { DisclosureChevron } from "./ui";
 
 export interface ProjectLibraryDialogProps {
   open: boolean;
@@ -619,7 +620,7 @@ export function ProjectLibraryDialog({
                       <time dateTime={item.updated_at}>{updated}</time>
                     </p>
                     <details className="project-library-identity">
-                      <summary>{selected ? projectLibraryCopy.details : projectLibraryCopy.projectId}</summary>
+                      <summary><DisclosureChevron />{selected ? projectLibraryCopy.details : projectLibraryCopy.projectId}</summary>
                       <code className="project-library-id">{item.id}</code>
                       {selected && <time className="project-library-compact-updated" dateTime={item.updated_at}>
                         {updated}
@@ -743,7 +744,7 @@ export function ProjectLibraryDialog({
               </p>
               {result?.error && <p className="project-library-error" role="alert">{result.message}</p>}
               <details className="project-library-import-details">
-                <summary>{projectLibraryCopy.importCopyDetails}</summary>
+                <summary><DisclosureChevron />{projectLibraryCopy.importCopyDetails}</summary>
                 {copy.value && <code className="project-library-retained-path"><bdi>{copy.value.path}</bdi></code>}
                 {copy.error && <p className="project-library-error">{copy.error}</p>}
                 <div className="project-library-creation-actions">

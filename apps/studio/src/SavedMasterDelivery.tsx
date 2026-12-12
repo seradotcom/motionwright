@@ -1,10 +1,9 @@
-import { ChevronRight } from "./studioIcons";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {exportSavedNativeMaster} from "./api";
 import {captureDeliveryDispatch,type DeliveryProjectState} from "./deliveryProfileDraft";
 import type {SavedMasterHint} from "./savedNativeMedia";
 import type {MasterExportReceipt,Project} from "./types";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 const savedMasterReceiptCopyEn = {
   checkedAt: (revision:number) => "Verified at r" + revision,
@@ -83,7 +82,7 @@ export default function SavedMasterDelivery({project,deliverableId,hint,blocked,
       </p>
       <p>{receipt.size_bytes.toLocaleString("en")} bytes</p>
       <details>
-        <summary><ChevronRight size={14} aria-hidden="true" /> File details</summary>
+        <summary><DisclosureChevron /> File details</summary>
         <dl>
           <div><dt>Destination</dt><dd>{receipt.destination}</dd></div>
           <div><dt>SHA-256</dt><dd><code>{receipt.sha256}</code></dd></div>

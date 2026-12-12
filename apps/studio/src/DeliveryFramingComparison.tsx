@@ -1,4 +1,4 @@
-import { ChevronRight, PanelsLeftRight } from "./studioIcons";
+import { PanelsLeftRight } from "./studioIcons";
 import { createPortal } from "react-dom";
 import { useId, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type Ref } from "react";
 import { lastFramingTime, revealDeliverySection, type DeliveryFramingResume, type DeliveryFramingSelection } from "./deliveryNavigation";
@@ -6,7 +6,7 @@ import ProfileCompositionStudy from "./ProfileCompositionStudy";
 import { useSceneCaptureSourceImages } from "./useCaptureSourceImages";
 import { seconds, type DeliverableProfile, type Project, type Scene } from "./types";
 import "./delivery-framing-comparison.css";
-import { Button } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
 
 type Props = {
   project: Project;
@@ -87,7 +87,7 @@ export default function DeliveryFramingComparison({
     </section>
     {canCompare && <details className="delivery-framing-comparison detail-disclosure" open={open}
       onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary><ChevronRight size={14} aria-hidden="true" /><PanelsLeftRight size={15} aria-hidden="true" /> Compare output framing</summary>
+      <summary><DisclosureChevron /><PanelsLeftRight size={15} aria-hidden="true" /> Compare output framing</summary>
       {open && (canvasScene
         ? <FramingStudy key={JSON.stringify([project.id, project.generation, project.active_branch, canvasScene.id])}
           {...props} scene={canvasScene} images={images} previewHost={previewHost}/>
