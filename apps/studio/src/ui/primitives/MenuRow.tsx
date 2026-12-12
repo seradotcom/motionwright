@@ -39,20 +39,25 @@ export type MenuChoiceProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"
   description?: ReactNode;
   trailing?: ReactNode;
   rowClassName?: string;
+  /** "radio" shows the radio at the start; "check" hides it and marks the chosen row with a check, like a menu. */
+  indicator?: "radio" | "check";
 };
 
 /** A radio choice laid out as a menu row; the whole row is the hit area. */
 export const MenuChoice = forwardRef<HTMLInputElement, MenuChoiceProps>(function MenuChoice({
-  icon: Glyph, label, description, trailing, rowClassName, className, disabled, ...props
+  icon: Glyph, label, description, trailing, rowClassName, className, disabled, indicator = "radio", ...props
 }, ref) {
-  return <label className={classNames("mw-menu-row", rowClassName)} data-choice="" data-size={description ? "tall" : "single"}
+  return <label className={classNames("mw-menu-row", rowClassName)} data-choice={indicator} data-size={description ? "tall" : "single"}
     data-disabled={disabled || undefined}>
-    <input ref={ref} type="radio" className={classNames("mw-radio", className)} disabled={disabled} {...props} />
+    <input ref={ref} type="radio" className={classNames(indicator === "check" ? "sr-only" : "mw-radio", className)} disabled={disabled} {...props} />
     {Glyph && <Glyph size={16} aria-hidden="true" className="mw-menu-row-icon" />}
     <span className="mw-menu-row-copy">
       <span className="mw-menu-row-label">{label}</span>
       {description && <small>{description}</small>}
     </span>
     {trailing}
+    {indicator === "check" && (props.checked
+      ? <Check size={14} aria-hidden="true" className="mw-menu-row-check" />
+      : <span className="mw-menu-row-check" aria-hidden="true" />)}
   </label>;
 });

@@ -9141,8 +9141,6 @@ select:focus {
   overflow-wrap: anywhere;
 }
 .integration-runtime-diagnostics > summary {
-  display: list-item;
-  align-content: center;
   min-block-size: 44px;
   cursor: pointer;
 }

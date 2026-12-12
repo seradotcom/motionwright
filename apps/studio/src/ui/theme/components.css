@@ -41,7 +41,11 @@
 .mw-menu-row-copy { display: grid; flex: 1 1 auto; gap: 2px; min-inline-size: 0; }
 .mw-menu-row-label { overflow: hidden; text-overflow: ellipsis; }
 .mw-menu-row-copy > small { color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.35; }
-.mw-menu-row-check { flex: none; margin-inline-start: auto; color: var(--text); }
+.mw-menu-row-check { flex: none; inline-size: 14px; margin-inline-start: auto; color: var(--text); }
+:root .mw-menu-row > .mw-menu-row-copy + .mw-menu-row-check { margin-inline-start: 0; }
+/* A check-style choice: the chosen row carries the check, not a pressed fill. */
+:root .mw-menu-row[data-choice="check"]:has(> input:checked) { background: transparent; }
+:root .mw-menu-row[data-choice="check"]:has(> input:checked):hover { background: var(--tonal-fill); }
 
 /* ---------- Radio ---------- */
 /* Every visible radio in the Studio reads this, not only the ones built from MenuChoice. */
@@ -246,6 +250,15 @@
   -webkit-user-select: none;
   user-select: none;
   transition: background-color var(--motion-fast);
+}
+/* One type for every disclosure summary, whatever its section used to set. */
+:root .app-shell summary:has(> .mw-disclosure-chevron:first-child),
+:root .mw-disclosure > summary {
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 :root summary:has(> .mw-disclosure-chevron:first-child)::-webkit-details-marker { display: none; }
 :root summary:has(> .mw-disclosure-chevron:first-child):hover { background: var(--tonal-fill); }

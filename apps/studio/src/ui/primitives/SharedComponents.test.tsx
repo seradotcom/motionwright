@@ -33,8 +33,15 @@ describe("MenuRow", () => {
 
   it("lays a radio choice out as a row with the radio as the control", () => {
     const html = renderToStaticMarkup(<MenuChoice name="scope" value="scene" label="Scene" checked onChange={noop} disabled />);
-    expect(html).toMatch(/^<label class="mw-menu-row" data-choice="" data-size="single" data-disabled="true">/);
+    expect(html).toMatch(/^<label class="mw-menu-row" data-choice="radio" data-size="single" data-disabled="true">/);
     expect(html).toMatch(/<input type="radio" class="mw-radio"[^>]*disabled=""/);
+  });
+
+  it("hides the radio and marks the chosen row with a check in the menu form", () => {
+    const html = renderToStaticMarkup(<MenuChoice indicator="check" name="runner" value="a" label="Request file" checked onChange={noop} />);
+    expect(html).toContain('data-choice="check"');
+    expect(html).toMatch(/<input type="radio" class="sr-only"/);
+    expect(html).toMatch(/<svg[^>]*class="[^"]*mw-menu-row-check/);
   });
 });
 

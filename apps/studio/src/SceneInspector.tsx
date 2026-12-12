@@ -5,7 +5,7 @@ import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, Disclosure } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -173,8 +173,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         {objective.error && <p role="status">{objective.error}</p>}
       </section>
 
-      <details className="inspector-section inspector-recovery" aria-label="Inspector draft recovery" open={recoveryNeeded || undefined}>
-        <summary><DisclosureChevron />Draft recovery</summary>
+      <Disclosure className="inspector-section inspector-recovery" aria-label="Inspector draft recovery" open={recoveryNeeded || undefined}
+        summary="Draft recovery">
         {editor.storageError && <p role="alert">{editor.storageError}</p>}
         {editor.error && <p role="alert">{editor.error}</p>}
         {editor.notice && <p role="status">{editor.notice}</p>}
@@ -200,7 +200,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           {editor.storageError && <Button size="compact" className="button compact" onClick={editor.retryBackup}>Verify Inspector recovery copy</Button>}
           <Button size="compact" className="button compact" onClick={editor.download}>Export Inspector input</Button>
         </div>
-      </details>
+      </Disclosure>
 
       <section className="inspector-section">
         <SceneBeatEditor

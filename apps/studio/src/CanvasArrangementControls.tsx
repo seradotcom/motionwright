@@ -5,7 +5,7 @@ import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import { stageDraftArrangement, updateDraftArrangement } from "./scopedChangeDraft";
 import type { Project, Scene } from "./types";
 import "./canvas-arrangement.css";
-import { DisclosureChevron } from "./ui";
+import { Checkbox, DisclosureChevron } from "./ui";
 
 interface Props {
   draft: ScopedChangeDraft; project: Project; scene: Scene | null;
@@ -49,13 +49,13 @@ export default function CanvasArrangementControls({ draft, project, scene, disab
           const selected = selection.nodeIds.includes(node.id);
           const parent = node.parent_id ? scene.nodes.find(item => item.id === node.parent_id)?.name ?? "Missing parent" : "Scene root";
           return <label key={node.id} className={nodeIssue ? "arrangement-unavailable" : ""}>
-            <input id={"arrangement-" + node.id} type="checkbox" checked={selected}
+            <Checkbox id={"arrangement-" + node.id} checked={selected}
               disabled={disabled || Boolean(nodeIssue && !selected)} data-node-id={node.id}
               onChange={() => toggle(node.id)}/>
             <span><strong>{node.name}</strong><small>{node.kind.replace("_", " ")} ({parent})</small>{nodeIssue && <small>{nodeIssue}</small>}</span>
           </label>;
         })}
-        {missing.map(id => <label key={id}><input type="checkbox" checked disabled={disabled} onChange={() => toggle(id)}/>
+        {missing.map(id => <label key={id}><Checkbox checked disabled={disabled} onChange={() => toggle(id)}/>
           <span>Unavailable object <small>{id}</small></span></label>)}
       </div>
       <p className="production-help" role="status">{selection.nodeIds.length} selected frame{selection.nodeIds.length === 1 ? "" : "s"}.</p>

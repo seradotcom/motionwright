@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Download, MessageSquare } from "../studioIcons";
-import { Button } from "../ui";
+import { ChevronDown, Download, MessageSquare } from "../studioIcons";
+import { Button, MenuChoice } from "../ui";
 import { agentRunnerFooter, agentRunners, chooseAgentRunner, type AgentRunner } from "./agentRunners";
 
 const runnerIcons = { "request-file": Download, "chat-app": MessageSquare } as const;
@@ -43,16 +43,12 @@ export default function RunnerChip({ runner, onManage, compact = false }: { runn
       <h4>Where this request runs</h4>
       <div role="radiogroup" aria-label="Runner">
         {agentRunners.map(item => {
-          const RowIcon = runnerIcons[item.id];
-          return <label key={item.id} className="agent-runner-row">
-            <input type="radio" name={popupId + "-runner"} value={item.id} checked={item.id === runner.id}
-              onChange={() => chooseAgentRunner(item.id)}
-              onKeyDown={event => { if (event.key === "Enter") popup.current?.hidePopover(); }} />
-            <RowIcon size={16} aria-hidden="true" />
-            <span><strong>{item.label}</strong><small>{item.description}</small></span>
-            <span className="agent-runner-state"><i aria-hidden="true" />Ready</span>
-            {item.id === runner.id && <Check size={15} aria-hidden="true" className="agent-runner-check" />}
-          </label>;
+          return <MenuChoice key={item.id} rowClassName="agent-runner-row" indicator="check" icon={runnerIcons[item.id]}
+            name={popupId + "-runner"} value={item.id} checked={item.id === runner.id}
+            label={item.label} description={item.description}
+            trailing={<span className="agent-runner-state"><i aria-hidden="true" />Ready</span>}
+            onChange={() => chooseAgentRunner(item.id)}
+            onKeyDown={event => { if (event.key === "Enter") popup.current?.hidePopover(); }} />;
         })}
       </div>
       {onManage && <Button size="compact" variant="ghost" className="button compact agent-runner-manage"

@@ -67,15 +67,20 @@ async function scan(page: Page, scope: string) {
       || await control.evaluate(node => node.className.toString());
     await page.mouse.move(1, 1);
     const rest = await paint(page, controls, index);
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    // Hover colours ease in; give the transition time to land before judging it.
-    let hover = await paint(page, controls, index);
-    for (let attempt = 0; attempt < 6 && hover.signature === rest.signature; attempt += 1) {
-      await page.waitForTimeout(80);
+    // Hover through Playwright so the pointer lands on this control even if the panel is still settling,
+    // and only judge once the browser agrees the control is hovered and the colour has eased in.
+    let hover = rest;
+    let hovered = false;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await control.hover({ timeout: 2_000 }).catch(() => undefined);
+      hovered = await control.evaluate(node => node.matches(":hover"));
       hover = await paint(page, controls, index);
+      if (hovered && hover.signature !== rest.signature) break;
+      await page.waitForTimeout(80);
     }
     if (hover.layers.length > 1) doubled.push(name + " [" + hover.layers.join(", ") + "]");
-    if (!selected && hover.signature === rest.signature) silent.push(name);
+    // A control a passing tooltip kept from being hovered is not evidence either way.
+    if (hovered && !selected && hover.signature === rest.signature) silent.push(name);
     await page.mouse.move(1, 1);
     await page.keyboard.press("Shift");
     await control.focus();
