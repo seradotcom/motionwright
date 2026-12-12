@@ -2871,27 +2871,6 @@ select,
   padding: 0 9px;
 }
 
-.app-shell select:not([multiple]):not([size]) {
-  -webkit-appearance: none;
-  appearance: none;
-  --select-chevron: var(--muted);
-  background-image:
-    linear-gradient(45deg, transparent 48%, var(--select-chevron) 52%),
-    linear-gradient(135deg, var(--select-chevron) 48%, transparent 52%);
-  background-size: 4px 4px;
-  background-position: right 12px center, right 8px center;
-  background-repeat: no-repeat;
-  padding-inline-end: 24px;
-}
-.app-shell select:not([multiple]):not([size]):disabled { --select-chevron: var(--disabled-ink); }
-@media (forced-colors: active) {
-  .app-shell select:not([multiple]):not([size]) {
-    -webkit-appearance: auto;
-    appearance: auto;
-    background-image: none;
-  }
-}
-
 textarea {
   padding: 8px 9px;
   resize: vertical;
@@ -6956,8 +6935,6 @@ select:focus {
   margin: 8px 0 0;
 }
 .delivery-render-settings label { display: grid; gap: 3px; color: var(--muted); }
-.delivery-render-settings input { inline-size: 100%; min-inline-size: 0; padding: 5px 7px;
-  color: var(--text); background: var(--field-fill); border: 1px solid var(--field-border-state, var(--field-border)); border-radius: 6px; }
 .delivery-runtime-checks,
 .delivery-media-verification {
   border-block-start: 1px solid var(--border-soft);

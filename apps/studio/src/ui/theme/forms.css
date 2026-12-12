@@ -1,0 +1,236 @@
+/*
+ * Form controls. Every text field, textarea, select, number, colour and range
+ * control in the Studio reads these rules, raw or built from the primitives,
+ * so the same control looks the same on every screen.
+ *
+ * Kept out on purpose, because they have a shape of their own:
+ *  - search fields (pill searches in the rail, command bar, palette, attach menu): [type="search"]
+ *  - the Agent composer: .assistant-instruction
+ *  - the Program scrub: .program-scrub
+ *  - the timeline header, whose pills and zoom stepper are drawn in timeline.css
+ */
+
+:root {
+  --field-height: 32px;
+  --field-radius: 10px;
+}
+
+/* ---------- Text, textarea, select, number: one box ---------- */
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *),
+:root :is(.mw-input, .mw-textarea, .mw-select) {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--field-height);
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background-color: var(--field-fill);
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--mw-font-size-5);
+  font-weight: 450;
+  line-height: 1.4;
+  transition: background-color 120ms var(--mw-ease-out), border-color 120ms var(--mw-ease-out);
+}
+:root .app-shell textarea:not(.assistant-instruction),
+:root .mw-textarea {
+  min-block-size: calc(3lh + 18px);
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)::placeholder,
+:root :is(.mw-input, .mw-textarea)::placeholder { color: var(--dim); opacity: 1; }
+
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):hover:not(:disabled, :focus, [readonly]),
+:root :is(.mw-input, .mw-textarea, .mw-select):hover:not(:disabled, :focus, [readonly]) {
+  border-color: var(--field-border);
+  background-color: var(--field-hover);
+}
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):focus,
+:root :is(.mw-input, .mw-textarea, .mw-select):focus {
+  border-color: var(--field-border);
+  background-color: var(--field-fill);
+}
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):focus-visible,
+:root :is(.mw-input, .mw-textarea, .mw-select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)[aria-invalid="true"],
+:root :is(.mw-input, .mw-textarea, .mw-select)[aria-invalid="true"] { border-color: var(--danger); }
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *)[readonly],
+:root :is(.mw-input, .mw-textarea)[readonly] {
+  border-color: var(--hairline);
+  background-color: transparent;
+  color: var(--muted);
+}
+:root .app-shell :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="search"]), textarea:not(.assistant-instruction), select):not(.timeline-header *):disabled,
+:root :is(.mw-input, .mw-textarea, .mw-select):disabled {
+  border-color: transparent;
+  background-color: var(--disabled-fill);
+  color: var(--disabled-ink);
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .app-shell :is(input, textarea, select), :root :is(.mw-input, .mw-textarea, .mw-select) { transition: none; }
+}
+
+/* Number: tabular figures, no spinner arrows. */
+:root .app-shell input[type="number"], :root .mw-input[type="number"] { font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+:root .app-shell input[type="number"]::-webkit-inner-spin-button,
+:root .app-shell input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Select: native list, one chevron drawn as a mask so it follows the text colour. */
+:root .app-shell select:not([multiple], [size]):not(.timeline-header *),
+:root .mw-select:not([multiple], [size]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 30px;
+  color-scheme: dark;
+  cursor: pointer;
+}
+:root[data-theme="light"] :is(.app-shell select, .mw-select) { color-scheme: light; }
+:root .app-shell select[multiple], :root .app-shell select[size] { padding-block: 4px; }
+/* The chevron: 14px, 10px from the edge, in the muted ink of each theme. */
+:root .app-shell select:not([multiple], [size]):not(.timeline-header *),
+:root .mw-select:not([multiple], [size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23BDBCB8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-size: 14px 14px;
+  background-repeat: no-repeat;
+}
+:root[data-theme="light"] :is(.app-shell select, .mw-select):not([multiple], [size]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234A4742' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
+:root .app-shell select:not([multiple], [size]):not(.timeline-header *):disabled { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236C6C73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6-6'/%3E%3C/svg%3E"); }
+@media (forced-colors: active) {
+  :root .app-shell select:not([multiple], [size]):not(.timeline-header *) { appearance: auto; padding-inline-end: 10px; background-image: none; }
+}
+
+/* ---------- Labels: one size for every field label ---------- */
+:root .app-shell .production-field,
+:root .mw-field {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+:root .app-shell .production-field > span:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root .app-shell .production-field > span:first-child > small,
+:root .mw-field-counter {
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+:root .mw-field-counter[data-level="near"] { color: var(--warning); }
+:root .mw-field-counter[data-level="over"] { color: var(--danger); }
+:root .app-shell .field-label {
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ---------- Colour ---------- */
+:root .app-shell input[type="color"],
+:root .mw-color-swatch {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  inline-size: 40px;
+  block-size: var(--field-height);
+  min-block-size: var(--field-height);
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field-fill);
+  cursor: pointer;
+}
+:root .app-shell input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+:root .app-shell input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 7px; }
+:root .app-shell input[type="color"]::-moz-color-swatch { border: 0; border-radius: 7px; }
+:root .app-shell input[type="color"]:hover:not(:disabled) { background: var(--field-hover); }
+:root .app-shell input[type="color"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:root .app-shell input[type="color"]:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Range ---------- */
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *),
+:root .mw-range {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 20px;
+  min-block-size: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  --mw-range-fill: 0%;
+}
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *)::-webkit-slider-runnable-track {
+  block-size: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--text) var(--mw-range-fill), var(--tonal-active) var(--mw-range-fill));
+}
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *)::-moz-range-track { block-size: 4px; border-radius: 999px; background: var(--tonal-active); }
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *)::-moz-range-progress { block-size: 4px; border-radius: 999px; background: var(--text); }
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin-block-start: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 0 var(--tonal-fill);
+  transition: box-shadow 120ms var(--mw-ease-out);
+}
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *)::-moz-range-thumb {
+  inline-size: 14px;
+  block-size: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+}
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *):hover:not(:disabled)::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--tonal-fill); }
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+:root .app-shell input[type="range"]:not(.program-scrub):not(.timeline-header *):disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Rows and sections ---------- */
+:root .mw-field-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-inline-size: 0;
+  container-type: inline-size;
+}
+@container (max-width: 360px) { :root .mw-field-row { grid-template-columns: minmax(0, 1fr); } }
+:root .mw-form-section { display: grid; gap: 12px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+:root .mw-form-section + .mw-form-section { margin-block-start: 24px; }
+:root .mw-form-section-head { display: grid; gap: 2px; }
+:root .mw-form-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; color: var(--text); font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-strong); }
+:root .mw-form-section-purpose { margin: 0; color: var(--muted); font-size: var(--mw-font-size-4); line-height: 1.4; }
+:root .mw-field-hint { margin: 0; color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular); line-height: 1.4; }
