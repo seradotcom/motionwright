@@ -181,10 +181,17 @@
 }
 :root :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):checked {
   border-color: var(--text);
-  background: var(--text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+  background: var(--text);
 }
-:root:not([data-theme="light"]) :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):checked {
-  background: var(--text) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+/* The tick is drawn, not an image, so it paints in the same frame as the box. */
+:root :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):checked::before {
+  content: "";
+  inline-size: 4px;
+  block-size: 8px;
+  margin-block-start: -2px;
+  border: solid var(--surface-1);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
 }
 :root :is(.mw-checkbox, .app-shell input[type="checkbox"]:not([role="switch"], .sr-only)):disabled { opacity: 0.4; cursor: default; }
 :root :is(.mw-checkbox, .mw-radio, .app-shell input:is([type="checkbox"], [type="radio"]):not(.sr-only)):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
