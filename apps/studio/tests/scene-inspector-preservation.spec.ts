@@ -4,7 +4,7 @@ import type { InspectorFixtureRequest } from "./fixtures/scene-inspector-authori
 // Actual Inspector and canonical ProjectMutationGate with controlled replies.
 // These are synthetic component regressions, not StudioService or SQLite proof.
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const objective = (page: Page) => page.getByLabel("Scene objective", { exact: true });
+const objective = (page: Page) => page.getByLabel("Scene details objective", { exact: true });
 const duration = (page: Page) => page.getByLabel("Scene duration seconds", { exact: true });
 const requests = (page: Page) => page.evaluate(() => window.__INSPECTOR_AUTHORITY__.requests());
 async function submit(page: Page, name = "Save objective"): Promise<InspectorFixtureRequest> {

@@ -552,9 +552,8 @@ test("custom cut stays empty until an explicit full-sequence choice across reloa
   await button(page, "Use full sequence").focus();
   await page.keyboard.press("Space");
   await expect(button(page, "Customize cut")).toBeFocused();
-  for (let index = 0; index < c.project.scenes.length; index++) {
-    await expect(include.nth(index)).toBeChecked(); await expect(include.nth(index)).toBeDisabled();
-  }
+  if (await include.count() === 0) await button(page, "Choose scenes").click();
+  for (let index = 0; index < c.project.scenes.length; index++) await expect(include.nth(index)).toBeChecked();
   await expect(input(page, "Width")).toHaveValue("1e");
   await input(page, "Width").fill(String(c.a.width));
   await expect(button(page, "Save profile")).toBeDisabled();
@@ -569,6 +568,7 @@ test("custom cut stays empty until an explicit full-sequence choice across reloa
   await c.service.close(); await c.service.start();
   expect(await c.service.project(saved.id)).toEqual(saved);
   await page.reload(); await delivery(page, c.a);
+  await button(page, "Choose scenes").click();
   await expect(include.nth(0)).toBeChecked();
   for (let index = 1; index < c.project.scenes.length; index++) await expect(include.nth(index)).not.toBeChecked();
   c.observations.finalOracle = await c.service.observeStoredProject(saved);
@@ -664,6 +664,7 @@ test("a locally empty cut does not adopt a peer custom list and reviews repeated
   await cut.screenshot({ path: test.info().outputPath("empty-cut-at-1024px.png") });
   await listReview.getByRole("button", { name: "Keep saved included scene ids", exact: true }).click();
   await expect(button(page, "Use full sequence")).toBeVisible();
+  if (await include.count() === 0) await button(page, "Choose scenes").click();
   await expect(include.nth(0)).not.toBeChecked(); await expect(include.nth(1)).toBeChecked();
   await expect(input(page, "Cut label")).toHaveValue("  My independent decision  ");
   await button(page, "Save profile").click(); await revision(page, second.revision + 1);

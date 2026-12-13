@@ -1350,7 +1350,7 @@ function NarrativeView({
         </div>
         <StatusPill state={scene.status} />
       </header>
-      <div className="narrative-sheet">
+      <section className="narrative-sheet" aria-label="Scene objective editor">
         <span className="sheet-label">Scene objective</span>
         <h3>{scene.name}</h3>
         <textarea
@@ -1373,7 +1373,7 @@ function NarrativeView({
             Save objective
           </Button>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

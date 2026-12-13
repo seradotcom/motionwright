@@ -141,7 +141,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section scene-details-objective">
         <label className="inspector-section-title" htmlFor="scene-objective">Objective</label>
-        <textarea id="scene-objective" aria-label="Scene objective" placeholder="What this scene must achieve"
+        <textarea id="scene-objective" aria-label="Scene details objective" placeholder="What this scene must achieve"
           value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={3} disabled={contentLocked} />
         <div className="scene-details-row-end">
           {objective.error && <p role="status">{objective.error}</p>}

@@ -57,7 +57,7 @@ export function SceneCutPicker({ scenes, customCut, includedIds, protectedIds, o
 
   return <div className="scene-cut">
     <div className="scene-cut-summary">
-      <span className="scene-cut-count" role="status">{sceneCutSummary(scenes.length, customCut, included.size, kept.size)}</span>
+      <span className="scene-cut-count" aria-live="polite">{sceneCutSummary(scenes.length, customCut, included.size, kept.size)}</span>
       <Button size="compact" variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
         {open ? "Done" : "Choose scenes"}
       </Button>

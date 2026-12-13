@@ -11,7 +11,7 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
 test.setTimeout(120_000);
 declare global { interface Window { __INSPECTOR_SERVICE_RESTORE__?: () => void } }
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
-const objective = (page: Page) => page.getByLabel("Scene objective", { exact: true });
+const objective = (page: Page) => page.getByLabel("Scene details objective", { exact: true });
 const duration = (page: Page) => page.getByLabel("Scene duration seconds", { exact: true });
 async function revision(page: Page, value: number) {
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value);

@@ -605,6 +605,8 @@ export default function DeliveryProfiles({
   const draft = profileDraft.profile;
   const customCut = profileDraft.values.cut_mode === "custom";
   const emptyCustomCut = customCut && draft?.included_scene_ids.length === 0;
+  // An unsaved custom cut keeps its scene list open, so pending choices stay in view.
+  const cutEdited = "included_scene_ids" in profileDraft.edits || "cut_mode" in profileDraft.edits;
   const setCut = (mode: "full" | "custom", ids: string[]) => {
     noteNativeInput();
     profileDraft.setFields({ included_scene_ids: JSON.stringify(ids), cut_mode: mode });
@@ -2313,7 +2315,7 @@ export default function DeliveryProfiles({
               </div>}
               <SceneCutPicker scenes={project.scenes} customCut={customCut}
                 includedIds={draft.included_scene_ids} protectedIds={draft.protected_scene_ids}
-                open={sceneCutOpen || Boolean(activeCutReview) || emptyCustomCut} onOpenChange={setSceneCutOpen}
+                open={sceneCutOpen || Boolean(activeCutReview) || emptyCustomCut || (customCut && cutEdited)} onOpenChange={setSceneCutOpen}
                 frames={scene => reviewRate ? exactSceneFrames(scene, reviewRate.num, reviewRate.den) : null}
                 onInclude={ids => setCut("custom", ids)}
                 onKeep={ids => setDraft({ ...draft, protected_scene_ids: ids })} />
