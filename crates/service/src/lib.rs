@@ -12,6 +12,7 @@ mod mlt_cleanup;
 mod models;
 mod native_capsule_source;
 mod observer;
+mod planning_board;
 mod portability;
 mod project_creation;
 mod project_projection;
