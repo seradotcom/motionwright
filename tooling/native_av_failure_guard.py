@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import subprocess
 from typing import Any
 
@@ -115,6 +116,9 @@ class NativeCommandFailure(AssertionError):
             "native AV command did not complete; safe_reason="
             + diagnostic["reason"]
             + " source_outcome=" + diagnostic["source_outcome"]
+            + (" motion_failure_class=" + diagnostic["reported_motion_failure_class"]
+               if "reported_motion_failure_class" in diagnostic else "")
+            + " error_code=" + diagnostic.get("reported_error_code", "OtherOrMissing")
             + " (never automatically retry a mutating render)"
         )
 
@@ -204,6 +208,21 @@ def _known_code(value: Any) -> str:
 def _matches_generation_loss(value: Any) -> bool:
     """Interpret but never reproduce an untrusted provider message."""
     return isinstance(value, str) and "Provider capability generation is inactive" in value
+
+
+_MOTION_FAILURE = re.compile(
+    r"^Motion Canvas segment [1-9][0-9]{0,3} render failed \(category: ([a-z0-9_]{1,64})\)$"
+)
+
+
+def _motion_failure_class(message: Any) -> str | None:
+    if not isinstance(message, str) or len(message) > 256:
+        return None
+    match = _MOTION_FAILURE.match(message)
+    if match is None:
+        return None
+    category = match.group(1)
+    return category if category in CAPTION_NATIVE_CLASSES else "unclassified"
 
 
 def classify_native_command_failure(
@@ -301,6 +320,11 @@ def classify_native_command_failure(
             gate if isinstance(gate, str) and gate in CAPTION_VERIFICATION_GATES
             else "unclassified"
         )
+    motion_class = _motion_failure_class(error.get("message"))
+    if motion_class is not None:
+        # The canonical message already carries only an allowlisted category;
+        # it is re-checked here so no free text can reach the diagnostic.
+        report["reported_motion_failure_class"] = motion_class
     if error.get("outcome_known") is False:
         report["source_outcome"] = "UNKNOWN"
     elif error.get("outcome_known") is True:
