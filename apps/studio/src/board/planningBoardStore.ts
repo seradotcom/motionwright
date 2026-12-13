@@ -7,7 +7,6 @@ import {
   validateBoard,
 } from "./boardModel";
 import type { PlanningBoardApplyRequest, PlanningBoardDocument } from "./planningBoardContract";
-import { sampleBoard } from "./sampleBoard";
 
 export { BoardConflictError } from "./boardModel";
 
@@ -52,7 +51,7 @@ function defaultStorage(): Storage | null {
  * with no saved board (or an unreadable one) starts from a sample board.
  */
 export function localPlanningBoardStore(storage: Storage | null = defaultStorage(),
-  seed: (projectId: string) => PlanningBoardDocument = projectId => sampleBoard(projectId)): PlanningBoardStore {
+  seed: (projectId: string) => PlanningBoardDocument = emptyBoard): PlanningBoardStore {
   const memory = new Map<string, PlanningBoardDocument>();
   const read = (projectId: string): PlanningBoardDocument => {
     const key = LOCAL_BOARD_KEY_PREFIX + projectId;

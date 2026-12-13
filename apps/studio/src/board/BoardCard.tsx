@@ -5,7 +5,12 @@ import type { Asset, Project } from "../types";
 import type { BoardItem } from "./planningBoardContract";
 import { BeatGlyph } from "./boardIcons";
 
-export type BoardFrameInfo = { number: number; count: number; sceneName: string | null; missingScene: boolean };
+/** A linked frame shows its scene's number and live name; a Draft has neither; a missing scene keeps the last name. */
+export type BoardFrameInfo = { state: "linked" | "draft" | "missing"; number: number | null; count: number; sceneName: string | null };
+
+export function frameTitle(item: BoardItem, frame?: BoardFrameInfo): string {
+  return (frame?.state === "linked" ? frame.sceneName : null) || item.text || "Untitled scene";
+}
 
 export type BoardEditPatch = { text?: string; detail?: string };
 
@@ -13,15 +18,15 @@ const KIND_NAMES: Record<BoardItem["kind"], string> = {
   image: "Image", video: "Video", audio: "Audio", note: "Note", text: "Text", shape: "Shape", scene_frame: "Scene", beat: "Beat",
 };
 
-function plural(count: number, word: string) {
+export function plural(count: number, word: string) {
   return count + " " + word + (count === 1 ? "" : "s");
 }
 
 /** What a screen reader hears for a card: its kind and its words. */
 export function boardItemName(item: BoardItem, asset: Asset | undefined, frame?: BoardFrameInfo): string {
   if (item.kind === "scene_frame") {
-    const name = (frame ? "Scene " + frame.number + ": " : "Scene: ") + (item.text || "Untitled scene");
-    return name + ", " + plural(frame?.count ?? 0, "item") + (frame?.missingScene ? ", not in this branch" : "");
+    const prefix = frame?.state === "linked" ? "Scene " + frame.number + ": " : frame?.state === "draft" ? "Draft scene: " : "Scene: ";
+    return prefix + frameTitle(item, frame) + ", " + plural(frame?.count ?? 0, "item") + (frame?.state === "missing" ? ", not in this branch" : "");
   }
   if (item.kind === "shape") return (item.shape === "ellipse" ? "Ellipse" : "Rectangle") + (item.text ? ": " + item.text : "");
   if (item.kind === "image" || item.kind === "video" || item.kind === "audio") {
@@ -119,13 +124,15 @@ export type BoardCardProps = {
   editing: boolean;
   block: boolean;
   frame?: BoardFrameInfo;
+  /** A frame whose header actions show (selected or under the pointer). */
+  actions?: boolean;
   onCommitEdit: (id: string, patch: BoardEditPatch) => void;
   onCancelEdit: () => void;
 };
 
 /** One card on the board. Pointer gestures are handled by the canvas; the card only draws and edits. */
 export const BoardCard = memo(function BoardCard({
-  item, asset, project, desktop, selected, editing, block, frame, onCommitEdit, onCancelEdit,
+  item, asset, project, desktop, selected, editing, block, frame, actions = false, onCommitEdit, onCancelEdit,
 }: BoardCardProps) {
   const style = { transform: "translate(" + item.rect.x + "px, " + item.rect.y + "px)", width: item.rect.w, height: item.rect.h };
   const common = {
@@ -144,15 +151,19 @@ export const BoardCard = memo(function BoardCard({
   const commitText = (text: string) => onCommitEdit(item.id, { text });
 
   if (item.kind === "scene_frame") {
-    return <div {...common} className="board-card board-frame" data-linked={item.scene_id !== null && !frame?.missingScene || undefined}>
+    const count = frame?.count ?? 0;
+    return <div {...common} className="board-card board-frame" data-linked={frame?.state === "linked" || undefined}
+      data-draft={frame?.state === "draft" || undefined} data-actions={actions || undefined}>
       <div className="board-frame-header" data-board-frame-header="">
-        <span className="board-frame-number num">{frame?.number}</span>
+        {frame?.state === "linked" && <span className="board-frame-number num">{frame.number}</span>}
+        {frame?.state === "draft" && <span className="board-frame-draft">Draft</span>}
         {editing
           ? <InlineText value={item.text} multiline={false} placeholder="Scene name" label="Scene name" className="board-frame-name-field"
             onCommit={commitText} onCancel={onCancelEdit} />
-          : <span className="board-frame-name" data-board-edit-name="">{item.text || "Untitled scene"}</span>}
-        {frame?.missingScene && <span className="board-frame-missing">Not in this branch</span>}
-        <span className="board-frame-count num" aria-hidden="true">{frame?.count ?? 0}</span>
+          : <span className="board-frame-name" data-board-edit-name=""
+            data-studio-tooltip={frame?.state === "linked" ? "Rename this scene in the editor" : undefined}>{frameTitle(item, frame)}</span>}
+        {frame?.state === "missing" && <span className="board-frame-missing">Not in this branch</span>}
+        {count > 0 && <span className="board-frame-count num" aria-hidden="true" data-studio-tooltip={plural(count, "item")}>{count}</span>}
       </div>
     </div>;
   }

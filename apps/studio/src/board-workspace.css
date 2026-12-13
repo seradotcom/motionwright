@@ -92,7 +92,7 @@
   user-select: none;
 }
 
-.board-canvas:focus-visible {
+.board-canvas[data-tab-focus]:focus {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
 
@@ -396,6 +396,28 @@
 
 .board-frame[data-linked] .board-frame-count {
   padding-right: 32px;
+}
+
+.board-frame-draft {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: 600;
+}
+
+.board-frame[data-draft][data-actions] .board-frame-count {
+  padding-right: 112px;
+}
+
+/* "Create scene" sits where a linked frame has "Open in editor". */
+.board-frame-create {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.board-frame-create > .mw-button {
+  transform: translateX(-100%);
 }
 
 /* Sits over the frame header's end; kept outside the card so controls never nest. */
@@ -769,6 +791,13 @@ textarea.board-inline-field {
   color: var(--dim);
 }
 
+.board-outline-draft {
+  margin-right: var(--mw-space-2);
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: 600;
+}
+
 .board-outline ul {
   margin: 0;
   padding: 0;
@@ -820,4 +849,33 @@ textarea.board-inline-field {
   .board-outline a {
     transition: none;
   }
+}
+
+/* Delete on a linked frame: the same dialog shape as the Agent consent dialog. */
+.board-frame-dialog {
+  inline-size: min(440px, calc(100vw - 32px));
+  padding: 24px 0 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--surface-2, var(--surface-1));
+  color: var(--text);
+  box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4));
+}
+
+.board-frame-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(6px);
+}
+
+.board-frame-dialog > h2 {
+  margin: 0 24px 8px;
+  font-size: var(--mw-font-size-7);
+  font-weight: var(--mw-weight-strong);
+  line-height: 1.35;
+}
+
+.board-frame-dialog > p {
+  margin: 0 24px 16px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-5);
 }

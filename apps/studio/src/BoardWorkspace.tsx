@@ -28,6 +28,8 @@ import {
 import type { BoardItem, BoardItemKind, BoardRect } from "./board/planningBoardContract";
 import type { PlanningBoardStore } from "./board/planningBoardStore";
 import { useBoardDocument } from "./board/useBoardDocument";
+import BoardFrameDialog from "./board/BoardFrameDialog";
+import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
 
 export type BoardWorkspaceProps = {
   project: Project;
@@ -37,6 +39,8 @@ export type BoardWorkspaceProps = {
   onAskAgent: (prompt: string, itemIds: string[]) => void;
   /** Where to import new media when the project has none yet. Omitted where nothing can be imported. */
   onImportMedia?: () => void;
+  /** Adds a project scene (a project revision) and resolves to its id. Omitted where scenes cannot be added. */
+  onCreateScene?: (name: string) => Promise<string>;
 };
 
 type Gesture =
@@ -47,6 +51,8 @@ type Gesture =
   | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint };
 
 type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
+
+type Toast = { message: string; key: number; action: { label: string; run: () => void } | null };
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
 const DRAG_THRESHOLD = 3;
@@ -68,9 +74,12 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, onImportMedia }: BoardWorkspaceProps): JSX.Element {
-  const board = useBoardDocument(store, project.id);
-  const { doc, commit, setNotice } = board;
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, onImportMedia, onCreateScene }: BoardWorkspaceProps): JSX.Element {
+  const liveScenes = useMemo(() => new Set(project.scenes.map(scene => scene.id)), [project.scenes]);
+  const scenesRef = useRef(liveScenes);
+  scenesRef.current = liveScenes;
+  const board = useBoardDocument(store, project.id, (ops, current) => protectLinkedFrames(ops, current, scenesRef.current));
+  const { doc, commit, commitQuiet, setNotice } = board;
   const canvas = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [view, setView] = useState<BoardView>({ x: 0, y: 0, zoom: 1 });
@@ -81,7 +90,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [popover, setPopover] = useState<Popover | null>(null);
   const [outline, setOutline] = useState(false);
-  const [toast, setToast] = useState<{ message: string; entry: BoardUndoEntry; key: number } | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [hoveredFrame, setHoveredFrame] = useState<string | null>(null);
+  const [creatingFrame, setCreatingFrame] = useState<string | null>(null);
+  const [frameDialog, setFrameDialog] = useState<{ frameId: string; number: number } | null>(null);
+  const [tabFocus, setTabFocus] = useState(false);
+  const linking = useRef(false);
+  const lastKeyWasTab = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
   const gestureRef = useRef<Gesture | null>(null);
@@ -93,6 +108,24 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const fileUnavailable = mediaAssets.length === 0 ? NO_MEDIA_REASON : null;
 
   const updateGesture = (next: Gesture | null) => { gestureRef.current = next; setGesture(next); };
+  const undoToast = (message: string, entry: BoardUndoEntry) =>
+    setToast({ message, key: Date.now(), action: { label: "Undo", run: () => { board.undoEntry(entry); focusCanvas(); } } });
+
+  // Every scene of the active branch has a linked frame. Not a gesture, so never undone.
+  useEffect(() => {
+    if (!doc || linking.current || doc.project_id !== project.id) return;
+    const ops = syncSceneFrames(doc, project.scenes);
+    if (ops.length > 0) commitQuiet(ops, "Show project scenes");
+  }, [commitQuiet, doc, project.id, project.scenes]);
+
+  // The canvas ring shows only when focus arrives with Tab, never after a click or a board key.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { lastKeyWasTab.current = event.key === "Tab"; };
+    const onPointer = () => { lastKeyWasTab.current = false; };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("pointerdown", onPointer, true); };
+  }, []);
 
   // Window size, for culling and fitting.
   useEffect(() => {
@@ -129,6 +162,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     setEditingId(null);
     setPopover(null);
     setToast(null);
+    setFrameDialog(null);
   }, [project.id]);
 
   // Drop selection of cards that no longer exist (undo, reload).
@@ -180,6 +214,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const viewCenterWorld = () => screenToWorld(viewRef.current, { x: size.width / 2, y: size.height / 2 });
   const cursorWorld = () => cursor.current ? screenToWorld(viewRef.current, cursor.current) : viewCenterWorld();
 
+  const canEdit = useCallback((item: BoardItem | undefined) =>
+    !!item && EDITABLE.has(item.kind) && !isLiveLinkedFrame(item, liveScenes), [liveScenes]);
+
   const insertItem = useCallback((item: BoardItem, edit: boolean) => {
     if (!doc) return;
     const entry = commit(insertOps(doc, { ...item, seq: doc.next_seq }), "Add " + KIND_WORDS[item.kind]);
@@ -218,15 +255,44 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const deleteSelection = useCallback(() => {
     if (!doc || selection.size === 0) return;
-    const doomed = doc.items.filter(item => selection.has(item.id));
-    const entry = commit(deleteOps(doc, selection), "Delete");
+    const chosen = doc.items.filter(item => selection.has(item.id));
+    const kept = chosen.filter(item => isLiveLinkedFrame(item, liveScenes));
+    const doomed = chosen.filter(item => !kept.includes(item));
+    if (doomed.length === 0) {
+      const number = kept.length === 1 ? sceneIndex(project.scenes).get(kept[0].scene_id!)?.number : undefined;
+      if (number) setFrameDialog({ frameId: kept[0].id, number });
+      else setToast({ message: "Scene frames stay on the board", key: Date.now(), action: null });
+      return;
+    }
+    const entry = commit(deleteOps(doc, new Set(doomed.map(item => item.id))), "Delete");
     if (!entry) return;
-    setSelection(new Set());
-    const message = doomed.length === 1 ? "Deleted " + (doomed[0].kind === "scene_frame" ? "a scene frame" : "a " + KIND_WORDS[doomed[0].kind])
-      : "Deleted " + doomed.length + " items";
-    setToast({ message, entry, key: Date.now() });
+    setSelection(new Set(kept.map(item => item.id)));
+    if (kept.length > 0) setToast({ message: "Scene frames stay on the board", key: Date.now(), action: { label: "Undo", run: () => board.undoEntry(entry) } });
+    else undoToast(doomed.length === 1 ? "Deleted " + (doomed[0].kind === "scene_frame" ? "a scene frame" : "a " + KIND_WORDS[doomed[0].kind])
+      : "Deleted " + doomed.length + " items", entry);
     focusCanvas();
-  }, [commit, doc, selection]);
+  }, [board, commit, doc, liveScenes, project.scenes, selection]);
+
+  const createScene = useCallback(async (frameId: string) => {
+    const frame = doc?.items.find(item => item.id === frameId);
+    if (!frame || !onCreateScene || creatingFrame) return;
+    const name = sceneNameForDraft(frame.text, project.scenes.length);
+    setCreatingFrame(frameId);
+    linking.current = true;
+    try {
+      const sceneId = await onCreateScene(name);
+      const current = board.current();
+      const latest = current?.items.find(item => item.id === frameId);
+      if (latest) commitQuiet([{ op: "put_item", item: { ...latest, scene_id: sceneId, text: name } }], "Create scene");
+      const number = project.scenes.length + 1;
+      setToast({ message: "Scene " + number + " created", key: Date.now(), action: { label: "Open in editor", run: () => onOpenInEditor(sceneId) } });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      linking.current = false;
+      setCreatingFrame(null);
+    }
+  }, [board, commitQuiet, creatingFrame, doc, onCreateScene, onOpenInEditor, project.scenes.length, setNotice]);
 
   const commitEdit = useCallback((id: string, patch: BoardEditPatch) => {
     setEditingId(null);
@@ -311,6 +377,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const point = localPoint(event);
     cursor.current = point;
     const current = gestureRef.current;
+    if (!current && doc) {
+      const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+      const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
+      const frame = item?.kind === "scene_frame" ? item.id : item?.parent ?? null;
+      const overAction = (event.target as Element).closest(".board-frame-create");
+      if (!overAction && frame !== hoveredFrame) setHoveredFrame(frame);
+    }
     if (!current || !doc) return;
     const world = screenToWorld(viewRef.current, point);
     switch (current.type) {
@@ -381,7 +454,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const onDoubleClick = (event: ReactMouseEvent) => {
     const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
     const item = id ? doc?.items.find(candidate => candidate.id === id) : undefined;
-    if (item && EDITABLE.has(item.kind)) { setSelection(new Set([item.id])); setEditingId(item.id); }
+    if (item && canEdit(item)) { setSelection(new Set([item.id])); setEditingId(item.id); }
   };
 
   const onFocusCapture = (event: ReactFocusEvent) => {
@@ -441,7 +514,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-edit": {
         const id = selection.size === 1 ? [...selection][0] : null;
         const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
-        if (item && EDITABLE.has(item.kind)) setEditingId(item.id);
+        if (item && canEdit(item)) setEditingId(item.id);
         return;
       }
       case "board-escape":
@@ -508,11 +581,17 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         data-tool={spaceHeld ? "hand" : tool} data-panning={gesture?.type === "pan" || undefined} data-grid={gridVisible(view.zoom) || undefined}
         style={{ ["--board-grid-size" as string]: grid.size + "px", ["--board-grid-x" as string]: grid.offsetX + "px", ["--board-grid-y" as string]: grid.offsetY + "px" }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-        onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; }}
+        onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; setHoveredFrame(null); }}
+        data-tab-focus={tabFocus || undefined}
+        onFocus={event => { if (event.target === event.currentTarget) setTabFocus(lastKeyWasTab.current); }}
         onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusCapture={onFocusCapture}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSpaceHeld(false); }}>
+        onBlur={event => {
+          if (event.target === event.currentTarget) setTabFocus(false);
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSpaceHeld(false);
+        }}>
         <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
-          project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor} />
+          project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
+          hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {empty && <BoardEmptyState
           onAsk={text => onAskAgent(text, [])}
@@ -540,8 +619,15 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           <span className="board-toolbar-rule" aria-hidden="true" />
           <Button variant="ghost" size="compact" data-studio-tooltip="Show everything (Shift 1)" onClick={fitAll}>Fit</Button>
         </div>
-        {toast && <BoardUndoToast message={toast.message} toastKey={toast.key}
-          onUndo={() => { board.undoEntry(toast.entry); setToast(null); focusCanvas(); }} onDismiss={() => setToast(null)} />}
+        {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
+          onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}
       </div>}
+    {frameDialog && <BoardFrameDialog number={frameDialog.number}
+      onCancel={() => { setFrameDialog(null); focusCanvas(); }}
+      onOpenInEditor={() => {
+        const sceneId = doc.items.find(item => item.id === frameDialog.frameId)?.scene_id;
+        setFrameDialog(null);
+        if (sceneId) onOpenInEditor(sceneId);
+      }} />}
   </section>;
 }

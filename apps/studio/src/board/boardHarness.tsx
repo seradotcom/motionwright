@@ -30,7 +30,7 @@ const project = {
   revision: 12,
   title: "Launch film",
   active_branch: "main",
-  scenes: [{ id: "b2000000-0000-4000-8000-000000000001", name: "Opening" }],
+  scenes: empty ? [] : [{ id: "b2000000-0000-4000-8000-000000000001", name: "Opening" }],
   assets: withAssets ? [
     { id: "c3000000-0000-4000-8000-000000000001", name: "table-hero.png", media_type: "image/png", content_sha256: null, source_revision: null },
     { id: "c3000000-0000-4000-8000-000000000002", name: "turntable.mp4", media_type: "video/mp4", content_sha256: null, source_revision: null },
@@ -45,10 +45,14 @@ declare global {
       opened: string[];
       /** The next save fails this way, to check rollback and reload. */
       failNext: "conflict" | "error" | null;
+      /** Adds a project scene, as the editor would. */
+      addScene?: (name: string) => void;
+      /** The next "Create scene" fails with this message. */
+      failCreate: string | null;
     };
   }
 }
-window.boardHarness = { asked: [], opened: [], failNext: null };
+window.boardHarness = { asked: [], opened: [], failNext: null, failCreate: null };
 
 function Harness() {
   const store = useMemo(() => memoryPlanningBoardStore(id => {
@@ -71,8 +75,22 @@ function Harness() {
     },
   }), [store]);
   const [, setTick] = useState(0);
+  const [current, setCurrent] = useState(project);
+  const addScene = (name: string) => {
+    const id = "e5000000-0000-4000-8000-" + String(current.scenes.length + 1).padStart(12, "0");
+    setCurrent(before => ({ ...before, scenes: [...before.scenes, { id, name }] } as unknown as Project));
+    return id;
+  };
+  window.boardHarness!.addScene = name => { addScene(name); };
   return <div style={{ position: "fixed", inset: 0, display: "flex" }}>
-    <BoardWorkspace project={project} store={flaky}
+    <BoardWorkspace project={current} store={flaky}
+      onCreateScene={async name => {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const failure = window.boardHarness!.failCreate;
+        window.boardHarness!.failCreate = null;
+        if (failure) throw new Error(failure);
+        return addScene(name);
+      }}
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
       onAskAgent={(prompt, itemIds) => { window.boardHarness!.asked.push({ prompt, itemIds }); setTick(tick => tick + 1); }} />
   </div>;

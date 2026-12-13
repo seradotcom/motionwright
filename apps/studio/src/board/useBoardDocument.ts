@@ -28,7 +28,15 @@ function fold(base: PlanningBoardDocument, pending: readonly Pending[]): { doc: 
  * their way. Each gesture is applied at once, saved as one batch in order,
  * and rolled back if the store refuses it.
  */
-export function useBoardDocument(store: PlanningBoardStore, projectId: string) {
+export type BoardRestoreGuard = (ops: BoardOp[], current: PlanningBoardDocument) => BoardOp[];
+
+export function useBoardDocument(store: PlanningBoardStore, projectId: string, guardRestore?: BoardRestoreGuard) {
+  const guard = useRef(guardRestore);
+  guard.current = guardRestore;
+  const restore = useCallback((current: PlanningBoardDocument, entry: BoardUndoEntry, side: "before" | "after") => {
+    const ops = opsToRestore(current, entry, side);
+    return guard.current ? guard.current(ops, current) : ops;
+  }, []);
   const [doc, setDoc] = useState<PlanningBoardDocument | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -128,28 +136,30 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string) {
   }, [pump, show, touchHistory]);
 
   const commit: BoardCommit = useCallback((ops, label) => applyChange(ops, label, true), [applyChange]);
+  /** A change the person did not make by hand (scene sync, linking): saved, never undone. */
+  const commitQuiet = useCallback((ops: BoardOp[], label: string) => applyChange(ops, label, false), [applyChange]);
 
   const undo = useCallback(() => {
     const entry = history.current.peekUndo();
     const current = display.current;
     if (!entry || !current) return false;
-    const result = applyChange(opsToRestore(current, entry, "before"), "Undo " + entry.label, false);
+    const result = applyChange(restore(current, entry, "before"), "Undo " + entry.label, false);
     if (result === false) { history.current.remove(entry); touchHistory(); return false; }
     history.current.takeUndo();
     touchHistory();
     return true;
-  }, [applyChange, touchHistory]);
+  }, [applyChange, restore, touchHistory]);
 
   const redo = useCallback(() => {
     const entry = history.current.peekRedo();
     const current = display.current;
     if (!entry || !current) return false;
-    const result = applyChange(opsToRestore(current, entry, "after"), "Redo " + entry.label, false);
+    const result = applyChange(restore(current, entry, "after"), "Redo " + entry.label, false);
     if (result === false) { history.current.remove(entry); touchHistory(); return false; }
     history.current.takeRedo();
     touchHistory();
     return true;
-  }, [applyChange, touchHistory]);
+  }, [applyChange, restore, touchHistory]);
 
   /** Undoes one specific entry (the toast's Undo), even if newer ones followed. */
   const undoEntry = useCallback((entry: BoardUndoEntry) => {
@@ -158,11 +168,14 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string) {
     if (!current) return false;
     history.current.remove(entry);
     touchHistory();
-    return applyChange(opsToRestore(current, entry, "before"), "Undo " + entry.label, false) !== false;
-  }, [applyChange, touchHistory, undo]);
+    return applyChange(restore(current, entry, "before"), "Undo " + entry.label, false) !== false;
+  }, [applyChange, restore, touchHistory, undo]);
+
+  /** The board as shown right now, for async work that outlives a render. */
+  const current = useCallback(() => display.current, []);
 
   return {
-    doc, loadError, notice, setNotice, reload, commit, undo, redo, undoEntry,
+    current, doc, loadError, notice, setNotice, reload, commit, commitQuiet, undo, redo, undoEntry,
     canUndo: history.current.canUndo, canRedo: history.current.canRedo, historyVersion,
   };
 }

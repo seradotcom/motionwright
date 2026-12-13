@@ -4,16 +4,18 @@ import { Button } from "../ui";
 export const BOARD_TOAST_MS = 8000;
 
 /**
- * A one-line toast for a destructive board action: what happened and
- * "Undo". It lasts 8 s, pauses while hovered or focused, and shows one at a
- * time (a new message replaces the old one).
+ * A one-line toast for a board action: what happened and one action, "Undo"
+ * unless told otherwise. It lasts 8 s, pauses while hovered or focused, and
+ * shows one at a time (a new message replaces the old one).
  */
-export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss }: {
+export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss, actionLabel = "Undo" }: {
   message: string;
   /** Changes for every new toast so the timer restarts. */
   toastKey: number;
-  onUndo: () => void;
+  /** The action; named by `actionLabel`. Null shows the message alone. */
+  onUndo: (() => void) | null;
   onDismiss: () => void;
+  actionLabel?: string;
 }) {
   const [paused, setPaused] = useState(false);
   const remaining = useRef(BOARD_TOAST_MS);
@@ -35,6 +37,6 @@ export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss }:
     onPointerDown={event => event.stopPropagation()} onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}
     onFocus={() => setPaused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}>
     <span className="board-toast-message">{message}</span>
-    <Button variant="ghost" size="compact" onClick={onUndo}>Undo</Button>
+    {onUndo && <Button variant="ghost" size="compact" onClick={onUndo}>{actionLabel}</Button>}
   </div>;
 }

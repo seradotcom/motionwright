@@ -38,7 +38,9 @@ describe("BoardWorld", () => {
     expect(html).toContain("Match cut on the table edge");
     expect(html).toContain("aria-label=\"Scene 1: Opening, 2 items\"");
     expect(html).toContain("aria-label=\"Open in editor\"");
-    // The fixture's second frame links no scene, so it is a plain frame.
+    // The fixture's second frame links no scene, so it is a Draft without a number.
+    expect(html).toContain("aria-label=\"Draft scene: The reveal, 1 item\"");
+    expect(html).toContain(">Draft</span>");
     expect(html).not.toContain("Not in this branch");
     expect(html).not.toContain("Length unknown");
     expect(html).not.toContain("·");
@@ -49,6 +51,24 @@ describe("BoardWorld", () => {
     const html = render([frame]);
     expect(html).toContain("Not in this branch");
     expect(html).not.toContain("Open in editor");
+    expect(html).not.toContain("board-frame-number");
+  });
+
+  it("names a linked frame after its scene and hides an empty counter", () => {
+    const frame = createBoardItem("scene_frame", { id: "f", x: 0, y: 0, seq: 1, text: "Old copy", scene_id: "b2000000-0000-4000-8000-000000000001" });
+    const html = render([frame]);
+    expect(html).toContain(">Opening</span>");
+    expect(html).not.toContain("Old copy");
+    expect(html).toContain("Rename this scene in the editor");
+    expect(html).not.toContain("board-frame-count");
+  });
+
+  it("offers Create scene on a selected or hovered Draft only", () => {
+    const frame = createBoardItem("scene_frame", { id: "f", x: 0, y: 0, seq: 1, text: "Idea" });
+    expect(render([frame], { onCreateScene: () => {} })).not.toContain("Create scene");
+    expect(render([frame], { onCreateScene: () => {}, hoveredFrame: "f" })).toContain("Create scene");
+    expect(render([frame], { onCreateScene: () => {}, selection: new Set(["f"]) })).toContain("Create scene");
+    expect(render([frame], { onCreateScene: () => {}, creatingFrame: "f" })).toContain("Creating scene");
   });
 
   it("never draws a waveform for audio", () => {
@@ -94,10 +114,17 @@ describe("BoardWorld", () => {
 });
 
 describe("boardOutline", () => {
-  it("groups cards by frame in frame order, then the cards in no scene", () => {
-    const groups = boardOutline(structuredClone(fixture) as PlanningBoardDocument);
+  it("groups cards by scene in project order, then drafts, then the cards in no scene", () => {
+    const groups = boardOutline(structuredClone(fixture) as PlanningBoardDocument, project.scenes);
     expect(groups.map(group => group.frame?.text ?? null)).toEqual(["Opening", "The reveal", null]);
+    expect(groups.map(group => group.state)).toEqual(["linked", "draft", null]);
+    expect(groups.map(group => group.number)).toEqual([1, null, null]);
     expect(groups[0].items.map(item => item.kind)).toEqual(["image", "note"]);
     expect(groups[2].items.map(item => item.kind)).toEqual(["video", "shape"]);
+  });
+
+  it("puts a scene that is not in this branch after the drafts", () => {
+    const groups = boardOutline(structuredClone(fixture) as PlanningBoardDocument, []);
+    expect(groups.map(group => group.state)).toEqual(["draft", "missing", null]);
   });
 });

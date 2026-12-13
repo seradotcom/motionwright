@@ -100,7 +100,6 @@ import {
 } from "./studioIcons";
 import { invoke } from "@tauri-apps/api/core";
 import { desktopPlanningBoardStore, localPlanningBoardStore } from "./board/planningBoardStore";
-import { sampleBoard } from "./board/sampleBoard";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
@@ -2938,10 +2937,7 @@ export default function App() {
   // The desktop keeps the planning board beside the project; the browser preview keeps it in local storage.
   const planningBoardStore = useMemo(() => desktopBridge
     ? desktopPlanningBoardStore((command, args) => invoke(command, args))
-    : localPlanningBoardStore(undefined, projectId => {
-      const current = bootRef.current?.project;
-      return sampleBoard(projectId, current?.id === projectId ? current.scenes : []);
-    }), [desktopBridge]);
+    : localPlanningBoardStore(), [desktopBridge]);
   const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
   const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
   const canFloatAssistant = !compactAgentWorkspace;
@@ -4255,6 +4251,15 @@ export default function App() {
     transactProject(source => applyChange(source, change),
       change.type === "checkout_branch" ? change.branch_id : undefined), [transactProject]);
 
+  // A Draft frame on the Board becomes a project scene at the end of the film.
+  const createSceneFromBoard = useCallback(async (name: string): Promise<string> => {
+    const earlier = new Set((bootRef.current?.project.scenes ?? []).map(scene => scene.id));
+    const saved = await commitCamera({ type: "add_scene", name, objective: "", duration_seconds: 6 });
+    const added = saved.scenes.filter(scene => !earlier.has(scene.id));
+    if (added.length !== 1) throw new Error("The scene was added, but the board could not find it. Reopen the Board to see it.");
+    return added[0].id;
+  }, [commitCamera]);
+
   // The Graph draft, grant and native request retain one application key.
   const commitGraph = useCallback((change: SemanticGraphChange, requestId: string): Promise<Project> =>
     transactProject(source => applyChange(source, change, requestId)), [transactProject]);
@@ -5388,7 +5393,8 @@ export default function App() {
       case "Board":
         return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
           onAskAgent={askAgentFromBoard}
-          onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined} />;
+          onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined}
+          onCreateScene={createSceneFromBoard} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           sectionRequest={integrationsSection ?? undefined}

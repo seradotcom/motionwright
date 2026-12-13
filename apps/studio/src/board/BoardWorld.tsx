@@ -1,9 +1,10 @@
 import { memo, useMemo } from "react";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import { ExternalLink } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import { BoardCard, type BoardEditPatch, type BoardFrameInfo } from "./BoardCard";
-import { frameNumbers, paintOrder } from "./boardModel";
+import { paintOrder } from "./boardModel";
+import { frameState, sceneIndex } from "./boardScenes";
 import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
 import { BLOCK_ZOOM, rectsIntersect, visibleWorldRect, type BoardSize, type BoardView, type ResizeHandle } from "./boardViewport";
 
@@ -43,6 +44,11 @@ export type BoardWorldProps = {
   onCommitEdit: (id: string, patch: BoardEditPatch) => void;
   onCancelEdit: () => void;
   onOpenInEditor: (sceneId: string) => void;
+  /** The frame under the pointer, which shows its actions like a selected one. */
+  hoveredFrame?: string | null;
+  /** The Draft frame whose scene is being created. */
+  creatingFrame?: string | null;
+  onCreateScene?: (frameId: string) => void;
 };
 
 /**
@@ -52,20 +58,22 @@ export type BoardWorldProps = {
  */
 export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
+  hoveredFrame = null, creatingFrame = null, onCreateScene,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
-  const scenes = useMemo(() => new Map(project.scenes.map(scene => [scene.id, scene.name])), [project.scenes]);
+  const scenes = useMemo(() => sceneIndex(project.scenes), [project.scenes]);
   const frames = useMemo(() => {
-    const numbers = frameNumbers(items);
     const counts = new Map<string, number>();
     for (const item of items) if (item.parent) counts.set(item.parent, (counts.get(item.parent) ?? 0) + 1);
     const info = new Map<string, BoardFrameInfo>();
     for (const item of items) {
       if (item.kind !== "scene_frame") continue;
-      const sceneName = item.scene_id ? scenes.get(item.scene_id) ?? null : null;
-      info.set(item.id, { number: numbers.get(item.id) ?? 0, count: counts.get(item.id) ?? 0, sceneName,
-        missingScene: item.scene_id !== null && sceneName === null });
+      const state = frameState(item, scenes);
+      info.set(item.id, {
+        state: state.state, count: counts.get(item.id) ?? 0,
+        number: state.state === "linked" ? state.number : null, sceneName: state.state === "linked" ? state.sceneName : null,
+      });
     }
     return info;
   }, [items, scenes]);
@@ -90,8 +98,17 @@ export const BoardWorld = memo(function BoardWorld({
     {shown.filter(item => item.kind === "scene_frame").map(item =>
       <BoardCard key={item.id} item={item} asset={undefined} project={project} desktop={desktop} selected={selection.has(item.id)}
         editing={editingId === item.id} block={block} frame={frames.get(item.id)}
+        actions={selection.has(item.id) || hoveredFrame === item.id || creatingFrame === item.id}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
-    {!block && shown.filter(item => item.kind === "scene_frame" && item.scene_id && !frames.get(item.id)?.missingScene).map(item =>
+    {!block && onCreateScene && shown.filter(item => frames.get(item.id)?.state === "draft" && editingId !== item.id
+      && (selection.has(item.id) || hoveredFrame === item.id || creatingFrame === item.id)).map(item =>
+      <span key={"create-" + item.id} className="board-frame-create"
+        style={{ transform: "translate(" + (item.rect.x + item.rect.w - 2) + "px, " + item.rect.y + "px)" }}>
+        <Button variant="ghost" size="compact" aria-busy={creatingFrame === item.id || undefined} disabled={creatingFrame !== null}
+          data-studio-tooltip="Add this scene to the project"
+          onPointerDown={event => event.stopPropagation()} onClick={() => onCreateScene(item.id)}>{creatingFrame === item.id ? "Creating scene" : "Create scene"}</Button>
+      </span>)}
+    {!block && shown.filter(item => frames.get(item.id)?.state === "linked").map(item =>
       // A sibling of the frame card, not inside it, so no control nests in another.
       <span key={"open-" + item.id} className="board-frame-open"
         style={{ transform: "translate(" + (item.rect.x + item.rect.w - 30) + "px, " + (item.rect.y + 1) + "px)" }}>

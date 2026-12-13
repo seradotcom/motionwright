@@ -62,7 +62,7 @@ test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) =
   // Group the note and the ellipse as a scene.
   await page.getByRole("button", { name: "Ellipse: Maybe" }).click({ modifiers: ["Shift"] });
   await page.keyboard.press("Control+g");
-  const scene = page.getByRole("button", { name: /^Scene 3: Untitled scene, 2 items/ });
+  const scene = page.getByRole("button", { name: /^Draft scene: Untitled scene, 2 items/ });
   await expect(scene).toBeVisible();
   await expect(scene).toHaveAttribute("aria-pressed", "true");
 
@@ -80,7 +80,7 @@ test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) =
   await page.keyboard.press("Shift+1");
   await expect.poll(() => readout(page)).not.toBe(zoomedOut);
   // Fit all shows every card inside the window.
-  for (const name of ["Note: Shot list", "Video: turntable.mp4", /^Scene 2: The reveal/]) {
+  for (const name of ["Note: Shot list", "Video: turntable.mp4", /^Draft scene: The reveal/]) {
     const box = await cardBox(page, name);
     expect(box.x).toBeGreaterThanOrEqual(canvasBox.x);
     expect(box.x + box.width).toBeLessThanOrEqual(canvasBox.x + canvasBox.width);
@@ -117,7 +117,7 @@ test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) =
   // The outline lists cards by scene and takes you back to one.
   await page.getByRole("button", { name: "Outline" }).click();
   const outline = page.getByRole("navigation", { name: "Board outline" });
-  await expect(outline.getByRole("region", { name: "Scene 3: Untitled scene" })).toContainText("Note: Shot list");
+  await expect(outline.getByRole("region", { name: "Draft scene: Untitled scene" })).toContainText("Note: Shot list");
   await expect(outline.getByRole("region", { name: "Not in a scene" })).toContainText("Video: turntable.mp4");
   await outline.getByRole("link", { name: /^Beat: Reveal the logo/ }).click();
   await expect(canvas).toBeVisible();
@@ -128,6 +128,67 @@ test("opens a linked scene frame in the editor", async ({ page }) => {
   await page.goto(HARNESS);
   await page.getByRole("button", { name: "Open in editor" }).click();
   expect(await page.evaluate(() => window.boardHarness?.opened)).toEqual(["b2000000-0000-4000-8000-000000000001"]);
+});
+
+test("keeps frames in step with the project's scenes", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  const opening = page.getByRole("button", { name: /^Scene 1: Opening/ });
+  await expect(opening).toBeVisible();
+
+  // A scene added in the editor appears as a linked frame, numbered by the project.
+  await page.evaluate(() => window.boardHarness?.addScene?.("Closing"));
+  await expect(page.getByRole("button", { name: /^Scene 2: Closing, 0 items/ })).toBeAttached();
+
+  // Delete on a linked frame explains why it stays; nothing is removed.
+  await opening.click({ position: { x: 200, y: 14 } });
+  await page.keyboard.press("Delete");
+  const dialog = page.getByRole("dialog", { name: "This frame is Scene 1" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opening).toBeVisible();
+
+  // A linked frame's name is the scene's: Enter does not edit it.
+  await opening.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Scene name" })).toHaveCount(0);
+
+  // A Draft becomes a project scene in place, keeping its cards.
+  const draft = page.getByRole("button", { name: /^Draft scene: The reveal, 1 item/ });
+  await draft.click({ position: { x: 200, y: 14 } });
+  await page.getByRole("button", { name: "Create scene" }).click();
+  await expect(page.getByRole("button", { name: /^Scene 3: The reveal, 1 item/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Scene 3 created" })).toBeVisible();
+  await page.getByRole("button", { name: "Open in editor" }).filter({ hasText: "Open in editor" }).click();
+  expect(await page.evaluate(() => window.boardHarness?.opened)).toEqual(["e5000000-0000-4000-8000-000000000003"]);
+
+  // Undo never takes a frame from its scene.
+  await canvas.focus();
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press("Control+z");
+  await expect(page.getByRole("button", { name: /^Scene 3: The reveal/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Scene 2: Closing/ })).toBeAttached();
+});
+
+test("a failed Create scene leaves the Draft as it was", async ({ page }) => {
+  await page.goto(HARNESS);
+  await page.evaluate(() => { window.boardHarness!.failCreate = "The project is read only."; });
+  const draft = page.getByRole("button", { name: /^Draft scene: The reveal/ });
+  await draft.click({ position: { x: 200, y: 14 } });
+  await page.getByRole("button", { name: "Create scene" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The project is read only." })).toBeVisible();
+  await expect(draft).toBeVisible();
+});
+
+test("the canvas ring shows for Tab, not after a click", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  await canvas.click({ position: { x: 5, y: 300 } });
+  await expect(canvas).not.toHaveAttribute("data-tab-focus");
+  await page.getByRole("button", { name: "Outline" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(canvas).toBeFocused();
+  await expect(canvas).toHaveAttribute("data-tab-focus", "true");
 });
 
 test("rolls back a refused change and reloads after a conflict", async ({ page }) => {
@@ -159,7 +220,7 @@ test("an empty board opens on the Agent composer", async ({ page }) => {
   await composer.press("Enter");
   expect(await page.evaluate(() => window.boardHarness?.asked)).toEqual([{ prompt: "A 30 second launch film", itemIds: [] }]);
   await page.getByRole("button", { name: "Add scene" }).click();
-  await expect(page.getByRole("button", { name: /^Scene 1: Untitled scene, 0 items/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Draft scene: Untitled scene, 0 items/ })).toBeVisible();
   await expect(composer).toHaveCount(0);
 });
 

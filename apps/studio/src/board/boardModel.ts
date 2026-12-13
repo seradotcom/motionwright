@@ -292,9 +292,3 @@ export function paintOrder(items: readonly BoardItem[]): BoardItem[] {
   return [...items].sort((a, b) =>
     Number(b.kind === "scene_frame") - Number(a.kind === "scene_frame") || a.z - b.z || a.seq - b.seq);
 }
-
-/** Scene frames in creation order, which gives each its header number. */
-export function frameNumbers(items: readonly BoardItem[]): Map<string, number> {
-  const frames = items.filter(item => item.kind === "scene_frame").sort((a, b) => a.seq - b.seq);
-  return new Map(frames.map((frame, index) => [frame.id, index + 1]));
-}
