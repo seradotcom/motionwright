@@ -172,7 +172,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   const filmResult = page.getByLabel("Native Film preflight result");
   await expect(filmResult).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
-  const cut = page.getByRole("region", { name: "Variant content", exact: true });
+  const cut = page.getByRole("region", { name: "Scenes in this output", exact: true });
   const filmLimit = page.locator("#delivery-render-limit");
   await expect(filmLimit).toContainText("480 frames");
   await expect(filmLimit).toContainText("204 frames");
@@ -227,7 +227,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const masterCutLink = master.getByRole("link", { name: "Review variant cut", exact: true });
   await masterCutLink.press("Enter");
   await expect(cut).toBeFocused();
-  await expect(cut.getByText("Variant content", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(cut.getByText("Scenes", { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(cut.getByRole("button", { name: "Use full sequence", exact: true })).toBeVisible();
   await expect(activeProfile).toHaveAttribute("aria-pressed", "true");
   await expect(revision).toHaveText("r" + (boot.project.revision + 1));

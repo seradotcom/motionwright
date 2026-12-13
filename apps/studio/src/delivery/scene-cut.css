@@ -1,0 +1,22 @@
+/* Scenes of one output: a summary line, its exceptions, and an on-demand picker. */
+.scene-cut { display: grid; gap: 8px; }
+.scene-cut-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-block-size: 32px; }
+.scene-cut-count { color: var(--text); font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+.scene-cut-exceptions { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.scene-cut-exceptions > li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-block-size: 28px; font-size: var(--mw-font-size-4); }
+.scene-cut-exceptions > li > span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.scene-cut-exceptions small { flex: none; color: var(--muted); font-size: var(--mw-font-size-3); }
+.scene-cut-picker { display: grid; gap: 8px; }
+.scene-cut-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scene-cut-tools > input[type="search"] { flex: 1 1 200px; min-inline-size: 0; }
+.scene-cut-bulk { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--mw-font-size-3); }
+.scene-cut-bulk > span { margin-inline-end: auto; }
+.scene-cut-picker .variant-scene-ledger { max-block-size: min(60vh, 560px); overflow: auto; }
+.scene-cut-empty { margin: 0; padding: 12px 0; color: var(--muted); font-size: var(--mw-font-size-4); }
+/* While a cut is reviewed against its frame limit, the limit stays in view. */
+.variant-cut-panel > .delivery-cut-capacity { position: sticky; inset-block-start: 0; z-index: 2; background: var(--surface-1); }
+.scene-cut, .scene-cut-picker, .scene-cut-tools { min-inline-size: 0; }
+.scene-cut-tools > .mw-segmented { max-inline-size: 100%; overflow-x: auto; scrollbar-width: none; }
+.scene-cut { contain: inline-size; inline-size: 100%; }
+.scene-cut, .scene-cut-picker { grid-template-columns: minmax(0, 1fr); }
+.scene-cut-bulk { flex-wrap: wrap; }

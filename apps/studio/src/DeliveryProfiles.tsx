@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "./studioIcons";
+import { SceneCutPicker } from "./delivery/SceneCutPicker";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, lastFramingTime, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { createPortal } from "react-dom";
@@ -535,6 +536,7 @@ export default function DeliveryProfiles({
   onExportEvidence: (receipt: MasterExportReceipt) => void;
 }) {
   const [nativeInputSerial, setNativeInputSerial] = useState(0);
+  const [sceneCutOpen, setSceneCutOpen] = useState(false);
   const nativeInputSerialRef = useRef(0);
   const noteNativeInput = useCallback(() => {
     const next = ++nativeInputSerialRef.current;
@@ -2242,15 +2244,18 @@ export default function DeliveryProfiles({
               </div>
             </details>
 
-            <section className="caption-export-panel variant-cut-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Variant content">
+            <section className="caption-export-panel variant-cut-panel" id="delivery-variant-content" tabIndex={-1} aria-label="Scenes in this output">
               <header>
                 <div>
-                  <strong>Variant content</strong>
-                  <span>Choose the narrative cut and protect scenes that must survive shortening.</span>
+                  <strong>Scenes</strong>
+                  <span>Use every scene, or choose a shorter cut for this output.</span>
                 </div>
                 <Button
-                  className="button"
-                  onClick={() => setCut(customCut ? "full" : "custom", customCut ? [] : project.scenes.map(scene => scene.id))}
+                  size="compact"
+                  onClick={() => {
+                    if (!customCut) setSceneCutOpen(true);
+                    setCut(customCut ? "full" : "custom", customCut ? [] : project.scenes.map(scene => scene.id));
+                  }}
                 >
                   {customCut ? "Use full sequence" : "Customize cut"}
                 </Button>
@@ -2282,57 +2287,17 @@ export default function DeliveryProfiles({
                 <p className="delivery-truth-note" role="status">{filmTimingText.stale}</p>
                 <a className="delivery-cut-link" href="#delivery-render" onClick={goToFilmCheck}>Go to Film check</a>
               </div>}
-              <div className="variant-scene-ledger">
-                {project.scenes.map((scene) => {
-                  const included = !customCut || draft.included_scene_ids.includes(scene.id);
-                  const protectedScene = draft.protected_scene_ids.includes(scene.id);
-                  const frames = reviewRate ? exactSceneFrames(scene, reviewRate.num, reviewRate.den) : null;
-                  const titleId = "variant-scene-" + scene.id;
-                  return (
-                    <div className="variant-scene-row" key={scene.id} role="group" aria-labelledby={titleId}>
-                      <div className="variant-scene-main">
-                        <strong id={titleId}>{scene.name}</strong>
-                        {frames !== null && <span className="variant-scene-frames">{frames.toLocaleString("en-US")} frames</span>}
-                        <span className="variant-scene-objective">{scene.objective}</span>
-                      </div>
-                      <div className="caption-toggle-group">
-                      <label className="caption-toggle">
-                        <input
-                          type="checkbox"
-                          checked={included}
-                          disabled={!customCut}
-                          onChange={(event) => {
-                            const ids = event.target.checked
-                              ? project.scenes.filter(item => draft.included_scene_ids.includes(item.id) || item.id === scene.id).map(item => item.id)
-                              : draft.included_scene_ids.filter((id) => id !== scene.id);
-                            setCut("custom", ids);
-                          }}
-                        />
-                        Include
-                      </label>
-                      <label className="caption-toggle">
-                        <input
-                          type="checkbox"
-                          checked={protectedScene}
-                          onChange={(event) => {
-                            const ids = event.target.checked
-                              ? [...draft.protected_scene_ids, scene.id]
-                              : draft.protected_scene_ids.filter((id) => id !== scene.id);
-                            setDraft({ ...draft, protected_scene_ids: ids });
-                          }}
-                        />
-                        Protect
-                      </label>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <SceneCutPicker scenes={project.scenes} customCut={customCut}
+                includedIds={draft.included_scene_ids} protectedIds={draft.protected_scene_ids}
+                open={sceneCutOpen || Boolean(activeCutReview) || emptyCustomCut} onOpenChange={setSceneCutOpen}
+                frames={scene => reviewRate ? exactSceneFrames(scene, reviewRate.num, reviewRate.den) : null}
+                onInclude={ids => setCut("custom", ids)}
+                onKeep={ids => setDraft({ ...draft, protected_scene_ids: ids })} />
               {emptyCustomCut && <p className="delivery-truth-note warning" role="status">
                 Choose at least one scene for the custom cut, or choose Use full sequence explicitly. Your empty selection is retained; saving and production remain blocked.
               </p>}
               {customCut && draft.protected_scene_ids.some((id) => !draft.included_scene_ids.includes(id)) && (
-                <div className="delivery-truth-note warning"><CircleDashed size={14} /> A protected scene is outside this cut. Saving will remain blocked until it is included.</div>
+                <div className="delivery-truth-note warning"><CircleDashed size={14} /> An always-kept scene is outside this cut. Saving will remain blocked until it is included.</div>
               )}
             </section>
 

@@ -178,7 +178,7 @@ test("a real saved partial cut excludes an editable Program scene until an expli
 
     await button(page,"Deliver").click();
     await button(page,"Customize cut").click();
-    const scope = page.getByRole("region",{name:"Variant content",exact:true});
+    const scope = page.getByRole("region",{name:"Scenes in this output",exact:true});
     const include = scope.getByRole("checkbox",{name:"Include",exact:true});
     await expect(include).toHaveCount(twoScene.scenes.length);
     await include.nth(originalIndex).uncheck();

@@ -22,7 +22,7 @@ test("saved derived cut retains original scene IDs and leaves master unchanged",
   for (let i = 1; i < base.scenes.length - 1; i++) {
     await page.locator(".variant-scene-row").nth(i).getByRole("checkbox", {name:"Include", exact:true}).uncheck();
   }
-  await page.locator(".variant-scene-row").last().getByRole("checkbox", {name:"Protect", exact:true}).check();
+  await page.locator(".variant-scene-row").last().getByRole("checkbox", {name:"Always keep", exact:true}).check();
   await expect(page.getByRole("region", {name:"Narrative cut continuity review"})).toContainText("2/" + base.scenes.length);
   await button(page, "Save profile").click();
   await expect(page.locator(".revision-chip").first()).toHaveText("r" + (derived.revision + 1));
@@ -34,5 +34,5 @@ test("saved derived cut retains original scene IDs and leaves master unchanged",
   await select(master.id);
   await select(cut.id);
   await expect(page.locator(".variant-scene-row").nth(1).getByRole("checkbox", {name:"Include", exact:true})).not.toBeChecked();
-  await expect(page.locator(".variant-scene-row").last().getByRole("checkbox", {name:"Protect", exact:true})).toBeChecked();
+  await expect(page.locator(".variant-scene-row").last().getByRole("checkbox", {name:"Always keep", exact:true})).toBeChecked();
 });

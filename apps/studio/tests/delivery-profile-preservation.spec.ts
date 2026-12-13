@@ -520,7 +520,7 @@ test("a known quota failure blocks real Save until verified recovery without cha
 test("custom cut stays empty until an explicit full-sequence choice across reload and real revisions", async ({ page, profileCase: c }) => {
   await page.goto("/"); await delivery(page, c.a);
   const count = profileRequests(c.service, c.a.id).length;
-  const cut = page.getByRole("region", { name: "Variant content", exact: true });
+  const cut = page.getByRole("region", { name: "Scenes in this output", exact: true });
   const include = cut.getByRole("checkbox", { name: "Include", exact: true });
   expect(c.project.scenes.length).toBeGreaterThan(1);
   await button(page, "Customize cut").click();
@@ -579,7 +579,7 @@ test("custom cut stays empty until an explicit full-sequence choice across reloa
 test("a custom cut typed empty after a real save stays empty through ACK, reload and a peer full-sequence conflict", async ({ page, profileCase: c }) => {
   await page.goto("/"); await delivery(page, c.a);
   const count = profileRequests(c.service, c.a.id).length;
-  const cut = page.getByRole("region", { name: "Variant content", exact: true });
+  const cut = page.getByRole("region", { name: "Scenes in this output", exact: true });
   const include = cut.getByRole("checkbox", { name: "Include", exact: true });
   await button(page, "Customize cut").click();
   for (let index = 1; index < c.project.scenes.length; index++) await include.nth(index).uncheck();
@@ -627,7 +627,7 @@ test("a locally empty cut does not adopt a peer custom list and reviews repeated
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.goto("/"); await delivery(page, c.a);
   const count = profileRequests(c.service, c.a.id).length;
-  const cut = page.getByRole("region", { name: "Variant content", exact: true });
+  const cut = page.getByRole("region", { name: "Scenes in this output", exact: true });
   const include = cut.getByRole("checkbox", { name: "Include", exact: true });
   await button(page, "Customize cut").click();
   for (let index = 0; index < c.project.scenes.length; index++) await include.nth(index).uncheck();
