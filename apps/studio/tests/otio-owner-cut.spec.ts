@@ -10,6 +10,7 @@ async function openStation(page:Page){
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
   await expect(page.getByRole("region",{name:"OTIO owner cut review"})).toBeVisible();
+  await page.getByText("Use a proposal file instead",{exact:true}).click();
 }
 
 test("browser demo cannot admit a forged cut or mutate the active project",async({page})=>{
@@ -243,7 +244,7 @@ test("runtime checks and folder choices preserve the scoped OTIO inspection rule
   await expect(page.getByText("Protected Python and ffprobe files passed the runtime check.")).toBeVisible();
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_INSPECTIONS__"))).toBe(0);
   expect(await page.evaluate(() => Reflect.get(window, "__OTIO_PREVIEW_GRANTS__"))).toBe(0);
-  await page.getByText("Create the original media-bound OTIO bundle", {exact: true}).click();
+  await page.getByText("Export a bundle for another editor", {exact: true}).click();
   await page.getByRole("button", {name: "Choose OTIO export destination", exact: true}).click();
   await expect(page.getByLabel("New OTIO media bundle destination")).toHaveValue("/Users/owner/Documents/Edición final.otio-bundle");
   await expect(page.getByRole("button", {name: "Export original media-bound OTIO bundle"})).toBeDisabled();

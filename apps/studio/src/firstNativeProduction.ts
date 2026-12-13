@@ -49,7 +49,7 @@ const PIN = /^[0-9a-f]{40}$/;
 /** Read-only compatibility of the selected CLI; never provider health or permission. */
 export function nativeRuntimeObservationIssue(project:Project,runtime:ScopedRuntimeObservation|null):FirstRenderGate|null {
   if (!runtime) return blocked("RUNTIME_NOT_CHECKED",
-    "Check the owner-selected Semwright CLI for this source revision before rendering.");
+    "Check the render engine chosen in Settings for this source revision before rendering.");
   if (runtime.scope !== firstRenderRuntimeScope(project)) {
     return blocked("RUNTIME_OBSERVATION_STALE",
       "The Semwright compatibility observation belongs to a different project revision.");

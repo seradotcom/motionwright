@@ -198,7 +198,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  const masterPanel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
+  const masterPanel = page.getByRole("region", { name: "Mix into an MP4" });
   const assemble = masterPanel.getByRole("button", { name: "Assemble native AV master" });
   await expect(assemble).toBeDisabled();
   await expect(masterPanel).toContainText("Render the saved Motion Canvas cut");
@@ -272,7 +272,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await masterPanel.getByRole("button", { name: "Close native review" }).click();
   await expect(review).toHaveCount(0);
 
-  const delivery = page.getByRole("region", { name: "Verified native MP4 delivery" });
+  const delivery = page.getByRole("region", { name: "Save the MP4" });
   const exportAction = delivery.getByRole("button", { name: "Export verified MP4" });
   await expect(exportAction).toBeDisabled();
   await page.getByLabel("Verified MP4 export path").fill("/tmp/motionwright-delivered-master.mp4");
@@ -398,7 +398,7 @@ test("UI refuses to offer native mastering for incompatible measured voice durat
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   await page.getByRole("button", { name: "Render native segments" }).click();
-  const panel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
+  const panel = page.getByRole("region", { name: "Mix into an MP4" });
   await expect(panel.getByRole("button", { name: "Assemble native AV master" })).toBeDisabled();
   await expect(panel).toContainText("must match the exact video cut (within one 48 kHz sample)");
 });

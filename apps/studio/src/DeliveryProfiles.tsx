@@ -1050,7 +1050,7 @@ export default function DeliveryProfiles({
     && mltFrameLimit > 0 && mltReport.total_frames > mltFrameLimit
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
       + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
-    : "This cut exceeds the native MLT verification limit at this resolution.";
+    : "This cut is longer than the render engine can verify at this resolution.";
   const matchingProjection = !currentPreflight || (currentPreflight.verdict === "projection_ready"
     && currentPreflight.within_mlt_observation_budget === false && currentPreflight.total_frames === mltReport?.total_frames
     && currentPreflight.mlt_observation_frame_limit === mltFrameLimit);
@@ -1529,7 +1529,7 @@ export default function DeliveryProfiles({
       setMessage(verified.review_only
         ? "Native source-bound H.264/AAC captioned MP4 is available for read-only owner review. "
           + "Export is disabled: device-local decoded glyph pixels and human legibility remain unverified."
-        : "Semwright native semantic MLT produced a source-bound " + verified.frame_count
+        : "The render engine produced a source-bound " + verified.frame_count
           + "-frame H.264/AAC MP4 using a measured 48 kHz stereo voice take. "
           + "Technical integrity is verified; human sound and creative approval remain separate.");
     });
@@ -1927,8 +1927,8 @@ export default function DeliveryProfiles({
   const reviewReturn = onReturnToReview && <Button size="compact" className="button compact delivery-review-return"
     onClick={onReturnToReview}>Back to Review</Button>;
   const deliverySections = [
-    ["Profile", "delivery-profile-settings"],
-    ...(selected ? [["Render", "delivery-render"], ["Master", masterSection], ["Export", "delivery-export"]] : []),
+    ["Output", "delivery-profile-settings"],
+    ...(selected ? [["Render", "delivery-render"], ["Mix", masterSection], ["Export", "delivery-export"]] : []),
     ...(navigationHost ? [["Portable project", "delivery-portable-project"]] : []),
   ];
   const navigation = <nav ref={sectionNav} className="delivery-section-nav" aria-label="Delivery sections">
@@ -2057,6 +2057,7 @@ export default function DeliveryProfiles({
                   <div><dt>Scenes</dt><dd>{sceneCutSummary(project.scenes.length, customCut,
                     customCut ? project.scenes.filter(item => profileDraft.values.included_scene_ids.includes(item.id)).length : project.scenes.length,
                     project.scenes.filter(item => draft.protected_scene_ids.includes(item.id)).length)}</dd></div>
+                  <div><dt>Captions</dt><dd>{!draft.captions ? "Off" : draft.burn_in_captions ? "File and on the video" : "Separate file"}</dd></div>
                 </dl>
                 <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
                   <Button className="button" onClick={openCaptionReview}>
@@ -2662,7 +2663,7 @@ export default function DeliveryProfiles({
                   <summary><DisclosureChevron />Runtime checks</summary>
                   <Button size="compact" className="button compact" disabled={runtimeProbeBusy || busy !== null}
                     onClick={() => setRuntimeProbeSerial(previous => previous + 1)}>
-                    {runtimeProbeBusy ? "Checking Semwright CLI…" : "Recheck Semwright CLI"}
+                    {runtimeProbeBusy ? "Checking the render engine…" : "Check the render engine again"}
                   </Button>
                 </details>}
               </div>
@@ -2687,7 +2688,7 @@ export default function DeliveryProfiles({
                 onRecover={reopenSavedCapture} onContinue={startNativeRender} />}
               {currentMotion && currentMotion.segments.length > 1 && (
                 <div className="delivery-multi-source" role="region"
-                  aria-label="Multi-segment native MLT source readiness">
+                  aria-label="Multi-segment source readiness">
                   <div>
                     <strong>Rendered sources</strong>
                     <span>Verify the rendered segments before assembling the MP4.</span>
@@ -2723,8 +2724,8 @@ export default function DeliveryProfiles({
                       {" "}{currentMultiSource.total_frames} exact frames,
                       {" "}MLT profile {currentMultiSource.mlt_profile}.
                       {" "}{currentMultiSource.within_mlt_observation_budget === false ? mltLimitMessage
-                        : currentMultiSource.within_mlt_observation_budget === true ? "Within the native MLT verification limit."
-                          : "Native MLT capacity is unavailable for this result."}
+                        : currentMultiSource.within_mlt_observation_budget === true ? "Within what the render engine can verify."
+                          : "The render engine did not report its limit for this result."}
                     </div>
                   )}
                   {currentMultiSource?.within_mlt_observation_budget && (
@@ -2838,7 +2839,7 @@ export default function DeliveryProfiles({
               Save or resolve pending audio targets before checking Film, rendering, assembling or exporting a native master. Those operations use the saved recipe.
             </p>}
 
-            <section className="caption-export-panel" aria-label="Native MLT dissolve intent">
+            <section className="caption-export-panel" aria-label="Scene dissolve intent">
               <header>
                 <div>
                   <h3 className="delivery-scene-setup-heading" tabIndex={-1} ref={dissolveHeading}>Scene dissolve</h3>
@@ -2902,10 +2903,10 @@ export default function DeliveryProfiles({
               savedMastersSectionId={desktopMode ? "delivery-saved-masters" : undefined}
             />}
 
-            <section className="caption-export-panel" id="delivery-master" tabIndex={-1} aria-label="Canonical audiovisual mastering">
+            <section className="caption-export-panel" id="delivery-master" tabIndex={-1} aria-label="Mix into an MP4">
               <header>
                 <div>
-                  <strong>{mixedRendererCut ? "Original master review and delivery" : "Native audiovisual master"}</strong>
+                  <strong>{mixedRendererCut ? "Original master review and delivery" : "Mix picture and sound"}</strong>
                   <span>{mixedRendererCut ? "Reopen original masters for the saved output profile." : "Combine the verified cut and measured audio into an H.264 MP4."}</span>
                 </div>
               </header>
@@ -2933,7 +2934,7 @@ export default function DeliveryProfiles({
                     disabled={!multiMasterReady || busy !== null}
                     onClick={assembleMultiMaster}>
                     <Play size={14} />
-                    {busy === "multi-master" ? "Assembling native MLT + AV…"
+                    {busy === "multi-master" ? "Mixing…"
                       : selected?.burn_in_captions ? "Assemble captioned MP4 for review"
                         : "Assemble multi-segment MP4"}
                   </Button>
@@ -3005,7 +3006,7 @@ export default function DeliveryProfiles({
                         ? "Verified source. Ready to export."
                         : "Render the current revision before exporting."
                   }</strong></div>
-                  <div><span>MLT resource cleanup</span><strong>
+                  <div><span>Render engine cleanup</span><strong>
                     {currentMultiMaster.provider_project_cleanup ===
                       "not_requested_requires_foreground_broker_consent"
                       ? "Pending foreground Broker consent"
@@ -3050,7 +3051,7 @@ export default function DeliveryProfiles({
               )}
             </section>
 
-            <section className="caption-export-panel" id="delivery-export" tabIndex={-1} aria-label="Verified native MP4 delivery">
+            <section className="caption-export-panel" id="delivery-export" tabIndex={-1} aria-label="Save the MP4">
               <header>
                 <div>
                   <strong>Export MP4</strong>
@@ -3192,6 +3193,9 @@ export default function DeliveryProfiles({
               </section>
             </details>
 
+            <details className="delivery-other-formats detail-disclosure" data-delivery-disclosure>
+              <summary><DisclosureChevron />Other formats</summary>
+              <p className="delivery-other-formats-hint">Caption files and a timeline file for other editors.</p>
             <section className="caption-export-panel" aria-label="Caption sidecar export">
               <header>
                 <div>
@@ -3271,16 +3275,16 @@ export default function DeliveryProfiles({
             <section className="caption-export-panel" aria-label="OpenTimelineIO export">
               <header>
                 <div>
-                  <strong>OpenTimelineIO interchange</strong>
+                  <strong>Timeline file (.otio)</strong>
                   <span>Export the full saved cut. The loss report lists media and edits that OTIO leaves out.</span>
                 </div>
-                <span className="status-pill status-unknown">LOSS-AWARE</span>
+                <span className="status-pill status-unknown">Loss report</span>
               </header>
               <div className="caption-controls">
                 <label className="caption-path">
-                  <span className="field-label">OTIO file destination</span>
+                  <span className="field-label">Save to</span>
                   <input
-                    aria-label="OpenTimelineIO export path"
+                    aria-label="Timeline file destination"
                     value={otioPath}
                     disabled={!desktopMode}
                     placeholder="/absolute/path/project.otio"
@@ -3305,6 +3309,7 @@ export default function DeliveryProfiles({
                 </div>
               )}
             </section>
+            </details>
 
             {(deliveryError || message) && <div className="delivery-feedback">{deliveryError
               ? <div className="portable-message error" role="alert"><strong>Delivery operation blocked.</strong><span>{deliveryError}</span></div>

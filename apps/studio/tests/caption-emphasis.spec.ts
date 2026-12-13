@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openOtherFormats } from "./support/deliver";
 
 const voiceId = "11111111-1111-4111-8111-111111111111", segmentId = "22222222-2222-4222-8222-222222222222";
 // Browser-fixture interaction only. Store reopening and sidecar effects are
@@ -62,6 +63,7 @@ test("caption word selection follows editing, shared playback and explicit forma
   await page.setViewportSize({ width: 1024, height: 940 });
   expect(await controlsFit()).toBe(true);
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
+  await openOtherFormats(page);
   const sidecar = page.getByRole("region", { name: "Caption sidecar export", exact: true });
   await sidecar.getByRole("combobox", { name: "Format", exact: true }).selectOption("srt");
   await expect(sidecar.getByLabel("Caption style format conflict")).toContainText("Choose WebVTT");

@@ -10531,3 +10531,4 @@ select:focus {
 .otio-cut-review details.portable-operation fieldset.portable-operation {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); min-inline-size: 0;
 }
+.otio-cut-review .portable-operation > .otio-proposal-source { grid-column: 1 / -1; }

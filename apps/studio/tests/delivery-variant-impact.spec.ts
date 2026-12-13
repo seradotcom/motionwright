@@ -174,7 +174,7 @@ test("the saved profile preview follows all delivery stages", async ({ browser, 
       await customization.press("Enter");
       await expect(name).toBeHidden();
     }
-    for (const stage of ["Profile", "Render", "Master", "Export", "Portable project"]) {
+    for (const stage of ["Output", "Render", "Mix", "Export", "Portable project"]) {
       const link = stages.getByRole("link", { name: stage, exact: true });
       await link.press("Enter");
       await expect(link).toHaveAttribute("aria-current", "location");

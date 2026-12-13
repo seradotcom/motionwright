@@ -51,6 +51,7 @@ export default function OtioCutReviewWorkbench({
   const scope=JSON.stringify([branchScope,project.revision]);
   const latest=useRef(scope);latest.current=scope;
   const [raw,setRaw]=useState("");
+  const [proposalOpen,setProposalOpen]=useState(false);
   const [selected,setSelected]=useState<{scope:string;preview:OtioEditPreview;origin:ProposalOrigin}|null>(null);
   const [committedCut,setCommittedCut]=useState<{branchScope:string;revision:number}|null>(null);
   const proposalHeading=useRef<HTMLHeadingElement>(null);
@@ -358,7 +359,7 @@ export default function OtioCutReviewWorkbench({
     <header className="portable-heading">
       <div>
         <h2><ArrowRightLeft size={16} aria-hidden="true"/> OTIO cut review</h2>
-        <span>Accept an exact cut proposal without losing native objects or media provenance.</span>
+        <span>Bring a cut edited in another editor back into this project.</span>
       </div>
       <span className="status-pill">{bridgeStatusCopy.ownerReview}</span>
     </header>
@@ -397,7 +398,7 @@ export default function OtioCutReviewWorkbench({
         : <p role="alert" className="portable-error">{runtimeCheck.message}</p>)}
     </>}
     <details className="portable-operation">
-      <summary><DisclosureChevron />Create the original media-bound OTIO bundle</summary>
+      <summary><DisclosureChevron />Export a bundle for another editor</summary>
       <p className="portable-runtime-note">
         Start with saved Motionwright MP4 assets and the same original files you own.
         Export creates a new folder containing a source-bound OTIO timeline, original
@@ -531,20 +532,17 @@ export default function OtioCutReviewWorkbench({
       </p>}
     </details>
       <div className="portable-operation-copy">
-        <strong>Review an edited OTIO cut against its original media</strong>
+        <strong>Bring back an edited cut</strong>
         <span>
-          Choose the complete original portable media bundle containing its first-party manifest,
-          source-project.json and original media, plus the edited .otio file inside that folder.
-          Motionwright verifies source identity and media through the embedded bridge; missing
-          protected Python or ffprobe runtimes refuse inspection. Nothing is saved by Preview.
+          Choose the bundle folder you exported and the edited .otio file inside it. Preview saves nothing.
         </span>
       </div>
       <div className="otio-bundle-folder">
         <label>
-          <span className="field-label">Original portable OTIO media bundle folder</span>
+          <span className="field-label">Bundle folder</span>
           <input type="text" aria-label="Original OTIO media bundle folder"
             value={bundlePath} maxLength={1800} autoComplete="off" spellCheck={false}
-            placeholder="Absolute path to the first-party exported media bundle"
+            placeholder="Folder you exported from Deliver"
             disabled={operationBusy}
             onChange={event=>{fileAttempt.current++;changeBundlePath(event.target.value);}}/>
         </label>
@@ -587,7 +585,7 @@ export default function OtioCutReviewWorkbench({
         </label>
       </>}
       <label>
-        <span className="field-label">Edited OTIO file inside that bundle</span>
+        <span className="field-label">Edited .otio file</span>
         <input ref={bundleFilename} type="text" aria-label="Edited OTIO filename in bundle" value={editedCut}
           maxLength={160} autoComplete="off" spellCheck={false}
           placeholder="edited.otio" disabled={operationBusy}
@@ -612,12 +610,10 @@ export default function OtioCutReviewWorkbench({
         This source selection has already had one inspection attempt and will not be dispatched
         again. Check its original outcome before selecting a different cut for a new inspection.
       </p>}
-      <div className="portable-operation-copy">
-        <strong>Review an existing bridge proposal</strong>
-        <span>Select its bounded <code>motionwright.otio-edit-preview/1</code> JSON file
-          or paste it below. A pasted declaration cannot authenticate the external media
-          independently; both paths still require the owner's explicit review and Save.</span>
-      </div>
+      <details className="otio-proposal-source" open={proposalOpen||Boolean(raw.trim())}
+        onToggle={event=>setProposalOpen(event.currentTarget.open)}>
+      <summary><DisclosureChevron />Use a proposal file instead</summary>
+      <p className="portable-runtime-note">A pasted proposal cannot prove where its media came from. You still review it before saving.</p>
       <label>
         <span className="field-label">Select the generated OTIO bridge proposal</span>
         <input ref={proposalFile} type="file" accept=".json,application/json"
@@ -646,6 +642,7 @@ export default function OtioCutReviewWorkbench({
         onClick={inspect}><FileCheck2 size={14} aria-hidden="true"/> {fileLoading?"Reading original proposal…":"Review bounded changes"}</Button>
       {discarded?.scope===scope&&discarded.origin==="json"&&
         <p role="status" className="portable-runtime-note">{discardedMessage}</p>}
+      </details>
     </div>
     {!desktopMode&&<p className="portable-runtime-note" role="status">
       Browser demo: proposals can be inspected, never committed.

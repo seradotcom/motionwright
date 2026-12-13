@@ -925,7 +925,7 @@ try {
   await checkNarrationComparison(page, check);
 
   await button(page, "Deliver").press("Enter");
-  const dissolve = page.getByRole("region", { name: "Native MLT dissolve intent", exact: true });
+  const dissolve = page.getByRole("region", { name: "Scene dissolve intent", exact: true });
   const boundary = dissolve.getByRole("combobox", { name: "Dissolve boundary", exact: true });
   const nextBoundary = await boundary.locator("option").nth(1).getAttribute("value");
   expect(nextBoundary).toBeTruthy();

@@ -21,7 +21,7 @@ test("five saved hybrid scenes route through three sources and preserve the orig
   const readiness=page.getByLabel("First native production readiness", { exact: true });
   await readiness.getByRole("link",{name:"Native hybrid master"}).press("Enter");
   await expect(page).toHaveURL(/#delivery-hybrid-master$/);
-  await expect(page.getByRole("navigation",{name:"Delivery sections"}).getByRole("link",{name:"Master"})).toHaveAttribute("href","#delivery-hybrid-master");
+  await expect(page.getByRole("navigation",{name:"Delivery sections"}).getByRole("link",{name:"Mix"})).toHaveAttribute("href","#delivery-hybrid-master");
   await expect(page.getByRole("button",{name:"Assemble native AV master",exact:true})).toHaveCount(0);
   await ready(page);
   await expect(panel(page).getByRole("status")).toContainText("3 sources checked for 5.00 s");
@@ -127,7 +127,7 @@ test("UNKNOWN returns from Jobs and survives reopening the original profile with
   await page.evaluate(()=>window.__HYBRID_DELIVERY__.disconnectRuntime());
   const checksBefore = (await commands(page)).filter(call=>call.command==="production_runtime_status").length;
   await page.locator(".delivery-runtime-checks > summary").press("Enter");
-  await page.getByRole("button",{name:"Recheck Semwright CLI",exact:true}).click();
+  await page.getByRole("button",{name:"Check the render engine again",exact:true}).click();
   await expect.poll(async()=> (await commands(page)).filter(call=>call.command==="production_runtime_status").length).toBeGreaterThan(checksBefore);
   await expect(page.getByRole("button",{name:"Configure Semwright runtime",exact:true})).toHaveCount(0);
   await expect(panel(page).getByRole("alert")).toContainText("Original outcome is unknown");

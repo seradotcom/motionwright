@@ -1,9 +1,11 @@
 import {expect,test} from "@playwright/test";
+import { openOtherFormats } from "./support/deliver";
 
 test("Deliver caption reading preflight is source-bound and opens the actual Audio editor",async({page}, info)=>{
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
+  await openOtherFormats(page);
   const revision=await page.locator(".revision-chip").first().innerText();
   const report=page.getByRole("region",{name:"Caption reading preflight"});
   await expect(report.locator("summary")).toContainText("Caption reading review");
@@ -42,6 +44,7 @@ test("Deliver caption reading preflight is source-bound and opens the actual Aud
 test("draft caption and burn-in changes update the advisory without committing",async({page})=>{
   await page.goto("/");
   await page.getByRole("button",{name:"Deliver",exact:true}).click();
+  await openOtherFormats(page);
   const revision=await page.locator(".revision-chip").first().innerText();
   const report=page.getByRole("region",{name:"Caption reading preflight"});
   await report.locator("summary").click();

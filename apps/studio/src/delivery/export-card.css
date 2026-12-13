@@ -59,3 +59,7 @@
 .delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button) span { font-size: 12px; color: var(--muted); }
 .delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button) strong { font-size: 13px; font-weight: 500; }
 .delivery-export-card .delivery-overview-actions { padding-block-end: 10px; border-block-end: 1px solid var(--border-soft); }
+/* Formats beyond the main MP4 sit behind one disclosure; nothing is removed. */
+.delivery-other-formats { display: grid; gap: 12px; }
+.delivery-other-formats > summary { font-weight: 600; }
+.delivery-other-formats-hint { margin: 0; color: var(--muted); font-size: 12px; }

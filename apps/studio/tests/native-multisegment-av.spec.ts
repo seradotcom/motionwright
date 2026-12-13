@@ -366,7 +366,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
   if (unconfirmed) await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
+  const panel = page.getByRole("region", { name: "Mix into an MP4" });
   const assemble = panel.getByRole("button", {
     name: captioned ? "Assemble captioned MP4 for review" : "Assemble multi-segment MP4",
   });
@@ -655,7 +655,7 @@ test("desktop multisegment " + (unconfirmed ? "unconfirmed render opens its orig
   expect(continued.assemblies).toHaveLength(1);
   expect(continued.effects).toBe(2);
 
-  const delivery = page.getByRole("region", { name: "Verified native MP4 delivery" });
+  const delivery = page.getByRole("region", { name: "Save the MP4" });
   const exportButton = delivery.getByRole("button", { name: "Export verified MP4" });
   const exportOptions = delivery.locator(".delivery-mp4-settings");
   const openExportOptions = async () => {

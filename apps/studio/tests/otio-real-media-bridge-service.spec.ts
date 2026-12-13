@@ -72,6 +72,7 @@ async function showOtio(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
   await expect(page.getByRole("region", { name: "OTIO owner cut review" })).toBeVisible();
+  await page.getByText("Use a proposal file instead", { exact: true }).click();
 }
 
 async function expectOtioTerminal(page: Page, success: Locator) {
@@ -134,7 +135,7 @@ test(flowTitle, async ({ page }, info) => {
     // and one use-limited grant via the real Service test transport.
     await service.attachPage(page, current.id);
     await showOtio(page);
-    await page.getByText("Create the original media-bound OTIO bundle", { exact: true }).click();
+    await page.getByText("Export a bundle for another editor", { exact: true }).click();
     await page.getByLabel("New OTIO media bundle destination").fill(exported);
     await page.getByLabel("Original OTIO source reviewer").fill("Test-only original source author");
     await page.getByLabel("Original OTIO media owner").fill("Test fixture's original creator");

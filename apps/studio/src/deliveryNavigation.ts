@@ -99,8 +99,11 @@ export function deliveryStickyInset(viewport: Element): number {
 export function revealDeliverySection(target: HTMLElement, focusTarget: HTMLElement = target): boolean {
   const viewport = target.closest<HTMLElement>(".workspace-scroll");
   if (!viewport) return false;
-  const disclosure = focusTarget.closest<HTMLDetailsElement>("details[data-delivery-disclosure]");
-  if (disclosure) disclosure.open = true;
+  // Open every enclosing disclosure, so a target inside "Other formats" is never left hidden.
+  for (let disclosure = focusTarget.closest<HTMLDetailsElement>("details[data-delivery-disclosure]"); disclosure;
+    disclosure = disclosure.parentElement?.closest<HTMLDetailsElement>("details[data-delivery-disclosure]") ?? null) {
+    disclosure.open = true;
+  }
   const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0, deliveryStickyInset(viewport));
   // Round down so a target on a fractional offset is never clipped under the sticky edge.
   viewport.scrollTo({ top: Math.floor(viewport.scrollTop + target.getBoundingClientRect().top

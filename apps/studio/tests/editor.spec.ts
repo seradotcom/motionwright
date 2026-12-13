@@ -1,4 +1,5 @@
 import { openPortableImport } from "./support/portableBundleActions";
+import { openOtherFormats } from "./support/deliver";
 import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -899,6 +900,7 @@ test("delivery profiles are versioned and filesystem claims remain truthful", as
   await expect.poll(async () => page.locator(".revision-chip").first().innerText()).not.toBe(before);
   await expect(name).toHaveValue("Master review");
 
+  await openOtherFormats(page);
   await expect(page.getByLabel("Caption file destination")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Export sidecar", exact: true })).toBeDisabled();
   await expect(page.getByText("Desktop filesystem capability is required.").first()).toBeVisible();
@@ -1060,9 +1062,10 @@ test("OpenTimelineIO export stays filesystem-gated and never implies lossless in
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
 
+  await openOtherFormats(page);
   const section = page.getByRole("region", { name: "OpenTimelineIO export" });
-  await expect(section.getByText("LOSS-AWARE", { exact: true })).toBeVisible();
-  await expect(section.getByLabel("OpenTimelineIO export path")).toBeDisabled();
+  await expect(section.getByText("Loss report", { exact: true })).toBeVisible();
+  await expect(section.getByLabel("Timeline file destination")).toBeDisabled();
   await expect(section.getByRole("button", { name: "Export .otio", exact: true })).toBeDisabled();
   await expect(section.getByText(/browser demo does not fabricate an OTIO file/)).toBeVisible();
   await expect(section.getByText(/The loss report lists media and edits that OTIO leaves out/)).toBeVisible();

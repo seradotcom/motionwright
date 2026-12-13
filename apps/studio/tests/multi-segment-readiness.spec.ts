@@ -161,7 +161,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
 
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  const region = page.getByRole("region", { name: "Multi-segment native MLT source readiness" });
+  const region = page.getByRole("region", { name: "Multi-segment source readiness" });
   await expect(region).toHaveCount(0);
   for (const scene of scenes) {
     await page.getByLabel(scene.name + " narrative role").selectOption("mechanism");
@@ -197,7 +197,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await expect(report).toContainText("2 segments");
   await expect(report).toContainText("480 exact frames");
   await expect(report).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
-  const master = page.getByRole("region", { name: "Canonical audiovisual mastering" });
+  const master = page.getByRole("region", { name: "Mix into an MP4" });
   const assemble = master.getByRole("button", { name: "Assemble multi-segment MP4" });
   await expect(assemble).toBeDisabled();
   await expect(report).toBeFocused();
@@ -410,7 +410,7 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
   expect(calls).not.toContain("render_motion_canvas");
   await page.screenshot({ path: info.outputPath("reopened-master-limit-390.png") });
   await checkSources.press("Enter");
-  const sourceError = page.getByRole("region", { name: "Multi-segment native MLT source readiness" }).getByRole("alert");
+  const sourceError = page.getByRole("region", { name: "Multi-segment source readiness" }).getByRole("alert");
   await expect(sourceError).toContainText("The verification belongs to a different saved cut.");
   await expect(masterLimit).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Assemble multi-segment MP4", exact: true })).toBeDisabled();
@@ -419,5 +419,5 @@ test("a reopened over-limit capture carries its verified limit through Timeline 
 test("Browser demo has no native multi-segment readiness source", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Deliver", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Multi-segment native MLT source readiness" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Multi-segment source readiness" })).toHaveCount(0);
 });

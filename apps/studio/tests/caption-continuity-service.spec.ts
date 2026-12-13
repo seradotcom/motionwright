@@ -1,4 +1,5 @@
 import { openDeliveryProfileAction, openDeliveryProfileCustomization } from "./support/deliveryProfileActions";
+import { openOtherFormats } from "./support/deliver";
 import { createHash, randomUUID } from "node:crypto";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -133,6 +134,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await field(page, "Language / locale").fill("es-MX"); await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id); await field(page, "Frame rate").selectOption("30/1");
     await button(page, "Save profile").click(); await revision(page, 11);
     project = await source.project(project.id); const originalProfile = structuredClone(project.deliverables[0]);
+    await openOtherFormats(page);
     const panel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     const vttPath = info.outputPath("reviewed-captions.vtt");
     await panel.getByLabel("Caption file destination", { exact: true }).fill(vttPath);
@@ -276,6 +278,7 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
       .getByRole("button", { name: "Emphasis word 2: decisión", exact: true }).click();
     await button(page, "Add manual segment").click(); await revision(page, 3);
     await button(page, "Deliver").click();
+    await openOtherFormats(page);
     const sidecarPanel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     await sidecarPanel.getByLabel("Sidecar", { exact: true }).check();
     await sidecarPanel.getByRole("combobox", { name: "Format", exact: true }).selectOption("web_vtt");
