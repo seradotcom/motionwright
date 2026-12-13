@@ -1,0 +1,82 @@
+/**
+ * Development harness for screenshots and browser tests of the board. Opened
+ * from harness-board.html by the dev server; not part of the app build.
+ * Query: ?theme=light, ?empty=1 (no cards), ?assets=0 (a project without media).
+ */
+import "../ui/index.css";
+import { StrictMode, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import "../styles.css";
+import "../ui/theme/shell.css";
+import "../ui/theme/overlays.css";
+import "../ui/theme/components.css";
+import "../ui/theme/forms.css";
+import BoardWorkspace from "../BoardWorkspace";
+import { installStudioTooltips } from "../studioControlTooltips";
+import type { Project } from "../types";
+import fixture from "./fixtures/planning-board-v1.json";
+import { createBoardItem, emptyBoard } from "./boardModel";
+import type { PlanningBoardDocument } from "./planningBoardContract";
+import { BoardConflictError, memoryPlanningBoardStore, type PlanningBoardStore } from "./planningBoardStore";
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("theme") === "light") document.documentElement.dataset.theme = "light";
+const empty = params.get("empty") === "1";
+const withAssets = params.get("assets") !== "0";
+
+const project = {
+  id: fixture.project_id,
+  generation: "harness",
+  revision: 12,
+  title: "Launch film",
+  active_branch: "main",
+  scenes: [{ id: "b2000000-0000-4000-8000-000000000001", name: "Opening" }],
+  assets: withAssets ? [
+    { id: "c3000000-0000-4000-8000-000000000001", name: "table-hero.png", media_type: "image/png", content_sha256: null, source_revision: null },
+    { id: "c3000000-0000-4000-8000-000000000002", name: "turntable.mp4", media_type: "video/mp4", content_sha256: null, source_revision: null },
+    { id: "c3000000-0000-4000-8000-000000000003", name: "room-tone.wav", media_type: "audio/wav", content_sha256: null, source_revision: null },
+  ] : [],
+} as unknown as Project;
+
+declare global {
+  interface Window {
+    boardHarness?: {
+      asked: { prompt: string; itemIds: string[] }[];
+      opened: string[];
+      /** The next save fails this way, to check rollback and reload. */
+      failNext: "conflict" | "error" | null;
+    };
+  }
+}
+window.boardHarness = { asked: [], opened: [], failNext: null };
+
+function Harness() {
+  const store = useMemo(() => memoryPlanningBoardStore(id => {
+    if (empty) return emptyBoard(id);
+    const doc = structuredClone(fixture) as PlanningBoardDocument;
+    if (withAssets) {
+      doc.items.push(createBoardItem("audio", { id: "harness-audio", x: 520, y: 520, seq: doc.next_seq, asset_id: "c3000000-0000-4000-8000-000000000003" }));
+      doc.next_seq += 1;
+    }
+    return doc;
+  }), []);
+  const flaky = useMemo<PlanningBoardStore>(() => ({
+    load: id => store.load(id),
+    apply: async request => {
+      const failure = window.boardHarness!.failNext;
+      window.boardHarness!.failNext = null;
+      if (failure === "conflict") throw new BoardConflictError();
+      if (failure === "error") throw new Error("The disk is full.");
+      return store.apply(request);
+    },
+  }), [store]);
+  const [, setTick] = useState(0);
+  return <div style={{ position: "fixed", inset: 0, display: "flex" }}>
+    <BoardWorkspace project={project} store={flaky}
+      onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
+      onAskAgent={(prompt, itemIds) => { window.boardHarness!.asked.push({ prompt, itemIds }); setTick(tick => tick + 1); }} />
+  </div>;
+}
+
+installStudioTooltips();
+createRoot(document.getElementById("root")!).render(<StrictMode><Harness /></StrictMode>);

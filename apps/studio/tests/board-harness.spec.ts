@@ -1,0 +1,193 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+
+const HARNESS = "/harness-board.html";
+
+async function cardBox(page: Page, name: string | RegExp) {
+  const box = await page.getByRole("button", { name }).boundingBox();
+  if (!box) throw new Error("Card is not visible: " + String(name));
+  return box;
+}
+
+async function readout(page: Page) {
+  return page.getByRole("group", { name: "Zoom" }).locator(".board-zoom-readout").innerText();
+}
+
+test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  await expect(canvas).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Scene 1: Opening, 2 items/ })).toBeVisible();
+  await expect(page.getByText("Match cut on the table edge")).toBeVisible();
+
+  // Board keys never reach the editor's window-level shortcuts.
+  await page.evaluate(() => {
+    (window as unknown as { leaked: string[] }).leaked = [];
+    window.addEventListener("keydown", event => (window as unknown as { leaked: string[] }).leaked.push(event.key));
+  });
+
+  // Create a note with the Note tool and type into it.
+  await page.getByRole("toolbar", { name: "Board tools" }).getByRole("button", { name: "Note" }).click();
+  await expect(page.getByRole("button", { name: "Note", pressed: true })).toBeVisible();
+  const canvasBox = (await canvas.boundingBox())!;
+  await page.mouse.click(canvasBox.x + canvasBox.width - 260, canvasBox.y + canvasBox.height - 260);
+  const field = page.getByRole("textbox", { name: "Note text" });
+  await expect(field).toBeFocused();
+  await field.fill("Shot list");
+  await field.press("Enter");
+  const note = page.getByRole("button", { name: "Note: Shot list" });
+  await expect(note).toBeVisible();
+  await expect(note).toHaveAttribute("aria-pressed", "true");
+
+  // Move it by dragging, then undo the move.
+  const before = await cardBox(page, "Note: Shot list");
+  await page.mouse.move(before.x + 40, before.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 90, before.y + 10, { steps: 6 });
+  await page.mouse.move(before.x + 140, before.y - 20, { steps: 6 });
+  await page.mouse.up();
+  const moved = await cardBox(page, "Note: Shot list");
+  expect(moved.x - before.x).toBeGreaterThan(80);
+  expect(before.y - moved.y).toBeGreaterThan(40);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => Math.round((await cardBox(page, "Note: Shot list")).x)).toBe(Math.round(before.x));
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(async () => Math.round((await cardBox(page, "Note: Shot list")).x)).toBe(Math.round(moved.x));
+
+  // Arrow keys nudge 8 px (Shift 1 px).
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => Math.round((await cardBox(page, "Note: Shot list")).x - moved.x)).toBeGreaterThan(5);
+
+  // Group the note and the ellipse as a scene.
+  await page.getByRole("button", { name: "Ellipse: Maybe" }).click({ modifiers: ["Shift"] });
+  await page.keyboard.press("Control+g");
+  const scene = page.getByRole("button", { name: /^Scene 3: Untitled scene, 2 items/ });
+  await expect(scene).toBeVisible();
+  await expect(scene).toHaveAttribute("aria-pressed", "true");
+
+  // Zoom with the keyboard and with Ctrl + wheel around the cursor.
+  const start = await readout(page);
+  await page.keyboard.press("=");
+  await expect.poll(() => readout(page)).not.toBe(start);
+  await page.mouse.move(canvasBox.x + 400, canvasBox.y + 300);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 300);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => parseInt(await readout(page), 10)).toBeLessThan(parseInt(start, 10));
+  const zoomedOut = await readout(page);
+  await canvas.focus();
+  await page.keyboard.press("Shift+1");
+  await expect.poll(() => readout(page)).not.toBe(zoomedOut);
+  // Fit all shows every card inside the window.
+  for (const name of ["Note: Shot list", "Video: turntable.mp4", /^Scene 2: The reveal/]) {
+    const box = await cardBox(page, name);
+    expect(box.x).toBeGreaterThanOrEqual(canvasBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(canvasBox.x + canvasBox.width);
+    expect(box.y).toBeGreaterThanOrEqual(canvasBox.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(canvasBox.y + canvasBox.height);
+  }
+
+  // The canvas handled every board key itself.
+  const leaked = await page.evaluate(() => (window as unknown as { leaked: string[] }).leaked);
+  expect(leaked.filter(key => !["Control", "Shift", "Meta", "Alt"].includes(key))).toEqual([]);
+
+  // Delete with an inline Undo.
+  await note.click();
+  await page.keyboard.press("Delete");
+  const toast = page.getByRole("status").filter({ hasText: "Deleted a note" });
+  await expect(toast).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(note).toBeVisible();
+
+  // Quick insert at the cursor.
+  await page.mouse.move(canvasBox.x + 300, canvasBox.y + canvasBox.height - 150);
+  await canvas.focus();
+  await page.keyboard.press("/");
+  const search = page.getByRole("combobox", { name: "Insert on the board" });
+  await expect(search).toBeFocused();
+  await search.fill("bea");
+  await search.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Beat label" })).toBeFocused();
+  await page.keyboard.type("Cold open");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Beat: Cold open" })).toBeVisible();
+
+  // The outline lists cards by scene and takes you back to one.
+  await page.getByRole("button", { name: "Outline" }).click();
+  const outline = page.getByRole("navigation", { name: "Board outline" });
+  await expect(outline.getByRole("region", { name: "Scene 3: Untitled scene" })).toContainText("Note: Shot list");
+  await expect(outline.getByRole("region", { name: "Not in a scene" })).toContainText("Video: turntable.mp4");
+  await outline.getByRole("link", { name: /^Beat: Reveal the logo/ }).click();
+  await expect(canvas).toBeVisible();
+  await expect(page.getByRole("button", { name: /Beat: Reveal the logo/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("opens a linked scene frame in the editor", async ({ page }) => {
+  await page.goto(HARNESS);
+  await page.getByRole("button", { name: "Open in editor" }).click();
+  expect(await page.evaluate(() => window.boardHarness?.opened)).toEqual(["b2000000-0000-4000-8000-000000000001"]);
+});
+
+test("rolls back a refused change and reloads after a conflict", async ({ page }) => {
+  await page.goto(HARNESS);
+  const note = page.getByRole("button", { name: "Note: Slow push in, no music yet" });
+  await note.click();
+  const start = await cardBox(page, "Note: Slow push in, no music yet");
+  await page.evaluate(() => { window.boardHarness!.failNext = "error"; });
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByText("Couldn't save the last change, so it was undone.")).toBeVisible();
+  await expect.poll(async () => Math.round((await cardBox(page, "Note: Slow push in, no music yet")).y)).toBe(Math.round(start.y));
+
+  await page.evaluate(() => { window.boardHarness!.failNext = "conflict"; });
+  await note.focus();
+  await page.keyboard.press("Delete");
+  await expect(page.getByText("Board changed elsewhere. Reloaded.")).toBeVisible();
+  await expect(note).toBeVisible();
+});
+
+test("an empty board opens on the Agent composer", async ({ page }) => {
+  await page.goto(HARNESS + "?empty=1&assets=0");
+  const composer = page.getByRole("textbox", { name: "What do you want to make?" });
+  await expect(composer).toBeVisible();
+  await expect(page.getByRole("button", { name: "Import media" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: "Add file" })).toHaveAttribute("aria-disabled", "true");
+  await composer.fill("A 30 second launch film");
+  await composer.press("Enter");
+  expect(await page.evaluate(() => window.boardHarness?.asked)).toEqual([{ prompt: "A 30 second launch film", itemIds: [] }]);
+  await page.getByRole("button", { name: "Add scene" }).click();
+  await expect(page.getByRole("button", { name: /^Scene 1: Untitled scene, 0 items/ })).toBeVisible();
+  await expect(composer).toHaveCount(0);
+});
+
+test.describe("screenshots", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+  function target(info: TestInfo, name: string) {
+    const dir = process.env.BOARD_SCREENSHOT_DIR;
+    if (!dir) return info.outputPath(name);
+    mkdirSync(dir, { recursive: true });
+    return join(dir, name);
+  }
+
+  for (const theme of ["dark", "light"] as const) {
+    test("board in " + theme, async ({ page }, info) => {
+      await page.goto(HARNESS + (theme === "light" ? "?theme=light" : ""));
+      await expect(page.getByRole("button", { name: /^Scene 1: Opening/ })).toBeVisible();
+      await page.getByRole("button", { name: "Note: Slow push in, no music yet" }).click();
+      await page.mouse.move(10, 890);
+      await page.screenshot({ path: target(info, "board-" + theme + ".png") });
+
+      await page.goto(HARNESS + "?empty=1&assets=0" + (theme === "light" ? "&theme=light" : ""));
+      await expect(page.getByRole("textbox", { name: "What do you want to make?" })).toBeVisible();
+      await page.screenshot({ path: target(info, "board-empty-" + theme + ".png") });
+
+      await page.goto(HARNESS + (theme === "light" ? "?theme=light" : ""));
+      await page.getByRole("application", { name: "Board" }).focus();
+      await page.keyboard.press("/");
+      await expect(page.getByRole("combobox", { name: "Insert on the board" })).toBeVisible();
+      await page.screenshot({ path: target(info, "board-quick-insert-" + theme + ".png") });
+    });
+  }
+});
