@@ -268,6 +268,15 @@ for path in iter_source_files(ROOT):
             # process group/deadline; no shell or project-selected executable.
             "crates/native/examples/native-incremental-e2e.rs":
                 "19cb956685fc30eebd6ff5b2b8ea282988d8b40d39b64f94cc175d16a1624e6d",
+            # Agent detection: runs a found agent executable with the fixed
+            # argument --version only, no shell, stdin closed, stdout capped at
+            # 4 KiB and a 3 s deadline after which the child is killed.
+            "crates/agent-bridge/src/detect.rs":
+                "e51a2c13b72d74f02ddc28b5121a4267367d9083b1e7bd3e1c6af9c21ec35a34",
+            # Integration test: launches this crate's own motionwright-mcp test
+            # binary (CARGO_BIN_EXE) over stdio, no shell or external executable.
+            "crates/agent-bridge/tests/mcp_session.rs":
+                "08d1624920469f63d824a152b8eaf4a3d4dc30cf9dff8f762f9b060e6456d49f",
         }
         reviewed_process_fixture = (
             rel in reviewed_process_fixture_sources
