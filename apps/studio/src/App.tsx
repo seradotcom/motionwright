@@ -6233,7 +6233,8 @@ export default function App() {
         hidden={agentAsWorkspace || Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
-        foldable={workspace === "Timeline" && !activeProposalReview}
+        foldable={!optionalTimeline && !activeProposalReview}
+        foldMemoryKey={workspace}
         focusFilmTiming={Boolean(activeFilmTiming && !activeFilmTiming.returning)}
         project={project}
         selectedSceneId={selectedSceneId}

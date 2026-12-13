@@ -329,10 +329,28 @@ export type TimelineCornerControls = {
   save: (next?: number) => void;
 };
 
+const foldMemoryStorage = "motionwright.timeline.folded";
+/** Whether the timeline was hidden the last time this workspace was open. */
+function readFoldMemory(key: string | undefined): boolean {
+  if (!key) return false;
+  try { return JSON.parse(localStorage.getItem(foldMemoryStorage) ?? "{}")?.[key] === true; }
+  catch { return false; }
+}
+function writeFoldMemory(key: string | undefined, folded: boolean) {
+  if (!key) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(foldMemoryStorage) ?? "{}");
+    const next = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    if (folded) next[key] = true; else delete next[key];
+    localStorage.setItem(foldMemoryStorage, JSON.stringify(next));
+  } catch { /* storage unavailable: the choice lasts for this session only */ }
+}
+
 export default function Timeline({
   cornerControls,
   hidden = false,
   foldable = false,
+  foldMemoryKey,
   focusFilmTiming = false,
   assistantReferences = false,
   project,
@@ -367,6 +385,8 @@ export default function Timeline({
   cornerControls?: React.RefObject<TimelineCornerControls | null>;
   hidden?: boolean;
   foldable?: boolean;
+  /** Remember the hidden state per workspace under this key. */
+  foldMemoryKey?: string;
   focusFilmTiming?: boolean;
   project: Project;
   selectedSceneId: string | null;
@@ -497,7 +517,12 @@ export default function Timeline({
   }, [clipMenu, closeClipMenu]);
   const [restored, setRestored] = useState<TimelineResumePosition | null>(null);
   const [savedTiming, setSavedTiming] = useState<SavedSceneTiming | null>(null);
-  const [tracksFolded, setTracksFolded] = useState(false);
+  const [tracksFolded, setTracksFolded] = useState(() => readFoldMemory(foldMemoryKey));
+  const [foldMemoryFor, setFoldMemoryFor] = useState(foldMemoryKey);
+  if (foldMemoryFor !== foldMemoryKey) {
+    setFoldMemoryFor(foldMemoryKey);
+    setTracksFolded(readFoldMemory(foldMemoryKey));
+  }
   const foldedScroll = useRef<number | null>(null);
   const returningToTrack = (resume && !("focus" in resume)) || (restored && !("focus" in restored));
   const folded = foldable && tracksFolded && !returningToTrack && !reviewSeek && !savedTiming;
@@ -1215,6 +1240,7 @@ export default function Timeline({
       cancelDrag();
     }
     setTracksFolded(!folded);
+    writeFoldMemory(foldMemoryKey, !folded);
   };
 
   return (
@@ -1271,13 +1297,6 @@ export default function Timeline({
               <ArrowLeftRight size={15} aria-hidden="true" />
               <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
               <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
-            </Button>
-            <Button size="compact" className="button compact timeline-icon-tool" aria-label={sizeLabel} aria-expanded={view.expanded}
-              data-studio-tooltip={sizeLabel} data-shortcut="toggle-timeline-size" onClick={() =>
-              setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
-              <PanelBottomClose size={15} aria-hidden="true" />
-              <span className="timeline-layout-full">{sizeLabel}</span>
-              <span className="timeline-layout-short" aria-hidden="true">{shortSizeLabel}</span>
             </Button>
           </div>
           <div className="timeline-view-disclosure" onKeyDown={event => {
@@ -1419,12 +1438,19 @@ export default function Timeline({
             playhead={playhead} exactPlayhead={exactPlayhead} duration={duration} endTime={end.at} rate={rate} mode={mode}
             outside={folded ? null : outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
+          <span className="timeline-corner-controls">
+          {!folded && <Button size="compact" className="button compact timeline-icon-tool timeline-size-toggle" aria-label={sizeLabel} aria-expanded={view.expanded}
+            data-studio-tooltip={sizeLabel} data-shortcut="toggle-timeline-size" onClick={() =>
+            setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
+            <PanelBottomClose size={15} aria-hidden="true" />
+          </Button>}
           {foldable && <Button size="compact" className="button compact timeline-fold-toggle"
             aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
             aria-label={foldLabel} data-studio-tooltip={foldLabel}>
             <PanelDisclosureIcon edge="bottom" open={!folded} />
             {folded && <span>{foldLabel}</span>}
           </Button>}
+          </span>
         </div>
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>

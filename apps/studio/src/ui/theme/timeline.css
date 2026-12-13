@@ -382,3 +382,16 @@
   :root .timeline-with-navigation .timeline-header > .timeline-selection-context { max-inline-size: 72px; }
   :root .app-shell .timeline-header #editor-timebase { max-inline-size: 120px; }
 }
+
+/* The timeline's own size controls live together in its top right corner, set off from transport. */
+.timeline-corner-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 8px;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--hairline);
+}
+.timeline-corner-controls:empty { display: none; }
+.timeline-corner-controls .mw-button:not(.timeline-folded *) { min-inline-size: 32px; padding-inline: 0; justify-content: center; background: transparent; }
+.timeline-corner-controls .mw-button:hover:not(:disabled) { background: var(--tonal-fill); }
