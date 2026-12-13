@@ -58,6 +58,15 @@ document.addEventListener("click", event => {
   else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
 }, true);
 
+/* Escape inside an open select list closes the list only, never the panel or dialog around it. */
+function isOpenSelect(select: Element | null) {
+  try { return Boolean(select?.matches(":open")); } catch { return false; }
+}
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !(event.target instanceof Element)) return;
+  if (isOpenSelect(event.target.closest("select"))) event.stopPropagation();
+}, true);
+
 const removeStudioTooltips = installStudioTooltips();
 import.meta.hot?.dispose(removeStudioTooltips);
 
