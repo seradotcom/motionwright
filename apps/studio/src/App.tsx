@@ -27,7 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
-import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron } from "./ui";
+import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron, BrandMark } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
@@ -4542,7 +4542,7 @@ export default function App() {
   if (!project || !boot) {
     return (
       <main className="boot-screen" aria-busy={!bootReady && !bootError}>
-        <div className="brand-mark">MW</div>
+        <div className="brand-mark"><BrandMark size={28} title="Motionwright" /></div>
         {bootError ? (
           <section className="boot-error" role="alert" aria-label="Project open error">
             <strong>Couldn’t open the selected project</strong>
@@ -5855,7 +5855,7 @@ export default function App() {
       <header className="command-bar">
         <div className="command-project">
           <div className="brand">
-            <div className="brand-mark" aria-hidden="true">MW</div>
+            <div className="brand-mark" aria-hidden="true"><BrandMark size={20} /></div>
             <SharedIconButton className="icon-button workspace-navigation-toggle" label={navigationToggleLabel}
               aria-controls="studio-workspace-tools" aria-expanded={workspaceNavigationExpanded}
               icon={<PanelDisclosureIcon edge="left" open={workspaceNavigationExpanded} />}

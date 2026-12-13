@@ -17,7 +17,7 @@ import ProjectLibraryCover from "./ProjectLibraryCover";
 import { canPreviewProjectScene } from "./ProjectSceneThumbnail";
 import type { PortableProjectSourceKind } from "./api";
 import "./project-library.css";
-import { DisclosureChevron } from "./ui";
+import { BrandMark, DisclosureChevron } from "./ui";
 
 export interface ProjectLibraryDialogProps {
   open: boolean;
@@ -526,7 +526,7 @@ export function ProjectLibraryDialog({
     >
       <header className="project-library-header">
         <div className="project-library-header-inner">
-          <div className="project-library-brand"><span className="brand-mark" aria-hidden="true">MW</span><strong>Motionwright</strong></div>
+          <div className="project-library-brand"><span className="brand-mark" aria-hidden="true"><BrandMark size={18} /></span><strong>Motionwright</strong></div>
           <button type="button" className="project-library-close" onClick={requestClose}
             disabled={busy} aria-label="Close project library"><X size={18} aria-hidden="true" /></button>
         </div>

@@ -29,3 +29,4 @@ export { Hint } from "./primitives/Hint";
 export type { HintProps } from "./primitives/Hint";
 export { FileButton } from "./primitives/FileButton";
 export type { FileButtonProps } from "./primitives/FileButton";
+export { BrandMark } from "./primitives/BrandMark";

@@ -621,3 +621,10 @@ kbd {
     align-self: stretch;
   }
 }
+
+/* The brand mark is the symbol itself on the shell, not a paper tile. */
+.brand-mark {
+  background: none;
+  color: var(--text);
+}
+.mw-brand-mark { display: block; flex: none; }
