@@ -20,10 +20,10 @@ describe("shortcut registry", () => {
       for (const combo of entry.combos) expect(editorKeys.has([combo.mod, combo.shift, combo.key.toLowerCase()].join(":")), entry.id).toBe(false);
     }
   });
-  it("switches workspaces with number keys, also where editor keys are off", () => {
-    expect(["1", "2", "3"].map(key => matchShortcut(press(key), ["workspaces"], true)?.id))
-      .toEqual(["workspace-narrative", "workspace-timeline", "workspace-review"]);
-    expect(matchShortcut(press("1"), ["editor"], true)).toBeNull();
+  it("switches workspaces with 1 to 4, also where editor keys are off", () => {
+    expect(["1", "2", "3", "4"].map(key => matchShortcut(press(key), ["workspaces"], true)?.id))
+      .toEqual(["workspace-narrative", "workspace-timeline", "workspace-review", "workspace-board"]);
+    expect(matchShortcut(press("4"), ["editor"], true)).toBeNull();
     expect(matchShortcut(press("m"), ["workspaces"], true)).toBeNull();
     expect(matchShortcut(press(" "), ["workspaces"], true)).toBeNull();
   });

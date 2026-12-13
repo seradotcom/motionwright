@@ -50,6 +50,7 @@ export const shortcutRegistry: readonly ShortcutEntry[] = [
   { id: "workspace-narrative", group: "Workspaces", label: "Narrative", scope: "workspaces", combos: [{ key: "1" }], singleKey: true },
   { id: "workspace-timeline", group: "Workspaces", label: "Timeline", scope: "workspaces", combos: [{ key: "2" }], singleKey: true },
   { id: "workspace-review", group: "Workspaces", label: "Review", scope: "workspaces", combos: [{ key: "3" }], singleKey: true },
+  { id: "workspace-board", group: "Workspaces", label: "Board", scope: "workspaces", combos: [{ key: "4" }], singleKey: true },
   { id: "palette-move", group: "Command palette", label: "Move through available commands", scope: "palette", combos: [{ key: "ArrowUp" }, { key: "ArrowDown" }] },
   { id: "palette-run", group: "Command palette", label: "Run the selected command", scope: "palette", combos: [{ key: "Enter" }] },
   { id: "palette-close", group: "Command palette", label: "Close the command palette or a menu", scope: "palette", combos: [{ key: "Escape" }] },

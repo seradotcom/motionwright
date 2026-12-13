@@ -43,4 +43,11 @@ test("number keys switch the primary workspaces", async ({ page }) => {
   await expect(nav.getByRole("button", { name: "Narrative", exact: true })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("2");
   await expect(nav.getByRole("button", { name: "Timeline", exact: true })).toHaveAttribute("aria-current", "page");
+  const board = page.getByRole("navigation", { name: "Workspace tools", exact: true }).getByRole("button", { name: "Board", exact: true });
+  await page.keyboard.press("4");
+  await expect(board).toHaveAttribute("aria-current", "page");
+  // Workspace keys keep working on the board, where timeline keys are off.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("3");
+  await expect(nav.getByRole("button", { name: "Review", exact: true })).toHaveAttribute("aria-current", "page");
 });

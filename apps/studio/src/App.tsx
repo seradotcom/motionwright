@@ -86,6 +86,7 @@ import {
   SlidersHorizontal,
   Sun,
   Type,
+  LayoutBoard,
   Route,
   WifiOff,
   Workflow,
@@ -97,6 +98,8 @@ import {
   StepBack,
   StepForward,
 } from "./studioIcons";
+import { invoke } from "@tauri-apps/api/core";
+import { desktopPlanningBoardStore, localPlanningBoardStore } from "./board/planningBoardStore";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
@@ -230,8 +233,10 @@ const DependenciesWorkspace = lazy(() => import("./DependenciesWorkspace"));
 const IntegrationsWorkspace = lazy(() => import("./IntegrationsWorkspace"));
 const ProductionDesignWorkspace = lazy(() => import("./ProductionDesignWorkspace"));
 const ProductionJobsWorkspace = lazy(() => import("./ProductionJobs"));
+const BoardWorkspace = lazy(() => import("./BoardWorkspace"));
 
 type Workspace =
+  | "Board"
   | "Brief"
   | "Narrative"
   | "Audio"
@@ -317,6 +322,7 @@ function preferredTheme(): Theme {
 }
 
 const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
+  { name: "Board", icon: LayoutBoard },
   { name: "Brief", icon: AlignLeft },
   { name: "Narrative", icon: Type },
   { name: "Audio", icon: AudioLines },
@@ -334,6 +340,8 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Deliver", icon: FileOutput },
 ];
 
+// The command bar holds the editorial workspaces. Board is primary too, with
+// its own number key, and leads the workspace rail right after the Agent.
 const primaryWorkspaces: readonly Workspace[] = ["Narrative", "Timeline", "Review"];
 const toolWorkspaces = workspaces.filter(({ name }) => name !== "Deliver" && name !== "Jobs" && !primaryWorkspaces.includes(name));
 
@@ -2826,15 +2834,17 @@ export default function App() {
   const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
   const [canvasTimelineOpen, setCanvasTimelineOpen] = useState(false);
   const [mediaTimelineOpen, setMediaTimelineOpen] = useState(false);
+  const [boardTimelineOpen, setBoardTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
   const inReview = workspace === "Review";
   const inCompactCanvas = workspace === "Canvas" && compactCanvas;
   const inMedia = workspace === "Media";
-  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || workspace === "Jobs";
+  const inBoard = workspace === "Board";
+  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || inBoard || workspace === "Jobs";
   const optionalTimelineOpen = inCompactCanvas ? canvasTimelineOpen
-    : inMedia ? mediaTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+    : inMedia ? mediaTimelineOpen : inBoard ? boardTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
   const setOptionalTimelineOpen = inCompactCanvas ? setCanvasTimelineOpen
-    : inMedia ? setMediaTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
+    : inMedia ? setMediaTimelineOpen : inBoard ? setBoardTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
@@ -2860,6 +2870,7 @@ export default function App() {
   const assistantMediaLauncher = useRef<HTMLButtonElement | null>(null);
   const [agentConversationLink, setAgentConversationLink] = useState<AgentConversationLink | null>(null);
   const [assistantMediaPickup, setAssistantMediaPickup] = useState<{ scope: string; reference: AssistantAssetReference } | null>(null);
+  const [assistantPrefill, setAssistantPrefill] = useState<{ scope: string; prefill: { prompt: string } } | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | "narrative-objective" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
@@ -2923,6 +2934,9 @@ export default function App() {
   const editorShellRef = useRef<HTMLElement>(null);
   const [assistantPosition, setAssistantPosition] = useState(readAssistantPosition);
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  // The desktop keeps the planning board beside the project; the browser preview keeps it in local storage.
+  const planningBoardStore = useMemo(() => desktopBridge
+    ? desktopPlanningBoardStore((command, args) => invoke(command, args)) : localPlanningBoardStore(), [desktopBridge]);
   const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
   const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
   const canFloatAssistant = !compactAgentWorkspace;
@@ -3136,6 +3150,8 @@ export default function App() {
         ? selected : next.deliverables[0]?.id ?? null);
     } else {
       restoreEditorialPosition(next, sameProject);
+      // A new project starts on the planning board; a project with scenes keeps the current workspace.
+      if (!sameProject && next.scenes.length === 0) setWorkspace("Board");
     }
     setPlaying(false);
     setNativeRenderReceipt(null);
@@ -4089,6 +4105,23 @@ export default function App() {
     canPrevious: selectedSceneIndex > 0,
     canNext: selectedSceneIndex < project.scenes.length - 1,
   } : undefined;
+  // The board opens a linked scene where scenes are edited: the Timeline, with that scene selected.
+  const openBoardSceneInEditor = (sceneId: string) => {
+    const current = bootRef.current?.project;
+    const scene = current?.scenes.find(item => item.id === sceneId);
+    if (!current || !scene) return;
+    pendingEditorFocus.current = { scope: scopedDraftScope(current, scene), workspace: "Timeline", nodeId: null };
+    setPlaying(false);
+    selectScene(sceneId);
+    chooseWorkspace("Timeline");
+  };
+  // Asking the Agent from the board only drafts the request; the person still sends it.
+  const askAgentFromBoard = (prompt: string) => {
+    const current = bootRef.current?.project;
+    if (!current) return;
+    setAssistantPrefill({ scope: timelineSelectionScope(current), prefill: { prompt } });
+    openAssistantPanel();
+  };
   // Loop keeps playing the scene that held the playhead when it was switched on.
   const [loopRange, setLoopRange] = useState<{ start: number; end: number } | null>(null);
   const loopRef = useRef(loopRange);
@@ -4140,6 +4173,7 @@ export default function App() {
     "workspace-narrative": () => chooseWorkspace("Narrative"),
     "workspace-timeline": () => chooseWorkspace("Timeline"),
     "workspace-review": () => chooseWorkspace("Review"),
+    "workspace-board": () => chooseWorkspace("Board"),
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -4153,7 +4187,8 @@ export default function App() {
       if (paletteOpen || event.altKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (isTypingTarget(target)) return;
-      const entry = matchShortcut(event, ["editor", "workspaces"]);
+      // Workspace keys work everywhere; the board has no playhead, so editor keys stay off there.
+      const entry = matchShortcut(event, workspace === "Board" ? ["workspaces"] : ["editor", "workspaces"]);
       if (!entry || entry.id === "palette") return;
       const navigation = entry.combos.some(combo => combo.key.startsWith("Arrow") || combo.key === "Home" || combo.key === "End");
       if (navigation && ownsNavigationKeys(target)) return;
@@ -4172,7 +4207,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen, libraryOpen, project]);
+  }, [paletteOpen, libraryOpen, project, workspace]);
 
   const transactProject = useCallback(async (operation: (source: Project) => Promise<Project>, expectedActiveBranch?: string) => {
     // Bind intent to the rendered snapshot; do not silently rebase an old UI callback.
@@ -5345,6 +5380,9 @@ export default function App() {
             }}
           />
         );
+      case "Board":
+        return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
+          onAskAgent={askAgentFromBoard} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           sectionRequest={integrationsSection ?? undefined}
@@ -5967,6 +6005,7 @@ export default function App() {
             {toolWorkspaces.map(({ name, icon: Icon }) => (
               <button type="button" key={name} data-studio-tooltip={name} className={workspace === name && !agentAsWorkspace ? "active" : ""}
                 aria-label={name} aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined}
+                data-shortcut={name === "Board" ? "workspace-board" : undefined}
                 onClick={() => name === "Audio" ? openWorkspaceWithHeading(name) : chooseWorkspace(name)}>
                 <Icon size={18} aria-hidden="true" />
                 <span className="workspace-tool-label" aria-hidden="true">{name}</span>
@@ -6159,6 +6198,8 @@ export default function App() {
               placementControl={settingsAgentOpen ? undefined : placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}
               onMediaPicked={reference => setAssistantMediaPickup(current => current?.reference === reference ? null : current)}
+              composerPrefill={assistantPrefill?.scope === deliveryScope ? assistantPrefill.prefill : undefined}
+              onComposerPrefilled={prefill => setAssistantPrefill(current => current?.prefill === prefill ? null : current)}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}
               onOpenRecentProject={desktopBridge ? async id => {
