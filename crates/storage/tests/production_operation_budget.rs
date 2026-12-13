@@ -2807,3 +2807,34 @@ fn main() {
         assert_eq!(fs::read(anchor_path).unwrap(), anchor_bytes);
     }
 }
+
+#[test]
+fn recovery_stage_claim_does_not_block_the_root_its_stage_needs() {
+    let (_tmp, _path, mut store, project) = setup();
+    let claim = ProductionReceiptInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: "recovery/motion-canvas".into(),
+        request_sha256: "b".repeat(64),
+        command: "motionwright.recovery.motion-canvas".into(),
+        stage: "dispatching".into(),
+        payload: json!({"retryable": false}),
+    };
+    store.claim_recovery_stage(claim).unwrap();
+    let root = start_root(&mut store, &project, "stage-render", ceilings(2));
+    store
+        .admit_root_operation_dispatch(dispatch(&project, root, "native-render", one()))
+        .unwrap();
+    // The native effect itself stays unresolved, so it still fences new roots.
+    assert!(matches!(
+        store.create_root_operation_budget(RootOperationBudgetInput {
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            operation_key: "another-root".into(),
+            limits: ceilings(2),
+        }),
+        Err(StorageError::Domain(_))
+    ));
+}
