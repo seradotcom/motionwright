@@ -57,6 +57,7 @@ fn note(seq: u64) -> BoardItem {
         shape: None,
         tone: 1,
         seq,
+        order: None,
     }
 }
 
@@ -368,6 +369,37 @@ fn parts_of_one_scene_link_at_most_one_project_scene() {
     board.arrows[0].kind = BoardArrowKind::Alternative;
     item_mut(&mut board, FRAME_B).scene_id = Some(Uuid::new_v4());
     board.validate().unwrap();
+}
+
+#[test]
+fn cards_may_carry_an_order_and_frames_may_not() {
+    let mut board = fixture();
+    item_mut(&mut board, NOTE).order = Some(0);
+    board.validate().unwrap();
+    let encoded = serde_json::to_value(&board).unwrap();
+    assert!(
+        encoded["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["order"] == 0)
+    );
+    // Items without an order leave the field out, so older documents round-trip unchanged.
+    assert!(
+        encoded["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item.get("order").is_none())
+            .count()
+            > 1
+    );
+
+    item_mut(&mut board, NOTE).order = Some(PLANNING_BOARD_MAX_ITEMS as u32);
+    assert_invalid(&board, "an order");
+    let mut board = fixture();
+    item_mut(&mut board, FRAME_A).order = Some(0);
+    assert_invalid(&board, "an order");
 }
 
 #[test]

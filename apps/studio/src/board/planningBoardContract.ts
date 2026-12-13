@@ -50,6 +50,8 @@ export interface BoardItem {
   tone: 0 | 1 | 2 | 3;
   /** Monotonic creation order, used for stable sorting. */
   seq: number;
+  /** Place among its kind inside a scene frame in Structured, set by reordering. Absent: creation order, after the ordered ones. */
+  order?: number | null;
 }
 
 /**

@@ -105,12 +105,20 @@ export type StructuredLayout = {
 
 const MEDIA_GROUPS: readonly BoardItem["kind"][] = ["video", "image", "audio"];
 const bySeq = (a: BoardItem, b: BoardItem) => a.seq - b.seq;
+/** Inside a frame: the order set by reordering, then cards never reordered in creation order. */
+export const byPlace = (a: BoardItem, b: BoardItem) => {
+  const oa = a.order ?? null, ob = b.order ?? null;
+  if (oa !== null && ob !== null && oa !== ob) return oa - ob;
+  if (oa !== null && ob === null) return -1;
+  if (oa === null && ob !== null) return 1;
+  return a.seq - b.seq;
+};
 
 /** Lays out one frame's cards from its top-left corner; returns the frame's height. */
 function layoutContents(children: readonly BoardItem[], x: number, y: number, rects: Map<string, BoardRect>): number {
   const { margin, header, zoneGap, cardGap, beat, media, side, minFrameHeight } = STRUCTURED;
   let top = y + header;
-  const beats = children.filter(item => item.kind === "beat").sort(bySeq);
+  const beats = children.filter(item => item.kind === "beat").sort(byPlace);
   beats.forEach((item, index) => {
     const column = index % beat.perRow, row = Math.floor(index / beat.perRow);
     rects.set(item.id, { x: x + margin + column * (beat.w + cardGap), y: top + row * (beat.h + cardGap), w: beat.w, h: beat.h });
@@ -121,7 +129,7 @@ function layoutContents(children: readonly BoardItem[], x: number, y: number, re
   let mediaBottom = top;
   let rowTop = top;
   for (const kind of MEDIA_GROUPS) {
-    const group = children.filter(item => item.kind === kind).sort(bySeq);
+    const group = children.filter(item => item.kind === kind).sort(byPlace);
     const height = kind === "audio" ? media.audioH : media.visualH;
     group.forEach((item, index) => {
       const column = index % media.columns, row = Math.floor(index / media.columns);
@@ -137,7 +145,7 @@ function layoutContents(children: readonly BoardItem[], x: number, y: number, re
   const sideX = x + margin + media.columns * media.w + (media.columns - 1) * cardGap + zoneGap;
   let sideTop = top;
   let sideBottom = top;
-  for (const item of children.filter(candidate => candidate.kind === "note" || candidate.kind === "text" || candidate.kind === "shape").sort(bySeq)) {
+  for (const item of children.filter(candidate => candidate.kind === "note" || candidate.kind === "text" || candidate.kind === "shape").sort(byPlace)) {
     const height = item.kind === "note" ? side.noteH : side.lineH;
     rects.set(item.id, { x: sideX, y: sideTop, w: side.w, h: height });
     sideBottom = sideTop + height;
@@ -399,4 +407,38 @@ export function layoutAllMedia(doc: Pick<PlanningBoardDocument, "items">, filter
     rects.set(item.id, { x: column * (card + gap), y: row * (heights.video + gap), w: card, h: item.kind === "audio" ? heights.audio : heights.video });
   });
   return { rects, bands: [], shown: new Set(rects.keys()) };
+}
+
+// ---------- Reordering inside a frame ----------
+
+/** The run a card is ordered within, in Structured: beats, each media kind, or the column of notes, texts and shapes. */
+export function placeZone(kind: BoardItem["kind"]): string {
+  return kind === "note" || kind === "text" || kind === "shape" ? "side" : kind;
+}
+
+/** The cards `id` is ordered among (itself left out), in their current order. */
+export function zoneSiblings(doc: Pick<PlanningBoardDocument, "items">, id: string): BoardItem[] {
+  const item = doc.items.find(candidate => candidate.id === id);
+  if (!item || !item.parent) return [];
+  const zone = placeZone(item.kind);
+  return doc.items.filter(other => other.id !== id && other.parent === item.parent && placeZone(other.kind) === zone).sort(byPlace);
+}
+
+/** Where a card dropped at `point` lands among its siblings, read row by row. */
+export function reorderIndex(siblings: readonly BoardRect[], point: { x: number; y: number }): number {
+  return siblings.filter(rect => {
+    const cx = rect.x + rect.w / 2;
+    if (point.y > rect.y + rect.h) return true;
+    if (point.y < rect.y) return false;
+    return cx < point.x;
+  }).length;
+}
+
+/** Moves a card to `index` among its siblings: every card in the run gets its place, so the order is written whole. */
+export function reorderOps(doc: Pick<PlanningBoardDocument, "items">, id: string, index: number) {
+  const item = doc.items.find(candidate => candidate.id === id);
+  if (!item || !item.parent) return [];
+  const siblings = zoneSiblings(doc, id);
+  const run = [...siblings.slice(0, index), item, ...siblings.slice(index)];
+  return run.flatMap((card, place) => (card.order ?? null) === place ? [] : [{ op: "put_item" as const, item: { ...card, order: place } }]);
 }

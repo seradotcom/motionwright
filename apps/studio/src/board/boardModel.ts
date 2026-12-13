@@ -135,6 +135,8 @@ export function validateBoard(doc: PlanningBoardDocument): void {
     if (ids.has(item.id)) fail("Id " + item.id + " is used twice.");
     ids.add(item.id);
     kinds.set(item.id, item.kind);
+    if (item.order !== undefined && item.order !== null && (item.kind === "scene_frame" || !Number.isInteger(item.order)
+      || item.order < 0 || item.order >= PLANNING_BOARD_LIMITS.maxItems)) fail("Item " + item.id + " has an order that is not a place among a frame's cards.");
     if (seqs.has(item.seq)) fail("Creation order " + item.seq + " is used twice.");
     if (item.seq >= doc.next_seq) fail("Item " + item.id + " has a creation order past the board counter.");
     seqs.add(item.seq);

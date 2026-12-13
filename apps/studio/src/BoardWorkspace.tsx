@@ -41,7 +41,7 @@ import BoardRenameNote from "./board/BoardRenameNote";
 import BoardArrowBar from "./board/BoardArrowBar";
 import { newBoardId } from "./board/boardModel";
 import { lassoHits, lassoPath, lassoSelection, type LassoMode } from "./board/boardLasso";
-import { layoutAllMedia, layoutByKind, layoutByScene, sceneChips, structuredInsertItem, structuredMoveOps, UNSORTED_ID,
+import { layoutAllMedia, layoutByKind, layoutByScene, reorderIndex, reorderOps, sceneChips, structuredInsertItem, structuredMoveOps, UNSORTED_ID, zoneSiblings,
   type BoardMediaFilter } from "./board/boardStructured";
 import { SegmentedControl } from "./ui";
 
@@ -192,12 +192,37 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     : structuredView === "by_kind" ? layoutByKind(doc, project.scenes) : layoutAllMedia(doc, mediaFilter),
   [doc, mediaFilter, project.scenes, structuredView]);
   const chips = useMemo(() => kindLayout && doc ? sceneChips(doc, project.scenes) : null, [doc, kindLayout, project.scenes]);
+  /**
+   * Dragging one card inside its own frame in "By scene" reorders it: its neighbours open where it would land.
+   * The card itself keeps following the pointer from where it was.
+   */
+  const reorder = useMemo(() => {
+    if (!doc || !layout || gesture?.type !== "move" || !gesture.moved || gesture.ids.size !== 1) return null;
+    const card = doc.items.find(item => item.id === gesture.clicked);
+    const base = layout.rects.get(gesture.clicked);
+    if (!card?.parent || card.kind === "scene_frame" || !base) return null;
+    const point = { x: base.x + base.w / 2 + gesture.dx, y: base.y + base.h / 2 + gesture.dy };
+    const frame = layout.rects.get(card.parent);
+    if (!frame || point.x < frame.x || point.x > frame.x + frame.w || point.y < frame.y || point.y > frame.y + frame.h) return null;
+    const siblings = zoneSiblings(doc, card.id).flatMap(item => layout.rects.get(item.id) ?? []);
+    const index = reorderIndex(siblings, point);
+    const ops = reorderOps(doc, card.id, index);
+    const ordered = new Map(ops.map(op => [op.item.id, op.item.order]));
+    const preview = layoutByScene({ ...doc, items: doc.items.map(item => ordered.has(item.id) ? { ...item, order: ordered.get(item.id) } : item) }, project.scenes);
+    const slot = preview.rects.get(card.id)!;
+    // The line stands in the middle of the opened gap.
+    return { id: card.id, ops, preview, line: { x: slot.x + slot.w / 2, y: slot.y, h: slot.h } };
+  }, [doc, gesture, layout, project.scenes]);
   const placedItems = useMemo(() => {
     if (!doc) return [];
     if (kindLayout) return doc.items.flatMap(item => { const rect = kindLayout.rects.get(item.id); return rect ? [{ ...item, rect }] : []; });
     if (!layout) return doc.items;
-    return doc.items.map(item => { const rect = layout.rects.get(item.id); return rect ? { ...item, rect } : item; });
-  }, [doc, kindLayout, layout]);
+    const shown = reorder?.preview ?? layout;
+    return doc.items.map(item => {
+      const rect = item.id === reorder?.id ? layout.rects.get(item.id) : shown.rects.get(item.id);
+      return rect ? { ...item, rect } : item;
+    });
+  }, [doc, kindLayout, layout, reorder]);
 
   // In Structured an arrow that would cross another frame is routed under the row.
   const arrowRoute = useMemo(() => layout ? {
@@ -760,6 +785,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "move":
         if (current.moved && structured) {
           const target = structuredPointTarget({ x: current.start.x + current.dx, y: current.start.y + current.dy });
+          if (reorder && reorder.id === current.clicked) {
+            if (reorder.ops.length > 0) commit(reorder.ops, "Reorder");
+            return;
+          }
           setLayoutMotion(true);
           window.setTimeout(() => setLayoutMotion(false), 260);
           if (target) commit(structuredMoveOps(doc, current.ids, target), current.ids.size === 1 ? "Move to scene" : "Move " + current.ids.size + " items to scene");
@@ -967,7 +996,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const draftArrow = arrowPointer && (gesture?.type !== "arrow" || gesture.moved || arrowFrom)
     ? { from: arrowPointer.from, to: arrowPointer.current, target: doc && canConnect(doc, arrowPointer.from, arrowTarget) ? arrowTarget : null }
     : null;
-  const structuredDrop = structured && gesture?.type === "move" && gesture.moved
+  const structuredDrop = structured && gesture?.type === "move" && gesture.moved && !reorder
     ? structuredPointTarget({ x: gesture.start.x + gesture.dx, y: gesture.start.y + gesture.dy }) : null;
   // Freeform: the frame a dragged card would join lights up before you let go.
   const freeformDrop = (() => {
@@ -1053,7 +1082,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           lifted={liftedCards}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} partGroups={layout?.partGroups ?? []}
-          bands={kindLayout?.bands ?? []} chips={chips ?? undefined} still={!!kindLayout} />
+          bands={kindLayout?.bands ?? []} chips={chips ?? undefined} still={!!kindLayout} insertLine={reorder?.line ?? null} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
         {ask && (() => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
 import { createBoardItem } from "./boardModel";
-import { draftOrder, layoutAllMedia, layoutByKind, layoutByScene, sceneChips, STRUCTURED, UNSORTED_ID } from "./boardStructured";
+import { draftOrder, layoutAllMedia, layoutByKind, layoutByScene, reorderIndex, reorderOps, sceneChips, STRUCTURED, UNSORTED_ID, zoneSiblings } from "./boardStructured";
 import type { BoardArrow, BoardItem, PlanningBoardDocument } from "./planningBoardContract";
 
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
@@ -99,5 +99,35 @@ describe("By kind and All media", () => {
     const chips = sceneChips({ items }, scenes);
     expect([chips.get("v-scene"), chips.get("v-draft"), chips.get("v-loose")]).toEqual(["Scene 1", "Draft", "No scene"]);
     expect(chips.has("f")).toBe(false);
+  });
+});
+
+describe("reordering inside a frame", () => {
+  const f = frame("f", 1);
+  const card = (id: string, seq: number, kind: "image" | "note" = "image", order?: number) =>
+    ({ ...createBoardItem(kind, { id, x: 0, y: 0, seq, parent: "f", asset_id: kind === "image" ? "a" : null }), ...(order === undefined ? {} : { order }) });
+
+  it("puts ordered cards first, then the rest in creation order", () => {
+    const doc = { items: [f, card("a", 2), card("b", 3, "image", 1), card("c", 4, "image", 0)], arrows: [] };
+    const rects = layoutByScene(doc, []).rects;
+    expect(["c", "b", "a"].map(id => rects.get(id)!.x)).toEqual([...["c", "b", "a"].map(id => rects.get(id)!.x)].sort((x, y) => x - y));
+  });
+
+  it("orders a card among its own kind run only, and writes the whole run", () => {
+    const doc = { items: [f, card("a", 2), card("b", 3), card("c", 4), card("n", 5, "note")], arrows: [] };
+    expect(zoneSiblings(doc, "c").map(item => item.id)).toEqual(["a", "b"]);
+    const ops = reorderOps(doc, "c", 0);
+    expect(ops.map(op => [op.item.id, op.item.order])).toEqual([["c", 0], ["a", 1], ["b", 2]]);
+    const next = { ...doc, items: doc.items.map(item => ops.find(op => op.item.id === item.id)?.item ?? item) };
+    expect(reorderOps(next, "c", 0)).toEqual([]);
+  });
+
+  it("reads the drop point row by row", () => {
+    const row = (x: number, y: number) => ({ x, y, w: 100, h: 80 });
+    const siblings = [row(0, 0), row(110, 0), row(220, 0), row(0, 90)];
+    expect(reorderIndex(siblings, { x: 5, y: 40 })).toBe(0);
+    expect(reorderIndex(siblings, { x: 170, y: 40 })).toBe(2);
+    expect(reorderIndex(siblings, { x: 400, y: 40 })).toBe(3);
+    expect(reorderIndex(siblings, { x: 60, y: 130 })).toBe(4);
   });
 });

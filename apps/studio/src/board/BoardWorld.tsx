@@ -55,6 +55,8 @@ export type BoardWorldProps = {
   chips?: ReadonlyMap<string, string>;
   /** Cards here can be selected but not moved. */
   still?: boolean;
+  /** Reordering inside a frame: where the card would land, as a 2 px line at screen size. */
+  insertLine?: { x: number; y: number; h: number } | null;
 };
 
 /**
@@ -66,7 +68,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
-  handles = true, areas = [], labels = [], partGroups = [], bands = [], chips, still = false, dropTarget = null, lifted, arrowRoute,
+  handles = true, areas = [], labels = [], partGroups = [], bands = [], chips, still = false, insertLine = null, dropTarget = null, lifted, arrowRoute,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -116,7 +118,7 @@ export const BoardWorld = memo(function BoardWorld({
   })() : null;
   const rings = new Set([draftArrow?.from, draftArrow?.target, dropTarget].filter((id): id is string => !!id));
 
-  return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined} data-still={still || undefined}
+  return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined} data-still={still || undefined} data-reordering={insertLine ? "" : undefined}
     style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.zoom + ")", ["--board-zoom" as string]: view.zoom }}>
     {bands.map(band => <div key={band.id} className="board-band" data-board-band={band.id}
       style={{ transform: "translate(" + band.rect.x + "px, " + band.rect.y + "px)", width: band.rect.w, height: band.rect.h }}>
@@ -223,6 +225,8 @@ export const BoardWorld = memo(function BoardWorld({
           : "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + 8) + "px)";
       return <span key={"chip-" + item.id} className="board-scene-chip num" aria-hidden="true" style={{ transform: at }}>{chips.get(item.id)}</span>;
     })}
+    {insertLine && <span className="board-insert-line" aria-hidden="true"
+      style={{ transform: "translate(" + insertLine.x + "px, " + insertLine.y + "px)", height: insertLine.h }} />}
     {selectionBox && <div className="board-selection-box" aria-hidden="true"
       style={{ transform: "translate(" + selectionBox.x + "px, " + selectionBox.y + "px)", width: selectionBox.w, height: selectionBox.h }} />}
     {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"

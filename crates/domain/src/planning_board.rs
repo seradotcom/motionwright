@@ -88,6 +88,10 @@ pub struct BoardItem {
     pub tone: u8,
     /// Monotonic creation order, used for stable sorting.
     pub seq: u64,
+    /// Place among its kind inside a scene frame in Structured, set by
+    /// reordering. Absent means creation order, after the ordered ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
 }
 
 /// What an arrow says about two scene frames.
@@ -233,6 +237,14 @@ impl BoardItem {
         }
         if self.kind == BoardItemKind::SceneFrame && self.parent.is_some() {
             return Err(invalid("scene frames cannot have a parent"));
+        }
+        if let Some(order) = self.order
+            && (self.kind == BoardItemKind::SceneFrame
+                || order as usize >= PLANNING_BOARD_MAX_ITEMS)
+        {
+            return Err(invalid(
+                "an order is a place among the cards of a scene frame",
+            ));
         }
         Ok(())
     }

@@ -557,3 +557,30 @@ test("asking to rename a linked scene explains where, and Escape returns to the 
   await note.getByRole("button", { name: "Open in editor" }).click();
   await expect.poll(() => page.evaluate(() => window.boardHarness!.opened.length)).toBe(1);
 });
+
+test("dragging a card inside its frame in Structured reorders it, in one undo step", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(HARNESS + "?library=1");
+  await page.getByRole("button", { name: "Structured" }).click();
+  const take = (n: number) => page.getByRole("button", { name: "Video: Take " + n, exact: true });
+  const xs = async () => Promise.all([2, 8, 14].map(async n => Math.round((await take(n).boundingBox())!.x)));
+  const [x2, x8, x14] = await xs();
+  expect(x2).toBeLessThan(x8);
+  expect(x8).toBeLessThan(x14);
+
+  // Take 14 to the front: the line shows while dragging, the neighbours open, and the drop writes the order.
+  const from = (await take(14).boundingBox())!;
+  const to = (await take(2).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 6, to.y + to.height / 2, { steps: 8 });
+  await expect(page.locator(".board-insert-line")).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".board-insert-line")).toHaveCount(0);
+  await expect.poll(async () => { const [a, b, c] = await xs(); return a > c && b > a; }).toBe(true);
+  expect(Math.round((await take(14).boundingBox())!.x)).toBe(x2);
+
+  await page.getByRole("application", { name: "Board" }).focus();
+  await page.keyboard.press("Control+z");
+  await expect.poll(xs).toEqual([x2, x8, x14]);
+});

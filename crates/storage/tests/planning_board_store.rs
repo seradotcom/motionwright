@@ -30,6 +30,7 @@ fn frame(seq: u64, x: f64) -> BoardItem {
         shape: None,
         tone: 0,
         seq,
+        order: None,
     }
 }
 
@@ -52,6 +53,7 @@ fn note_in(parent: &BoardItem, seq: u64) -> BoardItem {
         shape: None,
         tone: 2,
         seq,
+        order: None,
     }
 }
 

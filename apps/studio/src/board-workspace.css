@@ -1875,3 +1875,24 @@ textarea.board-inline-field {
 .board-popover.board-rename-note { width: 264px; gap: 8px; padding: 12px; }
 .board-rename-note > p { margin: 0; color: var(--muted); font-size: var(--mw-font-size-5); line-height: 1.45; }
 .board-rename-note > .mw-button { align-self: flex-start; }
+
+/* Reordering inside a frame: neighbours open in 180 ms, and a 2 px line marks the gap. */
+.board-world[data-reordering] .board-card:not([data-lifted]) {
+  transition: translate 180ms var(--mw-ease-out);
+}
+
+.board-insert-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: calc(2px / var(--board-zoom));
+  margin-left: calc(-1px / var(--board-zoom));
+  border-radius: calc(1px / var(--board-zoom));
+  background: var(--text);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-world[data-reordering] .board-card:not([data-lifted]) { transition: none; }
+}
