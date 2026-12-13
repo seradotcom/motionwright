@@ -909,6 +909,8 @@ try {
   await check(prepare).toBeVisible();
   await prepare.focus();
   await page.keyboard.press("Tab");
+  await check(page.getByRole("region", { name: "Export summary", exact: true }).getByRole("link", { name: "Scenes", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   await check(outputChecks.getByRole("button", { name: /^Caption check/ })).toBeFocused();
   await page.keyboard.press("Tab");
   await check(outputChecks.getByRole("button", { name: /^Audio targets/ })).toBeFocused();

@@ -19,6 +19,8 @@ test("Deliver caption reading preflight is source-bound and opens the actual Aud
   await page.setViewportSize({ width: 320, height: 720 });
   await prepare.focus();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("region",{name:"Export summary"}).getByRole("link",{name:"Scenes",exact:true})).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(captionCheck).toBeFocused();
   await expect(checks).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Tab");

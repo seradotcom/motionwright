@@ -1067,7 +1067,7 @@ test("OpenTimelineIO export stays filesystem-gated and never implies lossless in
   await expect(section.getByText("Loss report", { exact: true })).toBeVisible();
   await expect(section.getByLabel("Timeline file destination")).toBeDisabled();
   await expect(section.getByRole("button", { name: "Export .otio", exact: true })).toBeDisabled();
-  await expect(section.getByText(/browser demo does not fabricate an OTIO file/)).toBeVisible();
+  await expect(section.getByText("Exporting needs the desktop app.", { exact: true })).toBeVisible();
   await expect(section.getByText(/The loss report lists media and edits that the file cannot carry/)).toBeVisible();
 });
 

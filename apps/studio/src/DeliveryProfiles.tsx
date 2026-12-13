@@ -2659,7 +2659,7 @@ export default function DeliveryProfiles({
                     </Button>
                   )}
                   {canOpenMaster && <a className="button button-primary" href="#delivery-master"
-                    onClick={jumpToDeliverySection}>Open Master</a>}
+                    onClick={jumpToDeliverySection}>Go to Mix</a>}
                 </div>}
                 {desktopMode && !freshEmptyCut && <details className="delivery-runtime-checks detail-disclosure">
                   <summary><DisclosureChevron />Runtime checks</summary>
