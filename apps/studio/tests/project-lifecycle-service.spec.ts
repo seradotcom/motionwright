@@ -582,7 +582,8 @@ test("real pagination preserves all identities and library keyboard focus surviv
       .map(item => item.payload as { command: string; args?: { request?: { project_id?: string } } });
     const opens = paletteRequests.filter(request => request.command === "open_project");
     expect(opens.map(request => request.args?.request?.project_id)).toEqual([next.id]);
-    const readCommands = new Set(["list_projects", "bootstrap", "project_projection_head", "open_project"]);
+    // An empty project opens on the Board, which reads its own planning board; reads only, never a write.
+    const readCommands = new Set(["list_projects", "bootstrap", "project_projection_head", "open_project", "planning_board_read"]);
     expect(paletteRequests.filter(request => !readCommands.has(request.command))).toEqual([]);
     const activeProject = header.getByRole("heading", { level: 1, name: next.title, exact: true });
     const currentTitle = (await activeProject.getAttribute("aria-label"))!;
@@ -1434,6 +1435,9 @@ test("project explorer keeps the selected scene and keyboard focus while saving 
   const save = button(order, "Save order");
   const names = rail.locator("[data-project-scene-id] .tree-name");
   const clock = page.getByRole("button", { name: "Go to timecode", exact: true });
+  // A new project opens on the Board, where the timeline stays hidden until shown.
+  const showTimeline = page.getByRole("button", { name: "Show timeline", exact: true });
+  if (await showTimeline.isVisible()) await showTimeline.press("Enter");
   await openingRow.press("Enter");
   await clock.press("Enter");
   const address = page.getByRole("textbox", { name: "Go to timecode", exact: true });

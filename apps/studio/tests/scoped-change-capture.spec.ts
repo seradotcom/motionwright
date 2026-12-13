@@ -43,10 +43,10 @@ function withDatabase<T>(path: string, action: (database: DatabaseSync) => T): T
 }
 
 
-/** Deliberate corruption of our isolated v6 fixture, never a production writer grant. */
-function withCorruptibleV6Database<T>(path: string, action: (database: DatabaseSync) => T): T {
+/** Deliberate corruption of our isolated fixture at the current schema (7), never a production writer grant. */
+function withCorruptibleDatabase<T>(path: string, action: (database: DatabaseSync) => T): T {
   return withDatabase(path, database => {
-    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
     database.function("motionwright_writer_epoch_guard_v6", { deterministic: true }, () => 6n);
     return action(database);
   });
@@ -85,7 +85,7 @@ for (const damage of ["middle", "tail", "all"] as const) {
       await original.captureClosedStore(testInfo.outputPath("original-closed-store"));
       const originalBytes = await readFile(original.databasePath);
       await damaged.close();
-      const deleted = withCorruptibleV6Database(damaged.databasePath, database => {
+      const deleted = withCorruptibleDatabase(damaged.databasePath, database => {
         const revision = damage === "middle" ? 2 : final.revision;
         return damage === "all"
           ? database.prepare("DELETE FROM events WHERE project_id=?").run(final.id).changes
@@ -131,7 +131,7 @@ for (const damage of ["foreign_identity", "invalid_json"] as const) {
       const grant = await damaged.grant("project_edit", first, requestId);
       // The real grant predates a separate committed write to the isolated
       // copy. This exercises an association changing before the apply RPC.
-      const expectedRows = withCorruptibleV6Database(copiedDatabase, database => {
+      const expectedRows = withCorruptibleDatabase(copiedDatabase, database => {
         const document = damage === "foreign_identity" ? JSON.stringify(second) : "{ damaged document";
         expect(database.prepare("UPDATE projects SET document_json=? WHERE id=?").run(document, first.id).changes).toBe(1);
         return authorityRows(database);
