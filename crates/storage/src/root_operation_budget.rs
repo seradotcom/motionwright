@@ -622,11 +622,18 @@ impl Store {
         }
         // Migration must not reset uncertain earlier effects under a new key.
         // Inspect committed order, not UUID magnitude or unreliable timestamps.
+        // Application recovery-stage claims are not provider effects: the
+        // native work they start is fenced by its own receipts, and an
+        // unfinished claim is fenced by `claim_recovery_stage`. Counting the
+        // claim here would block the very root its stage needs.
         let unresolved: bool = tx.query_row(
             "SELECT EXISTS(
                SELECT 1 FROM production_receipts AS r
                JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
                WHERE r.project_id=?1 AND r.stage IN ('dispatching','outcome_unknown')
+                 AND r.command NOT IN (
+                   'motionwright.recovery.blender','motionwright.recovery.motion-canvas'
+                 )
                  AND NOT EXISTS(
                    SELECT 1 FROM production_receipts AS terminal
                    JOIN production_receipt_order AS later
