@@ -48,7 +48,7 @@ class HistoryCrossOsSelectionTests(unittest.TestCase):
         }
         maps = re.findall(r"^          pins=(\{[^\n]+\})$", source, flags=re.M)
         self.assertEqual(len(maps), 2, "G0 and real CrossOS must bind the same reviewed inputs")
-        self.assertEqual(source.count('foundation_reviewed_source="fe3713b527bfa68394721f176ddbc59efceb55b3"'), 2)
+        self.assertEqual(source.count('foundation_reviewed_source="b64c7ec0709abdce749b16888c9b0d64fdbbc75a"'), 2)
         self.assertEqual(source.count('source_lock_reviewed_source="576201b3fca3a7a6f7bc57cc4d6cbf5dd7d3d347"'), 2)
         self.assertEqual(source.count('workspace_lock_source="4679ca7b0965409fb9c230e5063dbeec5490108c"'), 2)
         self.assertIn('source_lock_reviewed_source if rel=="SOURCE_LOCK.json"', source)
