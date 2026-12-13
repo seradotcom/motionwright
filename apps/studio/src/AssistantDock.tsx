@@ -38,6 +38,9 @@ interface Props {
   projectMedia: readonly AssetDescription[];
   mediaPickup?: AssistantAssetReference;
   onMediaPicked?: (reference: AssistantAssetReference) => void;
+  /** A prompt to place in the composer as a draft. The dock never sends it. */
+  composerPrefill?: { prompt: string };
+  onComposerPrefilled?: (prefill: { prompt: string }) => void;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -119,7 +122,7 @@ export default function AgentDock({ proposalScope, persistent, ...props }: Agent
 
 function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
-  projectMedia, mediaPickup, onMediaPicked, changeFilesDraft, onChangeFilesDraft,
+  projectMedia, mediaPickup, onMediaPicked, composerPrefill, onComposerPrefilled, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
   onOpenConversation, resumeConversation, onConversationResumed, onManageRunners }: Props) {
   const runner = useAgentRunner();
@@ -487,6 +490,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setReferenceNotice({ text: "Attached " + asset.name + " as a media reference." });
     return true;
   };
+  const takenPrefill = useRef<{ prompt: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !composerPrefill || takenPrefill.current === composerPrefill || !composerId || composerOwner !== composerId) return;
+    takenPrefill.current = composerPrefill;
+    onComposerPrefilled?.(composerPrefill);
+    fillComposer(composerPrefill.prompt);
+  });
   useLayoutEffect(() => {
     if (!open || !mediaPickup || takenMedia.current === mediaPickup || !composerId || composerOwner !== composerId) return;
     takenMedia.current = mediaPickup;
