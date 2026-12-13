@@ -122,6 +122,8 @@ class NativeCommandFailure(AssertionError):
             + " error_code=" + diagnostic.get("reported_error_code", "OtherOrMissing")
             + (" message_fingerprint=" + diagnostic["reported_message_fingerprint"]
                + " message_shape=" + diagnostic["reported_message_shape_fingerprint"]
+               + " message_prefixes=" + ",".join(
+                   diagnostic.get("reported_message_prefix_fingerprints", []))
                if "reported_message_fingerprint" in diagnostic else "")
             + (" failed_steps=" + ",".join(diagnostic["failed_receipt_commands"][:8])
                if diagnostic.get("failed_receipt_commands") else "")
@@ -216,6 +218,7 @@ def _matches_generation_loss(value: Any) -> bool:
     return isinstance(value, str) and "Provider capability generation is inactive" in value
 
 
+_FINGERPRINT = re.compile(r"^[0-9a-f]{16}$")
 _PROTOCOL_COMMAND = re.compile(r"^[a-z][a-z0-9-]{0,31}(\.[a-z0-9][a-z0-9_-]{0,31}){1,6}$")
 _MOTION_FAILURE = re.compile(
     r"^Motion Canvas segment [1-9][0-9]{0,3} render failed \(category: ([a-z0-9_]{1,64})\)$"
@@ -336,6 +339,14 @@ def classify_native_command_failure(
             message.encode()).hexdigest()[:16]
         report["reported_message_shape_fingerprint"] = hashlib.sha256(
             re.sub(r"[0-9]+", "#", message).encode()).hexdigest()[:16]
+    prints = error.get("message_fingerprints")
+    if isinstance(prints, dict):
+        hexes = [prints.get("full"), prints.get("shape"), *(
+            prints.get("prefixes") if isinstance(prints.get("prefixes"), list) else [])]
+        if all(isinstance(value, str) and _FINGERPRINT.match(value) for value in hexes[:9]):
+            report["reported_message_fingerprint"] = hexes[0]
+            report["reported_message_shape_fingerprint"] = hexes[1]
+            report["reported_message_prefix_fingerprints"] = hexes[2:9]
     motion_class = _motion_failure_class(error.get("message"))
     if motion_class is not None:
         # The canonical message already carries only an allowlisted category;

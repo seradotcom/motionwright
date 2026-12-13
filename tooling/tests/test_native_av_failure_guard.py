@@ -351,6 +351,21 @@ class MotionFailureClassDiagnosticTests(unittest.TestCase):
             stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
         self.assertEqual(report["failed_receipt_commands"], ["driver.motion-canvas.render.start:Conflict"])
 
+    def test_upstream_fingerprints_are_forwarded_only_when_hex(self):
+        from native_av_failure_guard import classify_native_command_failure
+        prints = {"full": "0123456789abcdef", "shape": "fedcba9876543210",
+                  "prefixes": ["00112233aabbccdd"]}
+        envelope = {"error": {"code": "Conflict", "outcome_known": True,
+                              "message_fingerprints": prints}, "receipts": []}
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertEqual(report["reported_message_fingerprint"], "0123456789abcdef")
+        self.assertEqual(report["reported_message_prefix_fingerprints"], ["00112233aabbccdd"])
+        prints["shape"] = "/home/private"
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertNotIn("reported_message_fingerprint", report)
+
 
 if __name__ == "__main__":
     unittest.main()
