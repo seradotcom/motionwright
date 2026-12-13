@@ -32,3 +32,22 @@ test("Board leads the workspace rail and Workflow memory lives in Integrations",
     .getByRole("link", { name: "Workflow memory", exact: true }).click();
   await expect(memory.getByRole("heading", { name: "Workflow memory", exact: true })).toBeFocused();
 });
+
+test("on the Board, K, L, M, G and Z stay on the board and never reach the transport", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("4");
+  const canvas = page.getByRole("application", { name: "Board" });
+  await expect(canvas).toBeVisible();
+  await canvas.focus();
+  const zoom = page.getByRole("group", { name: "Zoom" }).getByRole("button", { name: /^Zoom \d+%/ });
+  const zoomBefore = await zoom.textContent();
+  const markersBefore = await page.locator("[data-marker-id], .timeline-marker").count();
+  for (const key of ["k", "l", "m", "g", "z"]) await page.keyboard.press(key);
+  // L picks the Lasso; the editor's Pause, Play, Marker, Go to timecode and Fit do nothing here.
+  await expect(page.getByRole("toolbar", { name: "Board tools" }).getByRole("button", { name: "Lasso", pressed: true })).toBeVisible();
+  await expect(page.locator("[aria-label='Go to timecode'][aria-expanded='true']")).toHaveCount(0);
+  await expect(page.locator("[data-marker-id], .timeline-marker")).toHaveCount(markersBefore);
+  await expect(zoom).toHaveText(zoomBefore ?? "");
+  await expect(canvas).toBeFocused();
+});

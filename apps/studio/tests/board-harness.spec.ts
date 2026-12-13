@@ -293,6 +293,7 @@ test("Structured places cards by scene and moves them between scenes", async ({ 
   await page.mouse.click(10, 300);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Draft scene: The reveal, 3 items/ })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Note text" })).toHaveCount(0);
 
   // Back to Freeform: the note sits inside the frame it joined.
   await page.keyboard.press("Shift+A");
@@ -363,4 +364,62 @@ test.describe("screenshots", () => {
       await page.screenshot({ path: target(info, "board-quick-insert-" + theme + ".png") });
     });
   }
+});
+
+test("the lasso selects what it circles and the selection bar acts on it", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  await canvas.focus();
+  await page.keyboard.press("l");
+  await expect(page.getByRole("button", { name: "Lasso", pressed: true })).toBeVisible();
+  const image = (await page.getByRole("button", { name: "Image: Product on a dark table" }).boundingBox())!;
+  const note = (await page.getByRole("button", { name: "Note: Slow push in, no music yet" }).boundingBox())!;
+  // A loop around both cards, closed by letting go.
+  const left = Math.min(image.x, note.x) - 12, right = Math.max(image.x + image.width, note.x + note.width) + 12;
+  const top = Math.min(image.y, note.y) - 12, bottom = Math.max(image.y + image.height, note.y + note.height) + 12;
+  await page.mouse.move(left, top);
+  await page.mouse.down();
+  for (const [x, y] of [[right, top], [right, bottom], [left, bottom], [left, top + 4]]) await page.mouse.move(x, y, { steps: 6 });
+  await expect(page.locator(".board-lasso path")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator(".board-lasso")).toHaveCount(0);
+  const bar = page.getByRole("toolbar", { name: "Selection" });
+  await expect(bar).toContainText(/\d items/);
+  await expect(page.getByRole("button", { name: "Image: Product on a dark table" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Note: Slow push in, no music yet" })).toHaveAttribute("aria-pressed", "true");
+
+  // Alt takes one away again.
+  await page.keyboard.down("Alt");
+  const half = note.y + note.height / 2;
+  await page.mouse.move(note.x - 8, note.y - 8);
+  await page.mouse.down();
+  for (const [x, y] of [[note.x + note.width + 8, note.y - 8], [note.x + note.width + 8, half + note.height], [note.x - 8, half + note.height]]) {
+    await page.mouse.move(x, y, { steps: 4 });
+  }
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(page.getByRole("button", { name: "Note: Slow push in, no music yet" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Image: Product on a dark table" })).toHaveAttribute("aria-pressed", "true");
+
+  // Group as scene from the bar.
+  await page.keyboard.press("v");
+  await page.getByRole("button", { name: "Video: turntable.mp4" }).click();
+  await page.getByRole("button", { name: "Audio: room-tone.wav" }).click({ modifiers: ["Shift"] });
+  await expect(bar).toContainText("2 items");
+  await bar.getByRole("button", { name: "Group as scene" }).click();
+  await expect(page.getByRole("button", { name: /^Draft scene: .*, 2 items/ })).toBeVisible();
+});
+
+test("Order unclear explains itself from the keyboard", async ({ page }) => {
+  await page.goto(HARNESS + "?extras=1");
+  await page.getByRole("group", { name: "Layout" }).getByRole("button", { name: "Structured" }).click();
+  const button = page.getByRole("button", { name: "Order unclear" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const popover = page.getByRole("dialog", { name: "Order unclear" });
+  await expect(popover).toContainText("their arrows do not form one path");
+  await expect(popover.getByRole("button", { name: "Show drafts" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await expect(button).toBeFocused();
 });

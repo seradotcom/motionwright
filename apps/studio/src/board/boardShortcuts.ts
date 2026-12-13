@@ -14,7 +14,7 @@ export type BoardShortcutCombo = {
 };
 
 export type BoardShortcutId =
-  | "board-select" | "board-hand" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
+  | "board-select" | "board-hand" | "board-lasso" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
   | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-duplicate" | "board-delete"
   | "board-undo" | "board-redo" | "board-select-all" | "board-nudge" | "board-nudge-fine" | "board-edit"
   | "board-escape" | "board-layout" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
@@ -35,6 +35,7 @@ const entry = (id: BoardShortcutId, label: string, combos: BoardShortcutCombo[],
 export const boardShortcuts: readonly BoardShortcutEntry[] = [
   entry("board-select", "Select", [{ key: "v" }], { singleKey: true }),
   entry("board-hand", "Hand", [{ key: "h" }], { singleKey: true }),
+  entry("board-lasso", "Lasso", [{ key: "l" }], { singleKey: true }),
   entry("board-pan", "Pan while held", [{ key: " " }], { repeat: true }),
   entry("board-note", "Note", [{ key: "n" }], { singleKey: true }),
   entry("board-text", "Text", [{ key: "t" }], { singleKey: true }),

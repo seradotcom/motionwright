@@ -1418,3 +1418,114 @@ textarea.board-inline-field {
 :root[data-theme="light"] .board-canvas {
   --board-dot: color-mix(in srgb, var(--mw-ink) 6%, transparent);
 }
+
+/* ---------- Lasso ---------- */
+.board-canvas[data-tool="lasso"] {
+  cursor: crosshair;
+}
+
+/* Drawn in screen space: the marquee's stroke, dashed while it is being drawn. */
+.board-lasso {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.board-lasso path {
+  fill: var(--tonal-fill);
+  fill-rule: evenodd;
+  stroke: color-mix(in srgb, var(--text) 45%, transparent);
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  stroke-linejoin: round;
+}
+
+/* ---------- Selection bar ---------- */
+.board-selection-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  cursor: default;
+  animation: board-pop 180ms var(--mw-ease-out);
+}
+
+.board-selection-count {
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  white-space: nowrap;
+}
+
+.board-selection-bar .board-toolbar-rule {
+  margin: 0 2px;
+}
+
+.board-selection-bar .mw-button {
+  height: 28px;
+}
+
+@keyframes board-pop {
+  from { opacity: 0; scale: 0.96; }
+  to { opacity: 1; scale: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-selection-bar {
+    animation: none;
+  }
+}
+
+/* ---------- "Order unclear" ---------- */
+.board-order {
+  position: relative;
+}
+
+.board-order-button {
+  color: var(--muted);
+}
+
+.board-order-button svg {
+  color: var(--warning);
+}
+
+.board-order-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 280px;
+  padding: 14px 12px 10px 16px;
+  border-radius: var(--popover-radius);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-popover);
+  animation: board-fade 240ms var(--mw-ease-out);
+}
+
+.board-order-popover p {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  line-height: 1.45;
+}
+
+.board-order-popover .mw-button {
+  margin-left: -8px;
+}

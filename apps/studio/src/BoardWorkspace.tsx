@@ -11,6 +11,8 @@ import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
 import type { BoardEditPatch } from "./board/BoardCard";
 import BoardEmptyState from "./board/BoardEmptyState";
+import BoardSelectionBar from "./board/BoardSelectionBar";
+import BoardOrderNote from "./board/BoardOrderNote";
 import BoardOutline from "./board/BoardOutline";
 import BoardQuickInsert, { type QuickInsertKind } from "./board/BoardQuickInsert";
 import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
@@ -32,6 +34,7 @@ import BoardFrameDialog from "./board/BoardFrameDialog";
 import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
 import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow } from "./board/boardArrows";
 import { newBoardId } from "./board/boardModel";
+import { lassoHits, lassoPath, lassoSelection, type LassoMode } from "./board/boardLasso";
 import { layoutByScene, structuredInsertItem, structuredMoveOps, UNSORTED_ID } from "./board/boardStructured";
 import { SegmentedControl } from "./ui";
 
@@ -52,6 +55,7 @@ type Gesture =
   | { type: "move"; start: BoardPoint; ids: Set<string>; moving: Set<string>; clicked: string; dx: number; dy: number; moved: boolean; shift: boolean }
   | { type: "resize"; start: BoardPoint; id: string; handle: ResizeHandle; rect: BoardRect; next: BoardRect }
   | { type: "marquee"; origin: BoardPoint; current: BoardPoint; base: Set<string> }
+  | { type: "lasso"; points: BoardPoint[]; base: Set<string>; mode: LassoMode }
   | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint }
   | { type: "arrow"; from: string; current: BoardPoint; moved: boolean };
 
@@ -533,6 +537,16 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       updateGesture({ type: "create", tool, origin: world, current: world });
       return;
     }
+    if (tool === "lasso") {
+      // The lasso draws over anything; Shift adds to the selection, Alt takes away.
+      focusCanvas();
+      event.preventDefault();
+      const mode: LassoMode = event.altKey ? "remove" : event.shiftKey ? "add" : "replace";
+      setSelectedArrow(null);
+      if (mode === "replace") setSelection(new Set());
+      updateGesture({ type: "lasso", points: [world], base: new Set(selection), mode });
+      return;
+    }
     // Cards sit above arrows; a line is hit on empty board or over a frame.
     const overCard = target.closest<HTMLElement>("[data-board-item]")?.dataset.kind;
     const arrowId = target.closest<HTMLElement>("[data-board-arrow]")?.dataset.boardArrow
@@ -622,6 +636,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "create":
         updateGesture({ ...current, current: world });
         return;
+      case "lasso": {
+        const last = current.points[current.points.length - 1];
+        if (Math.hypot(world.x - last.x, world.y - last.y) * viewRef.current.zoom < 3) return;
+        const points = [...current.points, world];
+        setSelection(lassoSelection(current.base, lassoHits(placedItems, points), current.mode));
+        updateGesture({ ...current, points });
+        return;
+      }
       case "arrow":
         updateGesture({ ...current, current: world, moved: current.moved || frameAtPoint(placedDoc!, world) !== current.from });
         return;
@@ -708,7 +730,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") setTabFocus(false);
     if (!doc || isTypingTarget(event.target) || event.nativeEvent.isComposing) return;
-    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-action")) return;
+    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-action, .board-selection-bar")) return;
     const shortcut = matchBoardShortcut(event.nativeEvent, singleKeyShortcutsEnabled());
     if (!shortcut) return;
     // Board keys belong to the board: editor shortcuts never see them here.
@@ -718,6 +740,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     switch (shortcut.id) {
       case "board-pan": setSpaceHeld(true); return;
       case "board-select": setTool("select"); return;
+      case "board-lasso": setTool("lasso"); return;
       case "board-hand": setTool("hand"); return;
       case "board-note": setTool("note"); return;
       case "board-text": setTool("text"); return;
@@ -792,6 +815,17 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const center = { x: size.width / 2, y: size.height / 2 };
   const zoomBy = (direction: 1 | -1) => setView(current => zoomAt(current, stepZoom(current.zoom, direction), center));
   const grid = gridStyle(view);
+  // Two or more selected: the selection bar floats 12 px above their shared box (below it when there is no room).
+  const selectionBar = selection.size > 1 && !gesture && !editingId && !popover ? (() => {
+    const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
+    if (!rect) return null;
+    const top = worldToScreen(view, { x: rect.x, y: rect.y }), bottom = worldToScreen(view, { x: rect.x + rect.w, y: rect.y + rect.h });
+    const x = Math.min(Math.max((top.x + bottom.x) / 2, 160), size.width - 160);
+    const above = top.y - 6 - 12 - 36;
+    const y = above >= 8 ? above : Math.min(bottom.y + 18, size.height - 112);
+    return { x, y };
+  })() : null;
+  const lasso = gesture?.type === "lasso" ? lassoPath(gesture.points.map(point => worldToScreen(view, point)), false) : null;
   const marquee = gesture?.type === "marquee" || (gesture?.type === "create" && gesture.tool !== "note" && gesture.tool !== "beat")
     ? (() => {
       const a = worldToScreen(view, gesture.origin);
@@ -844,9 +878,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         ]} />
       <div className="board-topbar-end">
         {statusNotice && <p className="board-notice" role="status"><TriangleAlert size={14} aria-hidden="true" />{statusNotice}</p>}
-        {structured && layout && !layout.orderClear && <p className="board-notice" role="note"
-          data-studio-tooltip="Arrows between drafts do not form one path. Drafts are shown in the order they were created.">
-          <TriangleAlert size={14} aria-hidden="true" />Order unclear</p>}
+        {structured && layout && !layout.orderClear && <BoardOrderNote onShowDrafts={() => {
+          const drafts = unionRect(layout.frames.filter(frame => frame.section === "draft").map(frame => frame.rect));
+          if (drafts) fitTo({ ...drafts, y: drafts.y - 48, h: drafts.h + 48 });
+        }} />}
         <Button variant="ghost" size="compact" icon={List} aria-pressed={outline} onClick={() => setOutline(open => !open)}>Outline</Button>
       </div>
     </header>
@@ -876,6 +911,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
+        {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
+        {selectionBar && <BoardSelectionBar at={selectionBar} count={selection.size}
+          onAsk={() => onAskAgent("", [...selection])}
+          onGroup={structured ? null : () => {
+            const { ops, frameId } = groupAsSceneOps(doc, selection);
+            if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
+          }} />}
         {empty && <BoardEmptyState
           onAsk={text => onAskAgent(text, [])}
           onImport={!fileUnavailable ? () => openFilePicker(toolbarAnchor(), viewCenterWorld()) : onImportMedia ?? null}
