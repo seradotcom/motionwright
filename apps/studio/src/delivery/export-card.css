@@ -23,7 +23,7 @@
   border-block-end: 1px solid var(--border-soft);
 }
 .delivery-export-rows dt { color: var(--muted); font-size: 12px; line-height: 18px; }
-.delivery-export-rows dd { margin: 0; font-size: 13px; line-height: 18px; text-align: end; min-inline-size: 0; overflow-wrap: anywhere; }
+.delivery-export-rows dd { margin: 0; font-size: 13px; font-weight: 500; line-height: 18px; text-align: end; min-inline-size: 0; overflow-wrap: anywhere; }
 .delivery-export-card .delivery-overview-actions { gap: 6px 12px; }
 .delivery-export-step {
   margin: 0;
@@ -64,3 +64,6 @@
 .delivery-export-rows dt > a { color: inherit; text-decoration: none; }
 .delivery-export-rows dt > a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 #delivery-verify-shortcut-desktop { margin-inline-start: 8px; }
+/* The checks continue the rows above: one divider between rows, no extra gap. */
+.delivery-export-card > .delivery-profile-checks { margin-block-start: -10px; }
+.delivery-export-card > .delivery-profile-checks > :first-child { border-block-start: 0; }
