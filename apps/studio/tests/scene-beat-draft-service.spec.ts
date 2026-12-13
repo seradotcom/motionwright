@@ -4,6 +4,11 @@ import { expect, test, type Locator, type Page, type TestInfo } from "@playwrigh
 import type { Beat, Change, Project } from "../src/types";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
 
+async function exportBeat(page: Page) {
+  await page.getByRole("button", { name: "Beat files", exact: true }).click();
+  await page.getByRole("button", { name: "Export beat", exact: true }).click();
+}
+
 // Actual App -> api.ts -> source-built StudioService -> SQLite and journal.
 // Arrangement is synthetic; every saved state and original reply is real.
 // Faults delay/drop only transport delivery or browser recovery writes.
@@ -379,14 +384,14 @@ test("a beat exported during local recovery failure imports without a write and 
     const rawObjective = "  Portable beat author intent\nPreserved despite local recovery outage  \n";
     await input(row, "objective").fill(rawObjective); await input(row, "start").fill("1e");
     await expect(button(row, "Save beat")).toBeDisabled();
-    const pendingDownload = page.waitForEvent("download"); await button(row, "Download beat draft").click();
+    const pendingDownload = page.waitForEvent("download"); await exportBeat(page);
     const download = await pendingDownload, path = await download.path(); if (!path) throw new Error("The browser did not retain the beat download.");
     const raw = await readFile(path, "utf8"); observations.exportedCopy = JSON.parse(raw);
     expect(JSON.parse(raw).draft.raw.objective).toBe(rawObjective); expect(JSON.parse(raw).draft.raw.start).toBe("1e");
     expect(await observe("download without any service mutation")).toEqual(baseline); expect(applies(service)).toHaveLength(applyCount);
     await page.reload(); await openScene(page, sceneName); await expect(input(row, "objective")).not.toHaveValue(rawObjective);
-    const files = page.getByRole("region", { name: "Beat recovery files", exact: true }); await files.locator("summary").click();
-    await page.getByLabel("Import beat draft file", { exact: true }).setInputFiles({ name: "retained-beat.json", mimeType: "application/json", buffer: Buffer.from(raw) });
+    const files = page.getByRole("region", { name: "Scene beats", exact: true });
+    await page.getByLabel("Import beat file", { exact: true }).setInputFiles({ name: "retained-beat.json", mimeType: "application/json", buffer: Buffer.from(raw) });
     await expect(files.getByRole("region", { name: "Imported beat candidate", exact: true })).toContainText("Portable beat author intent");
     await button(files, "Use imported beat copy").click(); await expect(input(row, "objective")).toHaveValue(rawObjective);
     await expect(input(row, "start")).toHaveValue("1e"); expect(await service.project(baseline.id)).toEqual(baseline);

@@ -301,7 +301,7 @@ test("Fill timing gap commits the exact shared frame boundary and preserves both
   await withSavedBeat(page, info, { start: r("1001", "30000"), duration: r("58999", "30000") },
     async ({ service, baseline, sceneId, sceneName, beat, applyCount, observe }) => {
       const editor = page.getByRole("region", { name: "Scene beats", exact: true });
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing gap");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing gap");
       await editor.getByRole("button", { name: "Fill timing gap", exact: true }).click();
       await revision(page, baseline.revision + 1);
       const saved = await observe("exact first-gap UI commit");
@@ -312,7 +312,7 @@ test("Fill timing gap commits the exact shared frame boundary and preserves both
         id: expect.any(String), label: "New beat", objective: "", start: r("0"), duration: r("1001", "30000"),
       });
       expect(beats[0].id).not.toBe(beat.id);
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing covered");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing covered");
       await expect(editor.getByRole("button", { name: "Fill timing gap", exact: true })).toBeDisabled();
       const journal = await service.history(baseline.id, baseline.revision);
       expect(journal.map(event => event.change)).toEqual([
@@ -322,7 +322,7 @@ test("Fill timing gap commits the exact shared frame boundary and preserves both
       await service.close(); await service.start(); await page.reload();
       await revision(page, saved.revision); await openScene(page, sceneName);
       await expect(editor.locator(".scene-beat-row")).toHaveCount(2);
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing covered");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing covered");
       expect(await observe("exact adjacent beats after process restart")).toEqual(saved);
       expect(await service.history(baseline.id, baseline.revision)).toEqual(journal);
       expect(applied(service)).toHaveLength(applyCount + 1);
@@ -333,7 +333,7 @@ test("a saved sub-microsecond gap remains editable and cannot display exact cove
   await withSavedBeat(page, info, { start: r("0"), duration: r("19999999", "10000000") },
     async ({ service, baseline, sceneId, sceneName, beat, applyCount, observe }) => {
       const editor = page.getByRole("region", { name: "Scene beats", exact: true });
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing gap");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing gap");
       const fill = editor.getByRole("button", { name: "Fill timing gap", exact: true });
       await expect(fill).toBeEnabled(); await fill.click();
       await revision(page, baseline.revision + 1);
@@ -345,7 +345,7 @@ test("a saved sub-microsecond gap remains editable and cannot display exact cove
         id: expect.any(String), label: "New beat", objective: "",
         start: r("19999999", "10000000"), duration: r("1", "10000000"),
       });
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing covered");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing covered");
       await expect(fill).toBeDisabled();
       const journal = await service.history(baseline.id, baseline.revision);
       expect(journal.map(event => event.change)).toEqual([
@@ -354,7 +354,7 @@ test("a saved sub-microsecond gap remains editable and cannot display exact cove
       expect(applied(service)).toHaveLength(applyCount + 1);
       await service.close(); await service.start(); await page.reload();
       await revision(page, saved.revision); await openScene(page, sceneName);
-      await expect(editor.locator(".beat-coverage")).toHaveText("timing covered");
+      await expect(editor.locator(".beat-coverage")).toHaveText("Timing covered");
       expect(await observe("sub-microsecond shared boundary after process restart")).toEqual(saved);
       expect(await service.history(baseline.id, baseline.revision)).toEqual(journal);
       expect(applied(service)).toHaveLength(applyCount + 1);

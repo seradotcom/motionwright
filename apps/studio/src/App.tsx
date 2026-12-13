@@ -2662,6 +2662,9 @@ function ProjectRail({
 }
 
 
+const SCENE_DETAILS_OPEN_KEY = "motionwright.scene-details.open";
+const sceneDetailsWorkspaces = new Set<Workspace>(["Timeline", "Storyboard", "Narrative", "Review", "Canvas", "Deliver"]);
+
 export default function App() {
   const [view, setView] = useState<StudioProjectView | null>(null);
   const viewRef = useRef<StudioProjectView | null>(view);
@@ -2813,7 +2816,13 @@ export default function App() {
   const setRailCollapsed = compactRail ? setCompactRailCollapsed : setWideRailCollapsed;
   const showRailResize = !compactWorkspace && !railCollapsed;
   const [compactInspectorOpen, setCompactInspectorOpen] = useState(false);
-  const [wideInspectorOpen, setWideInspectorOpen] = useState(true);
+  const [wideInspectorOpen, setWideInspectorOpenState] = useState(() => {
+    try { return window.localStorage.getItem(SCENE_DETAILS_OPEN_KEY) !== "false"; } catch { return true; }
+  });
+  const setWideInspectorOpen = useCallback((open: boolean) => {
+    setWideInspectorOpenState(open);
+    try { window.localStorage.setItem(SCENE_DETAILS_OPEN_KEY, String(open)); } catch { /* storage unavailable */ }
+  }, []);
   const [deliveryInspectorOpen, setDeliveryInspectorOpen] = useState(false);
   const [deliveryTimelineOpen, setDeliveryTimelineOpen] = useState(false);
   const [jobsTimelineOpen, setJobsTimelineOpen] = useState(false);
@@ -3486,7 +3495,8 @@ export default function App() {
   const productionDesign = project?.production_design;
   const describedAssets = useMemo(() => savedAssets ? describeProjectAssets(savedAssets, productionDesign) : [],
     [savedAssets, productionDesign]);
-  const workspaceOwnsInspector = workspace === "Production" || workspace === "Media" || workspace === "Jobs";
+  // Scene details belong to views where a scene is the thing being worked on; other views get the width.
+  const workspaceOwnsInspector = !sceneDetailsWorkspaces.has(workspace);
   const closeAssistantPanel = () => {
     if (settingsAgentHost) {
       setSettingsAgentOpen(false);
@@ -5866,7 +5876,7 @@ export default function App() {
           {!workspaceOwnsInspector && !compactReviewOwnsInspectorSpace && <div className="command-utilities" role="group" aria-label="View controls">
             <SharedIconButton className="icon-button"
               ref={inspectorToggle} aria-controls="studio-inspector-panel" aria-expanded={inspectorOpen && !assistantOpen}
-              label={inspectorOpen && !assistantOpen ? "Hide inspector" : "Show inspector"}
+              label={inspectorOpen && !assistantOpen ? "Hide scene details" : "Show scene details"}
               icon={<PanelDisclosureIcon edge="right" open={inspectorOpen && !assistantOpen} />}
               onClick={() => {
                 const opening = assistantOpen || !inspectorOpen;

@@ -61,3 +61,14 @@ export const MenuChoice = forwardRef<HTMLInputElement, MenuChoiceProps>(function
       : <span className="mw-menu-row-check" aria-hidden="true" />)}
   </label>;
 });
+
+/** A menu row that opens a file picker. The real file input stays inside, visually hidden. */
+export const MenuFileRow = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  icon?: StudioIcon; label: ReactNode;
+}>(function MenuFileRow({ icon: Glyph, label, className, disabled, ...props }, ref) {
+  return <label className={classNames("mw-menu-row mw-menu-file-row", className)} data-size="single" data-disabled={disabled || undefined}>
+    {Glyph && <Glyph size={16} aria-hidden="true" className="mw-menu-row-icon" />}
+    <span className="mw-menu-row-copy"><span className="mw-menu-row-label">{label}</span></span>
+    <input ref={ref} type="file" className="mw-file-button-input" disabled={disabled} {...props} />
+  </label>;
+});

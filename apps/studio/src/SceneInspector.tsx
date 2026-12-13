@@ -1,11 +1,12 @@
-import { Clock3, LockKeyhole, Move, Settings2, Unlock } from "./studioIcons";
+import { Download, LockKeyhole, Settings2 } from "./studioIcons";
 import SceneBeatEditor from "./SceneBeatEditor";
+import "./scene-details.css";
 import { useRef, useState } from "react";
 import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
-import { Button, Disclosure, Hint } from "./ui";
+import { Button, Disclosure, MenuRow, OverflowMenu, Switch } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -26,10 +27,9 @@ interface SceneInspectorProps {
   rate: RationalTime; mode: TimecodeMode; rendererLabels: Record<RendererKind, string>;
 }
 export default function SceneInspector(props: SceneInspectorProps) {
-  if (!props.scene) return <aside ref={props.panelRef} tabIndex={-1} className="inspector" aria-label="Scene inspector">
-    <div className="inspector-heading">Inspector</div>
+  if (!props.scene) return <aside ref={props.panelRef} tabIndex={-1} className="inspector scene-details" aria-label="Scene details">
     <div className="empty-workspace"><Settings2 size={24} /><strong>Nothing selected</strong>
-      <span>Select a scene to inspect its semantic state.</span></div>
+      <span>Select a scene to see and change its details.</span></div>
   </aside>;
   return <SelectedSceneInspector {...props} scene={props.scene} />;
 }
@@ -66,57 +66,36 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       setSavingRenderer(false);
     }
   };
+  const moreNeeded = rendererLocked || proposedRenderer !== null;
+  const [moreChoice, setMoreChoice] = useState<boolean | null>(null);
+  const moreOpen = moreChoice ?? moreNeeded;
+  const setMoreOpen = (value: boolean) => { if (value !== moreOpen) setMoreChoice(value); };
   const recoveryNeeded = Boolean(editor.storageError || editor.error || editor.notice || editor.saving
-    || editor.stale || editor.unknown || Object.values(editor.draft.dirty).some(Boolean));
+    || editor.stale || editor.unknown);
+
+  const anyLock = locks.length > 0;
+  const lockedParts = [contentLocked && "content", timingLocked && "timing", positionLocked && "position", rendererLocked && "renderer"]
+    .filter((part): part is string => Boolean(part));
+  const lockLine = lockedParts.length === 0 ? null
+    : sentenceCase(joinWords(lockedParts)) + (lockedParts.length === 1 ? " is" : " are") + " locked.";
+  const lockKinds = [
+    { kind: "content", label: "Content", detail: "Objective, beats and objects stay as they are.", note: "Protected from content edits" },
+    { kind: "timing", label: "Timing", detail: "Duration and beats stay as they are.", note: "Protected timing" },
+    { kind: "position", label: "Position", detail: "The scene keeps its place in the sequence.", note: "Protected position" },
+  ] as const;
 
   return (
-    <aside ref={panelRef} tabIndex={-1} className="inspector" aria-label="Scene inspector">
-      <div className="inspector-heading">
-        <span>Inspector</span>
-      </div>
-
-      <section className="inspector-section inspector-scene-identity">
-        <h2 data-studio-tooltip={scene.name}>{scene.name}</h2>
-        <label className="field-label" htmlFor="renderer">Renderer</label>
-        <select
-          id="renderer"
-          ref={rendererSelect}
-          value={proposedRenderer ?? scene.renderer}
-          disabled={rendererLocked || savingRenderer}
-          onChange={event => {
-            const value = event.target.value as RendererKind;
-            setRendererChoice(value === scene.renderer ? null : { source: rendererSource, value });
-          }}
-        >
-          {Object.entries(rendererLabels).map(([value, label]) => {
-            const renderer = value as RendererKind;
-            const available = rendererAvailable(project, renderer);
-            return (
-              <option key={value} value={value} disabled={!available}>
-                {label}{available ? "" : " (opt-in required)"}
-              </option>
-            );
-          })}
-        </select>
-        {proposedRenderer && <section className="renderer-change-review" aria-label="Review renderer change">
-          <strong>{rendererLabels[scene.renderer]} to {rendererLabels[proposedRenderer]}</strong>
-          <p>Canvas objects and timing stay editable. Review the new renderer's output before using it in a cut.</p>
-          {proposedRenderer === "blender" && scene.nodes.some(node => node.kind === "text") &&
-            <p>Canvas text needs a separate realization for Blender.</p>}
-          <div className="renderer-change-actions">
-            <Button size="compact" className="button compact" onClick={() => void applyRendererChange()}>Apply renderer change</Button>
-            <Button size="compact" className="button compact" onClick={() => {
-              setRendererChoice(null);
-              rendererSelect.current?.focus();
-            }}>Cancel renderer change</Button>
-          </div>
-        </section>}
-        {rendererLocked && <p className="renderer-note"><LockKeyhole size={13} aria-hidden="true"/>The renderer is locked.</p>}
-        <div className="field-label-row"><label className="field-label" htmlFor="scene-status">Review state</label>
-          <Hint subject="review state">Where this scene stands in review. Approved scenes can be delivered.</Hint></div>
+    <aside ref={panelRef} tabIndex={-1} className="inspector scene-details" aria-label="Scene details">
+      <header className="scene-details-head">
+        <span className="scene-details-eyebrow">Scene</span>
+        <h2 className="scene-details-name" data-studio-tooltip={scene.name}><span>{scene.name}</span>
+          {anyLock && <LockKeyhole size={13} className="scene-details-lock" aria-label={lockLine ?? "Locked"} role="img" />}</h2>
         <select
           id="scene-status"
+          className="scene-details-status"
           aria-label="Scene status"
+          data-studio-tooltip="Review state. Approved scenes can be delivered."
+          data-status={scene.status}
           value={scene.status}
           onChange={(event) => commit({
             type: "set_scene_status",
@@ -129,83 +108,81 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           <option value="approved">Approved</option>
           <option value="needs_work">Needs work</option>
         </select>
-        <div className="inspector-timing">
-          <label className="field-label inspector-timing-label" htmlFor="scene-duration">
-            <span>Duration</span>
-            {timingLocked && <span id="scene-timing-lock"><LockKeyhole size={12} aria-hidden="true" /> Timing locked</span>}
-          </label>
-          <div className="inline-save-field compact-inline">
-            <input
-              id="scene-duration"
-              aria-label="Scene duration seconds"
-              aria-describedby={timingLocked ? "scene-timing-lock" : "scene-duration-help"}
-              type="text"
-              inputMode="decimal"
-              value={editor.draft.raw.duration}
-              disabled={timingLocked}
-              onChange={(event) => editor.edit("duration", event.target.value)}
-            />
-            <Button size="compact"
-              className="button compact"
-              data-studio-tooltip="Change the length and move every later scene with it."
-              disabled={editor.blocked || timingLocked || !duration.change}
-              onClick={() => { if (duration.change) void editor.submit(duration.change); }}
-            >
-              Ripple
-            </Button>
-          </div>
-          {duration.error && <p role="status">{duration.error}</p>}
-          <p className={"renderer-note inspector-duration-help" + (editor.draft.dirty.duration ? " is-editing" : "")}
-            id="scene-duration-help">
-            Enter seconds or a fraction. Ripple moves later scenes and keeps voice timing.
-          </p>
-        </div>
-      </section>
+        <OverflowMenu label="Scene details actions">
+          <MenuRow icon={Download} label="Export scene details" onClick={editor.download} />
+        </OverflowMenu>
+      </header>
+      {lockLine && <p className="scene-details-lockline" id="scene-timing-lock">{lockLine}</p>}
 
-      <section className="inspector-section">
-        <div className="inspector-section-title">Objective</div>
-        <p className="inspector-purpose">What this scene must achieve.</p>
-        <textarea aria-label="Inspector scene objective" value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={5} disabled={contentLocked} />
-        <Button
-          className="button full"
-          disabled={editor.blocked || contentLocked || !objective.change}
-          onClick={() => { if (objective.change) void editor.submit(objective.change); }}
-        >
-          Save objective
-        </Button>
-        {objective.error && <p role="status">{objective.error}</p>}
-      </section>
-
-      <Disclosure className="inspector-section inspector-recovery" aria-label="Inspector draft recovery" open={recoveryNeeded || undefined}
-        summary="Draft recovery">
+      {recoveryNeeded && <section className="scene-details-notice" role="region" aria-label="Unsaved scene details">
         {editor.storageError && <p role="alert">{editor.storageError}</p>}
         {editor.error && <p role="alert">{editor.error}</p>}
         {editor.notice && <p role="status">{editor.notice}</p>}
-        {editor.saving && <p role="status">Waiting for the original scene reply. Later edits are retained.</p>}
+        {editor.saving && <p role="status">Saving. You can keep typing; nothing you type is lost.</p>}
         {editor.stale && !editor.unknown && <div>
-          <p>The saved project changed. Review the current scene before retaining this input against r{project.revision}.</p>
-          <Button size="compact" className="button compact" disabled={editor.busy || !!editor.storageError}
-            onClick={editor.advance}>Retain Inspector input against current revision</Button>
+          <p>This scene changed while you were typing. Your text is kept.</p>
+          <Button size="compact" variant="secondary" disabled={editor.busy || !!editor.storageError}
+            onClick={editor.advance}>Keep my text on the new version</Button>
         </div>}
-        {editor.unknown && <div role="region" aria-label="Unconfirmed Inspector save">
-          <p>The original scene change is UNKNOWN. Matching saved values do not acknowledge it, and no request is replayed.</p>
-          <Button size="compact" className="button compact" disabled={editor.busy || editor.reviewing}
-            onClick={() => void editor.readOutcome()}>Read saved scene and history</Button>
-          {editor.outcome && <div role="region" aria-label="Saved Inspector outcome">
-            <p>Saved scene and contiguous history read at r{editor.outcome.project.revision}.
-              These observations do not identify or acknowledge the original request.</p>
-            <p>Matching change revisions: {editor.outcome.matchingValueRevisions.join(", ") || "none"}.</p>
-            <Button size="compact" className="button compact" disabled={editor.busy || !!editor.storageError}
-              onClick={editor.separateIntent}>Keep original attempt and start a separate scene edit</Button>
+        {editor.unknown && <div role="region" aria-label="Unconfirmed save">
+          <p>This change may not have been saved. Check the saved scene before trying again. Nothing is sent twice.</p>
+          <Button size="compact" variant="secondary" disabled={editor.busy || editor.reviewing}
+            onClick={() => void editor.readOutcome()}>Check the saved scene</Button>
+          {editor.outcome && <div role="region" aria-label="Saved scene check">
+            <p>Checked the saved scene at r{editor.outcome.project.revision}.
+              Matching values alone do not identify or acknowledge the original request.</p>
+            <p>Versions with the same values: {editor.outcome.matchingValueRevisions.map(value => "r" + value).join(", ") || "none"}.</p>
+            <Button size="compact" variant="secondary" disabled={editor.busy || !!editor.storageError}
+              onClick={editor.separateIntent}>Keep my attempt and start a new edit</Button>
           </div>}
         </div>}
-        <div className="inline-actions">
-          {editor.storageError && <Button size="compact" className="button compact" onClick={editor.retryBackup}>Verify Inspector recovery copy</Button>}
-          <Button size="compact" className="button compact" onClick={editor.download}>Export Inspector input</Button>
-        </div>
-      </Disclosure>
+        {editor.storageError && <Button size="compact" variant="secondary" onClick={editor.retryBackup}>Save a recovery copy again</Button>}
+      </section>}
 
-      <section className="inspector-section">
+      <section className="inspector-section scene-details-objective">
+        <label className="inspector-section-title" htmlFor="scene-objective">Objective</label>
+        <textarea id="scene-objective" aria-label="Scene objective" placeholder="What this scene must achieve"
+          value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={3} disabled={contentLocked} />
+        <div className="scene-details-row-end">
+          {objective.error && <p role="status">{objective.error}</p>}
+          <Button size="compact"
+            disabled={editor.blocked || contentLocked || !objective.change}
+            onClick={() => { if (objective.change) void editor.submit(objective.change); }}
+          >
+            Save objective
+          </Button>
+        </div>
+      </section>
+
+      <section className="inspector-section scene-details-duration">
+        <label className="inspector-section-title" htmlFor="scene-duration">Duration</label>
+        <div className="inline-save-field compact-inline">
+          <input
+            id="scene-duration"
+            aria-label="Scene duration seconds"
+            aria-describedby={timingLocked ? "scene-timing-lock" : "scene-duration-help"}
+            type="text"
+            inputMode="decimal"
+            value={editor.draft.raw.duration}
+            disabled={timingLocked}
+            onChange={(event) => editor.edit("duration", event.target.value)}
+          />
+          <Button size="compact" aria-label="Apply duration"
+            data-studio-tooltip="Change the length. Later scenes move with it and voice timing is kept."
+            disabled={editor.blocked || timingLocked || !duration.change}
+            onClick={() => { if (duration.change) void editor.submit(duration.change); }}
+          >
+            Apply
+          </Button>
+        </div>
+        {duration.error && <p role="status">{duration.error}</p>}
+        <p className={"renderer-note inspector-duration-help" + (editor.draft.dirty.duration ? " is-editing" : "")}
+          id="scene-duration-help">
+          Seconds or a fraction. Later scenes move with it.
+        </p>
+      </section>
+
+      <section className="inspector-section scene-details-beats">
         <SceneBeatEditor
           project={project}
           scene={scene}
@@ -217,40 +194,64 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         />
       </section>
 
-      <section className="inspector-section">
-        <div className="inspector-section-title">Locks</div>
-        <p className="inspector-purpose">Protect parts of this scene from edits.</p>
-        {locks.length > 0 && (
-          <div className="lock-list">
-            {locks.map((lock) => (
-              <div className="lock-row" key={lock.id}>
-                <LockKeyhole size={13} />
-                <div><strong>{lock.kind}</strong><span>{lock.note || "Locked"}</span></div>
-                <button
-                  type="button"
-                  className="plain-icon"
-                  aria-label={"Remove " + lock.kind + " lock"}
-                  onClick={() => commit({ type: "remove_lock", lock_id: lock.id })}
-                >
-                  <Unlock size={13} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="lock-actions">
-          <Button size="compact" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "content", note: "Protected from content edits" })}>
-            <LockKeyhole size={13} /> Content
-          </Button>
-          <Button size="compact" className="button compact" onClick={() => commit({ type: "set_lock", resource, kind: "timing", note: "Protected timing" })}>
-            <Clock3 size={13} /> Timing
-          </Button>
-          <Button size="compact" className="button compact" aria-label="Lock position" disabled={positionLocked}
-            onClick={() => commit({ type: "set_lock", resource, kind: "position", note: "Protected position" })}>
-            <Move size={13} aria-hidden="true" /> Position
-          </Button>
+      <Disclosure className="inspector-section scene-details-more" aria-label="More scene settings"
+        open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)} summary="More">
+        <div className="scene-details-field">
+          <label className="field-label" htmlFor="renderer">Renderer</label>
+          <select
+            id="renderer"
+            ref={rendererSelect}
+            value={proposedRenderer ?? scene.renderer}
+            disabled={rendererLocked || savingRenderer}
+            onChange={event => {
+              const value = event.target.value as RendererKind;
+              setMoreChoice(true);
+              setRendererChoice(value === scene.renderer ? null : { source: rendererSource, value });
+            }}
+          >
+            {Object.entries(rendererLabels).map(([value, label]) => {
+              const renderer = value as RendererKind;
+              const available = rendererAvailable(project, renderer);
+              return (
+                <option key={value} value={value} disabled={!available}>
+                  {label}{available ? "" : " (turn it on in Settings)"}
+                </option>
+              );
+            })}
+          </select>
+          <p className="renderer-note">The engine that draws this scene.</p>
         </div>
-      </section>
+        {proposedRenderer && <section className="renderer-change-review" aria-label="Review renderer change">
+          <strong>{rendererLabels[scene.renderer]} to {rendererLabels[proposedRenderer]}</strong>
+          <p>Canvas objects and timing stay editable. Review the new renderer's output before using it in a cut.</p>
+          {proposedRenderer === "blender" && scene.nodes.some(node => node.kind === "text") &&
+            <p>Canvas text needs a separate realization for Blender.</p>}
+          <div className="renderer-change-actions">
+            <Button size="compact" onClick={() => void applyRendererChange()}>Apply renderer change</Button>
+            <Button size="compact" variant="ghost" onClick={() => {
+              setRendererChoice(null);
+              rendererSelect.current?.focus();
+            }}>Cancel renderer change</Button>
+          </div>
+        </section>}
+        <fieldset className="scene-details-locks">
+          <legend className="field-label">Locks</legend>
+          {lockKinds.map(({ kind, label, detail, note }) => {
+            const lock = locks.find(item => item.kind === kind);
+            return <label className="scene-details-lock-row" key={kind} data-studio-tooltip={lock?.note || undefined}>
+              <span><strong>{label}</strong><small>{detail}</small></span>
+              <Switch aria-label={"Lock " + kind} checked={Boolean(lock)}
+                onChange={() => void commit(lock ? { type: "remove_lock", lock_id: lock.id } : { type: "set_lock", resource, kind, note })} />
+            </label>;
+          })}
+          {rendererLocked && <p className="renderer-note"><LockKeyhole size={13} aria-hidden="true"/>The renderer is locked.</p>}
+        </fieldset>
+      </Disclosure>
     </aside>
   );
 }
+
+function joinWords(words: string[]) {
+  return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1];
+}
+function sentenceCase(text: string) { return text.charAt(0).toUpperCase() + text.slice(1); }

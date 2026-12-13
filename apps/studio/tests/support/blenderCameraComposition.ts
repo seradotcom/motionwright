@@ -1,5 +1,6 @@
 import { expect,type Page } from "@playwright/test";
 import { proposalButton as button,readStudioProject } from "./scopedPaintMotionJourney";
+import { openSceneMore } from "./sceneDetails";
 export async function authorBlenderCameraComposition(page:Page) {
   const base=await readStudioProject(page),name="Static Blender composition";
   let revision=base.revision;
@@ -8,6 +9,7 @@ export async function authorBlenderCameraComposition(page:Page) {
   await page.getByLabel("New scene name",{exact:true}).fill(name);
   await page.locator(".add-scene-form").getByRole("button",{name:"Add",exact:true}).click();await saved();
   await button(page,"Canvas").click();await page.locator(".tree-row").filter({hasText:name}).click();
+  await openSceneMore(page);
   await page.getByLabel("Renderer",{exact:true}).selectOption("blender");
   await page.getByRole("button", { name: "Apply renderer change", exact: true }).click();
   await saved();

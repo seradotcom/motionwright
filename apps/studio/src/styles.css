@@ -4269,7 +4269,7 @@ select:focus {
   gap: 8px;
 }
 
-.scene-beat-editor-head > div {
+.scene-beat-editor-title {
   min-width: 0;
   display: grid;
   gap: 2px;
@@ -4281,13 +4281,16 @@ select:focus {
   font-weight: 740;
 }
 
-.scene-beat-editor-head span {
+.scene-beat-editor-title > span {
   color: var(--dim);
   font-size: var(--mw-font-size-3);
 }
 
 .beat-coverage {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: var(--mw-font-size-3);
   font-weight: var(--mw-weight-medium);
 }

@@ -39,14 +39,14 @@ test("palette navigates workspaces without mutating the shared project", async (
   await expect(page.locator(".revision-chip")).toHaveText(revision);
 
   await page.setViewportSize({ width: 1180, height: 780 });
-  const inspector = page.getByRole("complementary", { name: "Scene inspector" });
+  const inspector = page.getByRole("complementary", { name: "Scene details" });
   await expect(inspector).toBeHidden();
-  await page.getByRole("button", { name: "Show inspector" }).click({ timeout: 5000 });
+  await page.getByRole("button", { name: "Show scene details" }).click({ timeout: 5000 });
   await expect(inspector).toBeVisible();
   const inspectorBounds = (await inspector.boundingBox())!;
   expect(inspectorBounds.x).toBeGreaterThanOrEqual(0);
   expect(inspectorBounds.x + inspectorBounds.width).toBeLessThanOrEqual(1180);
-  await page.getByRole("button", { name: "Hide inspector" }).click();
+  await page.getByRole("button", { name: "Hide scene details" }).click();
   await expect(inspector).toBeHidden();
   await expect(page.locator(".revision-chip")).toHaveText(revision);
   await test.step("Open existing editor controls from command search", () => verifyEditorCommands(page, info));

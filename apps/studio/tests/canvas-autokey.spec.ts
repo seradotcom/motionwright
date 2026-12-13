@@ -84,8 +84,13 @@ test("Auto-key remains opt-in, base editing is distinct, and position locks bloc
   await expect(page.locator(".motion-keyframe-row")).toHaveCount(0);
 
   await page.locator(".property-locks").getByRole("button", { name: "position" }).click();
-  const inspector = page.getByRole("complementary", { name: "Scene inspector" });
-  await inspector.getByRole("button", { name: "Lock position", exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Scene details" });
+  const openMore = async () => {
+    const more = inspector.getByRole("group", { name: "More scene settings", exact: true });
+    if (!await more.evaluate(details => (details as HTMLDetailsElement).open)) await more.locator("summary").click();
+  };
+  await openMore();
+  await inspector.getByRole("switch", { name: "Lock position", exact: true }).check();
   await expect(page.getByLabel("Canvas X")).toBeDisabled();
   await expect(page.getByLabel("Canvas X")).toHaveAccessibleDescription("Position is locked for this scene.");
   await expect(checkbox).toBeDisabled();
@@ -95,6 +100,7 @@ test("Auto-key remains opt-in, base editing is distinct, and position locks bloc
   await page.getByRole("button", { name: "Brief", exact: true }).click();
   await page.getByRole("button", { name: "Canvas", exact: true }).click();
   await expect(page.getByLabel("Canvas X")).toBeDisabled();
-  await inspector.getByRole("button", { name: "Remove position lock", exact: true }).click();
+  await openMore();
+  await inspector.getByRole("switch", { name: "Lock position", exact: true }).uncheck();
   await expect(page.getByLabel("Canvas X")).toBeEnabled();
 });

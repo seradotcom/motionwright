@@ -7,6 +7,7 @@ import { setStudioAppearance } from "./support/studioAppearance";
 import { fixtureBootstrap } from "../src/fixture";
 import type { ExtensionProfile } from "../src/types";
 import { seedSyntheticProjectSelection } from "./support/selectedSyntheticProject";
+import { openSceneMore } from "./support/sceneDetails";
 
 test("editor exposes real workspaces and browser-demo mutations", async ({ page }, testInfo) => {
   await page.goto("/");
@@ -61,10 +62,10 @@ test("project heading and revision remain visible in compact editor windows", as
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
   }
   await page.screenshot({ path: testInfo.outputPath("project-context-768.png") });
-  const inspector = header.getByRole("button", { name: "Show inspector", exact: true });
+  const inspector = header.getByRole("button", { name: "Show scene details", exact: true });
   await inspector.focus();
   await page.keyboard.press("Enter");
-  const inspectorPanel = page.getByRole("complementary", { name: "Scene inspector", exact: true });
+  const inspectorPanel = page.getByRole("complementary", { name: "Scene details", exact: true });
   await expect(inspectorPanel).toBeFocused({ timeout: 5_000 });
   await page.keyboard.press("Tab");
   expect(await inspectorPanel.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
@@ -89,6 +90,7 @@ test("project heading and revision remain visible in compact editor windows", as
 
 test("renderer and locks mutate the same visible project revision", async ({ page }) => {
   await page.goto("/");
+  await openSceneMore(page);
   const renderer = page.getByLabel("Renderer", { exact: true });
   await expect(renderer).toHaveValue("motion-canvas");
   await renderer.selectOption("blender");
@@ -101,8 +103,8 @@ test("renderer and locks mutate the same visible project revision", async ({ pag
   await pending.getByRole("button", { name: "Apply renderer change", exact: true }).click();
   await expect(page.getByText("r13", { exact: true }).first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Content", exact: true }).click();
-  await expect(page.getByText("content", { exact: true })).toBeVisible();
+  await page.getByRole("switch", { name: "Lock content", exact: true }).check();
+  await expect(page.getByText("Content and timing are locked.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("r14", { exact: true }).first()).toBeVisible();
 });
 
@@ -677,7 +679,7 @@ test("scene duration ripple reflows the shared timeline and journals one change"
   const duration = page.getByLabel("Scene duration seconds");
   await expect(duration).toBeEnabled();
   await duration.fill("8");
-  await page.getByRole("button", { name: "Ripple", exact: true }).click();
+  await page.getByRole("button", { name: "Apply duration", exact: true }).click();
 
   await expect.poll(async () => secondClip.getAttribute("style")).not.toBe(before);
 
@@ -993,6 +995,9 @@ test("optional renderers stay closed until a reviewed project extension is expli
 
   await expect(page.getByText("Remotion enabled", { exact: true })).toBeVisible();
   await expect(page.getByText("OPTED IN", { exact: true })).toBeVisible();
+  // Scene details live in scene views; Integrations gives the workspace the full width.
+  await page.getByRole("button", { name: "Timeline", exact: true }).click();
+  await openSceneMore(page);
   await expect(renderer.locator('option[value="remotion"]')).toBeEnabled();
   await expect(renderer.locator('option[value="manim-gl"]')).toBeDisabled();
 
@@ -1002,8 +1007,8 @@ test("optional renderers stay closed until a reviewed project extension is expli
 
   // The editor blocks its stale descriptor after a renderer revision, rather than
   // dispatching an unreviewed disable request. This is a stronger UI fence.
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
   await expect(page.getByRole("button", { name: "Disable", exact: true })).toBeDisabled();
-  await expect(renderer).toHaveValue("remotion");
   await expect(page.getByText("Remotion enabled", { exact: true })).toBeVisible();
 
   // Preserve the original negative domain oracle: even a direct, current

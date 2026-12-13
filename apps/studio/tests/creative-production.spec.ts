@@ -333,7 +333,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await body.click();
   await page.getByLabel("Motion playhead", { exact: true }).fill("1.25");
   const assistant = page.getByRole("button", { name: "Agent", exact: true });
-  const inspector = page.getByRole("complementary", { name: "Scene inspector", exact: true });
+  const inspector = page.getByRole("complementary", { name: "Scene details", exact: true });
   await expect(inspector).toBeVisible();
   await assistant.press("Enter");
   const dock = page.getByRole("complementary", { name: "Agent", exact: true });
@@ -450,8 +450,8 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   const returnToEditor = review.getByRole("button", { name: "Return to editor", exact: true });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: desktopViewport.height });
-    if (await page.getByRole("button", { name: "Show inspector", exact: true }).isVisible()) {
-      await page.getByRole("button", { name: "Show inspector", exact: true }).click();
+    if (await page.getByRole("button", { name: "Show scene details", exact: true }).isVisible()) {
+      await page.getByRole("button", { name: "Show scene details", exact: true }).click();
     }
     await assistant.press("Enter");
     await openDockPaste();

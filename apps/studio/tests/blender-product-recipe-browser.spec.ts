@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { proposalButton as button,readStudioProject } from "./support/scopedPaintMotionJourney";
 import { authorBlenderRecipe,downloadBlenderRecipe,openBlenderRecipe,recipePanel,sourcePanel } from "./support/blenderRecipeJourney";
+import { openSceneMore } from "./support/sceneDetails";
 test("Author exact Blender product recipe and recover raw controls without native authority",async({page})=>{
   await page.goto("/");
   const original=await readStudioProject(page);
@@ -13,11 +14,12 @@ test("Author exact Blender product recipe and recover raw controls without nativ
   await page.getByLabel("New scene name",{exact:true}).fill("Product recipe study");await button(page,"Add").click();
   await expect(page.locator(".tree-row").filter({hasText:"Product recipe study"})).toBeVisible();
   await page.locator(".tree-row").filter({hasText:"Product recipe study"}).click();
+  await openSceneMore(page);
   await page.getByLabel("Renderer",{exact:true}).selectOption("blender");
   await page.getByRole("button", { name: "Apply renderer change", exact: true }).click();
   await expect.poll(async()=>(await readStudioProject(page)).scenes.find(s=>s.name==="Product recipe study")?.renderer).toBe("blender");
   await page.getByLabel("Scene duration seconds",{exact:true}).fill("40");
-  await button(page,"Ripple").click();
+  await button(page,"Apply duration").click();
   await expect.poll(async()=>(await readStudioProject(page)).scenes.find(s=>s.name==="Product recipe study")?.duration.num).toBe("40");
   const prepared=await readStudioProject(page),scene=prepared.scenes.find(s=>s.name==="Product recipe study")!;
   await openBlenderRecipe(page,scene.id);await authorBlenderRecipe(page);

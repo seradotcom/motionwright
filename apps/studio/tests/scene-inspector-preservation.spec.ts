@@ -4,7 +4,7 @@ import type { InspectorFixtureRequest } from "./fixtures/scene-inspector-authori
 // Actual Inspector and canonical ProjectMutationGate with controlled replies.
 // These are synthetic component regressions, not StudioService or SQLite proof.
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const objective = (page: Page) => page.getByLabel("Inspector scene objective", { exact: true });
+const objective = (page: Page) => page.getByLabel("Scene objective", { exact: true });
 const duration = (page: Page) => page.getByLabel("Scene duration seconds", { exact: true });
 const requests = (page: Page) => page.evaluate(() => window.__INSPECTOR_AUTHORITY__.requests());
 async function submit(page: Page, name = "Save objective"): Promise<InspectorFixtureRequest> {
@@ -47,7 +47,7 @@ test("causal: incomplete duration is never coerced and survives remount", async 
   await expect.soft(duration(page)).toHaveValue("1001/");
   await remount(page);
   await expect(duration(page)).toHaveValue("1001/");
-  await expect(button(page, "Ripple")).toBeDisabled();
+  await expect(button(page, "Apply duration")).toBeDisabled();
   expect(await requests(page)).toEqual([]);
 });
 for (const field of ["id", "generation", "active_branch"] as const) {
@@ -123,21 +123,21 @@ test("control: clean Inspector follows a saved external objective", async ({ pag
 
 test("exact fraction request retains later incomplete duration through original ACK and reload", async ({ page }) => {
   await duration(page).fill("  1001/30  ");
-  const request = await submit(page, "Ripple");
+  const request = await submit(page, "Apply duration");
   expect(request.change).toMatchObject({ type: "set_scene_duration", duration: { num: "1001", den: "30" } });
   await duration(page).fill("1e");
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolve(id), request.id);
   await expect(duration(page)).toHaveValue("1e");
   await page.reload();
   await expect(duration(page)).toHaveValue("1e");
-  await expect(button(page, "Ripple")).toBeDisabled();
+  await expect(button(page, "Apply duration")).toBeDisabled();
 });
 test("unrelated r+1 original reply leaves UNKNOWN and raw input", async ({ page }) => {
   await objective(page).fill("Exact operation required");
   const request = await submit(page);
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.resolveWithoutOperation(id), request.id);
   await expect(objective(page)).toHaveValue("Exact operation required");
-  await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Unconfirmed save", exact: true })).toBeVisible();
   await expect(button(page, "Save objective")).toBeDisabled();
 });
 for (const kind of ["recovery", "pointer"] as const) {
@@ -155,7 +155,7 @@ for (const kind of ["recovery", "pointer"] as const) {
     await expect(button(page, "Save objective")).toBeDisabled();
     expect(await requests(page)).toEqual([]);
     await page.evaluate(() => window.__INSPECTOR_TEST_RESTORE__!());
-    await button(page, "Verify Inspector recovery copy").click();
+    await button(page, "Save a recovery copy again").click();
     await expect(button(page, "Save objective")).toBeEnabled();
     expect(await requests(page)).toEqual([]);
     const request = await submit(page);
@@ -171,7 +171,7 @@ test("UNKNOWN survives a real page reload without request replay", async ({ page
   await page.reload();
   await expect(objective(page)).toHaveValue("  Original uncertain raw  ");
   await expect(button(page, "Save objective")).toBeDisabled();
-  await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Unconfirmed save", exact: true })).toBeVisible();
   expect(await requests(page)).toEqual([]);
 });
 async function originalCopy(page: Page) {
@@ -195,12 +195,12 @@ for (const later of [false, true]) {
     if (later) await objective(page).fill("  Separate scene intent  ");
     const original = await originalCopy(page);
     expect(original.value.draft.pending.outcome).toBe("UNKNOWN");
-    await button(page, "Read saved scene and history").click();
-    await expect(page.getByRole("region", { name: "Saved Inspector outcome", exact: true }))
+    await button(page, "Check the saved scene").click();
+    await expect(page.getByRole("region", { name: "Saved scene check", exact: true }))
       .toContainText("do not identify or acknowledge the original request");
     expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
     expect(await requests(page)).toHaveLength(1);
-    await button(page, "Keep original attempt and start a separate scene edit").click();
+    await button(page, "Keep my attempt and start a new edit").click();
     await expect(objective(page)).toHaveValue(later ? "  Separate scene intent  " : "Original scene intent");
     expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
     expect(await requests(page)).toHaveLength(1);
@@ -221,7 +221,7 @@ test("stale author input requires explicit retention against the current source"
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.externalChange({ type: "set_scene_status", scene_id: id, status: "review" }), id);
   await expect(objective(page)).toHaveValue("  Keep this objective  ");
   await expect(button(page, "Save objective")).toBeDisabled();
-  await button(page, "Retain Inspector input against current revision").click();
+  await button(page, "Keep my text on the new version").click();
   await expect(button(page, "Save objective")).toBeEnabled();
   expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
   expect(await requests(page)).toEqual([]);
@@ -262,5 +262,5 @@ test("content and timing locks disable only their existing author fields", async
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.externalChange({ type: "set_lock", resource: "scene:" + id, kind: "content", note: "Keep content" }), id);
   await expect(objective(page)).toBeDisabled(); await expect(duration(page)).toBeEnabled();
   await page.evaluate(id => window.__INSPECTOR_AUTHORITY__.externalChange({ type: "set_lock", resource: "scene:" + id, kind: "timing", note: "Keep timing" }), id);
-  await expect(duration(page)).toBeDisabled(); await expect(button(page, "Ripple")).toBeDisabled();
+  await expect(duration(page)).toBeDisabled(); await expect(button(page, "Apply duration")).toBeDisabled();
 });

@@ -23,6 +23,7 @@ import {
   type NativeSourceDraft, type NativeSourceFields,
 } from "../src/nativeSourceDraft";
 import { ScopedChangeService, type StoreFinalization } from "./support/scopedChangeService";
+import { openSceneMore } from "./support/sceneDetails";
 
 const PREPARE = "prepare_native_capsule_source_file";
 const IMPORT = "import_native_capsule_source_file";
@@ -406,6 +407,7 @@ test("the exported original returns to the native source editor as a new version
   if (blender && scene.renderer !== "blender") {
     const inspector = page.locator(".inspector");
     await expect(inspector.getByText(scene.name, {exact:true})).toBeVisible();
+    await openSceneMore(page);
     await inspector.getByLabel("Renderer", {exact:true}).selectOption("blender");
     await inspector.getByRole("button", { name: "Apply renderer change", exact: true }).click();
     await revision(page, project.revision + 1);

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSceneMore } from "./support/sceneDetails";
 import { inspectPaintMotionProposal, leaveIncompletePaintMotionInput, openPaintMotionProposal, proposalButton,
   queuePaintMotionProposal, readStudioProject, verifyIncompletePaintMotionInput } from "./support/scopedPaintMotionJourney";
 
@@ -25,15 +26,17 @@ test("scoped style and complete motion survive draft recovery, one-revision appl
   await verifyIncompletePaintMotionInput(page);
   await expect(page.getByRole("region", { name: "Proposed edits", exact: true }).getByLabel(/Remove proposed edit/)).toHaveCount(2);
   // The fixture's approved timing is intentionally locked. Preview must reject
-  // without writes; only the explicit Inspector action can release this lock.
+  // without writes; only the explicit Scene details switch can release this lock.
   await proposalButton(page, "Preview scoped changes").click();
   await expect(page.locator(".production-patch [role=alert]")).toContainText("locked");
   await expect(proposalButton(page, "Apply as one revision")).toBeDisabled();
   expect(await readStudioProject(page)).toEqual(restoredSource);
   await proposalButton(page, "Storyboard").click();
   await page.locator(".tree-row").filter({ hasText: scene.name }).click();
-  await expect(proposalButton(page, "Remove timing lock")).toHaveCount(1);
-  await proposalButton(page, "Remove timing lock").click();
+  await openSceneMore(page);
+  const timingLock = page.getByRole("switch", { name: "Lock timing", exact: true });
+  await expect(timingLock).toBeChecked();
+  await timingLock.uncheck();
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + (initial.revision + 1));
   await openPaintMotionProposal(page, scene.id);
   await proposalButton(page, "Review on current revision").click();

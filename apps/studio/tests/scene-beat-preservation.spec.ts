@@ -2,6 +2,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { BeatFixtureRequest } from "./fixtures/scene-beat-authority";
 
+async function exportBeat(page: Page) {
+  await page.getByRole("button", { name: "Beat files", exact: true }).click();
+  await page.getByRole("button", { name: "Export beat", exact: true }).click();
+}
+
 // Component regression evidence only. Props and the browser transport are
 // explicitly synthetic; SceneBeatEditor and ProjectMutationGate are real.
 const recoveryPrefix = "motionwright.scene-beat-recovery.v1:";
@@ -325,13 +330,13 @@ test("a downloaded draft survives complete local recovery failure and imports as
     };
   });
   await input(target, "objective").fill("  Portable author words\n"); await input(target, "start").fill("1e");
-  const pendingDownload = page.waitForEvent("download"); await button(target, "Download beat draft").click();
+  const pendingDownload = page.waitForEvent("download"); await exportBeat(page);
   const download = await pendingDownload, path = await download.path(); if (!path) throw new Error("The browser did not retain the downloaded file.");
   const raw = await readFile(path, "utf8"); expect(JSON.parse(raw).draft.raw.start).toBe("1e");
   expect(JSON.parse(raw).draft.raw.objective).toBe("  Portable author words\n");
   await page.reload(); await expect(input(target, "objective")).not.toHaveValue("  Portable author words\n");
-  const files = page.getByRole("region", { name: "Beat recovery files", exact: true }); await files.locator("summary").click();
-  await page.getByLabel("Import beat draft file", { exact: true }).setInputFiles({ name: "beat-recovered.json", mimeType: "application/json", buffer: Buffer.from(raw) });
+  const files = page.getByRole("region", { name: "Scene beats", exact: true });
+  await page.getByLabel("Import beat file", { exact: true }).setInputFiles({ name: "beat-recovered.json", mimeType: "application/json", buffer: Buffer.from(raw) });
   await expect(files.getByRole("region", { name: "Imported beat candidate", exact: true })).toContainText("Portable author words");
   await expect(input(target, "objective")).not.toHaveValue("  Portable author words\n"); expect(await requests(page)).toEqual([]);
   await button(files, "Use imported beat copy").click(); await expect(input(target, "objective")).toHaveValue("  Portable author words\n");
@@ -352,15 +357,15 @@ test("import cannot overwrite current unbacked input, and foreign-owner files ar
     };
   });
   await input(target, "objective").fill("Current unbacked author B");
-  const files = page.getByRole("region", { name: "Beat recovery files", exact: true }); await files.locator("summary").click();
-  await page.getByLabel("Import beat draft file", { exact: true }).setInputFiles({ name: "prior.json", mimeType: "application/json", buffer: Buffer.from(raw) });
+  const files = page.getByRole("region", { name: "Scene beats", exact: true });
+  await page.getByLabel("Import beat file", { exact: true }).setInputFiles({ name: "prior.json", mimeType: "application/json", buffer: Buffer.from(raw) });
   await button(files, "Use imported beat copy").click();
   await expect(input(target, "objective")).toHaveValue("Current unbacked author B");
   await expect(files.getByRole("region", { name: "Imported beat candidate", exact: true })).toContainText("File candidate A");
   await expect(page.getByRole("alert", { name: "Beat recovery list warning", exact: true })).toContainText("Both inputs remain available");
   const foreign = JSON.parse(raw), identity = JSON.parse(foreign.scope); identity[1] = "40000000-0000-4000-8000-000000000001";
   foreign.scope = JSON.stringify(identity); foreign.draft.scope = foreign.scope;
-  await page.getByLabel("Import beat draft file", { exact: true }).setInputFiles({ name: "foreign.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(foreign)) });
+  await page.getByLabel("Import beat file", { exact: true }).setInputFiles({ name: "foreign.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(foreign)) });
   await expect(page.getByRole("alert", { name: "Beat recovery list warning", exact: true })).toContainText("another project");
   await expect(input(target, "objective")).toHaveValue("Current unbacked author B"); expect(await requests(page)).toEqual([]);
 });
@@ -403,7 +408,7 @@ for (const method of ["catalog", "file"] as const) {
     let downloaded: string | null = null;
     if (method === "file") {
       const pending = page.waitForEvent("download");
-      await button(target, "Download beat draft").click();
+      await exportBeat(page);
       const download = await pending, path = await download.path();
       if (!path) throw new Error("The browser did not retain the clean checkpoint download.");
       downloaded = await readFile(path, "utf8");
@@ -422,9 +427,8 @@ for (const method of ["catalog", "file"] as const) {
     if (method === "catalog") {
       await restoreCatalogObjective(page, "Clean checkpoint A");
     } else {
-      const files = page.getByRole("region", { name: "Beat recovery files", exact: true });
-      await files.locator("summary").click();
-      await page.getByLabel("Import beat draft file", { exact: true }).setInputFiles({
+      const files = page.getByRole("region", { name: "Scene beats", exact: true });
+      await page.getByLabel("Import beat file", { exact: true }).setInputFiles({
         name: "clean-checkpoint.json", mimeType: "application/json", buffer: Buffer.from(downloaded!),
       });
       await expect(files.getByRole("region", { name: "Imported beat candidate", exact: true })).toContainText("Clean checkpoint A");

@@ -11,7 +11,7 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
 test.setTimeout(120_000);
 declare global { interface Window { __INSPECTOR_SERVICE_RESTORE__?: () => void } }
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
-const objective = (page: Page) => page.getByLabel("Inspector scene objective", { exact: true });
+const objective = (page: Page) => page.getByLabel("Scene objective", { exact: true });
 const duration = (page: Page) => page.getByLabel("Scene duration seconds", { exact: true });
 async function revision(page: Page, value: number) {
   await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + value);
@@ -131,7 +131,7 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     await expect(button(workspaces, "Canvas")).toHaveAttribute("aria-current", "page");
     await button(page, "Save objective").click(); await revision(page, baseline.revision + 1);
     await expect(duration(page)).toHaveValue("  1001/30  ");
-    await button(page, "Ripple").click(); await revision(page, baseline.revision + 2);
+    await button(page, "Apply duration").click(); await revision(page, baseline.revision + 2);
     const saved = await observe("two exact Inspector field commits"), scene = saved.scenes.find(item => item.id === sceneId)!;
     expect(scene.objective).toBe("Exact Inspector objective\n  retained");
     expect(scene.duration).toEqual({ num: "1001", den: "30" });
@@ -152,7 +152,7 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     const storyCard = page.locator(".story-card").filter({ has: page.getByText(sceneName, { exact: true }) });
     await expect(storyCard).toHaveCount(1); await storyCard.click();
     await expect(storyCard).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("complementary", { name: "Scene inspector", exact: true })
+    await expect(page.getByRole("complementary", { name: "Scene details", exact: true })
       .getByRole("heading", { name: sceneName, exact: true })).toBeVisible();
     const storyboardObjective = "Storyboard-authored objective retained through a new service process";
     await objective(page).fill(storyboardObjective);
@@ -171,11 +171,11 @@ test("Inspector raw objective and exact fraction survive actual App navigation b
     const clip = page.locator(".timeline-clip").filter({ has: page.getByText(sceneName, { exact: true }) });
     await expect(clip).toHaveCount(1); await clip.click();
     await expect(clip).toHaveClass(/selected/);
-    await expect(page.getByRole("complementary", { name: "Scene inspector", exact: true })
+    await expect(page.getByRole("complementary", { name: "Scene details", exact: true })
       .getByRole("heading", { name: sceneName, exact: true })).toBeVisible();
     await duration(page).fill("1501/30");
     await expect(timeline).toHaveAttribute("aria-current", "page");
-    await button(page, "Ripple").click(); await revision(page, baseline.revision + 4);
+    await button(page, "Apply duration").click(); await revision(page, baseline.revision + 4);
     const routedSaved = await observe("Timeline route original exact duration commit");
     expect(routedSaved.scenes.find(item => item.id === sceneId)!.duration).toEqual({ num: "1501", den: "30" });
     expect(routedSaved.scenes.find(item => item.id === sceneId)!.objective).toBe(storyboardObjective);
@@ -258,7 +258,7 @@ test("held original Inspector reply retains later input before a separately gran
     expect(saved.scenes.find(item => item.id === sceneId)!.objective).toBe("Later Inspector B");
     expect(actions).toHaveLength(2); expect(actions[1].request.request_id).not.toBe(actions[0].request.request_id);
     expect(actions[1].request.effect_grant).not.toBe(actions[0].request.effect_grant);
-    await restart(saved); await expect(duration(page)).toHaveValue("1e"); await expect(button(page, "Ripple")).toBeDisabled();
+    await restart(saved); await expect(duration(page)).toHaveValue("1e"); await expect(button(page, "Apply duration")).toBeDisabled();
   });
 });
 test("committed lost Inspector reply stays UNKNOWN through inspection and a distinct new intent", async ({ page }, info) => {
@@ -272,16 +272,16 @@ test("committed lost Inspector reply stays UNKNOWN through inspection and a dist
       throw new Error("Original Inspector reply delivery was lost after the actual commit");
     };
     await objective(page).fill("Original uncertain scene"); await button(page, "Save objective").click();
-    await expect(page.getByRole("region", { name: "Unconfirmed Inspector save", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Unconfirmed save", exact: true })).toBeVisible();
     await objective(page).fill("  Distinct later scene intent  ");
     await page.reload(); await openInspector(page, sceneName);
     await expect(objective(page)).toHaveValue("  Distinct later scene intent  "); await expect(button(page, "Save objective")).toBeDisabled();
     const prior = await ownCopy(page, baseline, sceneId), before = await observe("original saved value is only an observation");
     expect(prior.value.draft.pending.outcome).toBe("UNKNOWN"); expect(before.revision).toBe(baseline.revision + 1);
-    await button(page, "Read saved scene and history").click();
-    await expect(page.getByRole("region", { name: "Saved Inspector outcome", exact: true }))
+    await button(page, "Check the saved scene").click();
+    await expect(page.getByRole("region", { name: "Saved scene check", exact: true }))
       .toContainText("do not identify or acknowledge the original request");
-    await button(page, "Keep original attempt and start a separate scene edit").click();
+    await button(page, "Keep my attempt and start a new edit").click();
     expect(await page.evaluate(key => localStorage.getItem(key), prior.key)).toBe(prior.raw);
     expect(await service.project(baseline.id)).toEqual(before); expect(applies(service)).toHaveLength(applyCount + 1);
     await button(page, "Save objective").click(); await revision(page, before.revision + 1);
@@ -308,7 +308,7 @@ test("denied Inspector custody prevents SQLite mutation until verified recovery 
     await button(page, "Brief").click(); await openInspector(page, sceneName);
     await expect(objective(page)).toHaveValue("  Stored before transport  ");
     expect(await observe("storage failure blocks transport")).toEqual(baseline); expect(applies(service)).toHaveLength(applyCount);
-    await page.evaluate(() => window.__INSPECTOR_SERVICE_RESTORE__!()); await button(page, "Verify Inspector recovery copy").click();
+    await page.evaluate(() => window.__INSPECTOR_SERVICE_RESTORE__!()); await button(page, "Save a recovery copy again").click();
     expect(applies(service)).toHaveLength(applyCount);
     await button(page, "Save objective").click(); await revision(page, baseline.revision + 1);
     const saved = await observe("explicit save with verified custody");
@@ -318,11 +318,11 @@ test("denied Inspector custody prevents SQLite mutation until verified recovery 
 });
 test("incomplete Inspector duration survives actual service restart without mutation", async ({ page }, info) => {
   await withInspector(page, info, async ({ service, baseline, applyCount, observe, restart }) => {
-    await duration(page).fill("  1001/  "); await expect(button(page, "Ripple")).toBeDisabled();
+    await duration(page).fill("  1001/  "); await expect(button(page, "Apply duration")).toBeDisabled();
     expect(await observe("incomplete duration stays author input")).toEqual(baseline);
     expect(applies(service)).toHaveLength(applyCount);
     await restart(baseline); await expect(duration(page)).toHaveValue("  1001/  ");
-    await expect(button(page, "Ripple")).toBeDisabled(); expect(applies(service)).toHaveLength(applyCount);
+    await expect(button(page, "Apply duration")).toBeDisabled(); expect(applies(service)).toHaveLength(applyCount);
   });
 });
 test("Inspector stale input requires explicit retention against actual saved source", async ({ page }, info) => {
@@ -333,7 +333,7 @@ test("Inspector stale input requires explicit retention against actual saved sou
     await page.reload(); await revision(page, updated.revision); await openInspector(page, sceneName);
     await expect(objective(page)).toHaveValue("  Retained across unrelated source change  ");
     await expect(button(page, "Save objective")).toBeDisabled();
-    await button(page, "Retain Inspector input against current revision").click();
+    await button(page, "Keep my text on the new version").click();
     expect(await page.evaluate(key => localStorage.getItem(key), original.key)).toBe(original.raw);
     expect(await service.project(baseline.id)).toEqual(updated);
     await button(page, "Save objective").click(); await revision(page, updated.revision + 1);
