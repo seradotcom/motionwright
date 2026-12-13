@@ -7,12 +7,15 @@ import "./board-workspace.css";
 import { Button, IconButton } from "./ui";
 import { List, Minus, Plus, TriangleAlert } from "./studioIcons";
 import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
+import type { AssistantBoardReference, AssistantPrefillResult } from "./assistantExchange";
 import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
 import type { BoardEditPatch } from "./board/BoardCard";
 import BoardEmptyState from "./board/BoardEmptyState";
 import BoardSelectionBar from "./board/BoardSelectionBar";
 import BoardOrderNote from "./board/BoardOrderNote";
+import BoardAgentCard, { type BoardAskStatus } from "./board/BoardAgentCard";
+import { askPlaceholder, boardReferences } from "./board/boardAgent";
 import BoardOutline from "./board/BoardOutline";
 import BoardQuickInsert, { type QuickInsertKind } from "./board/BoardQuickInsert";
 import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
@@ -42,8 +45,15 @@ export type BoardWorkspaceProps = {
   project: Project;
   store: PlanningBoardStore;
   onOpenInEditor: (sceneId: string) => void;
-  /** The composer text and the board items it is about. */
-  onAskAgent: (prompt: string, itemIds: string[]) => void;
+  /**
+   * The composer text and the board items it is about. Without `report` the Agent panel opens with them;
+   * with it the request is prepared while the panel stays closed, and `report` says what became of it.
+   */
+  onAskAgent: (prompt: string, board: AssistantBoardReference[], report?: (result: AssistantPrefillResult) => void) => void;
+  /** Whether the Agent panel is open: then "Ask the Agent" fills its composer instead of opening one on the board. */
+  agentOpen?: boolean;
+  /** Opens the Agent panel as it is (after a request from the board, or to connect an agent). */
+  onOpenAgent?: () => void;
   /** Where to import new media when the project has none yet. Omitted where nothing can be imported. */
   onImportMedia?: () => void;
   /** Adds a project scene (a project revision) and resolves to its id. Omitted where scenes cannot be added. */
@@ -86,7 +96,7 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, onImportMedia, onCreateScene }: BoardWorkspaceProps): JSX.Element {
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene }: BoardWorkspaceProps): JSX.Element {
   const liveScenes = useMemo(() => new Set(project.scenes.map(scene => scene.id)), [project.scenes]);
   const scenesRef = useRef(liveScenes);
   scenesRef.current = liveScenes;
@@ -97,6 +107,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [view, setView] = useState<BoardView>({ x: 0, y: 0, zoom: 1 });
   const [tool, setTool] = useState<BoardTool>("select");
   const [selection, setSelection] = useState<Set<string>>(() => new Set());
+  // "Ask the Agent" with the panel closed: a pinned card on the board, and the draft kept between openings.
+  const [ask, setAsk] = useState<{ ids: string[]; anchor: BoardPoint; status: BoardAskStatus | null } | null>(null);
+  const [askDraft, setAskDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -755,6 +768,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         setPopover({ kind: "insert", screen, world: screenToWorld(view, screen) });
         return;
       }
+      case "board-ask": openAsk([...selection]); return;
       case "board-group": {
         const { ops, frameId } = groupAsSceneOps(doc, selection);
         if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
@@ -810,13 +824,33 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     }
   };
 
+  const askReferences = (ids: Iterable<string>) => doc ? boardReferences(doc, ids, project.scenes, project.assets) : [];
+  /** Ask about the selection: into the open panel's composer, or in a card pinned to the selection's corner. */
+  const openAsk = (ids: readonly string[]) => {
+    if (!doc || ids.length === 0) return;
+    if (agentOpen) { onAskAgent("", askReferences(ids)); return; }
+    const rect = unionRect(placedItems.filter(item => ids.includes(item.id)).map(item => item.rect));
+    if (!rect) return;
+    setAsk({ ids: [...ids], anchor: { x: rect.x + rect.w, y: rect.y }, status: null });
+  };
+  const sendAsk = () => {
+    if (!ask || !askDraft.trim() || ask.status?.state === "sending") return;
+    const ids = ask.ids;
+    setAsk({ ...ask, status: { state: "sending", message: "Preparing request" } });
+    onAskAgent(askDraft.trim(), askReferences(ids), result => {
+      setAsk(current => current && current.ids === ids ? { ...current, status: result } : current);
+      if (result.state === "sent" || result.state === "prepared") setAskDraft("");
+    });
+  };
+  const closeAsk = () => { setAsk(null); focusCanvas(); };
+
   // ---------- Render ----------
 
   const center = { x: size.width / 2, y: size.height / 2 };
   const zoomBy = (direction: 1 | -1) => setView(current => zoomAt(current, stepZoom(current.zoom, direction), center));
   const grid = gridStyle(view);
   // Two or more selected: the selection bar floats 12 px above their shared box (below it when there is no room).
-  const selectionBar = selection.size > 1 && !gesture && !editingId && !popover ? (() => {
+  const selectionBar = selection.size > 1 && !gesture && !editingId && !popover && !ask ? (() => {
     const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
     if (!rect) return null;
     const top = worldToScreen(view, { x: rect.x, y: rect.y }), bottom = worldToScreen(view, { x: rect.x + rect.w, y: rect.y + rect.h });
@@ -912,8 +946,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
+        {ask && (() => {
+          const refs = askReferences(ask.ids);
+          return <BoardAgentCard pin={worldToScreen(view, ask.anchor)} bounds={size} chips={refs.map(ref => ref.label)}
+            placeholder={askPlaceholder(refs)} draft={askDraft} status={ask.status} onDraft={setAskDraft} onCancel={closeAsk} onSend={sendAsk}
+            onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }} />;
+        })()}
         {selectionBar && <BoardSelectionBar at={selectionBar} count={selection.size}
-          onAsk={() => onAskAgent("", [...selection])}
+          onAsk={() => openAsk([...selection])}
           onGroup={structured ? null : () => {
             const { ops, frameId } = groupAsSceneOps(doc, selection);
             if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));

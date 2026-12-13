@@ -15,7 +15,7 @@ export type BoardShortcutCombo = {
 
 export type BoardShortcutId =
   | "board-select" | "board-hand" | "board-lasso" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
-  | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-duplicate" | "board-delete"
+  | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-ask" | "board-duplicate" | "board-delete"
   | "board-undo" | "board-redo" | "board-select-all" | "board-nudge" | "board-nudge-fine" | "board-edit"
   | "board-escape" | "board-layout" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
 
@@ -47,6 +47,7 @@ export const boardShortcuts: readonly BoardShortcutEntry[] = [
   entry("board-file", "Add file", [{ key: "i" }], { singleKey: true }),
   entry("board-quick-insert", "Quick insert", [{ key: "/" }], { singleKey: true }),
   entry("board-group", "Group as scene", [{ key: "g", mod: true }]),
+  entry("board-ask", "Ask the Agent about the selection", [{ key: "Enter", mod: true }]),
   entry("board-duplicate", "Duplicate", [{ key: "d", mod: true }]),
   entry("board-delete", "Delete", [{ key: "Delete" }, { key: "Backspace" }]),
   entry("board-undo", "Undo", [{ key: "z", mod: true }], { repeat: true }),

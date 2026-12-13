@@ -1,0 +1,84 @@
+import { useEffect, useRef } from "react";
+import { Button } from "../ui";
+import { ArrowUp } from "../studioIcons";
+import type { AssistantPrefillResult } from "../assistantExchange";
+
+export type BoardAskStatus = AssistantPrefillResult | { state: "sending"; message: string };
+
+/**
+ * The Agent in place: a paper pin where the question is about, and a 360 px
+ * card beside it with the attached items, the text and Prepare request. It
+ * keeps its size at any zoom and follows the pin.
+ */
+export default function BoardAgentCard({ pin, bounds, chips, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
+  /** The pin, in screen pixels inside the canvas. */
+  pin: { x: number; y: number };
+  bounds: { width: number; height: number };
+  chips: readonly string[];
+  placeholder: string;
+  draft: string;
+  status: BoardAskStatus | null;
+  onDraft: (text: string) => void;
+  onCancel: () => void;
+  onSend: () => void;
+  onOpenPanel: () => void;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
+  // Clicking anywhere else closes the card; the draft is kept.
+  useEffect(() => {
+    const away = (event: PointerEvent) => {
+      if (!card.current?.contains(event.target as Node)) onCancel();
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [onCancel]);
+  const width = 360;
+  // Below and to the right of the pin, flipped to the other side when it would not fit.
+  const left = pin.x + 18 + width > bounds.width - 8 ? pin.x - 18 - width : pin.x + 18;
+  const below = pin.y + 8 + 200 < bounds.height - 72;
+  const done = status && status.state !== "sending";
+  const next = useRef<HTMLButtonElement>(null);
+  // Once the request is out, focus moves to what comes next, so Escape and Enter keep working.
+  useEffect(() => { if (done) next.current?.focus({ preventScroll: true }); }, [done]);
+  const shown = chips.length > 6 ? [...chips.slice(0, 5), "+" + (chips.length - 5) + " more"] : chips;
+  return <>
+    <span className="board-agent-pin" aria-hidden="true" style={{ transform: "translate(" + pin.x + "px, " + pin.y + "px)" }} />
+    <div ref={card} className="board-agent-card" role="dialog" aria-label="Ask the Agent" data-below={below || undefined}
+      style={{ left: Math.max(8, left), top: below ? pin.y + 8 : undefined, bottom: below ? undefined : bounds.height - pin.y + 8 }}
+      onPointerDown={event => event.stopPropagation()}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === "Escape") { event.preventDefault(); onCancel(); }
+      }}>
+      {chips.length > 0 && <ul className="board-agent-chips" aria-label="Attached board items">
+        {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
+      </ul>}
+      {done
+        ? <div className="board-agent-status" role="status" data-state={status.state}>
+          <span className="board-agent-dot" aria-hidden="true" />
+          <span className="board-agent-status-text">{status.message}</span>
+        </div>
+        : <textarea ref={field} className="board-agent-input" aria-label={placeholder} placeholder={placeholder} rows={1}
+          value={draft} disabled={status?.state === "sending"} onChange={event => onDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); onSend(); }
+          }} />}
+      <div className="board-agent-row">
+        {done
+          ? <>
+            <Button variant="ghost" size="compact" onClick={onCancel}>Close</Button>
+            <Button ref={next} variant="ghost" size="compact" onClick={onOpenPanel}>
+              {status.state === "no-agent" ? "Connect an agent" : "Open in panel"}</Button>
+          </>
+          : <>
+            <Button variant="ghost" size="compact" onClick={onCancel}>Cancel</Button>
+            <button type="button" className="board-empty-send" aria-label="Prepare request" data-studio-tooltip="Prepare request (Enter)"
+              aria-busy={status?.state === "sending" || undefined} disabled={!draft.trim() || status?.state === "sending"} onClick={onSend}>
+              <ArrowUp size={16} aria-hidden="true" /></button>
+          </>}
+      </div>
+    </div>
+  </>;
+}

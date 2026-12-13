@@ -1529,3 +1529,135 @@ textarea.board-inline-field {
 .board-order-popover .mw-button {
   margin-left: -8px;
 }
+
+/* ---------- The Agent in place ---------- */
+/* A paper pin, corner toward the spot: it marks where the request is about. Paper, never amber. */
+.board-agent-pin {
+  position: absolute;
+  top: -20px;
+  left: 0;
+  z-index: 4;
+  width: 20px;
+  height: 20px;
+  border-radius: 50% 50% 50% 2px;
+  background: var(--primary-fill);
+  box-shadow: 0 0 0 2px var(--canvas), var(--shadow-popover);
+  pointer-events: none;
+  animation: board-pop 180ms var(--mw-ease-out);
+}
+
+.board-agent-card {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  padding: 12px 12px 10px 14px;
+  border-radius: var(--popover-radius);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-popover);
+  cursor: default;
+  transform-origin: 0 0;
+  animation: board-pop 240ms var(--mw-ease-out);
+}
+
+.board-agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-agent-chip {
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: var(--mw-radius-round);
+  background: var(--tonal-fill);
+  color: var(--muted);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+  line-height: 24px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-agent-input {
+  min-height: 22px;
+  max-height: calc(6 * 1.45em);
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--mw-font-size-5);
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+  user-select: text;
+}
+
+.board-agent-input::placeholder {
+  color: var(--dim);
+}
+
+.board-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-left: -6px;
+}
+
+.board-agent-row .mw-button {
+  height: 28px;
+}
+
+/* After sending: the same status lines as the panel. A dot, never streaming text. */
+.board-agent-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+}
+
+.board-agent-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.board-agent-status[data-state="prepared"] .board-agent-dot { background: var(--info); }
+.board-agent-status[data-state="sent"] .board-agent-dot { background: var(--safelight); }
+.board-agent-status[data-state="failed"] .board-agent-dot { background: var(--danger, var(--warning)); }
+.board-agent-status[data-state="no-agent"] .board-agent-dot { background: var(--warning); }
+
+@media (prefers-reduced-motion: reduce) {
+  .board-agent-pin,
+  .board-agent-card {
+    animation: none;
+  }
+}
+
+/* The composer fields carry no ring of their own: the card is the field. */
+.board-workspace :is(.board-agent-input, .board-empty-input),
+.board-workspace :is(.board-agent-input, .board-empty-input):is(:focus, :focus-visible, :hover) {
+  min-block-size: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.board-agent-card:has(.board-agent-input:focus-visible) {
+  box-shadow: var(--shadow-popover), 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+}

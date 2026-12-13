@@ -44,7 +44,7 @@ const project = {
 declare global {
   interface Window {
     boardHarness?: {
-      asked: { prompt: string; itemIds: string[] }[];
+      asked: { prompt: string; itemIds: string[]; prepared: boolean }[];
       opened: string[];
       /** The next save fails this way, to check rollback and reload. */
       failNext: "conflict" | "error" | null;
@@ -104,7 +104,16 @@ function Harness() {
         return addScene(name);
       }}
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
-      onAskAgent={(prompt, itemIds) => { window.boardHarness!.asked.push({ prompt, itemIds }); setTick(tick => tick + 1); }} />
+      agentOpen={params.get("agent") === "open"}
+      onOpenAgent={() => { window.boardHarness!.asked.push({ prompt: "", itemIds: [], prepared: false }); setTick(tick => tick + 1); }}
+      onAskAgent={(prompt, board, report) => {
+        window.boardHarness!.asked.push({ prompt, itemIds: board.map(item => item.id), prepared: !!report });
+        setTick(tick => tick + 1);
+        // ?agent=none: nothing to send to; otherwise a connected agent takes it.
+        if (report) setTimeout(() => report(params.get("agent") === "none"
+          ? { state: "no-agent", message: "No agent connected. Your request stays in the Agent until one is." }
+          : { state: "sent", message: "Sent to Local agent" }), 200);
+      }} />
   </div>;
 }
 

@@ -30,7 +30,7 @@ import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnail
 import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
-import type { AssistantAssetReference, AssistantReference } from "./assistantExchange";
+import type { AssistantAssetReference, AssistantBoardReference, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
 import type { AgentConversationLink } from "./agentConversations";
 import { inboxReview } from "./agent/agentBridgeApi";
 import { ProposalsWaiting } from "./agent/ProposalTray";
@@ -2869,7 +2869,7 @@ export default function App() {
   const assistantMediaLauncher = useRef<HTMLButtonElement | null>(null);
   const [agentConversationLink, setAgentConversationLink] = useState<AgentConversationLink | null>(null);
   const [assistantMediaPickup, setAssistantMediaPickup] = useState<{ scope: string; reference: AssistantAssetReference } | null>(null);
-  const [assistantPrefill, setAssistantPrefill] = useState<{ scope: string; prefill: { prompt: string } } | null>(null);
+  const [assistantPrefill, setAssistantPrefill] = useState<{ scope: string; prefill: AssistantComposerPrefill } | null>(null);
   const [programAnnotationMarks, setProgramAnnotationMarks] = useState<FrameAnnotation[]>([]);
   const requestedPanelFocus = useRef<"inspector" | "assistant" | "assistant-review-launcher" | "assistant-entry" | "change-files-launcher" | "narrative-objective" | null>(null);
   const assistantReviewLauncher = useRef<HTMLButtonElement | null>(null);
@@ -4116,11 +4116,12 @@ export default function App() {
     chooseWorkspace("Timeline");
   };
   // Asking the Agent from the board only drafts the request; the person still sends it.
-  const askAgentFromBoard = (prompt: string) => {
+  /** From the Board: open the panel with the text and items, or (with `report`) prepare the request with the panel closed. */
+  const askAgentFromBoard = (prompt: string, board: AssistantBoardReference[] = [], report?: (result: AssistantPrefillResult) => void) => {
     const current = bootRef.current?.project;
     if (!current) return;
-    setAssistantPrefill({ scope: timelineSelectionScope(current), prefill: { prompt } });
-    openAssistantPanel();
+    setAssistantPrefill({ scope: timelineSelectionScope(current), prefill: report ? { prompt, board, prepare: true, report } : { prompt, board } });
+    if (!report) openAssistantPanel();
   };
   // Loop keeps playing the scene that held the playhead when it was switched on.
   const [loopRange, setLoopRange] = useState<{ start: number; end: number } | null>(null);
@@ -5391,7 +5392,7 @@ export default function App() {
         );
       case "Board":
         return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
-          onAskAgent={askAgentFromBoard}
+          onAskAgent={askAgentFromBoard} agentOpen={assistantOpen} onOpenAgent={openAssistantPanel}
           onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined}
           onCreateScene={createSceneFromBoard} />;
       case "Integrations":

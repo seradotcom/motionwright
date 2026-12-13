@@ -329,7 +329,7 @@ test("an empty board opens on the Agent composer", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Add file" })).toHaveAttribute("aria-disabled", "true");
   await composer.fill("A 30 second launch film");
   await composer.press("Enter");
-  expect(await page.evaluate(() => window.boardHarness?.asked)).toEqual([{ prompt: "A 30 second launch film", itemIds: [] }]);
+  expect(await page.evaluate(() => window.boardHarness?.asked)).toEqual([{ prompt: "A 30 second launch film", itemIds: [], prepared: false }]);
   await page.getByRole("button", { name: "Add scene" }).click();
   await expect(page.getByRole("button", { name: /^Draft scene: Untitled scene, 0 items/ })).toBeVisible();
   await expect(composer).toHaveCount(0);
@@ -422,4 +422,41 @@ test("Order unclear explains itself from the keyboard", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(popover).toHaveCount(0);
   await expect(button).toBeFocused();
+});
+
+test("Ask the Agent opens a pinned card, prepares the request and keeps the text when nothing can take it", async ({ page }) => {
+  for (const agent of ["connected", "none", "open"]) {
+    await page.goto(HARNESS + "?agent=" + agent);
+    await page.getByRole("button", { name: "Image: Product on a dark table" }).click();
+    await page.getByRole("button", { name: "Note: Slow push in, no music yet" }).click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Control+Enter");
+    const asked = () => page.evaluate(() => window.boardHarness!.asked);
+    if (agent === "open") {
+      // With the panel open, the items go to its composer and no card opens.
+      await expect.poll(async () => (await asked()).at(-1)?.itemIds.length).toBe(2);
+      expect((await asked()).at(-1)?.prepared).toBe(false);
+      await expect(page.getByRole("dialog", { name: "Ask the Agent" })).toHaveCount(0);
+      continue;
+    }
+    const card = page.getByRole("dialog", { name: "Ask the Agent" });
+    await expect(card.getByRole("list", { name: "Attached board items" })).toContainText("Image: Product on a dark table");
+    const field = card.getByRole("textbox", { name: "Ask about these 2 items" });
+    await expect(field).toBeFocused();
+    await field.fill("Which one opens the film?");
+    await page.keyboard.press("Enter");
+    if (agent === "connected") {
+      await expect(card.getByRole("status")).toHaveText("Sent to Local agent");
+      expect((await asked()).at(-1)).toMatchObject({ prompt: "Which one opens the film?", prepared: true });
+      await card.getByRole("button", { name: "Close" }).click();
+      await expect(card).toHaveCount(0);
+    } else {
+      await expect(card.getByRole("status")).toContainText("No agent connected");
+      await expect(card.getByRole("button", { name: "Connect an agent" })).toBeVisible();
+      // Escape closes; the draft waits for the next time.
+      await page.keyboard.press("Escape");
+      await expect(card).toHaveCount(0);
+      await page.keyboard.press("Control+Enter");
+      await expect(page.getByRole("dialog", { name: "Ask the Agent" }).getByRole("textbox")).toHaveValue("Which one opens the film?");
+    }
+  }
 });

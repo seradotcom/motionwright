@@ -1,11 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
+import { NoteGlyph as BoardItemGlyph } from "./board/boardIcons";
 import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, Maximize, MessageSquare, Palette, Pencil, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
-  type AssistantAssetReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
+  type AssistantAssetReference, type AssistantBoardReference, type AssistantComposerPrefill, type AssistantPrefillResult as PrefillResult, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import ConnectAgentDialog from "./agent/ConnectAgentDialog";
@@ -38,9 +39,12 @@ interface Props {
   projectMedia: readonly AssetDescription[];
   mediaPickup?: AssistantAssetReference;
   onMediaPicked?: (reference: AssistantAssetReference) => void;
-  /** A prompt to place in the composer as a draft. The dock never sends it. */
-  composerPrefill?: { prompt: string };
-  onComposerPrefilled?: (prefill: { prompt: string }) => void;
+  /**
+   * A prompt to place in the composer as a draft, with any Board items as chips. The dock sends it only when
+   * `prepare` is set (the Board's anchored composer, where the person pressed Prepare request).
+   */
+  composerPrefill?: AssistantComposerPrefill;
+  onComposerPrefilled?: (prefill: AssistantComposerPrefill) => void;
   scene: Scene | null;
   selectedNodeId: string | null;
   playhead: number;
@@ -142,7 +146,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [composer, setComposer] = useState(initialComposer);
-  const { intention, requests, references, brand, planningProposals, assetReferences = [], historyOpen = false } = composer;
+  const { intention, requests, references, brand, planningProposals, assetReferences = [], boardReferences = [], historyOpen = false } = composer;
+  const [allBoardChips, setAllBoardChips] = useState(false);
   const mediaReferences = assetReferences.map(reference => ({ reference, asset: resolveAssistantAsset(project, reference) }));
   const attachableMedia = useMemo(() => projectMedia.filter((item): item is AttachableMedia => Boolean(item.asset.content_sha256)),
     [projectMedia]);
@@ -490,11 +495,23 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setReferenceNotice({ text: "Attached " + asset.name + " as a media reference." });
     return true;
   };
-  const takenPrefill = useRef<{ prompt: string } | null>(null);
+  const takenPrefill = useRef<AssistantComposerPrefill | null>(null);
   useLayoutEffect(() => {
-    if (!open || !composerPrefill || takenPrefill.current === composerPrefill || !composerId || composerOwner !== composerId) return;
+    // A prefill to prepare comes from the Board while the panel is closed.
+    if ((!open && !composerPrefill?.prepare) || !composerPrefill || takenPrefill.current === composerPrefill || !composerId || composerOwner !== composerId) return;
     takenPrefill.current = composerPrefill;
     onComposerPrefilled?.(composerPrefill);
+    const board = composerPrefill.board;
+    if (composerPrefill.prepare) {
+      prepare({ intention: composerPrefill.prompt, board: board ?? [], report: composerPrefill.report });
+      return;
+    }
+    if (board) {
+      setAllBoardChips(false);
+      updateComposer({ intention: composerPrefill.prompt || intention, boardReferences: board.length ? board : undefined, historyOpen: false });
+      requestAnimationFrame(() => instructionInput.current?.focus({ preventScroll: true }));
+      return;
+    }
     fillComposer(composerPrefill.prompt);
   });
   useLayoutEffect(() => {
@@ -519,41 +536,61 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     if (error?.field === "instruction") setError(null);
     setReferenceNotice({ text: "Removed " + label + "." });
   };
-  const prepare = () => {
-    if (!open || conversations?.loading || !scopeAvailable || !intention.trim()) return;
+  const prepare = (override?: { intention: string; board: readonly AssistantBoardReference[]; report?: (result: PrefillResult) => void }) => {
+    const text = override ? override.intention : intention;
+    const board = override ? override.board : boardReferences;
+    const report = override?.report;
+    // From the Board the text and chips are kept in the composer whatever happens, so nothing typed is lost.
+    const keep = () => { if (override) updateComposer({ intention: text, boardReferences: board.length ? [...board] : undefined, historyOpen: false }); };
+    if (!override && !open) return;
+    if (conversations?.loading || !text.trim()) return;
+    if (!scopeAvailable) {
+      keep();
+      report?.({ state: "failed", message: "Choose a scene to work on in the Agent panel." });
+      return;
+    }
     // With nowhere to send, nothing is prepared: the destination menu opens and the text stays.
     if (runner.kind === "none" || runner.status?.state === "unavailable") {
+      if (report) { keep(); report({ state: "no-agent", message: "No agent connected. Your request stays in the Agent until one is." }); return; }
       setReferenceNotice({ text: "Choose where this request goes.", visible: true });
       runnerChip.current?.open();
       return;
     }
     setError(null);
     try {
-      const attachments = { brand, assets: assetReferences };
-      const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, intention, references, planningTarget, attachments)
-        : scene ? createAssistantRequest(project, scene, nodeId, playhead, intention, references, objectiveEditing ? "objective" : "objects", attachments) : null;
+      const attachments = { brand, assets: assetReferences, board };
+      const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, text, references, planningTarget, attachments)
+        : scene ? createAssistantRequest(project, scene, nodeId, playhead, text, references, objectiveEditing ? "objective" : "objects", attachments) : null;
       if (!raw) return;
-      const request = { text: intention, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
+      const request = { text, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
         revision: project.revision, references: [...resolvedReferences.map(item => item.label),
-          ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : [])] };
+          ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : []),
+          ...board.map(item => item.label)] };
       setConversationHistoryOpen(false);
-      updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, brand: undefined, historyOpen: true });
+      updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, boardReferences: undefined, brand: undefined, historyOpen: true });
       if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
         setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
       const notice = runner.preparedNotice(requests.length + 1);
-      if (runner.kind === "agent") void agentBridge.shareRequest(project.id, raw, runner.connectionId).then(() => setSharedNotice(notice), reason => {
+      if (runner.kind === "agent") void agentBridge.shareRequest(project.id, raw, runner.connectionId).then(() => {
+        setSharedNotice(notice);
+        report?.({ state: "sent", message: "Sent to " + runner.label });
+      }, reason => {
         const failed = "The request could not be shared with " + runner.label + ". " + (reason instanceof Error ? reason.message : String(reason))
           + " Download it from the conversation instead.";
         setSharedNotice("");
         setPreparedNotice(failed);
         setReferenceNotice({ text: failed, visible: true });
+        report?.({ state: "failed", message: "Couldn't send to " + runner.label + ". The request is in the Agent panel." });
       });
-      else setSharedNotice("");
+      else { setSharedNotice(""); report?.({ state: "prepared", message: "Request prepared" }); }
       setPreparedNotice(notice);
       setReferenceNotice({ text: "" });
-      instructionInput.current?.focus();
+      if (!override) instructionInput.current?.focus();
     } catch (reason) {
-      setError({ field: "instruction", message: reason instanceof Error ? reason.message : String(reason) });
+      keep();
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setError({ field: "instruction", message });
+      report?.({ state: "failed", message });
     }
   };
   const download = (raw: string) => {
@@ -870,6 +907,18 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               <Chip size="control" icon={reference.nodeId ? Layers : Film} removeLabel={"Remove reference " + label}
                 onRemove={() => removeReference(index)}><bdi>{label}</bdi>{!available && <small>Unavailable</small>}</Chip>
             </li>)}
+          </ul>}
+          {boardReferences.length > 0 && <ul className="assistant-project-references" aria-label="Board items">
+            {(allBoardChips || boardReferences.length <= 6 ? boardReferences : boardReferences.slice(0, 5)).map(item => <li key={item.id}>
+              <Chip size="control" icon={BoardItemGlyph} removeLabel={"Remove board item " + item.label} onRemove={() => {
+                updateComposer({ boardReferences: boardReferences.length > 1 ? boardReferences.filter(other => other !== item) : undefined });
+                setReferenceNotice({ text: "Removed " + item.label + "." });
+                instructionInput.current?.focus();
+              }}><bdi>{item.label}</bdi></Chip>
+            </li>)}
+            {!allBoardChips && boardReferences.length > 6 && <li>
+              <Button variant="ghost" size="compact" onClick={() => setAllBoardChips(true)}>+{boardReferences.length - 5} more</Button>
+            </li>}
           </ul>}
           {attachedBrand && <Chip size="control" icon={Palette} className="assistant-brand-context"><bdi>{attachedBrand.label}</bdi></Chip>}
           {brand && !attachedBrand && <div className="assistant-brand-context">
