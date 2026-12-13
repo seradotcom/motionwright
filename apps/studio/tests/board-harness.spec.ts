@@ -151,10 +151,14 @@ test("keeps frames in step with the project's scenes", async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   await expect(opening).toBeVisible();
 
-  // A linked frame's name is the scene's: Enter does not edit it.
+  // A linked frame's name is the scene's: Enter renames the scene in the project.
   await opening.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("textbox", { name: "Scene name" })).toHaveCount(0);
+  const name = page.getByRole("textbox", { name: "Scene name" });
+  await expect(name).toHaveValue("Opening");
+  await name.fill("Opening shot");
+  await name.press("Enter");
+  await expect(page.getByRole("button", { name: /^Scene 1: Opening shot/ })).toBeVisible();
 
   // A Draft becomes a project scene in place, keeping its cards.
   const draft = page.getByRole("button", { name: /^Draft scene: The reveal, 1 item/ });
@@ -543,19 +547,26 @@ test("By kind and All media show cards by kind and scene, select them and never 
   await expect(viewSelect).toHaveValue("all_media");
 });
 
-test("asking to rename a linked scene explains where, and Escape returns to the frame", async ({ page }) => {
+test("a scene drawn with S joins the film, follows the last scene and can be renamed in place", async ({ page }) => {
   await page.goto(HARNESS);
-  const opening = page.getByRole("button", { name: /^Scene 1: Opening/ });
-  await opening.locator(".board-frame-name").dblclick();
-  const note = page.getByRole("dialog", { name: "Rename this scene" });
-  await expect(note).toContainText("Rename it in the editor.");
-  await expect(note.getByRole("button", { name: "Open in editor" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(note).toHaveCount(0);
-  await expect(opening).toBeFocused();
-  await page.keyboard.press("Enter");
-  await note.getByRole("button", { name: "Open in editor" }).click();
-  await expect.poll(() => page.evaluate(() => window.boardHarness!.opened.length)).toBe(1);
+  const canvas = page.getByRole("application", { name: "Board" });
+  await expect(page.getByRole("button", { name: /^Scene 1: Opening/ })).toBeVisible();
+  await canvas.focus();
+  await page.keyboard.press("s");
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 260, box.y + box.height - 220);
+  // Opening is scene 1 and the harness adds the next scene at the end.
+  const added = page.getByRole("button", { name: /^Scene 2: Scene 2, 0 items/ });
+  await expect(added).toBeAttached();
+  await expect(page.getByRole("status").filter({ hasText: "Scene 2 created" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Arrow from Opening to Scene 2$/ })).toBeAttached();
+
+  await added.locator(".board-frame-name").dblclick();
+  const name = page.getByRole("textbox", { name: "Scene name" });
+  await expect(name).toHaveValue("Scene 2");
+  await name.fill("Closing");
+  await name.press("Enter");
+  await expect(page.getByRole("button", { name: /^Scene 2: Closing/ })).toBeAttached();
 });
 
 test("dragging a card inside its frame in Structured reorders it, in one undo step", async ({ page }) => {

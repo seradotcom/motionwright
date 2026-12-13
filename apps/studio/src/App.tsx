@@ -27,7 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
-import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron, BrandMark } from "./ui";
+import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron, BrandMark, TimelinePanelGlyph } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
@@ -2834,16 +2834,18 @@ export default function App() {
   const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
   const [canvasTimelineOpen, setCanvasTimelineOpen] = useState(false);
   const [mediaTimelineOpen, setMediaTimelineOpen] = useState(false);
+  const [boardTimelineOpen, setBoardTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
   const inReview = workspace === "Review";
   const inCompactCanvas = workspace === "Canvas" && compactCanvas;
   const inMedia = workspace === "Media";
-  // The Board keeps the timeline, folded to its header until opened.
-  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || workspace === "Jobs";
+  // The Board plans in space, not time: its timeline stays hidden until asked for.
+  const inBoard = workspace === "Board";
+  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || inBoard || workspace === "Jobs";
   const optionalTimelineOpen = inCompactCanvas ? canvasTimelineOpen
-    : inMedia ? mediaTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+    : inMedia ? mediaTimelineOpen : inBoard ? boardTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
   const setOptionalTimelineOpen = inCompactCanvas ? setCanvasTimelineOpen
-    : inMedia ? setMediaTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
+    : inMedia ? setMediaTimelineOpen : inBoard ? setBoardTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);
@@ -4262,6 +4264,10 @@ export default function App() {
     return added[0].id;
   }, [commitCamera]);
 
+  const renameSceneFromBoard = useCallback(async (sceneId: string, name: string): Promise<void> => {
+    await commitCamera({ type: "rename_scene", scene_id: sceneId, name });
+  }, [commitCamera]);
+
   // The Graph draft, grant and native request retain one application key.
   const commitGraph = useCallback((change: SemanticGraphChange, requestId: string): Promise<Project> =>
     transactProject(source => applyChange(source, change, requestId)), [transactProject]);
@@ -5396,7 +5402,7 @@ export default function App() {
         return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
           onAskAgent={askAgentFromBoard} agentOpen={assistantOpen} onOpenAgent={openAssistantPanel}
           onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined}
-          onCreateScene={createSceneFromBoard} />;
+          onCreateScene={createSceneFromBoard} onRenameScene={renameSceneFromBoard} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           sectionRequest={integrationsSection ?? undefined}
@@ -5903,7 +5909,7 @@ export default function App() {
             {optionalTimeline && !agentAsWorkspace && <SharedIconButton className="icon-button command-timeline-toggle"
               aria-controls="studio-timeline" aria-expanded={optionalTimelineOpen}
               label={optionalTimelineOpen ? "Hide timeline" : "Show timeline"}
-              icon={<PanelDisclosureIcon edge="bottom" open={optionalTimelineOpen} />}
+              icon={<TimelinePanelGlyph />}
               onClick={() => setOptionalTimelineOpen(open => !open)} />}
           </div>}
         </div>

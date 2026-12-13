@@ -13,7 +13,7 @@ pub const PLANNING_BOARD_MAX_COORDINATE: f64 = 10_000_000.0;
 pub const PLANNING_BOARD_MIN_SIZE: f64 = 8.0;
 pub const PLANNING_BOARD_MAX_SIZE: f64 = 20_000.0;
 pub const PLANNING_BOARD_MAX_OPS_PER_APPLY: usize = 500;
-pub const PLANNING_BOARD_MAX_TONE: u8 = 3;
+pub const PLANNING_BOARD_MAX_TONE: u8 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -84,7 +84,7 @@ pub struct BoardItem {
     pub scene_id: Option<Uuid>,
     /// Required for shapes, null otherwise.
     pub shape: Option<BoardShape>,
-    /// Note tone 0 to 3; 0 for every other kind.
+    /// Note colour 0 to 6 (0 is the neutral sheet); 0 for every other kind.
     pub tone: u8,
     /// Monotonic creation order, used for stable sorting.
     pub seq: u64,
@@ -230,7 +230,7 @@ impl BoardItem {
         if self.tone > PLANNING_BOARD_MAX_TONE
             || (self.tone != 0 && self.kind != BoardItemKind::Note)
         {
-            return Err(invalid("only notes have a tone, from 0 to 3"));
+            return Err(invalid("only notes have a tone, from 0 to 6"));
         }
         if !self.detail.is_empty() && self.kind != BoardItemKind::Beat {
             return Err(invalid("only beats have detail"));

@@ -28,6 +28,9 @@ export const BOARD_MEDIA_KINDS: readonly BoardItemKind[] = ["image", "video", "a
 
 export type BoardRect = { x: number; y: number; w: number; h: number };
 
+/** The neutral sheet and six muted colours. */
+export type BoardNoteTone = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface BoardItem {
   id: string;
   kind: BoardItemKind;
@@ -46,8 +49,8 @@ export interface BoardItem {
   scene_id: string | null;
   /** Required for shapes, null otherwise. */
   shape: "rect" | "ellipse" | null;
-  /** Neutral note tone 0 to 3; 0 for every other kind. */
-  tone: 0 | 1 | 2 | 3;
+  /** Note colour 0 to 6 (0 is the neutral sheet); 0 for every other kind. */
+  tone: BoardNoteTone;
   /** Monotonic creation order, used for stable sorting. */
   seq: number;
   /** Place among its kind inside a scene frame in Structured, set by reordering. Absent: creation order, after the ordered ones. */

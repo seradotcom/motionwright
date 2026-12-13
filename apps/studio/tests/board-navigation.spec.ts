@@ -20,9 +20,14 @@ test("Board leads the workspace rail and Workflow memory lives in Integrations",
   await expect(board).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeAttached();
   await expect(page.getByRole("group", { name: "Layout", exact: true })).toBeVisible();
-  // The timeline starts folded to its header.
-  await expect(page.getByRole("button", { name: "Show timeline", exact: true })).toBeVisible();
+  // The Board plans in space: the timeline stays hidden until asked for, and comes back hidden.
+  const toggle = page.getByRole("button", { name: "Show timeline", exact: true });
+  await expect(page.locator("#studio-timeline")).toBeHidden();
+  await toggle.click();
   await expect(page.locator("#studio-timeline")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Hide timeline", exact: true })).toHaveAttribute("aria-expanded", "true");
+  await page.getByRole("button", { name: "Hide timeline", exact: true }).click();
+  await expect(page.locator("#studio-timeline")).toBeHidden();
 
   await rail.getByRole("button", { name: "Integrations", exact: true }).press("Enter");
   const memory = page.getByRole("region", { name: "Workflow memory", exact: true });

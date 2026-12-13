@@ -247,7 +247,11 @@ fn shapes_need_a_shape_and_others_have_none() {
 #[test]
 fn only_notes_have_a_tone() {
     let mut board = fixture();
-    item_mut(&mut board, NOTE).tone = 4;
+    item_mut(&mut board, NOTE).tone = 6;
+    assert!(board.validate().is_ok(), "a note may take any of the seven colours");
+
+    let mut board = fixture();
+    item_mut(&mut board, NOTE).tone = 7;
     assert_invalid(&board, "tone");
 
     let mut board = fixture();

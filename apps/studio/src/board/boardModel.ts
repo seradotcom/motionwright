@@ -7,6 +7,7 @@ import {
   type BoardArrowKind,
   type BoardItem,
   type BoardItemKind,
+  type BoardNoteTone,
   type BoardOp,
   type PlanningBoardApplyRequest,
   type PlanningBoardDocument,
@@ -106,7 +107,7 @@ function checkItem(item: BoardItem) {
     if (item.shape !== "rect" && item.shape !== "ellipse") fail(name + " is a shape and needs rect or ellipse.");
   } else if (item.shape !== null) fail(name + " is not a shape and cannot have one.");
 
-  if (item.tone !== 0 && item.tone !== 1 && item.tone !== 2 && item.tone !== 3) fail(name + " has a tone outside 0 to 3.");
+  if (!Number.isInteger(item.tone) || item.tone < 0 || item.tone > 6) fail(name + " has a tone outside 0 to 6.");
   if (item.kind !== "note" && item.tone !== 0) fail(name + " is not a note and cannot have a tone.");
   if (item.kind !== "beat" && item.detail !== "") fail(name + " is not a beat and cannot have an objective.");
 
@@ -295,7 +296,7 @@ export const DEFAULT_ITEM_SIZE: Record<BoardItemKind, { w: number; h: number }> 
 export function createBoardItem(kind: BoardItemKind, init: {
   id?: string; x: number; y: number; w?: number; h?: number; seq: number; z?: number;
   text?: string; detail?: string; asset_id?: string | null; scene_id?: string | null;
-  shape?: "rect" | "ellipse"; tone?: 0 | 1 | 2 | 3; parent?: string | null;
+  shape?: "rect" | "ellipse"; tone?: BoardNoteTone; parent?: string | null;
 }): BoardItem {
   const size = DEFAULT_ITEM_SIZE[kind];
   return {

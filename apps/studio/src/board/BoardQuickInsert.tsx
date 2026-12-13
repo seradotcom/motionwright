@@ -13,7 +13,7 @@ const ITEMS: readonly QuickInsertItem[] = [
   { id: "text", label: "Text", group: "Insert", description: "A title or explanation", keywords: "heading label", icon: Type },
   { id: "shape", label: "Rectangle", group: "Insert", description: "A rectangle to mark an area", keywords: "shape box", icon: Square },
   { id: "ellipse", label: "Ellipse", group: "Insert", description: "An ellipse to mark an area", keywords: "shape oval circle", icon: EllipseGlyph },
-  { id: "scene", label: "Scene", group: "Insert", description: "A frame that groups cards", keywords: "frame group", icon: FrameGlyph },
+  { id: "scene", label: "New scene", group: "Insert", description: "A scene of the film, with a frame for its cards", keywords: "frame group", icon: FrameGlyph },
   { id: "beat", label: "Beat", group: "Insert", description: "A story beat with an objective", keywords: "story moment", icon: BeatGlyph },
   { id: "arrow", label: "Arrow", group: "Insert", description: "A transition from one scene to another", keywords: "transition link connect", icon: MoveRight },
   { id: "file", label: "File", group: "Insert", description: "Media already in this project", keywords: "image video audio media asset", icon: FileGlyph },

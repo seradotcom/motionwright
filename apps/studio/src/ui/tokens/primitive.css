@@ -101,5 +101,14 @@
   --mw-duration-3: 240ms;
   --mw-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --mw-ease-spring: cubic-bezier(0.32, 1.25, 0.5, 1);
+
+  /* Board table and note sheets (dark, then light). No hue between 20 and 70 degrees: amber stays the safelight. */
+  --mw-board-table-dark: #1B1B1F; --mw-board-frame-dark: #242429;
+  --mw-board-table-light: #E8E7E3; --mw-board-frame-light: #F6F6F4;
+  --mw-note-0-dark: #34343A; --mw-note-1-dark: #6B3349; --mw-note-2-dark: #4C3D80; --mw-note-3-dark: #2C4D7C;
+  --mw-note-4-dark: #1F5A53; --mw-note-5-dark: #3F5A2C; --mw-note-6-dark: #E4E3DF;
+  --mw-note-0-light: #FFFFFF; --mw-note-1-light: #F4CFDC; --mw-note-2-light: #DCD3F7; --mw-note-3-light: #CBDEF6;
+  --mw-note-4-light: #C3E6DF; --mw-note-5-light: #D5E6BD; --mw-note-6-light: #29292E;
+  --mw-note-ink-on-dark: #F4F3EF; --mw-note-ink-on-light: #1D1C1A;
 }
 }

@@ -2318,6 +2318,15 @@ async function simulateChange(project: Project, change: Change, requestId: strin
       if (scene) scene.objective = change.objective;
       break;
     }
+    case "rename_scene": {
+      assertUnlocked(next, sceneResource(change.scene_id), ["content"]);
+      const name = change.name.trim();
+      if (!name || new TextEncoder().encode(name).length > 160) throw new Error("scene name is out of bounds");
+      const scene = next.scenes.find((entry) => entry.id === change.scene_id);
+      if (!scene) throw new Error("scene:" + change.scene_id + " was not found");
+      scene.name = name;
+      break;
+    }
     case "set_scene_renderer": {
       assertUnlocked(next, sceneResource(change.scene_id), ["renderer"]);
       if (!rendererEnabled(next, change.renderer)) {

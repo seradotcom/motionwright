@@ -14,7 +14,7 @@ export const ARROW_LABEL_MAX = 240;
 /** Under this, the capsule leaves the line and sits above it. */
 const LABEL_MIN = 64;
 /** Pointer distance, in screen pixels, that still hits an arrow. */
-export const ARROW_HIT_PX = 6;
+export const ARROW_HIT_PX = 7;
 
 function center(rect: BoardRect): BoardPointLike {
   return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };

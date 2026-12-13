@@ -99,9 +99,11 @@ function Harness() {
       const opening = "a1000000-0000-4000-8000-000000000001";
       const ids = ["f8000000-0000-4000-8000-000000000001", "f8000000-0000-4000-8000-000000000002", "f8000000-0000-4000-8000-000000000003",
         "f8000000-0000-4000-8000-000000000004"];
-      doc.items.push(createBoardItem("scene_frame", { id: ids[0], x: 0, y: 900, seq: doc.next_seq++, text: "Opening, close" }));
-      doc.items.push(createBoardItem("scene_frame", { id: ids[1], x: 736, y: 900, seq: doc.next_seq++, text: "The door" }));
-      doc.items.push(createBoardItem("scene_frame", { id: ids[2], x: 1472, y: 900, seq: doc.next_seq++, text: "Inside" }));
+      // Below the extra frames when both are asked for, so no two frames share a place.
+      const row = extras ? 1800 : 900;
+      doc.items.push(createBoardItem("scene_frame", { id: ids[0], x: 0, y: row, seq: doc.next_seq++, text: "Opening, close" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[1], x: 736, y: row, seq: doc.next_seq++, text: "The door" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[2], x: 1472, y: row, seq: doc.next_seq++, text: "Inside" }));
       doc.items.push(createBoardItem("scene_frame", { id: ids[3], x: 1472, y: 0, seq: doc.next_seq++, text: "Arrival at night" }));
       doc.arrows.push({ id: "f9000000-0000-4000-8000-000000000001", from: opening, to: ids[0], kind: "same_scene", label: "" });
       doc.arrows.push({ id: "f9000000-0000-4000-8000-000000000002", from: ids[1], to: ids[2], kind: "same_scene", label: "Through the door" });
@@ -135,6 +137,10 @@ function Harness() {
         window.boardHarness!.failCreate = null;
         if (failure) throw new Error(failure);
         return addScene(name);
+      }}
+      onRenameScene={async (sceneId, name) => {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        setCurrent(before => ({ ...before, scenes: before.scenes.map(scene => scene.id === sceneId ? { ...scene, name } : scene) } as unknown as Project));
       }}
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
       agentOpen={params.get("agent") === "open"}

@@ -933,6 +933,7 @@ export type Change =
   | { type: "move_scene"; scene_id: string; to_index: number }
   | SceneOrderChange
   | { type: "update_scene_objective"; scene_id: string; objective: string }
+  | { type: "rename_scene"; scene_id: string; name: string }
   | { type: "set_scene_renderer"; scene_id: string; renderer: RendererKind }
   | { type: "set_scene_status"; scene_id: string; status: SceneStatus }
   | { type: "set_scene_duration"; scene_id: string; duration: RationalTime }

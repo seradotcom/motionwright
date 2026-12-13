@@ -17,7 +17,7 @@ export type BoardShortcutId =
   | "board-select" | "board-hand" | "board-lasso" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
   | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-ask" | "board-duplicate" | "board-delete"
   | "board-undo" | "board-redo" | "board-select-all" | "board-nudge" | "board-nudge-fine" | "board-edit"
-  | "board-reverse"
+  | "board-reverse" | "board-note-colour" | "board-note-colour-back"
   | "board-escape" | "board-layout" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
 
 export type BoardShortcutEntry = {
@@ -60,6 +60,8 @@ export const boardShortcuts: readonly BoardShortcutEntry[] = [
   ], { repeat: true }),
   entry("board-edit", "Edit text", [{ key: "Enter" }]),
   entry("board-reverse", "Reverse direction", [{ key: "r", shift: true }], { singleKey: true }),
+  entry("board-note-colour", "Next note colour", [{ key: "c" }], { singleKey: true }),
+  entry("board-note-colour-back", "Previous note colour", [{ key: "c", shift: true }], { singleKey: true }),
   entry("board-escape", "Stop editing or clear the selection", [{ key: "Escape" }]),
   entry("board-layout", "Switch between Freeform and Structured", [{ key: "a", shift: true }], { singleKey: true }),
   entry("board-fit-all", "Show everything", [{ key: "1", code: "Digit1", shift: true }]),

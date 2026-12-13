@@ -161,6 +161,7 @@ export const BoardCard = memo(function BoardCard({
     "data-tone": item.kind === "note" ? item.tone : undefined,
     "data-shape": item.shape ?? undefined,
     "data-lifted": lifted || undefined,
+    "data-editing": editing || undefined,
     role: "button",
     "aria-pressed": selected,
     "aria-label": boardItemName(item, asset, frame),
@@ -191,7 +192,7 @@ export const BoardCard = memo(function BoardCard({
         {frame?.state === "linked" && <span className="board-frame-number num">{frame.number}</span>}
         {frame?.state === "draft" && <span className="board-frame-draft">Draft</span>}
         {editing
-          ? <InlineText value={item.text} multiline={false} placeholder="Scene name" label="Scene name" className="board-frame-name-field"
+          ? <InlineText value={frameTitle(item, frame)} multiline={false} placeholder="Scene name" label="Scene name" className="board-inline-field board-frame-name-field"
             onCommit={commitText} onCancel={onCancelEdit} />
           : <span className="board-frame-name" data-board-edit-name="">{frameTitle(item, frame)}</span>}
         {frame?.state === "missing"

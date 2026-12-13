@@ -102,8 +102,8 @@ describe("validateBoard", () => {
 
   it("allows a nonzero tone only on notes", () => {
     expect(invalid(doc => { item(doc, IMAGE).tone = 1; })).toThrow(/tone/);
-    expect(invalid(doc => { (item(doc, NOTE) as { tone: number }).tone = 4; })).toThrow(/0 to 3/);
-    expect(invalid(doc => { item(doc, NOTE).tone = 3; })).not.toThrow();
+    expect(invalid(doc => { (item(doc, NOTE) as { tone: number }).tone = 7; })).toThrow(/0 to 6/);
+    expect(invalid(doc => { item(doc, NOTE).tone = 6; })).not.toThrow();
   });
 
   it("needs a parent to be an existing scene frame, and frames have none", () => {

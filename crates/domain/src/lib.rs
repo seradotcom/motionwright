@@ -1872,6 +1872,20 @@ impl Project {
                 }
                 scene.objective = objective.clone();
             }
+            Change::RenameScene { scene_id, name } => {
+                let resource = format!("scene:{scene_id}");
+                self.ensure_unlocked(&resource, &[LockKind::Content])?;
+                let name = name.trim();
+                if name.is_empty() || name.len() > 160 {
+                    return Err(DomainError::Invalid("scene name is out of bounds".into()));
+                }
+                let scene = self
+                    .scenes
+                    .iter_mut()
+                    .find(|s| s.id == *scene_id)
+                    .ok_or(DomainError::NotFound(resource))?;
+                scene.name = name.to_owned();
+            }
             Change::SetSceneRenderer { scene_id, renderer } => {
                 let resource = format!("scene:{scene_id}");
                 self.ensure_unlocked(&resource, &[LockKind::Renderer])?;
@@ -3334,6 +3348,10 @@ pub enum Change {
         scene_id: Uuid,
         objective: String,
     },
+    RenameScene {
+        scene_id: Uuid,
+        name: String,
+    },
     SetSceneRenderer {
         scene_id: Uuid,
         renderer: RendererKind,
@@ -3702,6 +3720,41 @@ mod tests {
         assert_eq!(project.scenes[0].name, "B");
         assert_eq!(project.scenes[0].start, RationalTime::ZERO);
         assert_eq!(project.scenes[1].start, whole_seconds(3));
+    }
+
+    #[test]
+    fn rename_scene_trims_and_keeps_the_name_in_bounds() {
+        let mut project = Project::new("Demo").unwrap();
+        project
+            .apply_change(&Change::AddScene {
+                name: "Scene 1".into(),
+                objective: String::new(),
+                duration_seconds: 2,
+            })
+            .unwrap();
+        let scene = project.scenes[0].id;
+        project
+            .apply_change(&Change::RenameScene {
+                scene_id: scene,
+                name: "  Opening  ".into(),
+            })
+            .unwrap();
+        assert_eq!(project.scenes[0].name, "Opening");
+        for name in ["   ", &"x".repeat(161)] {
+            assert!(project
+                .apply_change(&Change::RenameScene {
+                    scene_id: scene,
+                    name: name.into(),
+                })
+                .is_err());
+        }
+        assert!(project
+            .apply_change(&Change::RenameScene {
+                scene_id: Uuid::now_v7(),
+                name: "Missing".into(),
+            })
+            .is_err());
+        assert_eq!(project.scenes[0].name, "Opening");
     }
 
     #[test]

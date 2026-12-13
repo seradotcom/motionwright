@@ -12,7 +12,7 @@ import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
 import type { BoardEditPatch } from "./board/BoardCard";
 import BoardEmptyState from "./board/BoardEmptyState";
-import BoardSelectionBar from "./board/BoardSelectionBar";
+import BoardSelectionBar, { NOTE_TONES } from "./board/BoardSelectionBar";
 import BoardOrderNote from "./board/BoardOrderNote";
 import BoardAgentCard, { type BoardAskStatus } from "./board/BoardAgentCard";
 import { askPlaceholder, boardReferences, boardRelations } from "./board/boardAgent";
@@ -30,11 +30,11 @@ import {
   fitRect, fitRow, gridFade, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
   unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
 } from "./board/boardViewport";
-import type { BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardOp, BoardRect } from "./board/planningBoardContract";
+import type { BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardNoteTone, BoardOp, BoardRect } from "./board/planningBoardContract";
 import type { PlanningBoardStore } from "./board/planningBoardStore";
 import { useBoardDocument } from "./board/useBoardDocument";
 import BoardFrameDialog from "./board/BoardFrameDialog";
-import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
+import { followOnArrow, isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
 import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow, RELATION_NAMES, relationBlock, reverseBlock, ROUTE_GAP_UNDER_PARTS, sameSceneGroups } from "./board/boardArrows";
 import BoardSeparateSceneDialog from "./board/BoardSeparateSceneDialog";
 import BoardRenameNote from "./board/BoardRenameNote";
@@ -63,6 +63,8 @@ export type BoardWorkspaceProps = {
   onImportMedia?: () => void;
   /** Adds a project scene (a project revision) and resolves to its id. Omitted where scenes cannot be added. */
   onCreateScene?: (name: string) => Promise<string>;
+  /** Renames a scene of the project; the board shows the new name once it is saved. */
+  onRenameScene?: (sceneId: string, name: string) => Promise<void>;
 };
 
 type Gesture =
@@ -102,7 +104,7 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene }: BoardWorkspaceProps): JSX.Element {
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene, onRenameScene }: BoardWorkspaceProps): JSX.Element {
   const liveScenes = useMemo(() => new Set(project.scenes.map(scene => scene.id)), [project.scenes]);
   const scenesRef = useRef(liveScenes);
   scenesRef.current = liveScenes;
@@ -117,6 +119,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [ask, setAsk] = useState<{ ids: string[]; anchor: BoardPoint; status: BoardAskStatus | null } | null>(null);
   const [askDraft, setAskDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
+  /** A new note takes the colour last chosen on this board. */
+  const lastTone = useRef<BoardNoteTone>(0);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [popover, setPopover] = useState<Popover | null>(null);
@@ -137,6 +141,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   /** Click, then click: the frame an arrow starts from while the pointer looks for its end. */
   const [arrowFrom, setArrowFrom] = useState<{ from: string; current: BoardPoint } | null>(null);
   const linking = useRef(false);
+  const createSceneRef = useRef<((frameId: string) => Promise<void>) | null>(null);
   const freeformView = useRef<BoardView | null>(null);
   const [layoutMotion, setLayoutMotion] = useState(false);
   const lastKeyWasTab = useRef(false);
@@ -452,7 +457,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const cursorWorld = () => cursor.current ? screenToWorld(viewRef.current, cursor.current) : viewCenterWorld();
 
   const canEdit = useCallback((item: BoardItem | undefined) =>
-    !!item && EDITABLE.has(item.kind) && !isLiveLinkedFrame(item, liveScenes), [liveScenes]);
+    !!item && EDITABLE.has(item.kind) && (!!onRenameScene || !isLiveLinkedFrame(item, liveScenes)), [liveScenes, onRenameScene]);
 
   /** In Structured: the scene under a board point, "Unsorted" when the point is in that area, or null. */
   const structuredPointTarget = useCallback((world: BoardPoint): string | null => {
@@ -479,6 +484,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const entry = commit(ops, "Add " + KIND_WORDS[item.kind]);
     if (!entry) return;
     setSelection(new Set([item.id]));
+    // A scene drawn by hand is a scene of the film at once: it joins the project and its list of scenes.
+    if (item.kind === "scene_frame" && createSceneRef.current) { focusCanvas(); void createSceneRef.current(item.id); return; }
     setEditingId(edit && EDITABLE.has(item.kind) ? item.id : null);
     if (!edit) focusCanvas();
   }, [commit, doc, selectionTarget, structured]);
@@ -489,7 +496,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const item = createBoardItem(kind, {
       x: Math.round(center.x - size.w / 2), y: Math.round(center.y - size.h / 2), seq: doc.next_seq,
       shape: extra.shape, asset_id: extra.asset?.id ?? null,
-      text: kind === "scene_frame" ? "Untitled scene" : "",
+      text: kind === "scene_frame" ? "Untitled scene" : "", tone: kind === "note" ? lastTone.current : 0,
     });
     insertItem(item, kind === "note" || kind === "text" || kind === "beat", extra.target);
   }, [doc, insertItem]);
@@ -535,7 +542,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   /** Linking a Draft that is a part of a linked scene first turns its Same scene links into Then, in the same batch. */
   const createScene = useCallback(async (frameId: string, separate = false) => {
-    const frame = doc?.items.find(item => item.id === frameId);
+    const frame = (board.current() ?? doc)?.items.find(item => item.id === frameId);
     if (!frame || !onCreateScene || creatingFrame) return;
     const name = sceneNameForDraft(frame.text, project.scenes.length);
     setCreatingFrame(frameId);
@@ -547,7 +554,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const relink: BoardOp[] = separate && current ? current.arrows
         .filter(arrow => arrow.kind === "same_scene" && (arrow.from === frameId || arrow.to === frameId))
         .map(arrow => ({ op: "put_arrow", arrow: { ...arrow, kind: "then" } })) : [];
-      if (latest) commitQuiet([...relink, { op: "put_item", item: { ...latest, scene_id: sceneId, text: name } }], "Create scene");
+      const linked = { ...latest!, scene_id: sceneId, text: name };
+      const follow = latest && current ? followOnArrow({ items: current.items, arrows: current.arrows }, frameId, project.scenes.at(-1)?.id ?? null, newBoardId()) : null;
+      if (latest) commitQuiet([...relink, { op: "put_item", item: linked }, ...(follow ? [{ op: "put_arrow" as const, arrow: follow }] : [])], "Create scene");
       const number = project.scenes.length + 1;
       setToast({ message: "Scene " + number + " created", key: Date.now(), action: { label: "Open in editor", run: () => onOpenInEditor(sceneId) } });
     } catch (error) {
@@ -557,6 +566,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setCreatingFrame(null);
     }
   }, [board, commitQuiet, creatingFrame, doc, onCreateScene, onOpenInEditor, project.scenes.length, setNotice]);
+
+  createSceneRef.current = onCreateScene ? createScene : null;
 
   /** A Draft that is a part of a scene in the project asks first, since it becomes a separate scene. */
   const requestCreateScene = (frameId: string) => {
@@ -570,9 +581,21 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const commitEdit = useCallback((id: string, patch: BoardEditPatch) => {
     setEditingId(null);
-    if (doc) commit(updateItemOps(doc, id, patch), "Edit");
+    const item = doc?.items.find(candidate => candidate.id === id);
+    // A scene of the film is renamed in the project; the frame keeps the same words.
+    if (item && onRenameScene && isLiveLinkedFrame(item, liveScenes) && patch.text !== undefined) {
+      const name = patch.text.trim();
+      const scene = project.scenes.find(candidate => candidate.id === item.scene_id);
+      if (name && scene && name !== scene.name) {
+        void onRenameScene(scene.id, name).then(() => {
+          const latest = board.current()?.items.find(candidate => candidate.id === id);
+          if (latest) commitQuiet([{ op: "put_item", item: { ...latest, text: name } }], "Rename scene");
+          setSpoken("Scene renamed to " + name + ".");
+        }, error => setNotice(error instanceof Error ? error.message : String(error)));
+      }
+    } else if (doc) commit(updateItemOps(doc, id, patch), "Edit");
     requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
-  }, [commit, doc]);
+  }, [board, commit, commitQuiet, doc, liveScenes, onRenameScene, project.scenes, setNotice]);
   const cancelEdit = useCallback(() => {
     const id = editingId;
     setEditingId(null);
@@ -672,7 +695,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setSelection(new Set());
       setSelectedArrow(arrowId);
       if (editingArrow && editingArrow !== arrowId) setEditingArrow(null);
-      canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(arrowId) + "\"]")?.focus({ preventScroll: true });
+      // Focus follows the pointer here, so it draws no keyboard ring: the selection ring is the only one.
+      canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(arrowId) + "\"]")?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       return;
     }
     setSelectedArrow(null);
@@ -912,6 +936,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-reverse":
         if (selectedArrow) reverseArrow(selectedArrow);
         return;
+      case "board-note-colour": case "board-note-colour-back": {
+        const current = selectedNoteTone;
+        if (current === undefined) return;
+        const step = shortcut.id === "board-note-colour" ? 1 : -1;
+        setNoteTone(NOTE_TONES[((current ?? 0) + step + NOTE_TONES.length) % NOTE_TONES.length]);
+        return;
+      }
       case "board-edit": {
         if (selectedArrow) { setEditingArrow(selectedArrow); return; }
         const id = selection.size === 1 ? [...selection][0] : null;
@@ -971,12 +1002,36 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const zoomBy = (direction: 1 | -1) => setView(current => zoomAt(current, stepZoom(current.zoom, direction), center));
   const grid = gridStyle(view);
   // Two or more selected: the selection bar floats 12 px above their shared box (below it when there is no room).
-  const selectionBar = selection.size > 1 && !gesture && !editingId && !popover && !ask ? (() => {
-    const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
+  const selectedItems = doc ? doc.items.filter(item => selection.has(item.id)) : [];
+  /** Only notes selected: their shared colour (null when they differ); undefined otherwise. */
+  const selectedNoteTone: BoardNoteTone | null | undefined = selectedItems.length > 0 && selectedItems.every(item => item.kind === "note")
+    ? (selectedItems.every(item => item.tone === selectedItems[0].tone) ? selectedItems[0].tone : null) : undefined;
+  const setNoteTone = (tone: BoardNoteTone) => {
+    if (!doc) return;
+    lastTone.current = tone;
+    const ops = selectedItems.filter(item => item.kind === "note").flatMap(item => updateItemOps(doc, item.id, { tone }));
+    if (ops.length) commit(ops, "Note colour");
+  };
+  const selectionName = (item: BoardItem): string => {
+    if (item.kind !== "scene_frame") return "1 " + KIND_WORDS[item.kind];
+    const number = item.scene_id ? sceneIndex(project.scenes).get(item.scene_id)?.number : undefined;
+    return number ? "Scene " + number : "Draft scene";
+  };
+  const selectionBar = selection.size > 0 && !gesture && !editingId && !popover && !ask ? (() => {
+    const chosen = placedItems.filter(item => selection.has(item.id));
+    const rect = unionRect(chosen.map(item => item.rect));
     if (!rect) return null;
     const top = worldToScreen(view, { x: rect.x, y: rect.y }), bottom = worldToScreen(view, { x: rect.x + rect.w, y: rect.y + rect.h });
     const x = Math.min(Math.max((top.x + bottom.x) / 2, 160), size.width - 160);
-    const above = top.y - 6 - 12 - 36;
+    // Never over a frame's header (its name, count and actions sit 32 px above it): a selected frame, or a card near its frame's top, clears it.
+    const frameTops = chosen.flatMap(item => {
+      const frame = item.kind === "scene_frame" ? item : placedItems.find(candidate => candidate.id === item.parent);
+      if (!frame) return [];
+      const frameTop = worldToScreen(view, { x: frame.rect.x, y: frame.rect.y }).y;
+      return item === frame || top.y - frameTop < 60 ? [frameTop - 32] : [];
+    });
+    const clear = Math.min(top.y, ...frameTops);
+    const above = clear - 6 - 12 - 36;
     const y = above >= 8 ? above : Math.min(bottom.y + 18, size.height - 112);
     return { x, y };
   })() : null;
@@ -1111,8 +1166,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           reverseBlocked={arrowBar.reverse} onKind={kind => setArrowKind(selectedArrow, kind)} onReverse={() => reverseArrow(selectedArrow)} />}
         <p className="sr-only" role="status">{spoken}</p>
         {selectionBar && <BoardSelectionBar at={selectionBar} count={selection.size}
+          name={selectedItems.length === 1 ? selectionName(selectedItems[0]) : undefined}
+          tone={selectedNoteTone} onTone={setNoteTone}
           onAsk={() => openAsk([...selection])}
-          onGroup={structured ? null : () => {
+          onGroup={structured || selectedItems.filter(item => item.kind !== "scene_frame").length < 2 ? null : () => {
             const { ops, frameId } = groupAsSceneOps(doc, selection);
             if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
           }} />}

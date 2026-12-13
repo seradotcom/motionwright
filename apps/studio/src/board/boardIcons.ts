@@ -5,8 +5,10 @@ import type { StudioIcon } from "../studioIcons";
 
 type IconProps = ComponentPropsWithoutRef<"svg"> & { size?: string | number };
 
-/** Board-only glyphs drawn like the studio set: 24px grid, round 1.75 strokes. */
-function boardIcon(name: string, paths: readonly string[]): StudioIcon {
+type GlyphPath = string | { d: string; dash: string };
+
+/** Board-only glyphs drawn like the studio set: 24px grid, round 1.75 strokes. A path may be dashed. */
+function boardIcon(name: string, paths: readonly GlyphPath[]): StudioIcon {
   const component = forwardRef<SVGSVGElement, IconProps>(function BoardGlyph(
     { size = 24, color = "currentColor", strokeWidth = 1.75, ...props }, ref,
   ) {
@@ -15,7 +17,9 @@ function boardIcon(name: string, paths: readonly string[]): StudioIcon {
       width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color, strokeWidth,
       strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": hasName ? undefined : true, "data-tabler-icon": name,
       ...props, ref,
-    }, paths.map((d, index) => createElement("path", { d, key: index })));
+    }, paths.map((path, index) => typeof path === "string"
+      ? createElement("path", { d: path, key: index })
+      : createElement("path", { d: path.d, strokeDasharray: path.dash, key: index })));
   });
   component.displayName = "BoardIcon(" + name + ")";
   return component;
@@ -39,8 +43,9 @@ export const EllipseGlyph = boardIcon("oval", ["M12 4c4.97 0 9 3.582 9 8s-4.03 8
 
 export const BeatGlyph = boardIcon("flag-2", ["M5 14h14l-4.5 -4.5l4.5 -4.5h-14v16"]);
 
-export const LassoGlyph = boardIcon("lasso", [
-  "M4.028 13.252c-.657 -.972 -1.028 -2.078 -1.028 -3.252c0 -3.866 4.03 -7 9 -7s9 3.134 9 7s-4.03 7 -9 7c-1.913 0 -3.686 -.464 -5.144 -1.255",
-  "M3 15a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
-  "M5 17c0 1.42 .316 2.805 1 4",
+/** A free, dashed selection loop (marching ants) closed by a knot with a short tail: not an ellipse, not a speech bubble. */
+export const LassoGlyph = boardIcon("lasso-free", [
+  { d: "M5 11.5c-1.2 -3.6 1.6 -7 6.2 -7.4c4.8 -.4 8.8 2 8.8 5.6c0 3 -2.6 4.6 -5.6 4.9c-1.6 .2 -2.4 1 -3.9 1.5c-2.3 .7 -4.7 -1.9 -5.5 -4.6", dash: "2.6 2.9" },
+  "M9 17.7a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0",
+  "M10.6 19.3c0 .8 .3 1.6 .9 2.2",
 ]);

@@ -1,6 +1,6 @@
 import { createBoardItem, DEFAULT_ITEM_SIZE } from "./boardModel";
 import { rectsIntersect } from "./boardViewport";
-import type { BoardItem, BoardOp, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, BoardItem, BoardOp, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
 
 /**
  * How the board meets the project's scenes. Every scene of the active branch
@@ -97,4 +97,17 @@ export function protectLinkedFrames(ops: readonly BoardOp[], current: PlanningBo
 export function sceneNameForDraft(frameText: string, sceneCount: number): string {
   const name = frameText.trim();
   return name && name !== "Untitled scene" ? name : "Scene " + (sceneCount + 1);
+}
+
+/**
+ * A scene added at the end of the film follows the one before it: a Then arrow
+ * from the frame of the last scene to the new frame, when the board has that
+ * frame and the two are not already related.
+ */
+export function followOnArrow(doc: Pick<PlanningBoardDocument, "items" | "arrows">, frameId: string, previousSceneId: string | null, id: string): BoardArrow | null {
+  if (!previousSceneId) return null;
+  const previous = doc.items.find(item => item.kind === "scene_frame" && item.scene_id === previousSceneId);
+  if (!previous || previous.id === frameId) return null;
+  if (doc.arrows.some(arrow => (arrow.from === previous.id && arrow.to === frameId) || (arrow.from === frameId && arrow.to === previous.id))) return null;
+  return { id, from: previous.id, to: frameId, kind: "then", label: "" };
 }

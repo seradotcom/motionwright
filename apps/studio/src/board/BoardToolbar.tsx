@@ -6,15 +6,15 @@ import { boardShortcutHint, type BoardShortcutId } from "./boardShortcuts";
 
 export type BoardTool = "select" | "hand" | "lasso" | "note" | "text" | "rect" | "ellipse" | "scene" | "beat" | "arrow";
 
-const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortcut: BoardShortcutId }[] = [
+const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortcut: BoardShortcutId; hint?: string }[] = [
   { tool: "select", label: "Select", icon: MousePointer2, shortcut: "board-select" },
   { tool: "hand", label: "Hand", icon: HandGlyph, shortcut: "board-hand" },
   { tool: "lasso", label: "Lasso", icon: LassoGlyph, shortcut: "board-lasso" },
+  { tool: "scene", label: "New scene", icon: FrameGlyph, shortcut: "board-scene", hint: "New scene, added to the film" },
   { tool: "note", label: "Note", icon: NoteGlyph, shortcut: "board-note" },
   { tool: "text", label: "Text", icon: Type, shortcut: "board-text" },
   { tool: "rect", label: "Rectangle", icon: Square, shortcut: "board-rect" },
   { tool: "ellipse", label: "Ellipse", icon: EllipseGlyph, shortcut: "board-ellipse" },
-  { tool: "scene", label: "Scene", icon: FrameGlyph, shortcut: "board-scene" },
   { tool: "beat", label: "Beat", icon: BeatGlyph, shortcut: "board-beat" },
   { tool: "arrow", label: "Arrow", icon: MoveRight, shortcut: "board-arrow" },
 ];
@@ -31,11 +31,11 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
   onQuickInsert: () => void;
 }) {
   return <div className="board-toolbar" role="toolbar" aria-label="Board tools" onPointerDown={event => event.stopPropagation()}>
-    {TOOLS.map(({ tool: value, label, icon, shortcut }, index) => {
+    {TOOLS.map(({ tool: value, label, icon, shortcut, hint }, index) => {
       const reason = unavailable?.[value];
       // Three groups: pick and move, make, bring in.
       return <Fragment key={value}>{index === 3 && <span className="board-toolbar-rule" aria-hidden="true" />}<IconButton icon={icon} label={label} pressed={tool === value} aria-disabled={reason ? true : undefined}
-        data-studio-tooltip={reason ?? label + " (" + boardShortcutHint(shortcut) + ")"}
+        data-studio-tooltip={reason ?? (hint ?? label) + " (" + boardShortcutHint(shortcut) + ")"}
         aria-keyshortcuts={boardShortcutHint(shortcut).replace(" ", "+")} onClick={() => { if (!reason) onTool(value); }} /></Fragment>;
     })}
     <span className="board-toolbar-rule" aria-hidden="true" />

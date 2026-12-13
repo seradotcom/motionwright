@@ -91,3 +91,5 @@
 :root .timeline-header .timeline-icon-tool:hover:not(:disabled) { background: var(--tonal-fill); color: var(--text); }
 :root .timeline-header :is(.timeline-point-toggle, .timeline-seek-trigger):hover:not(:disabled):not([aria-expanded="true"]) { background: var(--tonal-hover); color: var(--text); }
 :root .timeline-header :is(.timeline-icon-tool, .timeline-point-toggle, .timeline-seek-trigger):active:not(:disabled) { background: var(--tonal-active); }
+/* The timeline toggle shows its state as a held fill; the glyph stays the same. */
+:root .command-timeline-toggle[aria-expanded="true"] { background: var(--tonal-active); }

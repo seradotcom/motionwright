@@ -11,7 +11,7 @@
   min-height: 0;
   height: 100%;
   overflow: hidden;
-  background: var(--canvas);
+  background: var(--board-canvas);
   color: var(--text);
   font-family: var(--font-ui);
 }
@@ -88,7 +88,6 @@
 
 /* ---------- Canvas ---------- */
 .board-canvas {
-  --board-dot: color-mix(in srgb, var(--mw-white) 5%, transparent);
   position: relative;
   flex: 1;
   min-height: 0;
@@ -106,7 +105,7 @@
 /* A subtle 24px dot grid, only between 50% and 200% zoom. */
 .board-canvas[data-grid] {
   /* Texture, not structure: the dots sit just above the canvas, and fade out as you zoom away. */
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--board-dot) calc(var(--board-dot-fade, 1) * 100%), transparent) 0.9px, transparent 1.3px);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--board-dot) calc(var(--board-dot-fade, 1) * 100%), transparent) 1px, transparent 1.5px);
   background-size: var(--board-grid-size) var(--board-grid-size);
   background-position: calc(var(--board-grid-x) - var(--board-grid-size) / 2) calc(var(--board-grid-y) - var(--board-grid-size) / 2);
 }
@@ -226,25 +225,52 @@
   box-shadow: var(--board-lift-shadow);
 }
 
-/* Notes: four quiet neutral tones, never a saturated yellow. */
+/* Notes: a neutral sheet and six muted colours. None sits between 20 and 70 degrees, so amber stays the safelight. */
 .board-note {
+  --note-fill: var(--board-note-0);
+  --note-ink: var(--board-note-ink);
   padding: 14px 16px;
+  background: var(--note-fill);
+  color: var(--note-ink);
   font-size: var(--mw-font-size-6);
   font-weight: var(--mw-weight-regular);
   line-height: 1.45;
 }
 
-.board-note[data-tone="1"] { background: color-mix(in srgb, var(--text) 4%, var(--surface-2)); }
-.board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 7%, var(--surface-2)); }
-.board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 10%, var(--surface-2)); }
+.board-note[data-tone="1"] { --note-fill: var(--board-note-1); }
+.board-note[data-tone="2"] { --note-fill: var(--board-note-2); }
+.board-note[data-tone="3"] { --note-fill: var(--board-note-3); }
+.board-note[data-tone="4"] { --note-fill: var(--board-note-4); }
+.board-note[data-tone="5"] { --note-fill: var(--board-note-5); }
+.board-note[data-tone="6"] { --note-fill: var(--board-note-6); --note-ink: var(--board-note-ink-inverse); }
 
-:root[data-theme="light"] :is(.board-note, .board-beat, .board-media) {
+.board-note .board-card-empty,
+.board-note .board-inline-field::placeholder {
+  color: color-mix(in srgb, var(--note-ink) 62%, transparent);
+}
+
+/* Coloured sheets drop the top highlight; the edge and contact shadow stay. */
+.board-note:not([data-tone="0"]) {
+  box-shadow: 0 0 0 1px var(--hairline), 0 8px 18px -10px color-mix(in srgb, var(--mw-ink) 70%, transparent);
+}
+
+.board-canvas[data-tool="select"] .board-note:not([data-tone="0"]):hover {
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 8px 18px -10px color-mix(in srgb, var(--mw-ink) 70%, transparent);
+}
+
+:root[data-theme="light"] :is(.board-beat, .board-media) {
   background: var(--surface-1);
 }
 
-:root[data-theme="light"] .board-note[data-tone="1"] { background: color-mix(in srgb, var(--text) 3%, var(--surface-1)); }
-:root[data-theme="light"] .board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 5%, var(--surface-1)); }
-:root[data-theme="light"] .board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 8%, var(--surface-1)); }
+/* On paper the pastels lean on hue, so every sheet keeps a firm edge. */
+:root[data-theme="light"] .board-note {
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 1px 2px color-mix(in srgb, var(--mw-paper-10) 8%, transparent),
+    0 10px 22px -14px color-mix(in srgb, var(--mw-paper-10) 22%, transparent);
+}
+
+:root[data-theme="light"] .board-note.board-card[data-lifted] {
+  box-shadow: var(--board-lift-shadow);
+}
 
 /* Text has no surface: titles and explanations sit on the board. */
 .board-text {
@@ -449,25 +475,25 @@
 .board-frame {
   border-radius: var(--panel-radius);
   background: var(--board-frame-fill);
-  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) var(--hairline-strong);
+  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) var(--board-frame-edge);
   overflow: visible;
   transition: box-shadow var(--mw-duration-1) var(--mw-ease-out), outline-color var(--mw-duration-2) var(--mw-ease-out);
 }
 
 .board-canvas[data-tool="select"] .board-frame:not(.board-area):hover {
-  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) color-mix(in srgb, var(--text) 22%, transparent);
+  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) var(--board-frame-edge-hover);
 }
 
 /* A Draft is not yet a scene: a dashed edge, which turns solid once the scene exists. */
 .board-frame[data-draft] {
   box-shadow: none;
-  outline: calc(1px / var(--board-zoom)) dashed var(--hairline-strong);
+  outline: calc(1px / var(--board-zoom)) dashed var(--board-frame-edge);
   outline-offset: calc(-1px / var(--board-zoom));
 }
 
 .board-canvas[data-tool="select"] .board-frame[data-draft]:hover {
   box-shadow: none;
-  outline-color: color-mix(in srgb, var(--text) 22%, transparent);
+  outline-color: var(--board-frame-edge-hover);
 }
 
 /* A scene missing from this branch: still there, not counted. */
@@ -657,6 +683,24 @@
   user-select: text;
 }
 
+/* While editing, the card's focus ring is the only ring: it takes the selection ring's place, and the field inside has none. */
+.board-card[data-editing]:not(.board-frame) {
+  outline: calc(2px / var(--board-zoom)) solid var(--focus);
+  outline-offset: calc(3px / var(--board-zoom));
+}
+
+.board-frame.board-frame[data-editing] {
+  outline: none;
+  box-shadow: inset 0 0 0 calc(2px / var(--board-zoom)) var(--focus);
+}
+
+.board-workspace .board-inline-field:is(:hover, :focus, :focus-visible) {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+
 textarea.board-inline-field {
   flex: 1;
   height: 100%;
@@ -700,20 +744,20 @@ textarea.board-inline-field {
 }
 
 .board-arrows :is(line, path) {
-  --board-arrow-ink: color-mix(in srgb, var(--text) 42%, transparent);
+  --board-arrow-ink: color-mix(in srgb, var(--text) 72%, transparent);
   fill: none;
   stroke: var(--board-arrow-ink);
-  stroke-width: 1.5px;
+  stroke-width: 2px;
   stroke-linecap: round;
   stroke-linejoin: round;
   transition: stroke var(--mw-duration-1) var(--mw-ease-out);
 }
 
-.board-arrows path[data-tone="hover"] { stroke: var(--muted); }
-.board-arrows path[data-tone="strong"] { stroke: var(--text); }
+.board-arrows path[data-tone="hover"] { stroke: var(--text); }
+.board-arrows path[data-tone="strong"] { stroke: var(--text); stroke-width: 2.5px; }
 
 /* Relations differ by shape, never by colour: Alternative is dashed; its head stays solid. */
-.board-arrows path[data-kind="alternative"] { stroke-dasharray: 6 5; }
+.board-arrows path[data-kind="alternative"] { stroke-dasharray: 7 6; }
 .board-arrow-marker path { stroke-dasharray: none; }
 
 /* Being drawn: dashed until it reaches a frame it can join. */
@@ -728,18 +772,18 @@ textarea.board-inline-field {
 
 .board-arrow-marker path {
   fill: none;
-  stroke: color-mix(in srgb, var(--text) 42%, transparent);
-  stroke-width: 1.9px;
+  stroke: color-mix(in srgb, var(--text) 72%, transparent);
+  stroke-width: 2.4px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .board-arrow-marker circle {
-  fill: color-mix(in srgb, var(--text) 42%, transparent);
+  fill: color-mix(in srgb, var(--text) 72%, transparent);
 }
 
-.board-arrow-marker[data-tone="hover"] path { stroke: var(--muted); }
-.board-arrow-marker[data-tone="hover"] circle { fill: var(--muted); }
+.board-arrow-marker[data-tone="hover"] path { stroke: var(--text); }
+.board-arrow-marker[data-tone="hover"] circle { fill: var(--text); }
 .board-arrow-marker[data-tone="strong"] path { stroke: var(--text); }
 .board-arrow-marker[data-tone="strong"] circle { fill: var(--text); }
 
@@ -755,7 +799,7 @@ textarea.board-inline-field {
   overflow: hidden;
   border-radius: var(--mw-radius-round);
   outline: none;
-  background: var(--surface-1);
+  background: var(--surface-2);
   box-shadow: 0 0 0 1px var(--hairline-strong);
   color: var(--muted);
   font-size: var(--mw-font-size-3);
@@ -772,8 +816,9 @@ textarea.board-inline-field {
   margin-top: -26px;
 }
 
-/* Without words the chip appears only while the arrow is in use. */
+/* Without words the chip appears only while the arrow is in use, and then shows what it is for. */
 .board-arrow-label[data-empty] {
+  min-width: 64px;
   color: var(--dim);
   opacity: 0;
 }
@@ -802,12 +847,17 @@ textarea.board-inline-field {
   z-index: 2;
   height: 28px;
   line-height: 28px;
-  box-shadow: inset 0 0 0 2px var(--focus), var(--shadow-popover);
+  box-shadow: 0 0 0 2px var(--focus), var(--shadow-popover);
   color: var(--text);
 }
 
-.board-arrow-label:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--focus);
+/* One state, one ring: keyboard focus replaces every other edge on the chip, and is a ring, never an outline as well. */
+.board-workspace .board-arrow-label.board-arrow-label:is(:focus, :focus-visible) {
+  outline: none;
+}
+
+.board-workspace .board-arrow-label.board-arrow-label:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus);
 }
 
 .board-arrow-field {
@@ -845,7 +895,7 @@ textarea.board-inline-field {
   height: calc(10px / var(--board-zoom));
   border: calc(1.5px / var(--board-zoom)) solid var(--text);
   border-radius: calc(3px / var(--board-zoom));
-  background: var(--canvas);
+  background: var(--board-canvas);
   pointer-events: auto;
   translate: -50% -50%;
 }
@@ -1445,9 +1495,6 @@ textarea.board-inline-field {
   -webkit-line-clamp: 1;
 }
 
-:root[data-theme="light"] .board-canvas {
-  --board-dot: color-mix(in srgb, var(--mw-ink) 6%, transparent);
-}
 
 /* ---------- Lasso ---------- */
 .board-canvas[data-tool="lasso"] {
@@ -1497,6 +1544,63 @@ textarea.board-inline-field {
   color: var(--muted);
   font-size: var(--mw-font-size-4);
   white-space: nowrap;
+}
+
+.board-selection-count {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Note colours: 18px circles in a 28px target, chosen one ringed in text colour. Never amber, no check mark. */
+.board-note-swatches {
+  display: flex;
+  align-items: center;
+  padding: 0 2px;
+}
+
+.board-note-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.board-note-swatch::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+.board-note-swatch[data-tone="0"] { --swatch: var(--board-note-0); }
+.board-note-swatch[data-tone="1"] { --swatch: var(--board-note-1); }
+.board-note-swatch[data-tone="2"] { --swatch: var(--board-note-2); }
+.board-note-swatch[data-tone="3"] { --swatch: var(--board-note-3); }
+.board-note-swatch[data-tone="4"] { --swatch: var(--board-note-4); }
+.board-note-swatch[data-tone="5"] { --swatch: var(--board-note-5); }
+.board-note-swatch[data-tone="6"] { --swatch: var(--board-note-6); }
+
+.board-note-swatch:hover::before {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 0 0 2px var(--surface-1), 0 0 0 3px var(--hairline-strong);
+}
+
+.board-note-swatch[aria-checked="true"]::before {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 0 0 2px var(--surface-1), 0 0 0 3.5px var(--text);
+}
+
+.board-note-swatch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .board-selection-bar .board-toolbar-rule {
@@ -1571,7 +1675,7 @@ textarea.board-inline-field {
   height: 20px;
   border-radius: 50% 50% 50% 2px;
   background: var(--primary-fill);
-  box-shadow: 0 0 0 2px var(--canvas), var(--shadow-popover);
+  box-shadow: 0 0 0 2px var(--board-canvas), var(--shadow-popover);
   pointer-events: none;
   animation: board-pop 180ms var(--mw-ease-out);
 }

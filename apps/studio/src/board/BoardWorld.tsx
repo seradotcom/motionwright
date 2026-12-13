@@ -173,11 +173,11 @@ export const BoardWorld = memo(function BoardWorld({
     {(arrowShapes.length > 0 || draftLine) && <svg className="board-arrows" aria-hidden="true" width="1" height="1">
       <defs>
         {(["rest", "hover", "strong"] as const).map(tone => <g key={tone}>
-          <marker id={"board-arrow-head-" + tone} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={10 / view.zoom} markerHeight={10 / view.zoom}
+          <marker id={"board-arrow-head-" + tone} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={(tone === "strong" ? 12 : 10) / view.zoom} markerHeight={(tone === "strong" ? 12 : 10) / view.zoom}
             orient="auto-start-reverse" markerUnits="userSpaceOnUse" className={"board-arrow-marker"} data-tone={tone}>
             <path d="M1.5 1.5L9 5L1.5 8.5" />
           </marker>
-          <marker id={"board-arrow-tail-" + tone} viewBox="0 0 10 10" refX="5" refY="5" markerWidth={6 / view.zoom} markerHeight={6 / view.zoom}
+          <marker id={"board-arrow-tail-" + tone} viewBox="0 0 10 10" refX="5" refY="5" markerWidth={7 / view.zoom} markerHeight={7 / view.zoom}
             markerUnits="userSpaceOnUse" className="board-arrow-marker" data-tone={tone}>
             <circle cx="5" cy="5" r="4.2" />
           </marker>
@@ -207,11 +207,11 @@ export const BoardWorld = memo(function BoardWorld({
         aria-pressed={arrow.id === selectedArrow} data-board-arrow={arrow.id} data-above={layout.above || undefined}
         data-editing={editing || undefined}
         data-empty={!arrow.label && !editing || undefined} data-active={active || editing || undefined}
-        data-studio-tooltip={arrow.label || undefined}
+        data-studio-tooltip={editing ? undefined : arrow.label || undefined}
         style={{ transform: "translate(" + mid.x + "px, " + mid.y + "px) scale(" + 1 / view.zoom + ") translate(-50%, -50%)", maxWidth: layout.maxWidth }}>
         {editing && onCommitArrow && onCancelArrow
           ? <InlineText value={arrow.label} multiline={false} placeholder={RELATION_PLACEHOLDERS[arrow.kind]} label={RELATION_FIELD_LABELS[arrow.kind]}
-            maxLength={ARROW_LABEL_MAX} className="board-arrow-field" onCommit={label => onCommitArrow(arrow.id, label)} onCancel={onCancelArrow} />
+            maxLength={ARROW_LABEL_MAX} className="board-inline-field board-arrow-field" onCommit={label => onCommitArrow(arrow.id, label)} onCancel={onCancelArrow} />
           : arrow.label || RELATION_PLACEHOLDERS[arrow.kind]}
       </span>;
     })}
