@@ -51,7 +51,8 @@ function defaultStorage(): Storage | null {
  * The browser demo keeps one board per project in local storage. A project
  * with no saved board (or an unreadable one) starts from a sample board.
  */
-export function localPlanningBoardStore(storage: Storage | null = defaultStorage()): PlanningBoardStore {
+export function localPlanningBoardStore(storage: Storage | null = defaultStorage(),
+  seed: (projectId: string) => PlanningBoardDocument = projectId => sampleBoard(projectId)): PlanningBoardStore {
   const memory = new Map<string, PlanningBoardDocument>();
   const read = (projectId: string): PlanningBoardDocument => {
     const key = LOCAL_BOARD_KEY_PREFIX + projectId;
@@ -65,7 +66,7 @@ export function localPlanningBoardStore(storage: Storage | null = defaultStorage
         if (parsed.project_id === projectId) return parsed;
       } catch { /* fall through to a fresh sample */ }
     }
-    const seeded = sampleBoard(projectId);
+    const seeded = seed(projectId);
     write(seeded);
     return seeded;
   };

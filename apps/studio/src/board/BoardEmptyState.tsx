@@ -1,16 +1,15 @@
 import { useState } from "react";
-import { Button, IconButton } from "../ui";
+import { Button } from "../ui";
 import { ArrowUp } from "../studioIcons";
 
 /**
  * An empty board opens on the Agent composer. Below it, three quiet ways to
  * start by hand. No icon tile, no illustration.
  */
-export default function BoardEmptyState({ importUnavailable, onAsk, onImport, onAddNote, onAddScene }: {
-  /** Why media cannot be added, or null when it can. */
-  importUnavailable: string | null;
+export default function BoardEmptyState({ onAsk, onImport, onAddNote, onAddScene }: {
   onAsk: (text: string) => void;
-  onImport: () => void;
+  /** Null hides the action, for example in the browser preview where nothing can be imported. */
+  onImport: (() => void) | null;
   onAddNote: () => void;
   onAddScene: () => void;
 }) {
@@ -29,15 +28,13 @@ export default function BoardEmptyState({ importUnavailable, onAsk, onImport, on
           event.stopPropagation();
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
         }} />
-      <IconButton type="submit" icon={ArrowUp} label="Send to the Agent" shape="round" className="board-empty-send"
-        disabled={!ready} />
+      <Button type="submit" variant="secondary" size="compact" icon={ArrowUp} iconPosition="end" className="board-empty-send"
+        disabled={!ready}>Continue in the Agent</Button>
     </form>
     <div className="board-empty-actions">
-      <Button variant="ghost" size="compact" aria-disabled={importUnavailable ? true : undefined}
-        data-studio-tooltip={importUnavailable ?? undefined} onClick={() => { if (!importUnavailable) onImport(); }}>Import media</Button>
+      {onImport && <Button variant="ghost" size="compact" onClick={onImport}>Import media</Button>}
       <Button variant="ghost" size="compact" onClick={onAddNote}>Add note</Button>
       <Button variant="ghost" size="compact" onClick={onAddScene}>Add scene</Button>
     </div>
-    {importUnavailable && <p className="board-empty-reason">{importUnavailable}</p>}
   </div>;
 }

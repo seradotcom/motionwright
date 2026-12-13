@@ -5,8 +5,11 @@ import {
   BoardConflictError, desktopPlanningBoardStore, LOCAL_BOARD_KEY_PREFIX, localPlanningBoardStore, memoryPlanningBoardStore,
 } from "./planningBoardStore";
 import type { PlanningBoardDocument } from "./planningBoardContract";
+import { sampleBoard } from "./sampleBoard";
 
 const seed = () => structuredClone(fixture) as PlanningBoardDocument;
+const SCENES = [{ id: "s1", name: "Reasoning is solved" }, { id: "s2", name: "Pixels are brittle" }];
+const demoSeed = (projectId: string) => sampleBoard(projectId, SCENES);
 const PROJECT = fixture.project_id;
 
 class MemoryStorage implements Storage {
@@ -47,20 +50,23 @@ describe("memoryPlanningBoardStore", () => {
 describe("localPlanningBoardStore", () => {
   it("seeds a valid sample board under a versioned key", async () => {
     const storage = new MemoryStorage();
-    const store = localPlanningBoardStore(storage);
+    const store = localPlanningBoardStore(storage, demoSeed);
     const doc = await store.load("demo");
     expect(() => validateBoard(doc)).not.toThrow();
-    expect(doc.items.length).toBeGreaterThan(0);
+    // One frame per project scene, named and linked, and nothing invented.
+    const frames = doc.items.filter(item => item.kind === "scene_frame");
+    expect(frames.map(frame => [frame.text, frame.scene_id])).toEqual([["Reasoning is solved", "s1"], ["Pixels are brittle", "s2"]]);
+    expect(doc.arrows).toEqual([]);
     expect(storage.getItem(LOCAL_BOARD_KEY_PREFIX + "demo")).not.toBeNull();
     expect(LOCAL_BOARD_KEY_PREFIX).toBe("motionwright.planning-board.v1:");
   });
 
   it("keeps changes across store instances", async () => {
     const storage = new MemoryStorage();
-    const first = localPlanningBoardStore(storage);
+    const first = localPlanningBoardStore(storage, demoSeed);
     const doc = await first.load("demo");
     await first.apply({ project_id: "demo", expected_board_revision: doc.board_revision, ops: [{ op: "remove_item", id: doc.items[0].id }] });
-    const again = await localPlanningBoardStore(storage).load("demo");
+    const again = await localPlanningBoardStore(storage, demoSeed).load("demo");
     expect(again.board_revision).toBe(doc.board_revision + 1);
     expect(again.items).toHaveLength(doc.items.length - 1);
   });
@@ -70,6 +76,11 @@ describe("localPlanningBoardStore", () => {
     storage.setItem(LOCAL_BOARD_KEY_PREFIX + "demo", "{not json");
     const doc = await localPlanningBoardStore(storage).load("demo");
     expect(() => validateBoard(doc)).not.toThrow();
+  });
+
+  it("starts empty for a project without scenes", async () => {
+    const doc = await localPlanningBoardStore(new MemoryStorage()).load("demo");
+    expect(doc.items).toEqual([]);
   });
 
   it("works without storage", async () => {

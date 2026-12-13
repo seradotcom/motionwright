@@ -96,7 +96,6 @@ function MediaBody({ item, asset, project, desktop }: { item: BoardItem; asset: 
       <span className="board-audio-copy">
         <span className="board-card-title">{asset?.name ?? "File not in this project"}</span>
         {item.text && <span className="board-card-caption">{item.text}</span>}
-        <span className="board-card-meta">Length unknown</span>
       </span>
     </div>;
   }
@@ -107,7 +106,6 @@ function MediaBody({ item, asset, project, desktop }: { item: BoardItem; asset: 
       : <span className="board-poster" aria-hidden="true">{placeholder}</span>}
     <span className="board-media-caption">
       <span className="board-card-caption">{caption}</span>
-      {item.kind === "video" && <span className="board-card-meta">Length unknown</span>}
     </span>
   </>;
 }

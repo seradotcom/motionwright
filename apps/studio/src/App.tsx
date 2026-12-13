@@ -100,6 +100,7 @@ import {
 } from "./studioIcons";
 import { invoke } from "@tauri-apps/api/core";
 import { desktopPlanningBoardStore, localPlanningBoardStore } from "./board/planningBoardStore";
+import { sampleBoard } from "./board/sampleBoard";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
@@ -2936,7 +2937,11 @@ export default function App() {
   const desktopBridge = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   // The desktop keeps the planning board beside the project; the browser preview keeps it in local storage.
   const planningBoardStore = useMemo(() => desktopBridge
-    ? desktopPlanningBoardStore((command, args) => invoke(command, args)) : localPlanningBoardStore(), [desktopBridge]);
+    ? desktopPlanningBoardStore((command, args) => invoke(command, args))
+    : localPlanningBoardStore(undefined, projectId => {
+      const current = bootRef.current?.project;
+      return sampleBoard(projectId, current?.id === projectId ? current.scenes : []);
+    }), [desktopBridge]);
   const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
   const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
   const canFloatAssistant = !compactAgentWorkspace;
@@ -5382,7 +5387,8 @@ export default function App() {
         );
       case "Board":
         return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
-          onAskAgent={askAgentFromBoard} />;
+          onAskAgent={askAgentFromBoard}
+          onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
           sectionRequest={integrationsSection ?? undefined}

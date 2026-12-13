@@ -40,7 +40,7 @@ describe("BoardWorld", () => {
     expect(html).toContain("aria-label=\"Open in editor\"");
     // The fixture's second frame links no scene, so it is a plain frame.
     expect(html).not.toContain("Not in this branch");
-    expect(html).toContain("Length unknown");
+    expect(html).not.toContain("Length unknown");
     expect(html).not.toContain("·");
   });
 

@@ -151,7 +151,9 @@ test("an empty board opens on the Agent composer", async ({ page }) => {
   await page.goto(HARNESS + "?empty=1&assets=0");
   const composer = page.getByRole("textbox", { name: "What do you want to make?" });
   await expect(composer).toBeVisible();
-  await expect(page.getByRole("button", { name: "Import media" })).toHaveAttribute("aria-disabled", "true");
+  // Nothing can be imported in the browser preview, so the action is not offered.
+  await expect(page.getByRole("button", { name: "Import media" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue in the Agent" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add file" })).toHaveAttribute("aria-disabled", "true");
   await composer.fill("A 30 second launch film");
   await composer.press("Enter");

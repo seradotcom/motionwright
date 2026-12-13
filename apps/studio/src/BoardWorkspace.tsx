@@ -35,6 +35,8 @@ export type BoardWorkspaceProps = {
   onOpenInEditor: (sceneId: string) => void;
   /** The composer text and the board items it is about. */
   onAskAgent: (prompt: string, itemIds: string[]) => void;
+  /** Where to import new media when the project has none yet. Omitted where nothing can be imported. */
+  onImportMedia?: () => void;
 };
 
 type Gesture =
@@ -46,7 +48,7 @@ type Gesture =
 
 type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
 
-const NO_MEDIA_REASON = "This project has no media yet. Import files in the desktop app to add them here.";
+const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
 const DRAG_THRESHOLD = 3;
 const EDITABLE: ReadonlySet<BoardItemKind> = new Set(["note", "text", "shape", "scene_frame", "beat"]);
 const KIND_WORDS: Record<BoardItemKind, string> = {
@@ -66,7 +68,7 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent }: BoardWorkspaceProps): JSX.Element {
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, onImportMedia }: BoardWorkspaceProps): JSX.Element {
   const board = useBoardDocument(store, project.id);
   const { doc, commit, setNotice } = board;
   const canvas = useRef<HTMLDivElement>(null);
@@ -512,9 +514,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
-        {empty && <BoardEmptyState importUnavailable={fileUnavailable}
+        {empty && <BoardEmptyState
           onAsk={text => onAskAgent(text, [])}
-          onImport={() => openFilePicker(toolbarAnchor(), viewCenterWorld())}
+          onImport={!fileUnavailable ? () => openFilePicker(toolbarAnchor(), viewCenterWorld()) : onImportMedia ?? null}
           onAddNote={() => insertKind("note", viewCenterWorld())}
           onAddScene={() => insertKind("scene_frame", viewCenterWorld())} />}
         {popover?.kind === "insert" && <BoardQuickInsert at={popoverAt(popover.screen)} fileUnavailable={fileUnavailable}
