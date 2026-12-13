@@ -246,6 +246,10 @@
   stroke-width: 1px;
 }
 
+.board-shape-rect {
+  rx: var(--mw-radius-2);
+}
+
 .board-shape-label {
   position: relative;
   max-width: 100%;
@@ -303,7 +307,7 @@
   place-items: center;
   overflow: hidden;
   /* The picture sits in the dark in both themes. */
-  background: color-mix(in srgb, black 86%, var(--canvas));
+  background: var(--editor-monitor-well, var(--mw-graphite-0));
 }
 
 .board-poster img {
@@ -316,7 +320,7 @@
 .board-poster-placeholder {
   display: grid;
   place-items: center;
-  color: color-mix(in srgb, white 38%, transparent);
+  color: var(--mw-graphite-9);
 }
 
 .board-media-caption {
@@ -834,6 +838,11 @@ textarea.board-inline-field {
   font-weight: var(--mw-weight-strong);
 }
 
+/* A heading without a link lines up with the linked ones. */
+.board-outline h3:not(:has(a)) {
+  padding-left: var(--mw-space-3);
+}
+
 .board-outline-number {
   display: inline-block;
   min-width: 20px;
@@ -969,4 +978,19 @@ textarea.board-inline-field {
   z-index: 2;
   box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4));
   transition: none;
+}
+
+/* Structured beats are 72 px tall: one line of label, one of objective. */
+.board-canvas[data-layout="structured"] .board-beat {
+  padding: var(--mw-space-2) var(--mw-space-3);
+}
+
+.board-canvas[data-layout="structured"] .board-beat .board-card-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-canvas[data-layout="structured"] .board-beat-detail {
+  -webkit-line-clamp: 1;
 }

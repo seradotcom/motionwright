@@ -193,7 +193,7 @@ export const BoardCard = memo(function BoardCard({
       <svg className="board-shape-outline" aria-hidden="true" width="100%" height="100%">
         {item.shape === "ellipse"
           ? <ellipse cx="50%" cy="50%" rx={Math.max(0, item.rect.w / 2 - 1)} ry={Math.max(0, item.rect.h / 2 - 1)} />
-          : <rect x="0.5" y="0.5" width={Math.max(0, item.rect.w - 1)} height={Math.max(0, item.rect.h - 1)} rx="6" />}
+          : <rect x="0.5" y="0.5" width={Math.max(0, item.rect.w - 1)} height={Math.max(0, item.rect.h - 1)} className="board-shape-rect" />}
       </svg>
       {editing
         ? <InlineText value={item.text} multiline placeholder="Label" label="Shape label" onCommit={commitText} onCancel={onCancelEdit} />

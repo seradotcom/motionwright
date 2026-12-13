@@ -2834,17 +2834,16 @@ export default function App() {
   const [reviewTimelineOpen, setReviewTimelineOpen] = useState(false);
   const [canvasTimelineOpen, setCanvasTimelineOpen] = useState(false);
   const [mediaTimelineOpen, setMediaTimelineOpen] = useState(false);
-  const [boardTimelineOpen, setBoardTimelineOpen] = useState(false);
   const inDelivery = workspace === "Deliver";
   const inReview = workspace === "Review";
   const inCompactCanvas = workspace === "Canvas" && compactCanvas;
   const inMedia = workspace === "Media";
-  const inBoard = workspace === "Board";
-  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || inBoard || workspace === "Jobs";
+  // The Board keeps the timeline, folded to its header until opened.
+  const optionalTimeline = inDelivery || inReview || inCompactCanvas || inMedia || workspace === "Jobs";
   const optionalTimelineOpen = inCompactCanvas ? canvasTimelineOpen
-    : inMedia ? mediaTimelineOpen : inBoard ? boardTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
+    : inMedia ? mediaTimelineOpen : inDelivery ? deliveryTimelineOpen : inReview ? reviewTimelineOpen : jobsTimelineOpen;
   const setOptionalTimelineOpen = inCompactCanvas ? setCanvasTimelineOpen
-    : inMedia ? setMediaTimelineOpen : inBoard ? setBoardTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
+    : inMedia ? setMediaTimelineOpen : inDelivery ? setDeliveryTimelineOpen : inReview ? setReviewTimelineOpen : setJobsTimelineOpen;
   const inspectorToggle = useRef<HTMLButtonElement>(null);
   const assistantToggle = useRef<HTMLButtonElement>(null);
   const inspectorPanel = useRef<HTMLElement>(null);

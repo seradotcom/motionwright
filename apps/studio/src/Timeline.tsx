@@ -331,17 +331,22 @@ export type TimelineCornerControls = {
 
 const foldMemoryStorage = "motionwright.timeline.folded";
 /** Whether the timeline was hidden the last time this workspace was open. */
+/** Workspaces whose timeline starts folded to its header until the person opens it. */
+const FOLDED_BY_DEFAULT = new Set(["Board"]);
+
 function readFoldMemory(key: string | undefined): boolean {
   if (!key) return false;
-  try { return JSON.parse(localStorage.getItem(foldMemoryStorage) ?? "{}")?.[key] === true; }
-  catch { return false; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(foldMemoryStorage) ?? "{}")?.[key];
+    return saved === true || (saved === undefined && FOLDED_BY_DEFAULT.has(key));
+  } catch { return FOLDED_BY_DEFAULT.has(key); }
 }
 function writeFoldMemory(key: string | undefined, folded: boolean) {
   if (!key) return;
   try {
     const saved = JSON.parse(localStorage.getItem(foldMemoryStorage) ?? "{}");
     const next = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
-    if (folded) next[key] = true; else delete next[key];
+    if (folded) next[key] = true; else if (FOLDED_BY_DEFAULT.has(key)) next[key] = false; else delete next[key];
     localStorage.setItem(foldMemoryStorage, JSON.stringify(next));
   } catch { /* storage unavailable: the choice lasts for this session only */ }
 }
