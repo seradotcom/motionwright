@@ -31,17 +31,18 @@ export async function openProductionTool(page: Page, tool: keyof typeof toolArea
   const sidebar = workspace.getByRole("navigation", { name: "Production tools", exact: true });
   if (await sidebar.isVisible()) {
     const areaButton = sidebar.getByRole("button", { name: area, exact: true });
-    if (await areaButton.getAttribute("aria-pressed") !== "true") {
+    if (await areaButton.getAttribute("aria-expanded") !== "true") {
       if (activation === "keyboard") await areaButton.press("Enter");
       else await areaButton.click();
     }
     const toolButton = sidebar.getByRole("group", { name: area, exact: true })
       .getByRole("button", { name: tool, exact: true });
-    if (activation === "keyboard") await toolButton.press("Enter");
-    else await toolButton.click();
+    // A section opens on a tool; press the wanted one unless it is already open.
+    if (await toolButton.getAttribute("aria-current") !== "page") {
+      if (activation === "keyboard") await toolButton.press("Enter");
+      else await toolButton.click();
+    }
   } else {
-    const areaSelect = workspace.getByRole("combobox", { name: "Production area", exact: true });
-    if (await areaSelect.locator("option:checked").textContent() !== area) await areaSelect.selectOption({ label: area });
     await workspace.getByRole("combobox", { name: "Production tool", exact: true }).selectOption({ label: tool });
   }
 }

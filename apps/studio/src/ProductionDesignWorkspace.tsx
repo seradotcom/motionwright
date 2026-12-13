@@ -1403,29 +1403,48 @@ function SceneBoundaryWorkbench(props: { project: Project; scene: Scene | null; 
     <SceneBoundaryEditor key={productionScope(props.project, { kind: "boundary", sceneId: props.scene?.id ?? null, boundaryId: selected || null })} {...props} boundaryId={selected || null}/></>;
 }
 
+/**
+ * Production's sections and their tools. A section is a destination: opening
+ * it opens one of its tools, so the nav and the content never disagree.
+ */
 const productionToolGroups = [
-  { id: "compose", label: "Compose", tools: [["component", "Components"], ["library", "Craft library"], ["stage", "ProductStage"],
-    ["camera", "Camera"], ["boundary", "Scene boundaries"], ["graph", "Graph"], ["patch", "Scoped changes"]] },
-  { id: "plan", label: "Plan", tools: [["plan", "Production plan"], ["brand", "Brand & taste"]] },
-  { id: "sources", label: "Sources", tools: [["sources", "Native sources"], ["captures", "Capture sources"], ["source_board", "Source boards"],
-    ["data", "Measured data"], ["procedural", "Procedural"]] },
-  { id: "generation", label: "Generation", tools: [["identity", "Identity & consent"], ["generation", "Generation journal"]] },
-  { id: "review", label: "Review", tools: [["impact", "Render impact"], ["evaluator", "Evaluators"], ["inspection", "Native inspection"],
-    ["contrast", "Pixel contrast"], ["distillation", "Distillation"]] },
+  { id: "compose", label: "Compose", purpose: "Build what appears on screen", tools: [
+    ["component", "Components", "Type the text that appears in the film and choose its layout."],
+    ["library", "Craft library", "Start from a saved pattern and adapt it to this scene."],
+    ["stage", "ProductStage", "Build an editable interface graphic for the working scene."],
+    ["camera", "Camera", "Move the frame within the safe area."],
+    ["boundary", "Scene boundaries", "Set how the scene enters, exits and what it inherits."],
+    ["graph", "Graph", "Draw a causal diagram or system flow for the scene."],
+    ["patch", "Scoped changes", "Review and apply changes limited to chosen objects."]] },
+  { id: "plan", label: "Plan", purpose: "Shots, approval and brand", tools: [
+    ["plan", "Production plan", "List the shots and the evidence each one needs, then approve."],
+    ["brand", "Brand & taste", "Set the brand rules and creative taste every scene follows."]] },
+  { id: "sources", label: "Sources", purpose: "Files and data you bring in", tools: [
+    ["sources", "Native sources", "Inspect and save original files for the working scene."],
+    ["captures", "Capture sources", "Register screen captures and where they came from."],
+    ["source_board", "Source boards", "Compare two captures or bridge them in the edit."],
+    ["data", "Measured data", "Bind values from a CSV or JSON file to objects."],
+    ["procedural", "Procedural", "Generate a field of shapes from rules."]] },
+  { id: "generation", label: "Generation", purpose: "Generated media and consent", tools: [
+    ["generation", "Generation journal", "See each generation request and what it cost."],
+    ["identity", "Identity & consent", "Record origin, allowed uses and consent evidence."]] },
+  { id: "review", label: "Review", purpose: "Check frames before delivery", tools: [
+    ["impact", "Render impact", "See which parts need review again after an edit."],
+    ["evaluator", "Evaluators", "Score the scene against a written recipe."],
+    ["inspection", "Native inspection", "Inspect a rendered frame and note findings."],
+    ["contrast", "Pixel contrast", "Measure text contrast on the rendered frame."],
+    ["distillation", "Distillation", "Turn a pair of scenes into a reusable component."]] },
 ] as const;
+/** For tests: every section and tool with its purpose line. */
+export const productionNavigation = productionToolGroups;
 
 export type ProductionTool = (typeof productionToolGroups)[number]["tools"][number][0];
 export type ProjectProductionTool = Extract<ProductionTool, "brand" | "library">;
 export type ProjectToolEntry = { scope: string; tool: ProjectProductionTool };
 type ProductionArea = (typeof productionToolGroups)[number]["id"];
 const productionNavigationCopy = {
-  area: "Area",
   tool: "Tool",
-  areaLabel: "Production area",
   toolLabel: "Production tool",
-  chooseTool: "Choose a tool",
-  currentTool: "Current tool",
-  resumeTool: (name: string) => "Resume " + name,
 };
 
 
@@ -1454,14 +1473,12 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   const [tab, setActiveTool] = useState<ProductionTool>(() => props.projectToolEntry?.tool
     ?? (props.nativeSourceEntry || props.sourceReplacementResume ? "sources" : props.initialNativeInspection ? "inspection" : props.resumeEvaluationLauncher ? "evaluator" : props.resumeDistillationInstanceId ? "distillation" : props.resumeProcedural ? "procedural" : props.resumeMeasured ? "data" : props.resumeGeneration ? "generation" : props.resumeIdentity ? "identity" : props.resumeStage ? "stage" : props.resumeComponent ? "component" : props.restoredCraft ? "library" : props.returningFromCaptureMedia ? "captures" : props.initialTool ?? "component"));
   const selectedArea = productionToolGroups.find(group => group.tools.some(([id]) => id === tab)) ?? productionToolGroups[0];
-  const [browse, setBrowse] = useState<ProductionArea | null>(null);
-  const activeArea = browse ?? selectedArea.id;
-  const toolArea = productionToolGroups.find(group => group.id === activeArea) ?? selectedArea;
-  const selectedToolName = selectedArea.tools.find(([id]) => id === tab)?.[1];
-  const browsingOtherArea = activeArea !== selectedArea.id;
+  const selectedPurpose = selectedArea.tools.find(([id]) => id === tab)?.[2];
   const compactToolDescription = useId();
   const toolContent = useRef<HTMLDivElement>(null);
-  const refocusOpenTool = useRef(false);
+  const navigation = useRef<HTMLElement>(null);
+  // The tool last opened in each section during this visit; a section reopens on it.
+  const lastToolBySection = useRef(new Map<ProductionArea, ProductionTool>());
   const focusToolContent = () => {
     const content = toolContent.current;
     if (!content) return;
@@ -1472,23 +1489,14 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-  useLayoutEffect(() => {
-    if (browse !== null || !refocusOpenTool.current) return;
-    refocusOpenTool.current = false;
-    focusToolContent();
-  }, [browse]);
-  const currentTool = selectedToolName && <>
-    <span>{productionNavigationCopy.currentTool}</span>{" "}
-    <button type="button" className="production-resume-tool"
-      aria-label={productionNavigationCopy.resumeTool(selectedToolName)} onClick={() => {
-        refocusOpenTool.current = true;
-        setBrowse(null);
-      }}>{selectedToolName}</button>
-  </>;
   const setTab = (next: ProductionTool) => {
-    setBrowse(null);
+    const area = productionToolGroups.find(group => group.tools.some(([id]) => id === next));
+    if (area) lastToolBySection.current.set(area.id, next);
     setActiveTool(next);
   };
+  useLayoutEffect(() => {
+    navigation.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+  }, [tab]);
   const productionHeading = useRef<HTMLHeadingElement>(null);
   const componentHeading = useRef<HTMLHeadingElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
@@ -1629,7 +1637,7 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
   useLayoutEffect(() => {
     const entry = props.projectToolEntry;
     if (!entry || entry.scope !== boardScope) return;
-    if (tab !== entry.tool || browse !== null) {
+    if (tab !== entry.tool) {
       selectTool(entry.tool);
       return;
     }
@@ -1655,50 +1663,49 @@ export default function ProductionDesignWorkspace(props:{timelineRequest?:Timeli
       </label>
     </header>
     <div className="production-tools-layout">
-      <nav className="production-tabs" aria-label="Production tools">
+      <nav ref={navigation} className="production-tabs" aria-label="Production tools" onKeyDown={event => {
+        // Arrow keys walk the visible rows; Home and End reach the ends.
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button")).filter(row => row.getClientRects().length);
+        const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1
+          : Math.max(0, Math.min(rows.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+        event.preventDefault();
+        rows[next]?.focus();
+      }}>
         {productionToolGroups.map(group => {
-          const expanded = group.id === activeArea;
-          return <div className="production-tool-area" key={group.id}>
+          const open = group.id === selectedArea.id;
+          return <div className="production-tool-area" key={group.id} data-open={open || undefined}>
             <button type="button" className="production-area-button" aria-controls={"production-area-" + group.id}
-              aria-pressed={expanded} onClick={() => setBrowse(group.id)}>{group.label}</button>
+              aria-expanded={open} aria-labelledby={"production-area-title-" + group.id} aria-describedby={"production-area-purpose-" + group.id}
+              onClick={() => { if (!open) selectTool(lastToolBySection.current.get(group.id) ?? group.tools[0][0]); }}>
+              <span className="production-area-copy">
+                <span className="production-area-title" id={"production-area-title-" + group.id}>{group.label}</span>
+                <span className="production-area-purpose" id={"production-area-purpose-" + group.id}>{group.purpose}</span>
+              </span>
+              <DisclosureChevron />
+            </button>
             <div className="production-tool-group" id={"production-area-" + group.id}
-              role="group" aria-label={group.label} hidden={!expanded}>
-              {group.tools.map(([key, label]) => (
+              role="group" aria-label={group.label} hidden={!open}>
+              {group.tools.map(([key, label, purpose]) => (
                 <button type="button" key={key} aria-current={tab === key ? "page" : undefined}
-                  onClick={() => selectTool(key)}>{label}</button>
+                  data-studio-tooltip={purpose} onClick={() => selectTool(key)}>{label}</button>
               ))}
             </div>
           </div>;
         })}
-        {browsingOtherArea && <div className="production-visible-tool">{currentTool}</div>}
       </nav>
       <div className="production-tool-select">
         <label>
-          <span>{productionNavigationCopy.area}</span>
-          <select aria-label={productionNavigationCopy.areaLabel} value={activeArea}
-            onChange={event => {
-              const area = productionToolGroups.find(group => group.id === event.target.value);
-              if (area) setBrowse(area.id);
-            }}>
-            {productionToolGroups.map(({id, label}) => <option value={id} key={id}>{label}</option>)}
-          </select>
-        </label>
-        <label>
           <span>{productionNavigationCopy.tool}</span>
-          <select aria-label={productionNavigationCopy.toolLabel} value={browsingOtherArea ? "" : tab}
-            aria-describedby={browsingOtherArea ? compactToolDescription : undefined}
-            onChange={event => {
-              const tool = toolArea.tools.find(([id]) => id === event.target.value);
-              if (tool) selectTool(tool[0]);
-            }}>
-            {browsingOtherArea && <option value="" disabled>{productionNavigationCopy.chooseTool}</option>}
-            {toolArea.tools.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          <select aria-label={productionNavigationCopy.toolLabel} value={tab} aria-describedby={compactToolDescription}
+            onChange={event => selectTool(event.target.value as ProductionTool)}>
+            {productionToolGroups.map(group => <optgroup key={group.id} label={group.label}>
+              {group.tools.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </optgroup>)}
           </select>
         </label>
-        {browsingOtherArea && <>
-          <span id={compactToolDescription} hidden>{productionNavigationCopy.currentTool} {selectedToolName}</span>
-          <div className="production-visible-tool">{currentTool}</div>
-        </>}
+        <p id={compactToolDescription} className="production-tool-purpose">{selectedPurpose}</p>
       </div>
       <div className="production-tool-content" ref={toolContent}>
         {tab !== "library" && catalogChoice && props.craftContext &&
