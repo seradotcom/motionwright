@@ -62,3 +62,10 @@ export function setupSnippet(client: SetupClientId, command: string, key: string
 
 /** What the person tells their agent once it is set up. */
 export const headlessPrompt = "Check Motionwright for my requests and propose the changes.";
+
+/** The first thing the person asks a new agent: its answer is the first contact the Studio waits for. */
+export const verifyPrompt = "Check that Motionwright is connected.";
+
+/** The setup client for an agent found on this computer, if its setup is verified. */
+export const setupClientFor = (detectedId: string): SetupClient | undefined =>
+  setupClients.find(client => client.id === detectedId && client.id !== "other");

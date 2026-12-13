@@ -34,7 +34,7 @@
 .status-dot[data-state="review"] > i { background: var(--info, var(--text)); }
 .status-dot[data-state="stale"] > i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 
-/* Agents on this computer and Studio as a server */
+/* Agents and access for agents */
 .settings-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-group-head > h3, .settings-group-head > h4 { margin: 0 0 4px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
 .settings-group-note { margin: 6px 0 0; padding-block: 8px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
@@ -64,7 +64,6 @@
 .agent-consent-points svg { flex: none; margin-block-start: 2px; color: var(--muted); }
 .agent-consent-scope { margin: 0 24px 12px; padding: 0; border: 0; }
 .agent-consent-scope > legend { margin-block-end: 6px; color: var(--muted); font-size: var(--mw-font-size-4); }
-.agent-consent-scope .studio-settings-segment span { min-block-size: 36px; }
 .agent-consent-scope > p { margin: 6px 0 0; color: var(--dim); font-size: var(--mw-font-size-3); }
 .agent-consent-egress { margin: 0 24px 8px; color: var(--muted); font-size: var(--mw-font-size-3); }
 .agent-setup-fields { display: grid; gap: 8px; margin: 10px 0 8px; }
@@ -73,3 +72,37 @@
 .agent-setup-fields dd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; }
 .agent-setup-fields code { min-inline-size: 0; font-family: var(--font-mono); font-size: var(--mw-font-size-4); overflow-wrap: anywhere; }
 :root .agent-setup-fields .button.compact { min-block-size: 28px; flex: none; }
+
+/* Connect an agent: one dialog, three steps. */
+.connect-agent { inline-size: min(480px, calc(100vw - 32px)); max-block-size: calc(100vh - 48px); padding: 24px 0 0; overflow-y: auto; border: 0; border-radius: var(--dialog-radius, 24px); background: var(--surface-2, var(--surface-1)); color: var(--text); box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4)); }
+.connect-agent::backdrop { background: rgb(0 0 0 / 0.45); backdrop-filter: blur(6px); }
+.connect-agent[open] { animation: connect-agent-in 240ms var(--mw-ease-out); }
+@keyframes connect-agent-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .connect-agent[open] { animation: none; } }
+.connect-agent-step { margin: 0 24px 4px; color: var(--dim); font-size: var(--mw-font-size-3); }
+.connect-agent > h2 { margin: 0 24px 8px; font-size: var(--mw-font-size-7); font-weight: var(--mw-weight-strong); line-height: 1.35; outline: 0; }
+.connect-agent-purpose { margin: 0 24px 16px; color: var(--muted); font-size: var(--mw-font-size-5); }
+.connect-agent-choices { display: grid; gap: 12px; margin: 0 16px 12px; }
+.connect-agent-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-block-size: 28px; }
+.connect-agent-group h3 { margin: 0 8px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
+.connect-agent-group > h3 { margin-block-end: 4px; }
+.connect-agent-checking { margin-inline-end: 8px; color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .connect-agent-row { min-block-size: 44px; }
+.connect-agent-meta { display: flex; gap: 12px; min-inline-size: 0; }
+.connect-agent-meta > span { font-variant-numeric: tabular-nums; }
+.connect-agent-meta > code { overflow: hidden; color: var(--dim); font-family: var(--font-mono); font-size: var(--mw-font-size-3); white-space: nowrap; }
+.connect-agent-note { margin: 0 24px 12px; color: var(--dim); font-size: var(--mw-font-size-4); }
+.connect-agent-group .connect-agent-note { margin: 4px 8px; }
+.connect-agent-error { margin: 0 24px 12px; color: var(--danger); font-size: var(--mw-font-size-4); }
+.connect-agent-setup { display: grid; gap: 14px; margin: 4px 24px 12px; padding-inline-start: 20px; font-size: var(--mw-font-size-5); }
+.connect-agent-setup > li::marker { color: var(--dim); }
+.connect-agent-setup > li > p { margin: 0 0 4px; }
+.connect-agent-setup .agent-setup-snippet { margin-block: 6px 0; }
+.connect-agent-setup .connect-agent-note { margin: 4px 0 0; }
+.connect-agent-prompt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-start: 6px; padding: 8px 8px 8px 12px; border-radius: var(--mw-radius-3); background: var(--surface-1); }
+.connect-agent-prompt > code { min-inline-size: 0; font-family: var(--font-mono); font-size: var(--mw-font-size-4); overflow-wrap: anywhere; }
+.connect-agent-status { margin: 0 24px 8px; }
+.connect-agent-status .status-dot[data-state="connected"] > i { background: var(--success); }
+.connect-agent-status .status-dot[data-state="connected"] { color: var(--text); }
+.connect-agent-status .status-dot[data-state="waiting"] > i { background: var(--unknown, var(--dim)); }
+.agent-connection-model { margin-inline-start: 12px; color: var(--dim); }

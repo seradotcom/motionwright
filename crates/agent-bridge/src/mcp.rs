@@ -509,7 +509,7 @@ impl Server {
         let project_id = arg_uuid(args, "project_id")?;
         let context = self.bridge.context(project_id)?.ok_or_else(|| {
             BridgeError::new(ErrorCode::NotFound, "No context for this project.")
-                .hint("Ask the person to open the project in Motionwright once with Studio as a server on.")
+                .hint("Ask the person to give this agent access and open the project in Motionwright once.")
         })?;
         let include: Vec<&str> = args
             .get("include")

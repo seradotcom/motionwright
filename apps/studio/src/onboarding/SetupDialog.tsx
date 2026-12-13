@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { agentNotYetAvailable, agentRunnerFooter, agentRunners, chooseAgentRunner, useAgentRunner } from "../agent/agentRunners";
+import ConnectAgentDialog from "../agent/ConnectAgentDialog";
+import { bridgeAvailable } from "../agent/agentBridgeApi";
+import { agentNotYetAvailable, agentRunnerFooter, chooseAgentRunner, manualRunners, useAgentRunner } from "../agent/agentRunners";
 import ProjectSceneThumbnail, { canPreviewProjectScene } from "../ProjectSceneThumbnail";
 import { canvasBackground, inheritedTextInk } from "../canvasInheritedInk";
 import { AgentPermissionSettings } from "../settings/AgentSettings";
 import { ShortcutKeys } from "../shortcuts/ShortcutSheet";
 import { shortcutEntry } from "../shortcuts/registry";
 import SingleKeyShortcutsSwitch from "../shortcuts/SingleKeyShortcutsSwitch";
-import { Check, Moon, Sun, X } from "../studioIcons";
+import { AgentTerminal, Check, Moon, Sun, X } from "../studioIcons";
 import type { Project } from "../types";
 import { Button, IconButton, SegmentedChoice } from "../ui";
 
@@ -57,7 +59,7 @@ export function ChoiceCard({ name, checked, title, description, status, onChoose
   </label>;
 }
 
-const steps = ["Welcome", "Look and layout", "How requests run", "What the Agent may change", "Shortcuts and dictation", "Start"] as const;
+const steps = ["Welcome", "Look and layout", "Where requests go", "What the Agent may change", "Shortcuts and dictation", "Start"] as const;
 
 export default function SetupDialog({ project, theme, onTheme, placement, onPlacement, onClose, onOpenLibrary }: {
   project: Project;
@@ -74,6 +76,8 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
   const name = useId();
   const [step, setStep] = useState(0);
   const runner = useAgentRunner();
+  const desktop = bridgeAvailable();
+  const [connecting, setConnecting] = useState(false);
   const heroScene = project.scenes.find(canPreviewProjectScene);
 
   useEffect(() => {
@@ -123,16 +127,21 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         </fieldset>
       </>;
       case 2: return <>
-        <h2 id={titleId} ref={heading} tabIndex={-1}>Choose how the Agent's requests run</h2>
+        <h2 id={titleId} ref={heading} tabIndex={-1}>Choose where the Agent's requests go</h2>
         <p className="setup-lede">You can change this at any time in Settings.</p>
-        <div className="setup-choices" role="radiogroup" aria-label="Where requests run">
-          {agentRunners.filter(item => item.id !== "studio-server").map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
-            title={item.label} description={item.description}
+        <div className="setup-choices" role="radiogroup" aria-label="Where requests go">
+          {desktop && <ChoiceCard name={name + "-runner"} checked={runner.kind === "agent" || runner.kind === "none"}
+            title={runner.kind === "agent" ? runner.label : "Connect an agent"}
+            description={runner.kind === "agent" ? "Requests are shared with " + runner.label + "." : "Use the agent you already have on this computer."}
+            icon={<AgentTerminal size={16} />} onChoose={() => { if (runner.kind !== "agent") setConnecting(true); }} />}
+          {manualRunners.map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
+            title={item.menuLabel} description={item.description}
             onChoose={() => chooseAgentRunner(item.id)} />)}
         </div>
-        <p className="setup-footnote">Your own agent: connect it later in Settings, Agent.</p>
+        {!desktop && <p className="setup-footnote">Connecting an agent needs the desktop app.</p>}
         <p className="setup-footnote">{agentRunnerFooter}</p>
         <p className="setup-footnote">{agentNotYetAvailable}</p>
+        {connecting && <ConnectAgentDialog onClose={() => setConnecting(false)} />}
       </>;
       case 3: return <>
         <h2 id={titleId} ref={heading} tabIndex={-1}>What the Agent may change</h2>
@@ -155,7 +164,7 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         <p className="setup-lede">Everything here lives in Settings if you change your mind.</p>
         <ul className="setup-summary">
           <li><span>Theme</span><strong>{theme === "dark" ? "Dark" : "Light"}</strong><Button size="compact" variant="ghost" className="button compact" onClick={() => go(1)}>Change</Button></li>
-          <li><span>Requests run as</span><strong>{runner.label}</strong><Button size="compact" variant="ghost" className="button compact" onClick={() => go(2)}>Change</Button></li>
+          <li><span>Requests go</span><strong>{runner.chipLabel}</strong><Button size="compact" variant="ghost" className="button compact" onClick={() => go(2)}>Change</Button></li>
           <li><span>Agent panel</span><strong>{placement === "left" ? "Left" : placement === "right" ? "Right" : "Floating"}</strong><Button size="compact" variant="ghost" className="button compact" onClick={() => go(1)}>Change</Button></li>
         </ul>
         {onOpenLibrary && <Button variant="ghost" className="setup-start-card" onClick={() => { finish(); onOpenLibrary(); }}>

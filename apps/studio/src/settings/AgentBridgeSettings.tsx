@@ -1,19 +1,25 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   agentBridge, bridgeAvailable, liveConnections, relativeTime, useBridgeState,
-  type ActivityEntry, type BridgeConnection, type DetectedAgent, type ReadScope,
+  type ActivityEntry, type BridgeConnection, type BridgeState, type DetectedAgent, type ReadScope,
 } from "../agent/agentBridgeApi";
-import { headlessPrompt, setupClients, setupSnippet, type SetupClientId, type SetupSnippet } from "../agent/agentCatalog";
+import { headlessPrompt, setupClientFor, type SetupClientId, type SetupSnippet } from "../agent/agentCatalog";
+import { connectionStatus, modelLabel } from "../agent/agentRunners";
 import { Check, Copy, LockKeyhole } from "../studioIcons";
-import { Button, Select } from "../ui";
+import { Button, SegmentedChoice } from "../ui";
 import SettingsRow, { StatusDot } from "./SettingsRow";
 
 const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 /** "2.4.1 (Claude Code)" and "codex-cli 1.2.0" both read as their number. */
 export const versionNumber = (version: string | null) => version?.match(/\d+(?:\.\d+)+/)?.[0] ?? null;
 
-/** Agents found on this computer. Connecting them from the Studio comes later; today they work through Studio as a server. */
-export function AgentsOnThisComputer({ name }: { name: string }) {
+/**
+ * Settings, Agent, "Agents": every connection with its truthful status, then
+ * agents found on this computer that are not connected yet. Connecting opens
+ * the same dialog as the composer.
+ */
+export function AgentConnections({ name, onConnect }: { name: string; onConnect: (agentId?: SetupClientId) => void }) {
+  const { state, error: stateError } = useBridgeState(10_000);
   const [agents, setAgents] = useState<DetectedAgent[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,33 +27,57 @@ export function AgentsOnThisComputer({ name }: { name: string }) {
   const check = () => {
     if (!desktop) return;
     setChecking(true);
-    agentBridge.detectAgents().then(found => { setAgents(found); setError(null); }, reason => setError(message(reason)))
+    agentBridge.detectAgents().then(found => { setAgents(found); setError(null); }, () => setError("Could not look for agents."))
       .finally(() => setChecking(false));
   };
   // Detection runs when this section opens, never at startup.
   useEffect(check, [desktop]);
-  const found = agents?.filter(agent => agent.found) ?? [];
+  const connections = state?.connections.filter(connection => connection.revoked_at_ms === null) ?? [];
+  const connectedLabels = new Set(connections.map(connection => connection.client.toLowerCase()));
+  const found = agents?.filter(agent => agent.found && setupClientFor(agent.id) && !connectedLabels.has(agent.label.toLowerCase())) ?? [];
   const missing = agents?.filter(agent => !agent.found) ?? [];
   return <section className="settings-group" aria-labelledby={name + "-agents"} aria-busy={checking || undefined}>
     <div className="settings-group-head">
-      <h3 id={name + "-agents"}>Agents on this computer</h3>
+      <h3 id={name + "-agents"}>Agents</h3>
       {checking && <StatusDot state="checking" label="Checking" />}
       {desktop && <Button size="compact" variant="ghost" className="button compact" disabled={checking} onClick={check}>Check again</Button>}
     </div>
-    {!desktop && <p className="settings-group-note">Agent detection needs the desktop app.</p>}
-    {error && <p className="production-error" role="alert">{error}</p>}
-    {desktop && agents && !found.length && <p className="settings-group-note">No agents found on this computer.</p>}
+    {!desktop && <p className="settings-group-note">Connecting an agent needs the desktop app.</p>}
+    {(error || stateError) && <p className="production-error" role="alert">{error ?? stateError}</p>}
+    {state && connections.map(connection => <ConnectionRow key={connection.id} state={state} connection={connection} detected={agents} />)}
     {found.map(agent => <SettingsRow key={agent.id} title={agent.label}
-      consequence={<>
-        Found. Connecting from the Studio comes in a later version. You can use it now through Studio as a server.
-        <span className="agent-detected-meta">
-          {versionNumber(agent.version) && <span>{versionNumber(agent.version)}</span>}
-          {agent.path && <code>{agent.path}</code>}
-        </span>
-      </>}
-      status={<StatusDot state="unavailable" label="Not available in this version" />} />)}
+      consequence={<span className="agent-detected-meta">
+        <span>Found on this computer</span>
+        {versionNumber(agent.version) && <span>{versionNumber(agent.version)}</span>}
+        {agent.path && <code title={agent.path}>{agent.path}</code>}
+      </span>}
+      control={<Button size="compact" className="button compact" onClick={() => onConnect(agent.id as SetupClientId)}>Connect</Button>} />)}
+    {desktop && <SettingsRow title="Another MCP client" consequence="Any agent that can run a local MCP server."
+      control={<Button size="compact" className="button compact" onClick={() => onConnect("other")}>Connect</Button>} />}
     {missing.length > 0 && <p className="settings-group-note">Not found: {missing.map(agent => agent.label).join(", ")}.</p>}
   </section>;
+}
+
+/** What allowing an agent means, and how much of the project it may read. Shared by the connect dialog and access changes. */
+export function ConsentBody({ client, scope, onScope, name }: {
+  client: string; scope: ReadScope; onScope: (scope: ReadScope) => void; name: string;
+}) {
+  return <>
+    <ul className="agent-consent-points">
+      <li><Check size={14} aria-hidden="true" />Read the requests you share and what you attach.</li>
+      <li><Check size={14} aria-hidden="true" />Leave proposals for you to review.</li>
+      <li><LockKeyhole size={14} aria-hidden="true" />It cannot change a project. Nothing lands until you apply it.</li>
+    </ul>
+    <fieldset className="agent-consent-scope">
+      <legend>Project access</legend>
+      <SegmentedChoice name={name + "-scope"} value={scope} onChange={onScope}
+        items={[{ value: "attached_items", label: "Attached items only" }, { value: "whole_project", label: "Whole project" }]} />
+      <p>{scope === "whole_project"
+        ? "Scenes, objects, text, brand and media names. No images, audio or source files. The Studio keeps a copy of the saved project for the agent to read."
+        : "Only the requests you share, with what you attach to them."}</p>
+    </fieldset>
+    <p className="agent-consent-egress">{client} sends what it reads to its own provider. The Studio sends nothing itself.</p>
+  </>;
 }
 
 function ConsentDialog({ client, initialScope = "whole_project", onAllow, onCancel }: {
@@ -64,24 +94,7 @@ function ConsentDialog({ client, initialScope = "whole_project", onAllow, onCanc
   return <dialog ref={dialog} className="agent-consent" aria-labelledby={titleId}
     onCancel={event => { event.preventDefault(); onCancel(); }}>
     <h2 id={titleId}>Allow {client} to work with Motionwright?</h2>
-    <ul className="agent-consent-points">
-      <li><Check size={14} aria-hidden="true" />Read the requests you share and what you attach.</li>
-      <li><Check size={14} aria-hidden="true" />Leave proposals for you to review.</li>
-      <li><LockKeyhole size={14} aria-hidden="true" />It cannot change a project. Nothing lands until you apply it.</li>
-    </ul>
-    <fieldset className="agent-consent-scope">
-      <legend>Project access</legend>
-      <div className="studio-settings-segment" data-count="2">
-        {([["attached_items", "Attached items only"], ["whole_project", "Whole project"]] as const).map(([value, label]) => <label key={value}>
-          <input type="radio" className="sr-only" name={titleId + "-scope"} checked={scope === value} onChange={() => setScope(value)} />
-          <span>{label}</span>
-        </label>)}
-      </div>
-      <p>{scope === "whole_project"
-        ? "Scenes, objects, text, brand and media names. No images, audio or source files. The Studio keeps a copy of the saved project for the agent to read."
-        : "Only the requests you share, with what you attach to them."}</p>
-    </fieldset>
-    <p className="agent-consent-egress">{client} sends what it reads to its own provider. The Studio sends nothing itself.</p>
+    <ConsentBody client={client} scope={scope} onScope={setScope} name={titleId} />
     <footer className="dialog-footer-pair">
       <Button className="button" onClick={onCancel}>Not now</Button>
       <Button variant="primary" className="button button-primary" onClick={() => onAllow(scope)}>Allow</Button>
@@ -89,7 +102,7 @@ function ConsentDialog({ client, initialScope = "whole_project", onAllow, onCanc
   </dialog>;
 }
 
-function CopyButton({ value, label }: { value: string; label: string }) {
+export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return <Button size="compact" className="button compact" aria-label={label}
     onClick={() => { void navigator.clipboard?.writeText(value).then(() => setCopied(true)); }}>
@@ -97,7 +110,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   </Button>;
 }
 
-function SnippetBlock({ snippet }: { snippet: SetupSnippet }) {
+export function SnippetBlock({ snippet, askLine = true }: { snippet: SetupSnippet; askLine?: boolean }) {
   return <div className="agent-setup-snippet">
     <div className="agent-setup-snippet-head">
       <p>{snippet.where}</p>
@@ -110,24 +123,28 @@ function SnippetBlock({ snippet }: { snippet: SetupSnippet }) {
       </div>)}
     </dl> : <pre><code>{snippet.text}</code></pre>}
     <p className="agent-setup-snippet-note">Shown once. Create a new connection if you lose it.</p>
-    <p className="agent-setup-snippet-note">Then ask your agent: “{headlessPrompt}”</p>
+    {askLine && <p className="agent-setup-snippet-note">Then ask your agent: “{headlessPrompt}”</p>}
   </div>;
 }
 
 const accessLabel = (connection: BridgeConnection) =>
   connection.read_scope === "whole_project" ? "Whole project" : "Attached items only";
 
-function ConnectionRow({ connection }: { connection: BridgeConnection }) {
+function ConnectionRow({ state, connection, detected }: { state: BridgeState; connection: BridgeConnection; detected: DetectedAgent[] | null }) {
   const [confirming, setConfirming] = useState(false);
   const [widening, setWidening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const other: ReadScope = connection.read_scope === "whole_project" ? "attached_items" : "whole_project";
+  const status = connectionStatus(state, connection, detected);
+  const model = modelLabel(connection.reported_model);
   return <SettingsRow title={connection.client}
-    consequence={<>{accessLabel(connection)}{confirming && <span className="agent-connection-confirm">
-      Revoke {connection.client}? It will stop reading and proposing. Proposals already received stay for review.</span>}
+    consequence={<>{accessLabel(connection)}{model && <span className="agent-connection-model">{model}</span>}
+      {confirming && <span className="agent-connection-confirm">
+        Revoke {connection.client}? It will stop reading and proposing. Proposals already received stay for review.</span>}
       {error && <span className="production-error" role="alert">{error}</span>}</>}
-    status={connection.last_used_ms ? <StatusDot state="ready" label={"Last used " + relativeTime(connection.last_used_ms).toLowerCase()} />
-      : <StatusDot state="waiting" label="Waiting for an agent" />}
+    status={status.state === "unavailable" ? <StatusDot state="unavailable" label={status.reason} />
+      : status.state === "waiting" ? <StatusDot state="waiting" label="Waiting for first contact" />
+      : <StatusDot state="connected" label={connection.last_used_ms ? "Last seen " + relativeTime(connection.last_used_ms).toLowerCase() : "Connected"} />}
     control={confirming ? <>
       <Button size="compact" className="button compact" onClick={() => setConfirming(false)}>Keep</Button>
       <Button size="compact" variant="danger" className="button compact" onClick={() => {
@@ -164,7 +181,7 @@ const refusalLabels: Record<string, string> = {
   SourceMismatch: "proposal did not match the request",
   StaleSource: "proposal out of date",
   NotConnected: "unknown or revoked connection",
-  ServerOff: "Studio as a server was off",
+  ServerOff: "access for agents was off",
   NotAllowed: "not allowed for this connection",
   TooManyPending: "too many proposals waiting",
   RateLimited: "too many calls",
@@ -199,57 +216,21 @@ function RecentActivity({ name }: { name: string }) {
   </section>;
 }
 
-/** Settings, Agent: let agents on this computer read shared requests and leave proposals for review. */
-export function StudioServerSettings({ name }: { name: string }) {
+/** Settings, Agent, "Access for agents": the master switch and what agents did. */
+export function AgentAccessSettings({ name }: { name: string }) {
   const { state, error: stateError } = useBridgeState();
-  const [client, setClient] = useState<SetupClientId>("claude-code");
-  const [consent, setConsent] = useState(false);
-  const [snippet, setSnippet] = useState<SetupSnippet | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const desktop = bridgeAvailable();
-  const clientLabel = setupClients.find(item => item.id === client)?.label ?? "Your agent";
-  const connections = state?.connections.filter(connection => connection.revoked_at_ms === null) ?? [];
-
-  if (!desktop) return <section className="settings-group" aria-labelledby={name + "-server"}>
-    <h3 id={name + "-server"}>Studio as a server</h3>
-    <p className="settings-group-note">Connecting agents needs the desktop app.</p>
-  </section>;
-
-  const allow = (scope: ReadScope) => {
-    setConsent(false);
-    agentBridge.createConnection(clientLabel, scope, false).then(created => {
-      setError(null);
-      setSnippet(created.server_command ? setupSnippet(client, created.server_command, created.key) : null);
-      if (!created.server_command) setError("The Studio server file is missing. Reinstall Motionwright.");
-    }, reason => setError(message(reason)));
-  };
-
-  return <section className="settings-group" aria-labelledby={name + "-server"}>
-    <h3 id={name + "-server"}>Studio as a server</h3>
-    <SettingsRow title="Let local agents connect to the Studio"
-      consequence="Agents you set up can read what you allow and leave proposals for review. They never change a project."
-      control={<input type="checkbox" role="switch" aria-label="Let local agents connect to the Studio"
+  if (!bridgeAvailable()) return null;
+  return <section className="settings-group" aria-labelledby={name + "-access"}>
+    <h3 id={name + "-access"}>Access for agents</h3>
+    <SettingsRow title="Let agents on this computer connect"
+      consequence="Agents you set up read what you allow and leave proposals for review. They never change a project."
+      control={<input type="checkbox" role="switch" aria-label="Let agents on this computer connect"
         checked={state?.enabled ?? false} disabled={!state}
         onChange={event => { agentBridge.setEnabled(event.target.checked).catch(reason => setError(message(reason))); }} />} />
     {state?.enabled && !state.server_available && <StatusDot state="failed" label="The Studio server file is missing. Reinstall Motionwright." />}
     {(error || stateError) && <p className="production-error" role="alert">{error ?? stateError}</p>}
-    {state?.enabled && <>
-      <SettingsRow title="Set up for" consequence="Creates a connection for one agent and shows its setup."
-        control={<>
-          <Select aria-label="Agent to set up" value={client} onChange={event => { setClient(event.target.value as SetupClientId); setSnippet(null); }}>
-            {setupClients.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </Select>
-          <Button size="compact" className="button compact" onClick={() => setConsent(true)}>Create connection</Button>
-        </>} />
-      {snippet && <SnippetBlock snippet={snippet} />}
-      <section className="settings-subgroup" aria-labelledby={name + "-connections"}>
-        <h4 id={name + "-connections"}>Connections</h4>
-        {connections.length ? connections.map(connection => <ConnectionRow key={connection.id} connection={connection} />)
-          : <p className="settings-group-note">No connections yet. Create one to use Motionwright from your agent.</p>}
-      </section>
-      <RecentActivity name={name} />
-    </>}
-    {consent && <ConsentDialog client={clientLabel} onAllow={allow} onCancel={() => setConsent(false)} />}
+    {state?.enabled && <RecentActivity name={name} />}
   </section>;
 }
 

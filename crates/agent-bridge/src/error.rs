@@ -60,7 +60,7 @@ impl BridgeError {
                 error.kind()
             ),
         )
-        .hint("Open Motionwright, Settings, Agent, Studio as a server, and check that it is on.")
+        .hint("Open Motionwright, Settings, Agent, Access for agents, and check that it is on.")
     }
 
     pub fn to_json(&self) -> Value {

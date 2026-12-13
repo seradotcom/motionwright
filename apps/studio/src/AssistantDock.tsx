@@ -8,8 +8,11 @@ import { assistantObjectiveMatches, assistantPlanningMatches, assistantReference
   type AssistantAssetReference, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
-import RunnerChip from "./agent/RunnerChip";
-import { chatAppRequestText, useAgentRunner } from "./agent/agentRunners";
+import ConnectAgentDialog from "./agent/ConnectAgentDialog";
+import RunnerChip, { type RunnerChipHandle } from "./agent/RunnerChip";
+import { headlessPrompt } from "./agent/agentCatalog";
+import { chatAppRequestText, disconnectedEvent, useAgentRunner } from "./agent/agentRunners";
+import { CopyButton } from "./settings/AgentBridgeSettings";
 import { agentBridge, bridgeAvailable, inboxReview, liveConnections, useBridgeState } from "./agent/agentBridgeApi";
 import ProposalTray, { type ProposalReviewTarget } from "./agent/ProposalTray";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
@@ -223,6 +226,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const [preparedNotice, setPreparedNotice] = useState("");
   const referenceFocusIndex = useRef<number | null>(null);
   const [referenceNotice, setReferenceNotice] = useState<{ text: string; visible?: boolean }>({ text: "" });
+  const runnerChip = useRef<RunnerChipHandle>(null);
+  const [connecting, setConnecting] = useState<{ connectionId?: string } | null>(null);
+  const [sharedNotice, setSharedNotice] = useState("");
+  // A chosen agent that was disconnected elsewhere is said once, here.
+  useEffect(() => {
+    const announce = (event: Event) => setReferenceNotice({ text: (event as CustomEvent<string>).detail + " was disconnected.", visible: true });
+    window.addEventListener(disconnectedEvent, announce);
+    return () => window.removeEventListener(disconnectedEvent, announce);
+  }, []);
   const referenceHelpId = useId();
   const [referenceDrop, setReferenceDrop] = useState(false);
   useEffect(() => {
@@ -499,6 +511,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   };
   const prepare = () => {
     if (!open || conversations?.loading || !scopeAvailable || !intention.trim()) return;
+    // With nowhere to send, nothing is prepared: the destination menu opens and the text stays.
+    if (runner.kind === "none" || runner.status?.state === "unavailable") {
+      setReferenceNotice({ text: "Choose where this request goes.", visible: true });
+      runnerChip.current?.open();
+      return;
+    }
     setError(null);
     try {
       const attachments = { brand, assets: assetReferences };
@@ -512,10 +530,16 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, brand: undefined, historyOpen: true });
       if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
         setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
-      if (runner.id === "studio-server") void agentBridge.shareRequest(project.id, raw).catch(reason =>
-        setPreparedNotice("The request could not be shared with your agent. " + (reason instanceof Error ? reason.message : String(reason))
-          + " Download it from the conversation instead."));
-      setPreparedNotice(runner.preparedNotice(requests.length + 1));
+      const notice = runner.preparedNotice(requests.length + 1);
+      if (runner.kind === "agent") void agentBridge.shareRequest(project.id, raw, runner.connectionId).then(() => setSharedNotice(notice), reason => {
+        const failed = "The request could not be shared with " + runner.label + ". " + (reason instanceof Error ? reason.message : String(reason))
+          + " Download it from the conversation instead.";
+        setSharedNotice("");
+        setPreparedNotice(failed);
+        setReferenceNotice({ text: failed, visible: true });
+      });
+      else setSharedNotice("");
+      setPreparedNotice(notice);
       setReferenceNotice({ text: "" });
       instructionInput.current?.focus();
     } catch (reason) {
@@ -913,7 +937,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               <Palette size={15} aria-hidden="true" /><span>Brand</span>
             </Button>}
             <span className="assistant-composer-spacer" aria-hidden="true" />
-            <RunnerChip runner={runner} onManage={onManageRunners} />
+            <RunnerChip ref={runnerChip} runner={runner} onManage={onManageRunners} onConnect={connectionId => setConnecting({ connectionId })} />
             <Button variant="primary" type="submit" className="button button-primary assistant-prepare-request"
               aria-label={runner.sendLabel} data-studio-tooltip={runner.sendLabel} disabled={conversations?.loading || !scopeAvailable || !intention.trim() || unavailableMedia || Boolean(brand && !attachedBrand)}>
               <ArrowUp size={17} aria-hidden="true" /><span>{assistantPrepareCopy.short}</span>
@@ -922,6 +946,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </form>
       </>}
       <p className={referenceNotice.visible ? "assistant-request-help production-help" : "sr-only"} role="status">{referenceNotice.text}</p>
+      {sharedNotice && runner.kind === "agent" && <div className="assistant-shared-note">
+        <p>{sharedNotice}</p>
+        <CopyButton value={headlessPrompt} label="Copy prompt" />
+      </div>}
+      {connecting && <ConnectAgentDialog connectionId={connecting.connectionId} onClose={() => setConnecting(null)} />}
     </div>
     </div>
   </aside>

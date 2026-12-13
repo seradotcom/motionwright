@@ -455,6 +455,13 @@
 :root .assistant-composer-actions > .button.compact.agent-runner-chip:hover:not(:disabled) { background: var(--tonal-hover); color: var(--text); }
 :root .assistant-composer-actions > .button.compact.agent-runner-chip:is([aria-expanded="true"], :active:not(:disabled)) { background: var(--tonal-active); color: var(--text); }
 :root .agent-runner-chip > svg:last-child { color: var(--dim); }
+/* No agent yet: the only state whose label is full ink, so it reads as the next step. */
+:root .assistant-composer-actions > .button.compact.agent-runner-chip[data-state="none"] { color: var(--text); }
+:root .agent-runner-chip[data-state="none"] > .agent-runner-chip-icon { color: var(--dim); }
+:root .agent-runner-chip > .agent-runner-chip-label { max-inline-size: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root .agent-runner-chip > .agent-runner-chip-model { display: none; max-inline-size: 12ch; margin-inline-start: 6px; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+:root .agent-runner-chip > .agent-runner-chip-dot { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--unknown, var(--dim)); }
+@container (min-width: 480px) { :root .agent-runner-chip > .agent-runner-chip-model { display: inline; } }
 @container (max-width: 320px) { :root .agent-runner-chip > span { display: none; } }
 
 .agent-runner-popover {
@@ -472,8 +479,36 @@
 .agent-runner-popover > h4 { margin: 4px 8px 6px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
 
 
-:root .agent-runner-manage { margin: 4px 2px 0; }
-.agent-runner-footer { margin: 6px 2px 0; padding: 8px 8px 4px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
+.agent-runner-popover { display: none; max-block-size: min(480px, calc(100vh - 96px)); }
+.agent-runner-popover:popover-open { display: flex; flex-direction: column; }
+.agent-runner-rows { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; }
+.agent-runner-search { margin: 0 2px 6px; }
+.agent-runner-group + .agent-runner-group, .agent-runner-connect-row + .agent-runner-group { margin-block-start: 4px; }
+:root .agent-runner-group > h5 { margin: 4px 8px 6px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
+.agent-runner-agent { position: relative; }
+.agent-runner-agent + .agent-runner-agent { margin-block-start: 2px; }
+:root .agent-runner-agent .mw-menu-row { min-block-size: 44px; }
+:root .agent-runner-agent[data-state="unavailable"] .mw-menu-row-icon { color: var(--muted); }
+:root .agent-runner-row small { display: flex; gap: 12px; min-inline-size: 0; font-size: var(--mw-font-size-3); }
+:root .agent-runner-row small > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-runner-detail { color: var(--dim); }
+/* "Finish setup" sits at the row's end, before the check. */
+:root .agent-runner-agent > .agent-runner-finish { position: absolute; inset-block-start: 50%; inset-inline-end: 30px; translate: 0 -50%; min-block-size: 24px; block-size: 24px; padding-inline: 8px; font-size: var(--mw-font-size-3); }
+.agent-runner-model > p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 0; padding: 4px 8px 8px; color: var(--muted); font-size: var(--mw-font-size-4); }
+.agent-runner-model-name { color: var(--text); }
+.agent-runner-model small { flex-basis: 100%; color: var(--dim); font-size: var(--mw-font-size-3); }
+:root .agent-runner-connect-row { inline-size: 100%; min-block-size: 44px; gap: 10px; text-align: start; }
+.agent-runner-connect-tile { flex: none; display: grid; place-items: center; inline-size: 28px; block-size: 28px; border-radius: var(--mw-radius-3); background: var(--tonal-fill); color: var(--muted); }
+.agent-runner-note, .agent-runner-empty { margin: 4px 8px; color: var(--dim); font-size: var(--mw-font-size-3); }
+.agent-runner-footer { flex: none; margin: 6px 2px 0; padding: 8px 8px 4px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
+.agent-runner-actions { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 2px 0; }
+.agent-runner-actions > :only-child { margin-inline-start: auto; }
+:root .agent-runner-connect > svg { color: var(--muted); }
+
+/* After a request is shared with an agent: what happened, and the line to ask it. */
+.assistant-shared-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 4px 0; color: var(--muted); font-size: var(--mw-font-size-4); }
+.assistant-shared-note > p { margin: 0; }
+:root .assistant-shared-note > .button.compact { flex: none; }
 :root .agent-attachment-picker .button > span > bdi,
 :root .agent-attachment-target > label > bdi { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
 :root .agent-attachment-picker .button { font-weight: var(--mw-weight-medium); }

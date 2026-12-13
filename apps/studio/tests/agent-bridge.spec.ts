@@ -1,29 +1,33 @@
 import { expect, test } from "@playwright/test";
 
 // The browser preview has no desktop app: connecting agents is described, never faked.
-test("agent connection settings say they need the desktop app", async ({ page }) => {
+test("agent settings say connecting an agent needs the desktop app", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Open settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings", exact: true });
   await settings.getByRole("button", { name: "Agent", exact: true }).click();
-  await expect(settings.getByRole("heading", { name: "Agents on this computer" })).toBeVisible();
-  await expect(settings.getByText("Agent detection needs the desktop app.")).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "Studio as a server", level: 3 })).toBeVisible();
-  await expect(settings.getByText("Connecting agents needs the desktop app.")).toBeVisible();
-  await expect(settings.getByRole("heading", { name: "Your own agent" })).toBeVisible();
+  await expect(settings.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  await expect(settings.getByText("Connecting an agent needs the desktop app.")).toBeVisible();
+  await expect(settings.getByRole("heading", { name: "Without an agent" })).toBeVisible();
   await expect(settings.getByRole("radio", { name: "Default" })).toHaveCount(2);
+  await expect(settings.getByRole("heading", { name: "Access for agents" })).toHaveCount(0);
   await expect(settings.getByText("Requests stay on this computer. The Studio sends nothing on its own.")).toBeVisible();
 });
 
-test("the runner chip offers your own agent only once it is connected", async ({ page }) => {
+test("the destination menu offers the manual ways and is honest about agents in the browser", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "Workspace tools" }).getByRole("button", { name: "Agent", exact: true }).click();
-  await page.getByRole("button", { name: "Where this request runs: Request file" }).click();
-  const popover = page.getByRole("group", { name: "Where this request runs" });
-  const own = popover.getByRole("radiogroup", { name: "Your own agent" });
-  await expect(own.getByText("Studio as a server")).toBeVisible();
-  await expect(own.getByText("Not connected")).toBeVisible();
-  await own.getByText("Studio as a server").click();
-  await expect(page.getByRole("button", { name: "Where this request runs: Request file" })).toBeVisible();
+  const chip = page.getByRole("button", { name: "Where this request runs: Request file" });
+  await expect(chip).toContainText("As a file");
+  await chip.click();
+  const menu = page.getByRole("dialog", { name: "Where this request goes" });
+  await expect(menu.getByRole("radiogroup", { name: "Agents" })).toHaveCount(0);
+  await expect(menu.getByText("Connecting an agent needs the desktop app.")).toBeVisible();
+  await expect(menu.getByRole("radio", { name: /As a file/ })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("radio", { name: /As text/ })).toBeChecked();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("button", { name: "Where this request runs: Chat app" })).toContainText("As text");
   await expect(page.getByRole("button", { name: "Proposals" })).toHaveCount(0);
 });

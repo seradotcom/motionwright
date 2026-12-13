@@ -457,11 +457,11 @@ impl Bridge {
 
     /// The live connection for a key, or why there is none.
     pub fn authenticate(&self, key: Option<&str>) -> Result<Connection> {
-        let setup_hint = "Open Motionwright, Settings, Agent, Studio as a server.";
+        let setup_hint = "Open Motionwright, Settings, Agent, Access for agents.";
         if !self.settings()?.enabled {
             return Err(BridgeError::new(
                 ErrorCode::ServerOff,
-                "Studio as a server is turned off.",
+                "Access for agents is turned off in Motionwright.",
             )
             .hint(setup_hint));
         }

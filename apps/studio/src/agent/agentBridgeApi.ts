@@ -134,8 +134,12 @@ export const inboxReview = {
 export const liveConnections = (state: BridgeState | null) =>
   state?.enabled ? state.connections.filter(connection => connection.revoked_at_ms === null) : [];
 
-/** Bridge state shared by Settings, the runner chip and the proposal tray. */
-export function useBridgeState(): { state: BridgeState | null; error: string | null; refresh: () => void } {
+/**
+ * Bridge state shared by Settings, the runner chip and the proposal tray.
+ * Agents act outside the Studio, so a caller waiting for one can ask to look
+ * again every `pollMs`; the state is also read again when the window regains focus.
+ */
+export function useBridgeState(pollMs?: number): { state: BridgeState | null; error: string | null; refresh: () => void } {
   const [state, setState] = useState<BridgeState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(() => {
@@ -146,8 +150,14 @@ export function useBridgeState(): { state: BridgeState | null; error: string | n
   useEffect(() => {
     refresh();
     window.addEventListener(changeEvent, refresh);
-    return () => window.removeEventListener(changeEvent, refresh);
-  }, [refresh]);
+    window.addEventListener("focus", refresh);
+    const timer = pollMs && bridgeAvailable() ? window.setInterval(refresh, pollMs) : undefined;
+    return () => {
+      window.removeEventListener(changeEvent, refresh);
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+    };
+  }, [refresh, pollMs]);
   return { state, error, refresh };
 }
 

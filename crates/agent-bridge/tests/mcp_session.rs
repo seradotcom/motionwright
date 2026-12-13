@@ -382,7 +382,7 @@ fn revoked_connections_and_a_switched_off_server_are_refused() {
         content(&replies[1])["setup"]["hint"]
             .as_str()
             .unwrap()
-            .contains("Studio as a server")
+            .contains("Access for agents")
     );
 
     let id = setup.bridge.connections().unwrap()[0].id;

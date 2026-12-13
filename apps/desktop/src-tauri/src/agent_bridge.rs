@@ -275,7 +275,7 @@ pub(crate) fn agent_bridge_share_request(
     let bridge = bridge(&app)?;
     if !bridge.settings().map_err(bridge_error)?.enabled {
         return Err(
-            "Turn on Studio as a server in Settings, Agent before sharing requests.".into(),
+            "Turn on access for agents in Settings, Agent before sharing requests.".into(),
         );
     }
     let mut shared = shared_request(request.project_id, &request.request, now_ms())?;

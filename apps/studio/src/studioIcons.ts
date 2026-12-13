@@ -770,6 +770,13 @@ export const Tags = /* @__PURE__ */ icon("tags", [
   ["path",{"d":"M7 10h-.01"}],
 ]);
 
+/** A local agent: a terminal in a box. One glyph for every agent; no third-party logos. */
+export const AgentTerminal = /* @__PURE__ */ icon("terminal-2", [
+  ["path",{"d":"M8 9l3 3l-3 3"}],
+  ["path",{"d":"M13 15l3 0"}],
+  ["path",{"d":"M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z"}],
+]);
+
 export const Trash2 = /* @__PURE__ */ icon("trash", [
   ["path",{"d":"M4 7l16 0"}],
   ["path",{"d":"M10 11l0 6"}],
