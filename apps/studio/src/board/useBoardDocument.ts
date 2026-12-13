@@ -126,8 +126,10 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
       return false;
     }
     const entry = diffBoards(before, next, label);
-    if (!entry) return null;
-    if (record) { history.current.push(entry); touchHistory(); }
+    // The layout is not part of undo, but it is still saved.
+    const layoutChanged = before.layout_mode !== next.layout_mode || before.structured_view !== next.structured_view;
+    if (!entry && !layoutChanged) return null;
+    if (record && entry) { history.current.push(entry); touchHistory(); }
     pending.current = [...pending.current, { ops, entry: record ? entry : null }];
     show(next);
     setNotice(null);

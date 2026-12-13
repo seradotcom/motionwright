@@ -31,11 +31,11 @@
   justify-content: space-between;
   gap: var(--mw-space-3);
   height: 44px;
-  padding: 0 var(--mw-space-2) 0 var(--mw-space-4);
+  padding: 0 var(--mw-space-2) 0 var(--mw-space-3);
   border-bottom: 1px solid var(--hairline);
 }
 
-.board-topbar-title {
+.board-topbar-end {
   display: flex;
   align-items: center;
   gap: var(--mw-space-3);
@@ -927,4 +927,46 @@ textarea.board-inline-field {
   margin: 0 24px 16px;
   color: var(--muted);
   font-size: var(--mw-font-size-5);
+}
+
+/* ---------- Structured ---------- */
+.board-section-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-2);
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* "Unsorted" looks like a frame but is not one: no number, no actions, nothing to select. */
+.board-area {
+  pointer-events: none;
+}
+
+.board-area[data-drop-target] {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+/* Switching layout, cards travel to their places; reduced motion places them at once. */
+.board-canvas[data-layout-motion] .board-card {
+  transition: transform var(--mw-duration-2) var(--mw-ease-out), width var(--mw-duration-2) var(--mw-ease-out),
+    height var(--mw-duration-2) var(--mw-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-canvas[data-layout-motion] .board-card {
+    transition: none;
+  }
+}
+
+/* A card dragged to another scene in Structured is lifted, and does not glide while it follows the pointer. */
+.board-card[data-lifted] {
+  z-index: 2;
+  box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4));
+  transition: none;
 }

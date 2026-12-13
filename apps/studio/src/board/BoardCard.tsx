@@ -128,13 +128,15 @@ export type BoardCardProps = {
   actions?: boolean;
   /** The frame an arrow being drawn starts from or would join. */
   ring?: boolean;
+  /** Being dragged to another scene in Structured. */
+  lifted?: boolean;
   onCommitEdit: (id: string, patch: BoardEditPatch) => void;
   onCancelEdit: () => void;
 };
 
 /** One card on the board. Pointer gestures are handled by the canvas; the card only draws and edits. */
 export const BoardCard = memo(function BoardCard({
-  item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, onCommitEdit, onCancelEdit,
+  item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, lifted = false, onCommitEdit, onCancelEdit,
 }: BoardCardProps) {
   const style = { transform: "translate(" + item.rect.x + "px, " + item.rect.y + "px)", width: item.rect.w, height: item.rect.h };
   const common = {
@@ -143,6 +145,7 @@ export const BoardCard = memo(function BoardCard({
     "data-selected": selected || undefined,
     "data-tone": item.kind === "note" ? item.tone : undefined,
     "data-shape": item.shape ?? undefined,
+    "data-lifted": lifted || undefined,
     role: "button",
     "aria-pressed": selected,
     "aria-label": boardItemName(item, asset, frame),

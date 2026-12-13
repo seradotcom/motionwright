@@ -23,8 +23,10 @@ const ITEMS: readonly QuickInsertItem[] = [
  * "/" or "+" opens this short searchable list at the cursor. Enter inserts
  * the highlighted kind where the cursor was; Escape closes.
  */
-export default function BoardQuickInsert({ at, fileUnavailable, onPick, onClose }: {
+export default function BoardQuickInsert({ at, fileUnavailable, shapesUnavailable = null, onPick, onClose }: {
   at: { x: number; y: number };
+  /** Why shapes cannot be inserted here, or null when they can. */
+  shapesUnavailable?: string | null;
   /** Why File cannot be inserted, or null when it can. */
   fileUnavailable: string | null;
   onPick: (kind: QuickInsertKind) => void;
@@ -36,7 +38,9 @@ export default function BoardQuickInsert({ at, fileUnavailable, onPick, onClose 
   const root = useRef<HTMLDivElement>(null);
   const listId = useId();
   const items = useMemo(() => filterPaletteCommands(ITEMS.map(item =>
-    item.id === "file" && fileUnavailable ? { ...item, disabled: true, description: fileUnavailable } : item), search), [fileUnavailable, search]);
+    item.id === "file" && fileUnavailable ? { ...item, disabled: true, description: fileUnavailable }
+      : (item.id === "shape" || item.id === "ellipse") && shapesUnavailable ? { ...item, disabled: true, description: shapesUnavailable } : item),
+  search), [fileUnavailable, search, shapesUnavailable]);
   const current = Math.min(active, Math.max(0, items.length - 1));
 
   useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);

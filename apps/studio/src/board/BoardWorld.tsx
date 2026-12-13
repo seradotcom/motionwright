@@ -6,7 +6,7 @@ import { BoardCard, frameTitle, InlineText, type BoardEditPatch, type BoardFrame
 import { ARROW_LABEL_MAX, arrowName, arrowSegments, capsuleLayout, edgePoint, type BoardPointLike } from "./boardArrows";
 import { paintOrder } from "./boardModel";
 import { frameState, sceneIndex } from "./boardScenes";
-import type { BoardArrow, BoardItem } from "./planningBoardContract";
+import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
 import { BLOCK_ZOOM, rectsIntersect, visibleWorldRect, type BoardSize, type BoardView, type ResizeHandle } from "./boardViewport";
 
 const HANDLES: readonly ResizeHandle[] = ["nw", "ne", "sw", "se"];
@@ -35,6 +35,16 @@ export type BoardWorldProps = {
   onCancelArrow?: () => void;
   /** The arrow being drawn: from a frame to the pointer, and the frame it would join. */
   draftArrow?: { from: string; to: BoardPointLike; target: string | null } | null;
+  /** Resize handles; Structured places cards itself, so it has none. */
+  handles?: boolean;
+  /** Areas that look like frames but are not items ("Unsorted" in Structured). */
+  areas?: readonly { id: string; rect: BoardRect; title: string }[];
+  /** The frame or area a card dragged in Structured would join. */
+  dropTarget?: string | null;
+  /** Cards being dragged in Structured, drawn lifted. */
+  lifted?: ReadonlySet<string>;
+  /** Section labels above a run of frames ("Drafts"). */
+  labels?: readonly { text: string; x: number; y: number }[];
 };
 
 /**
@@ -46,6 +56,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
+  handles = true, areas = [], labels = [], dropTarget = null, lifted,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -83,10 +94,17 @@ export const BoardWorld = memo(function BoardWorld({
     const end = target ? edgePoint(target.rect, { x: draftFrom.rect.x + draftFrom.rect.w / 2, y: draftFrom.rect.y + draftFrom.rect.h / 2 }) : draftArrow.to;
     return { start: edgePoint(draftFrom.rect, end), end };
   })() : null;
-  const rings = new Set([draftArrow?.from, draftArrow?.target].filter((id): id is string => !!id));
+  const rings = new Set([draftArrow?.from, draftArrow?.target, dropTarget].filter((id): id is string => !!id));
 
   return <div className="board-world" data-block={block || undefined}
     style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.zoom + ")", ["--board-zoom" as string]: view.zoom }}>
+    {labels.map(label => <span key={label.text} className="board-section-label"
+      style={{ transform: "translate(" + label.x + "px, " + label.y + "px)" }}>{label.text}</span>)}
+    {areas.map(area => <div key={area.id} className="board-card board-frame board-area" data-board-area={area.id}
+      data-drop-target={dropTarget === area.id || undefined}
+      style={{ transform: "translate(" + area.rect.x + "px, " + area.rect.y + "px)", width: area.rect.w, height: area.rect.h }}>
+      {!block && <div className="board-frame-header"><span className="board-frame-name">{area.title}</span></div>}
+    </div>)}
     {shown.filter(item => item.kind === "scene_frame").map(item =>
       <BoardCard key={item.id} item={item} asset={undefined} project={project} desktop={desktop} selected={selection.has(item.id)}
         editing={editingId === item.id} block={block} frame={frames.get(item.id)}
@@ -145,9 +163,9 @@ export const BoardWorld = memo(function BoardWorld({
     })}
     {shown.filter(item => item.kind !== "scene_frame").map(item =>
       <BoardCard key={item.id} item={item} asset={item.asset_id ? assets.get(item.asset_id) : undefined} project={project} desktop={desktop}
-        selected={selection.has(item.id)} editing={editingId === item.id} block={block}
+        selected={selection.has(item.id)} editing={editingId === item.id} block={block} lifted={lifted?.has(item.id)}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
-    {single && editingId !== single.id && <div className="board-handles" aria-hidden="true"
+    {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"
       style={{ transform: "translate(" + single.rect.x + "px, " + single.rect.y + "px)", width: single.rect.w, height: single.rect.h }}>
       {HANDLES.map(handle => <span key={handle} className="board-handle" data-board-handle={handle} />)}
     </div>}

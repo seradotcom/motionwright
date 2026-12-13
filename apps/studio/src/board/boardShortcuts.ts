@@ -17,7 +17,7 @@ export type BoardShortcutId =
   | "board-select" | "board-hand" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
   | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-duplicate" | "board-delete"
   | "board-undo" | "board-redo" | "board-select-all" | "board-nudge" | "board-nudge-fine" | "board-edit"
-  | "board-escape" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
+  | "board-escape" | "board-layout" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
 
 export type BoardShortcutEntry = {
   id: BoardShortcutId;
@@ -57,6 +57,7 @@ export const boardShortcuts: readonly BoardShortcutEntry[] = [
   ], { repeat: true }),
   entry("board-edit", "Edit text", [{ key: "Enter" }]),
   entry("board-escape", "Stop editing or clear the selection", [{ key: "Escape" }]),
+  entry("board-layout", "Switch between Freeform and Structured", [{ key: "a", shift: true }], { singleKey: true }),
   entry("board-fit-all", "Show everything", [{ key: "1", code: "Digit1", shift: true }]),
   entry("board-fit-selection", "Show the selection", [{ key: "2", code: "Digit2", shift: true }]),
   entry("board-zoom-in", "Zoom in", [{ key: "+" }], { repeat: true, singleKey: true }),

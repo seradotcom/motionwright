@@ -32,6 +32,8 @@ import BoardFrameDialog from "./board/BoardFrameDialog";
 import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
 import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow } from "./board/boardArrows";
 import { newBoardId } from "./board/boardModel";
+import { layoutByScene, structuredInsertItem, structuredMoveOps, UNSORTED_ID } from "./board/boardStructured";
+import { SegmentedControl } from "./ui";
 
 export type BoardWorkspaceProps = {
   project: Project;
@@ -59,6 +61,7 @@ type Toast = { message: string; key: number; action: { label: string; run: () =>
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
 const DRAG_THRESHOLD = 3;
+const SHAPES_IN_FREEFORM = "Shapes are placed in Freeform";
 const EDITABLE: ReadonlySet<BoardItemKind> = new Set(["note", "text", "shape", "scene_frame", "beat"]);
 const KIND_WORDS: Record<BoardItemKind, string> = {
   image: "image", video: "video", audio: "audio", note: "note", text: "text", shape: "shape", scene_frame: "scene", beat: "beat",
@@ -104,6 +107,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   /** Click, then click: the frame an arrow starts from while the pointer looks for its end. */
   const [arrowFrom, setArrowFrom] = useState<{ from: string; current: BoardPoint } | null>(null);
   const linking = useRef(false);
+  const freeformView = useRef<BoardView | null>(null);
+  const [layoutMotion, setLayoutMotion] = useState(false);
   const lastKeyWasTab = useRef(false);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -146,17 +151,57 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     return () => observer?.disconnect();
   }, [outline, doc === null]);
 
+  const structured = doc?.layout_mode === "structured";
+  const layout = useMemo(() => doc && structured
+    ? layoutByScene(doc, project.scenes, { showEmptyUnsorted: gesture?.type === "move" && gesture.moved }) : null,
+  [doc, gesture, project.scenes, structured]);
+  const placedItems = useMemo(() => {
+    if (!doc) return [];
+    if (!layout) return doc.items;
+    return doc.items.map(item => { const rect = layout.rects.get(item.id); return rect ? { ...item, rect } : item; });
+  }, [doc, layout]);
+
   const fitTo = useCallback((rect: BoardRect | null, maxZoom = 1) => {
     if (size.width === 0) return;
     if (!rect) { setView({ x: size.width / 2, y: size.height / 2, zoom: 1 }); return; }
     setView(fitRect(rect, size, 72, maxZoom));
   }, [size]);
-  const fitAll = useCallback(() => fitTo(doc ? unionRect(doc.items.map(item => item.rect)) : null), [doc, fitTo]);
+  const fitAll = useCallback(() => fitTo(unionRect([...placedItems.map(item => item.rect), ...(layout?.frames.map(frame => frame.rect) ?? [])])),
+    [fitTo, layout, placedItems]);
   const fitSelection = useCallback(() => {
     if (!doc) return;
-    const rect = unionRect(doc.items.filter(item => selection.has(item.id)).map(item => item.rect));
+    const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
     if (rect) fitTo(rect, 2); else fitAll();
-  }, [doc, fitAll, fitTo, selection]);
+  }, [doc, fitAll, fitTo, placedItems, selection]);
+
+  const toggleLayout = useCallback((mode?: "freeform" | "structured") => {
+    if (!doc) return;
+    const next = mode ?? (doc.layout_mode === "structured" ? "freeform" : "structured");
+    if (next === doc.layout_mode && doc.structured_view === "by_scene") return;
+    if (next === "structured") freeformView.current = viewRef.current;
+    // Cards travel to their places in 180 ms, unless there are too many to animate well.
+    const visibleCards = doc.items.filter(item => rectsIntersect(item.rect, {
+      ...screenToWorld(viewRef.current, { x: 0, y: 0 }), w: size.width / viewRef.current.zoom, h: size.height / viewRef.current.zoom,
+    })).length;
+    setLayoutMotion(visibleCards <= 300);
+    window.setTimeout(() => setLayoutMotion(false), 260);
+    setEditingId(null);
+    setEditingArrow(null);
+    commitQuiet([{ op: "set_layout", layout_mode: next, structured_view: "by_scene" }], "Layout");
+  }, [commitQuiet, doc, size.height, size.width]);
+
+  // Structured frames everything; Freeform returns to where you were.
+  const shownMode = useRef<string | null>(null);
+  useEffect(() => {
+    if (!doc || size.width === 0) return;
+    const mode = doc.project_id + ":" + doc.layout_mode;
+    if (shownMode.current === null || !shownMode.current.startsWith(doc.project_id + ":")) { shownMode.current = mode; return; }
+    if (shownMode.current === mode) return;
+    shownMode.current = mode;
+    if (doc.layout_mode === "structured") fitAll();
+    else if (freeformView.current) setView(freeformView.current);
+    else fitAll();
+  }, [doc, fitAll, size.width]);
 
   // Open each project's board showing everything on it.
   useEffect(() => {
@@ -191,7 +236,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   useEffect(() => { if (selection.size > 0) setSelectedArrow(null); }, [selection]);
   useEffect(() => { if (tool !== "arrow") setArrowFrom(null); }, [tool]);
 
-  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(doc.items.map(item => [item.id, item]))) : [], [doc]);
+  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(placedItems.map(item => [item.id, item]))) : [], [doc, placedItems]);
+  const placedDoc = useMemo(() => doc ? { ...doc, items: placedItems } : null, [doc, placedItems]);
   const arrowUnder = (world: BoardPoint) => hitArrow(segments, world, ARROW_HIT_PX / viewRef.current.zoom);
 
   const createArrow = (from: string, to: string) => {
@@ -257,13 +303,20 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const displayItems = useMemo(() => {
     if (!doc) return [];
+    if (layout) {
+      if (gesture?.type === "move" && gesture.moved) {
+        return placedItems.map(item => gesture.ids.has(item.id) && item.kind !== "scene_frame"
+          ? { ...item, rect: { ...item.rect, x: item.rect.x + gesture.dx, y: item.rect.y + gesture.dy } } : item);
+      }
+      return placedItems;
+    }
     if (gesture?.type === "move" && gesture.moved) {
       return doc.items.map(item => gesture.moving.has(item.id)
         ? { ...item, rect: { ...item.rect, x: item.rect.x + gesture.dx, y: item.rect.y + gesture.dy } } : item);
     }
     if (gesture?.type === "resize") return doc.items.map(item => item.id === gesture.id ? { ...item, rect: gesture.next } : item);
     return doc.items;
-  }, [doc, gesture]);
+  }, [doc, gesture, layout, placedItems]);
 
   const focusCanvas = () => canvas.current?.focus({ preventScroll: true });
 
@@ -273,16 +326,36 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const canEdit = useCallback((item: BoardItem | undefined) =>
     !!item && EDITABLE.has(item.kind) && !isLiveLinkedFrame(item, liveScenes), [liveScenes]);
 
-  const insertItem = useCallback((item: BoardItem, edit: boolean) => {
+  /** In Structured: the scene under a board point, "Unsorted" when the point is in that area, or null. */
+  const structuredPointTarget = useCallback((world: BoardPoint): string | null => {
+    if (!layout || !placedDoc) return null;
+    const frame = frameAtPoint(placedDoc, world);
+    if (frame) return frame;
+    const area = layout.frames.find(candidate => candidate.id === UNSORTED_ID);
+    return area && world.x >= area.rect.x && world.x <= area.rect.x + area.rect.w && world.y >= area.rect.y && world.y <= area.rect.y + area.rect.h
+      ? UNSORTED_ID : null;
+  }, [layout, placedDoc]);
+  /** In Structured, new cards join the selected scene (or the scene of the selected card), else "Unsorted". */
+  const selectionTarget = useCallback((): string => {
+    if (!doc) return UNSORTED_ID;
+    const chosen = doc.items.filter(item => selection.has(item.id));
+    const frame = chosen.find(item => item.kind === "scene_frame") ?? chosen.find(item => item.parent);
+    return frame ? (frame.kind === "scene_frame" ? frame.id : frame.parent!) : UNSORTED_ID;
+  }, [doc, selection]);
+
+  const insertItem = useCallback((item: BoardItem, edit: boolean, target?: string) => {
     if (!doc) return;
-    const entry = commit(insertOps(doc, { ...item, seq: doc.next_seq }), "Add " + KIND_WORDS[item.kind]);
+    const ops = structured
+      ? [{ op: "put_item" as const, item: structuredInsertItem(doc, { ...item, seq: doc.next_seq }, target ?? selectionTarget()) }]
+      : insertOps(doc, { ...item, seq: doc.next_seq });
+    const entry = commit(ops, "Add " + KIND_WORDS[item.kind]);
     if (!entry) return;
     setSelection(new Set([item.id]));
     setEditingId(edit && EDITABLE.has(item.kind) ? item.id : null);
     if (!edit) focusCanvas();
-  }, [commit, doc]);
+  }, [commit, doc, selectionTarget, structured]);
 
-  const insertKind = useCallback((kind: BoardItemKind, center: BoardPoint, extra: { shape?: "rect" | "ellipse"; asset?: Asset } = {}) => {
+  const insertKind = useCallback((kind: BoardItemKind, center: BoardPoint, extra: { shape?: "rect" | "ellipse"; asset?: Asset; target?: string } = {}) => {
     if (!doc) return;
     const size = extra.asset && boardKindForAsset(extra.asset) ? DEFAULT_ITEM_SIZE[boardKindForAsset(extra.asset)!] : DEFAULT_ITEM_SIZE[kind];
     const item = createBoardItem(kind, {
@@ -290,7 +363,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       shape: extra.shape, asset_id: extra.asset?.id ?? null,
       text: kind === "scene_frame" ? "Untitled scene" : "",
     });
-    insertItem(item, kind === "note" || kind === "text" || kind === "beat");
+    insertItem(item, kind === "note" || kind === "text" || kind === "beat", extra.target);
   }, [doc, insertItem]);
 
   const openFilePicker = useCallback((screen: BoardPoint, world: BoardPoint) => {
@@ -370,7 +443,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const showItem = useCallback((id: string) => {
     setOutline(false);
     setSelection(new Set([id]));
-    const item = doc?.items.find(candidate => candidate.id === id);
+    const item = placedItems.find(candidate => candidate.id === id);
     if (!item) return;
     // Wait for the canvas to be measured again after leaving the outline.
     requestAnimationFrame(() => {
@@ -379,7 +452,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setView(fitRect(item.rect, { width: element.clientWidth, height: element.clientHeight }, 120, 1));
       requestAnimationFrame(() => element.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
     });
-  }, [doc]);
+  }, [placedItems]);
 
   const showArrow = useCallback((id: string) => {
     const arrow = doc?.arrows.find(candidate => candidate.id === id);
@@ -387,14 +460,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     setOutline(false);
     setSelection(new Set());
     setSelectedArrow(id);
-    const rect = unionRect(doc.items.filter(item => item.id === arrow.from || item.id === arrow.to).map(item => item.rect));
+    const rect = unionRect(placedItems.filter(item => item.id === arrow.from || item.id === arrow.to).map(item => item.rect));
     requestAnimationFrame(() => {
       const element = canvas.current;
       if (!element || !rect) return;
       setView(fitRect(rect, { width: element.clientWidth, height: element.clientHeight }, 72, 1));
       requestAnimationFrame(() => element.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
     });
-  }, [doc]);
+  }, [doc, placedItems]);
 
   // ---------- Pointer gestures ----------
 
@@ -422,7 +495,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (tool === "arrow") {
       focusCanvas();
       event.preventDefault();
-      const end = arrowEnd(doc, target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem) ?? frameAtPoint(doc, world);
+      const end = arrowEnd(doc, target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem) ?? frameAtPoint(placedDoc!, world);
       if (arrowFrom) {
         if (end && canConnect(doc, arrowFrom.from, end)) createArrow(arrowFrom.from, end);
         else if (!end) setArrowFrom(null);
@@ -451,6 +524,18 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     }
     setSelectedArrow(null);
     const card = target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+    if (card && structured) {
+      // Structured places cards itself: frames stay put, cards can only change scene.
+      let next = selection;
+      if (event.shiftKey) {
+        next = new Set(selection);
+        if (next.has(card)) next.delete(card); else next.add(card);
+      } else if (!selection.has(card)) next = new Set([card]);
+      setSelection(next);
+      const cards = new Set([...next].filter(id => doc.items.find(item => item.id === id)?.kind !== "scene_frame"));
+      if (cards.has(card)) updateGesture({ type: "move", start: world, ids: cards, moving: cards, clicked: card, dx: 0, dy: 0, moved: false, shift: event.shiftKey });
+      return;
+    }
     if (card) {
       let next = selection;
       if (event.shiftKey) {
@@ -506,7 +591,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         return;
       case "marquee": {
         const rect = normalizeRect(current.origin, world);
-        const hits = doc.items.filter(item => item.kind === "scene_frame" ? rectContains(rect, item.rect) : rectsIntersect(rect, item.rect));
+        const hits = placedItems.filter(item => item.kind === "scene_frame" ? rectContains(rect, item.rect) : rectsIntersect(rect, item.rect));
         setSelection(new Set([...current.base, ...hits.map(item => item.id)]));
         updateGesture({ ...current, current: world });
         return;
@@ -515,7 +600,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         updateGesture({ ...current, current: world });
         return;
       case "arrow":
-        updateGesture({ ...current, current: world, moved: current.moved || frameAtPoint(doc, world) !== current.from });
+        updateGesture({ ...current, current: world, moved: current.moved || frameAtPoint(placedDoc!, world) !== current.from });
         return;
     }
   };
@@ -524,8 +609,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const kind = toolKind(current.tool);
     if (!kind || !doc) return;
     const dragged = normalizeRect(current.origin, current.current);
-    const drawn = (kind === "shape" || kind === "scene_frame" || kind === "text") && dragged.w * view.zoom > 8 && dragged.h * view.zoom > 8;
+    const drawn = !structured && (kind === "shape" || kind === "scene_frame" || kind === "text") && dragged.w * view.zoom > 8 && dragged.h * view.zoom > 8;
     setTool("select");
+    if (structured) {
+      insertKind(kind, current.origin, { shape: current.tool === "ellipse" ? "ellipse" : "rect", target: structuredPointTarget(current.origin) ?? undefined });
+      return;
+    }
     if (drawn) {
       const item = createBoardItem(kind, {
         x: Math.round(dragged.x), y: Math.round(dragged.y), w: Math.max(8, Math.round(dragged.w)), h: Math.max(8, Math.round(dragged.h)),
@@ -545,6 +634,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     updateGesture(null);
     switch (current.type) {
       case "move":
+        if (current.moved && structured) {
+          const target = structuredPointTarget({ x: current.start.x + current.dx, y: current.start.y + current.dy });
+          setLayoutMotion(true);
+          window.setTimeout(() => setLayoutMotion(false), 260);
+          if (target) commit(structuredMoveOps(doc, current.ids, target), current.ids.size === 1 ? "Move to scene" : "Move " + current.ids.size + " items to scene");
+          return;
+        }
         if (current.moved) commit(moveOps(doc, current.ids, current.dx, current.dy), current.ids.size === 1 ? "Move" : "Move " + current.ids.size + " items");
         else if (!current.shift && selection.size > 1) setSelection(new Set([current.clicked]));
         return;
@@ -555,7 +651,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         finishCreate(current);
         return;
       case "arrow": {
-        const end = frameAtPoint(doc, current.current);
+        const end = frameAtPoint(placedDoc!, current.current);
         if (end && end !== current.from) { if (canConnect(doc, current.from, end)) createArrow(current.from, end); return; }
         // A click on a frame starts click, then click; a drag that ends on empty board cancels.
         if (end === current.from) setArrowFrom({ from: current.from, current: current.current });
@@ -601,8 +697,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-hand": setTool("hand"); return;
       case "board-note": setTool("note"); return;
       case "board-text": setTool("text"); return;
-      case "board-rect": setTool("rect"); return;
-      case "board-ellipse": setTool("ellipse"); return;
+      case "board-rect": if (!structured) setTool("rect"); return;
+      case "board-ellipse": if (!structured) setTool("ellipse"); return;
       case "board-scene": setTool("scene"); return;
       case "board-beat": setTool("beat"); return;
       case "board-arrow": setTool("arrow"); return;
@@ -629,6 +725,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-redo": board.redo(); return;
       case "board-select-all": setSelection(new Set(doc.items.map(item => item.id))); return;
       case "board-nudge": case "board-nudge-fine": {
+        if (structured) return;
         const step = shortcut.id === "board-nudge" ? 8 : 1;
         const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
         const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
@@ -650,6 +747,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         setSelection(new Set());
         focusCanvas();
         return;
+      case "board-layout": toggleLayout(); return;
       case "board-fit-all": fitAll(); return;
       case "board-fit-selection": fitSelection(); return;
       case "board-zoom-in": setView(current => zoomAt(current, stepZoom(current.zoom, 1), center)); return;
@@ -683,10 +781,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   });
   const statusNotice = board.notice;
   const arrowPointer = gesture?.type === "arrow" ? { from: gesture.from, current: gesture.current } : arrowFrom;
-  const arrowTarget = arrowPointer && doc ? frameAtPoint(doc, arrowPointer.current) : null;
+  const arrowTarget = arrowPointer && doc ? frameAtPoint(placedDoc!, arrowPointer.current) : null;
   const draftArrow = arrowPointer && (gesture?.type !== "arrow" || gesture.moved || arrowFrom)
     ? { from: arrowPointer.from, to: arrowPointer.current, target: doc && canConnect(doc, arrowPointer.from, arrowTarget) ? arrowTarget : null }
     : null;
+  const structuredDrop = structured && gesture?.type === "move" && gesture.moved
+    ? structuredPointTarget({ x: gesture.start.x + gesture.dx, y: gesture.start.y + gesture.dy }) : null;
   const arrowBlocked = !!arrowPointer && !!arrowTarget && arrowTarget !== arrowPointer.from && !draftArrow?.target;
 
   if (!doc) {
@@ -701,11 +801,19 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   return <section className="board-workspace" aria-label="Board">
     <header className="board-topbar">
-      <div className="board-topbar-title">
-        <h2>Board</h2>
+      <h2 className="sr-only">Board</h2>
+      <SegmentedControl label="Layout" value={doc.layout_mode} onChange={mode => { toggleLayout(mode); if (!outline) focusCanvas(); }}
+        items={[
+          { value: "freeform", label: "Freeform", tooltip: "You place everything (Shift A)" },
+          { value: "structured", label: "Structured", tooltip: "Placed by scene (Shift A)" },
+        ]} />
+      <div className="board-topbar-end">
         {statusNotice && <p className="board-notice" role="status"><TriangleAlert size={14} aria-hidden="true" />{statusNotice}</p>}
+        {structured && layout && !layout.orderClear && <p className="board-notice" role="note"
+          data-studio-tooltip="Arrows between drafts do not form one path. Drafts are shown in the order they were created.">
+          <TriangleAlert size={14} aria-hidden="true" />Order unclear</p>}
+        <Button variant="ghost" size="compact" icon={List} aria-pressed={outline} onClick={() => setOutline(open => !open)}>Outline</Button>
       </div>
-      <Button variant="ghost" size="compact" icon={List} aria-pressed={outline} onClick={() => setOutline(open => !open)}>Outline</Button>
     </header>
 
     {outline
@@ -716,6 +824,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; setHoveredFrame(null); }}
         data-tab-focus={tabFocus || undefined} data-arrow-blocked={arrowBlocked || undefined}
+        data-layout={doc.layout_mode} data-layout-motion={layoutMotion || undefined}
         onFocus={event => { if (event.target === event.currentTarget) setTabFocus(lastKeyWasTab.current); }}
         onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusCapture={onFocusCapture}
         onBlur={event => {
@@ -726,7 +835,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
           hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined}
           selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
-          onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow} />
+          onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow}
+          handles={!structured} dropTarget={structuredDrop}
+          lifted={structured && gesture?.type === "move" && gesture.moved ? gesture.ids : undefined}
+          areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
+          labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {empty && <BoardEmptyState
           onAsk={text => onAskAgent(text, [])}
@@ -734,6 +847,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           onAddNote={() => insertKind("note", viewCenterWorld())}
           onAddScene={() => insertKind("scene_frame", viewCenterWorld())} />}
         {popover?.kind === "insert" && <BoardQuickInsert at={popoverAt(popover.screen)} fileUnavailable={fileUnavailable}
+          shapesUnavailable={structured ? SHAPES_IN_FREEFORM : null}
           onPick={pickQuickInsert} onClose={() => { setPopover(null); focusCanvas(); }} />}
         {popover?.kind === "file" && <BoardAssetPicker assets={mediaAssets} at={popoverAt(popover.screen)}
           onPick={asset => {
@@ -743,7 +857,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             if (kind) insertKind(kind, target.world, { asset });
           }}
           onClose={() => { setPopover(null); focusCanvas(); }} />}
-        <BoardToolbar tool={tool} onTool={next => { setTool(next); focusCanvas(); }} fileUnavailable={fileUnavailable}
+        <BoardToolbar tool={tool} unavailable={structured ? { rect: SHAPES_IN_FREEFORM, ellipse: SHAPES_IN_FREEFORM } : undefined} onTool={next => { setTool(next); focusCanvas(); }} fileUnavailable={fileUnavailable}
           onAddFile={() => openFilePicker(toolbarAnchor(), viewCenterWorld())}
           onQuickInsert={() => setPopover({ kind: "insert", screen: toolbarAnchor(), world: viewCenterWorld() })} />
         <div className="board-zoom" role="group" aria-label="Zoom" onPointerDown={event => event.stopPropagation()}>

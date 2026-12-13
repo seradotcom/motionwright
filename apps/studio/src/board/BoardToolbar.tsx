@@ -18,8 +18,10 @@ const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortc
 ];
 
 /** The floating tool island at the bottom of the board. */
-export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile, onQuickInsert }: {
+export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile, onQuickInsert, unavailable }: {
   tool: BoardTool;
+  /** Tools that cannot be used here, with the reason shown as their tooltip. */
+  unavailable?: Partial<Record<BoardTool, string>>;
   onTool: (tool: BoardTool) => void;
   /** Why files cannot be added here, or null when they can. */
   fileUnavailable: string | null;
@@ -27,9 +29,12 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
   onQuickInsert: () => void;
 }) {
   return <div className="board-toolbar" role="toolbar" aria-label="Board tools" onPointerDown={event => event.stopPropagation()}>
-    {TOOLS.map(({ tool: value, label, icon, shortcut }) =>
-      <IconButton key={value} icon={icon} label={label} pressed={tool === value} data-studio-tooltip={label + " (" + boardShortcutHint(shortcut) + ")"}
-        aria-keyshortcuts={boardShortcutHint(shortcut).replace(" ", "+")} onClick={() => onTool(value)} />)}
+    {TOOLS.map(({ tool: value, label, icon, shortcut }) => {
+      const reason = unavailable?.[value];
+      return <IconButton key={value} icon={icon} label={label} pressed={tool === value} aria-disabled={reason ? true : undefined}
+        data-studio-tooltip={reason ?? label + " (" + boardShortcutHint(shortcut) + ")"}
+        aria-keyshortcuts={boardShortcutHint(shortcut).replace(" ", "+")} onClick={() => { if (!reason) onTool(value); }} />;
+    })}
     <span className="board-toolbar-rule" aria-hidden="true" />
     <IconButton icon={FileGlyph} label="Add file" aria-disabled={fileUnavailable ? true : undefined}
       data-studio-tooltip={fileUnavailable ?? "Add file (" + boardShortcutHint("board-file") + ")"}

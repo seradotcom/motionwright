@@ -249,6 +249,56 @@ test("draws, describes, selects and deletes an arrow between scenes", async ({ p
   await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("Structured places cards by scene and moves them between scenes", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  const layout = page.getByRole("group", { name: "Layout" });
+  await expect(layout.getByRole("button", { name: "Freeform" })).toHaveAttribute("aria-pressed", "true");
+  await canvas.focus();
+  await page.keyboard.press("Shift+A");
+  await expect(layout.getByRole("button", { name: "Structured" })).toHaveAttribute("aria-pressed", "true");
+  await expect(canvas).toHaveAttribute("data-layout", "structured");
+
+  // Linked scene first, then Drafts under their label, then Unsorted, all top-aligned.
+  const opening = page.getByRole("button", { name: /^Scene 1: Opening/ });
+  const reveal = page.getByRole("button", { name: /^Draft scene: The reveal/ });
+  await expect(page.getByText("Drafts", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-board-area=unsorted]")).toContainText("Unsorted");
+  const [a, b, u] = [await opening.boundingBox(), await reveal.boundingBox(), await page.locator("[data-board-area=unsorted]").boundingBox()];
+  expect(Math.round(a!.y)).toBe(Math.round(b!.y));
+  expect(Math.round(b!.y)).toBe(Math.round(u!.y));
+  expect(a!.x).toBeLessThan(b!.x);
+  expect(b!.x).toBeLessThan(u!.x);
+
+  // Shapes wait for Freeform.
+  await expect(page.getByRole("button", { name: "Rectangle" })).toHaveAttribute("aria-disabled", "true");
+
+  // Dragging a card onto another scene moves it there.
+  const note = page.getByRole("button", { name: "Note: Slow push in, no music yet" });
+  const from = (await note.boundingBox())!;
+  const to = (await reveal.boundingBox())!;
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  await expect(reveal).toHaveAttribute("data-ring", "true");
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: /^Draft scene: The reveal, 2 items/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Scene 1: Opening, 1 item/ })).toBeVisible();
+
+  // A new note goes to the selected scene.
+  await reveal.click({ position: { x: 120, y: 14 } });
+  await page.keyboard.press("n");
+  await page.mouse.click(10, 300);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Draft scene: The reveal, 3 items/ })).toBeVisible();
+
+  // Back to Freeform: the note sits inside the frame it joined.
+  await page.keyboard.press("Shift+A");
+  await expect(canvas).toHaveAttribute("data-layout", "freeform");
+  await expect(page.getByRole("button", { name: /^Draft scene: The reveal, 3 items/ })).toBeVisible();
+  await expect(page.locator("[data-board-area]")).toHaveCount(0);
+});
+
 test("rolls back a refused change and reloads after a conflict", async ({ page }) => {
   await page.goto(HARNESS);
   const note = page.getByRole("button", { name: "Note: Slow push in, no music yet" });
