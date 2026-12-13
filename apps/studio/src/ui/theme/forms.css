@@ -323,6 +323,8 @@
     display: flex;
     align-items: center;
     white-space: nowrap;
+    overflow: clip;
+    overflow-clip-margin: content-box;
   }
   /* Timeline header pills keep their own trigger shape; only the list changes. */
   :root .app-shell .timeline-header select:not([multiple], [size]) {
@@ -331,6 +333,8 @@
     display: inline-flex;
     align-items: center;
     white-space: nowrap;
+    overflow: clip;
+    overflow-clip-margin: content-box;
   }
   :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size])::picker-icon,
   :root .mw-select::picker-icon { display: none; }

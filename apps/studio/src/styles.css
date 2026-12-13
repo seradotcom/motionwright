@@ -8799,13 +8799,13 @@ select:focus {
   display: grid;
   gap: 5px;
 }
-.workflow-form label > span,
-.workflow-candidate-actions label > span {
-  color: var(--dim);
-  font-size: 9px;
-  font-weight: 720;
-  letter-spacing: .055em;
-  text-transform: uppercase;
+.workflow-form label:not(.mw-file-button) > span,
+.workflow-candidate-actions label:not(.mw-file-button) > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
 }
 .workflow-form input,
 .workflow-form textarea,
