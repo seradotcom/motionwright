@@ -10523,4 +10523,11 @@ select:focus {
 .integration-workflow-memory .workflow-heading h4 {
   margin: 0;
   font-size: 13px;
+/* The OTIO bundle form opens across the whole row, one field per line, never as a squeezed column. */
+.otio-cut-review .portable-operation > details.portable-operation {
+  grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; padding: 0; border: 0;
+}
+.otio-cut-review details.portable-operation:not([open]) { display: block; }
+.otio-cut-review details.portable-operation fieldset.portable-operation {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); min-inline-size: 0;
 }
