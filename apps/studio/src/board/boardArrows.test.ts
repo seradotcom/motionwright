@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
-import { arrowEnd, arrowName, arrowSegments, canConnect, capsuleLayout, distanceToSegment, frameAtPoint, hitArrow, TWO_WAY_OFFSET } from "./boardArrows";
+import { arrowEnd, arrowName, arrowPath, arrowSegments, canConnect, segmentCrossesRect, capsuleLayout, distanceToSegment, frameAtPoint, hitArrow, TWO_WAY_OFFSET } from "./boardArrows";
 import type { PlanningBoardDocument } from "./planningBoardContract";
 
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
@@ -61,5 +61,37 @@ describe("arrow rules", () => {
   it("names an arrow by its frames and words", () => {
     expect(arrowName({ id: "a", from: "x", to: "y", label: "Match cut" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal: Match cut");
     expect(arrowName({ id: "a", from: "x", to: "y", label: "" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal");
+  });
+});
+
+describe("routing in Structured", () => {
+  const frame = (id: string, x: number, h = 300) => ({ id, kind: "scene_frame", rect: { x, y: 0, w: 700, h }, z: 0, parent: null, text: id,
+    detail: "", asset_id: null, scene_id: null, shape: null, tone: 0, seq: x } as const);
+  const [a, b, c] = [frame("a", 0), frame("b", 764, 500), frame("c", 1528)];
+  const byId = new Map([a, b, c].map(item => [item.id, { ...item }]));
+  const obstacles = [a, b, c].map(item => ({ id: item.id, rect: item.rect }));
+
+  it("keeps an arrow between neighbours straight", () => {
+    const [segment] = arrowSegments([{ id: "x", from: "a", to: "b", label: "" }], byId, { obstacles });
+    expect(segment.points).toHaveLength(2);
+  });
+
+  it("routes an arrow that would cross a frame under the row, each on its own lane", () => {
+    const [first, second] = arrowSegments([
+      { id: "x", from: "a", to: "c", label: "" }, { id: "y", from: "c", to: "a", label: "" },
+    ], byId, { obstacles });
+    expect(first.points).toHaveLength(4);
+    // Below the tallest frame (500) by 32, then 16 lower for the next.
+    expect(first.points[1].y).toBe(532);
+    expect(second.points[1].y).toBe(548);
+    expect(first.mid.y).toBe(532);
+    expect(first.start.x).not.toBe(second.end.x);
+    expect(hitArrow([first], { x: 1000, y: 534 }, 6)).toBe("x");
+    expect(arrowPath(first.points)).toContain("Q");
+  });
+
+  it("finds segments that cross a rect", () => {
+    expect(segmentCrossesRect({ x: 0, y: 50 }, { x: 300, y: 50 }, { x: 100, y: 0, w: 100, h: 100 })).toBe(true);
+    expect(segmentCrossesRect({ x: 0, y: 150 }, { x: 300, y: 150 }, { x: 100, y: 0, w: 100, h: 100 })).toBe(false);
   });
 });

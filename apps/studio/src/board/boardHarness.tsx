@@ -11,6 +11,7 @@ import "../ui/theme/shell.css";
 import "../ui/theme/overlays.css";
 import "../ui/theme/components.css";
 import "../ui/theme/forms.css";
+import "../ui/theme/setup.css";
 import BoardWorkspace from "../BoardWorkspace";
 import { installStudioTooltips } from "../studioControlTooltips";
 import type { Project } from "../types";
@@ -23,6 +24,8 @@ const params = new URLSearchParams(window.location.search);
 if (params.get("theme") === "light") document.documentElement.dataset.theme = "light";
 const empty = params.get("empty") === "1";
 const withAssets = params.get("assets") !== "0";
+/** Adds a frame whose scene is not in this branch and drafts whose arrows branch, for "Order unclear". */
+const extras = params.get("extras") === "1";
 
 const project = {
   id: fixture.project_id,
@@ -61,6 +64,15 @@ function Harness() {
     if (withAssets) {
       doc.items.push(createBoardItem("audio", { id: "harness-audio", x: 520, y: 520, seq: doc.next_seq, asset_id: "c3000000-0000-4000-8000-000000000003" }));
       doc.next_seq += 1;
+    }
+    if (extras) {
+      const ids = ["f6000000-0000-4000-8000-000000000001", "f6000000-0000-4000-8000-000000000002", "f6000000-0000-4000-8000-000000000003"];
+      doc.items.push(createBoardItem("scene_frame", { id: ids[0], x: 0, y: 900, seq: doc.next_seq++, text: "Alternate ending", scene_id: "e9000000-0000-4000-8000-000000000009" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[1], x: 736, y: 900, seq: doc.next_seq++, text: "Teaser" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[2], x: 1472, y: 900, seq: doc.next_seq++, text: "Outro" }));
+      const reveal = "a1000000-0000-4000-8000-000000000002";
+      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000001", from: reveal, to: ids[1], label: "" });
+      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000002", from: reveal, to: ids[2], label: "Cut to black" });
     }
     return doc;
   }), []);

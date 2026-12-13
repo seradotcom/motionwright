@@ -161,13 +161,19 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     return doc.items.map(item => { const rect = layout.rects.get(item.id); return rect ? { ...item, rect } : item; });
   }, [doc, layout]);
 
+  // In Structured an arrow that would cross another frame is routed under the row.
+  const arrowRoute = useMemo(() => layout ? { obstacles: layout.frames.map(frame => ({ id: frame.id, rect: frame.rect })) } : undefined, [layout]);
+
   const fitTo = useCallback((rect: BoardRect | null, maxZoom = 1) => {
     if (size.width === 0) return;
     if (!rect) { setView({ x: size.width / 2, y: size.height / 2, zoom: 1 }); return; }
     setView(fitRect(rect, size, 72, maxZoom));
   }, [size]);
-  const fitAll = useCallback(() => fitTo(unionRect([...placedItems.map(item => item.rect), ...(layout?.frames.map(frame => frame.rect) ?? [])])),
-    [fitTo, layout, placedItems]);
+  const fitAll = useCallback(() => {
+    const lanes = doc && arrowRoute ? arrowSegments(doc.arrows, new Map(placedItems.map(item => [item.id, item])), arrowRoute)
+      .flatMap(segment => segment.points.map(point => ({ x: point.x, y: point.y, w: 1, h: 1 }))) : [];
+    fitTo(unionRect([...placedItems.map(item => item.rect), ...(layout?.frames.map(frame => frame.rect) ?? []), ...lanes]));
+  }, [arrowRoute, doc, fitTo, layout, placedItems]);
   const fitSelection = useCallback(() => {
     if (!doc) return;
     const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
@@ -234,9 +240,16 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   // Selecting cards and selecting an arrow exclude each other.
   useEffect(() => { if (selection.size > 0) setSelectedArrow(null); }, [selection]);
-  useEffect(() => { if (tool !== "arrow") setArrowFrom(null); }, [tool]);
+  useEffect(() => {
+    if (tool !== "arrow") { setArrowFrom(null); return; }
+    // Drawing an arrow starts from a clean slate.
+    setSelection(current => current.size ? new Set() : current);
+    setSelectedArrow(null);
+    setEditingArrow(null);
+  }, [tool]);
 
-  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(placedItems.map(item => [item.id, item]))) : [], [doc, placedItems]);
+  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(placedItems.map(item => [item.id, item])), arrowRoute) : [],
+    [arrowRoute, doc, placedItems]);
   const placedDoc = useMemo(() => doc ? { ...doc, items: placedItems } : null, [doc, placedItems]);
   const arrowUnder = (world: BoardPoint) => hitArrow(segments, world, ARROW_HIT_PX / viewRef.current.zoom);
 
@@ -472,6 +485,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   // ---------- Pointer gestures ----------
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    setTabFocus(false);
     if (!doc || editingId && (event.target as Element).closest(".board-inline-field, .board-beat-editor")) return;
     const target = event.target as Element;
     const point = localPoint(event);
@@ -683,6 +697,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   // ---------- Keyboard ----------
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab") setTabFocus(false);
     if (!doc || isTypingTarget(event.target) || event.nativeEvent.isComposing) return;
     if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-open")) return;
     const shortcut = matchBoardShortcut(event.nativeEvent, singleKeyShortcutsEnabled());
@@ -836,7 +851,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined}
           selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
           onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow}
-          handles={!structured} dropTarget={structuredDrop}
+          handles={!structured} dropTarget={structuredDrop} arrowRoute={arrowRoute}
           lifted={structured && gesture?.type === "move" && gesture.moved ? gesture.ids : undefined}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />

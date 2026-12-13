@@ -3,7 +3,7 @@ import { Button, IconButton } from "../ui";
 import { ExternalLink } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import { BoardCard, frameTitle, InlineText, type BoardEditPatch, type BoardFrameInfo } from "./BoardCard";
-import { ARROW_LABEL_MAX, arrowName, arrowSegments, capsuleLayout, edgePoint, type BoardPointLike } from "./boardArrows";
+import { ARROW_LABEL_MAX, arrowName, arrowPath, arrowSegments, capsuleLayout, edgePoint, type BoardPointLike } from "./boardArrows";
 import { paintOrder } from "./boardModel";
 import { frameState, sceneIndex } from "./boardScenes";
 import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
@@ -35,6 +35,8 @@ export type BoardWorldProps = {
   onCancelArrow?: () => void;
   /** The arrow being drawn: from a frame to the pointer, and the frame it would join. */
   draftArrow?: { from: string; to: BoardPointLike; target: string | null } | null;
+  /** Frames an arrow must not cross; such arrows are routed under the row (Structured). */
+  arrowRoute?: { obstacles: readonly { id: string; rect: BoardRect }[] };
   /** Resize handles; Structured places cards itself, so it has none. */
   handles?: boolean;
   /** Areas that look like frames but are not items ("Unsorted" in Structured). */
@@ -56,7 +58,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
-  handles = true, areas = [], labels = [], dropTarget = null, lifted,
+  handles = true, areas = [], labels = [], dropTarget = null, lifted, arrowRoute,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -82,9 +84,10 @@ export const BoardWorld = memo(function BoardWorld({
   const shown = ordered.filter(item => selection.has(item.id) || item.id === editingId || rectsIntersect(item.rect, visible));
   const single = selection.size === 1 ? byId.get([...selection][0]) : undefined;
 
-  const segments = useMemo(() => arrowSegments(arrows, byId), [arrows, byId]);
-  const arrowShapes = segments.filter(({ arrow, start, end }) => {
-    const box = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w: Math.abs(start.x - end.x) + 1, h: Math.abs(start.y - end.y) + 1 };
+  const segments = useMemo(() => arrowSegments(arrows, byId, arrowRoute), [arrowRoute, arrows, byId]);
+  const arrowShapes = segments.filter(({ arrow, points }) => {
+    const xs = points.map(point => point.x), ys = points.map(point => point.y);
+    const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1 };
     return arrow.id === selectedArrow || arrow.id === editingArrow || rectsIntersect(box, visible);
   });
   const title = (id: string) => { const item = byId.get(id); return item ? frameTitle(item, frames.get(id)) : "a removed frame"; };
@@ -136,9 +139,9 @@ export const BoardWorld = memo(function BoardWorld({
           <path d="M1 1L9 5L1 9" />
         </marker>
       </defs>
-      {arrowShapes.map(({ arrow, start, end }) => {
+      {arrowShapes.map(({ arrow, points }) => {
         const strong = arrow.id === selectedArrow || arrow.id === hoveredArrow || arrow.id === editingArrow;
-        return <line key={arrow.id} x1={start.x} y1={start.y} x2={end.x} y2={end.y} vectorEffect="non-scaling-stroke"
+        return <path key={arrow.id} d={arrowPath(points)} vectorEffect="non-scaling-stroke"
           data-selected={strong || undefined} markerEnd={strong ? "url(#board-arrow-head-strong)" : "url(#board-arrow-head)"} />;
       })}
       {draftLine && <line className="board-arrow-draft" x1={draftLine.start.x} y1={draftLine.start.y} x2={draftLine.end.x} y2={draftLine.end.y}
@@ -147,11 +150,14 @@ export const BoardWorld = memo(function BoardWorld({
     {!block && arrowShapes.map(({ arrow, mid, length }) => {
       const editing = arrow.id === editingArrow;
       const active = arrow.id === selectedArrow || arrow.id === hoveredArrow;
-      const layout = capsuleLayout(length);
+      // At rest the capsule fits the line; in use it shows its words whole.
+      const fitted = capsuleLayout(length);
+      const layout = active || editing ? { maxWidth: ARROW_LABEL_MAX, above: false } : fitted;
       const name = arrowName(arrow, title(arrow.from), title(arrow.to));
       return <span key={arrow.id} className="board-arrow-label" role={editing ? undefined : "button"} tabIndex={editing ? undefined : 0}
         aria-label={editing ? undefined : name}
         aria-pressed={arrow.id === selectedArrow} data-board-arrow={arrow.id} data-above={layout.above || undefined}
+        data-editing={editing || undefined}
         data-empty={!arrow.label && !editing || undefined} data-active={active || editing || undefined}
         data-studio-tooltip={arrow.label || undefined}
         style={{ transform: "translate(" + mid.x + "px, " + mid.y + "px) translate(-50%, -50%)", maxWidth: layout.maxWidth }}>
