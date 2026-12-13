@@ -61,7 +61,7 @@ test("Studio converts an existing opacity entrance to a saved native-compatible 
 
     const final = await service.project(source.id);
     expect(final.revision).toBe(source.revision + 2);
-    expect(final.scenes.find(scene => scene.id === scene!.id)?.nodes.find(candidate => candidate.id === node.id)?.keyframes)
+    expect(final.scenes.find(item => item.id === scene!.id)?.nodes.find(candidate => candidate.id === node.id)?.keyframes)
       .toEqual(expect.arrayContaining([{ ...first, value: 1 }, { ...second, value: 0 }]));
     expect(final.scenes.filter(item => item.id !== scene!.id))
       .toEqual(source.scenes.filter(item => item.id !== scene!.id));
@@ -82,6 +82,7 @@ test("Studio converts an existing opacity entrance to a saved native-compatible 
     }
 
     await page.reload();
+    await page.locator(".tree-row").filter({ hasText: scene!.name }).click();
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
     await expect(page.locator(".command-bar .revision-chip")).toHaveText("r" + final.revision);
     await page.locator(".canvas-tree-row").filter({ hasText: node.name }).click();
