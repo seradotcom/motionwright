@@ -496,7 +496,7 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .music-clock-source code { color: var(--text); }
 .music-clock-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .music-clock-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(180px, 1fr); gap: 18px; }
-.music-clock-marks textarea { font-variant-numeric: tabular-nums; resize: vertical; }
+.music-clock-marks textarea { font-variant-numeric: tabular-nums; resize: none; }
 .music-clock-generator {
   display: grid; min-inline-size: 0; gap: 10px; padding: 12px;
   border-radius: var(--control-radius); background: var(--surface-1);
@@ -547,7 +547,7 @@ header.blender-source-evidence h5 { font-size: 17px; }
 .native-fidelity-editor .native-fidelity-note textarea {
   font-family: inherit;
   line-height: 1.6;
-  resize: vertical;
+  resize: none;
 }
 .native-fidelity-editor > .production-actions { grid-column: 1 / -1; display: flex; gap: 12px; flex-wrap: wrap; }
 .native-fidelity-property > .production-plan-grid { display: grid; align-items: start; min-width: 0; }

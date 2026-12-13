@@ -274,3 +274,30 @@
 :root .mw-disclosure-chevron { flex: none; color: var(--muted); transition: rotate var(--motion-fast); }
 :root details[open] > summary > .mw-disclosure-chevron { rotate: 90deg; transform: none; }
 @media (prefers-reduced-motion: reduce) { :root .mw-disclosure-chevron { transition: none; } }
+
+/* Raw <details> written before the Disclosure primitive read the same way: no OS triangle,
+   one drawn chevron, the same row. Summaries that bring their own icon keep it. */
+:where(.app-shell, dialog, [popover]) details:not(.mw-disclosure) > summary:not(:has(svg)) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  list-style: none;
+  cursor: pointer;
+}
+:where(.app-shell, dialog, [popover]) details > summary::-webkit-details-marker { display: none; }
+:where(.app-shell, dialog, [popover]) details > summary { list-style: none; }
+:where(.app-shell, dialog, [popover]) details:not(.mw-disclosure) > summary:not(:has(svg))::before {
+  content: "";
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6l-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6l-6 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: rotate var(--motion-fast);
+}
+:where(.app-shell, dialog, [popover]) details[open]:not(.mw-disclosure) > summary:not(:has(svg))::before { rotate: 90deg; }
+:root :is(.app-shell, dialog) details > p { margin-block: 0; color: var(--muted); font-size: var(--mw-font-size-4); line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { :where(.app-shell, dialog, [popover]) details > summary::before { transition: none; } }
+@media (forced-colors: active) { :where(.app-shell, dialog, [popover]) details:not(.mw-disclosure) > summary:not(:has(svg))::before { background: CanvasText; } }

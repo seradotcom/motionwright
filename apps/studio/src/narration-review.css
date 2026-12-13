@@ -161,7 +161,7 @@
 
 .narration-protection-form .production-field { display: grid; gap: 5px; max-inline-size: 600px; }
 .narration-protection-form :is(input:not([type="checkbox"]), textarea) { min-inline-size: 0; inline-size: 100%; }
-.narration-protection-form textarea { resize: vertical; }
+.narration-protection-form textarea { resize: none; }
 .narration-protection-form .production-check {
   display: flex;
   align-items: center;

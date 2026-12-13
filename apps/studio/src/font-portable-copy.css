@@ -75,7 +75,7 @@
   color: var(--disabled-ink);
   opacity: 1;
 }
-.font-copy-fields textarea { resize: vertical; }
+.font-copy-fields textarea { resize: none; }
 
 .font-copy-submit,
 .font-copy-records,

@@ -57,7 +57,7 @@
 .creative-alternatives-choice button { border:0; padding:8px 14px; color:var(--muted); background:var(--surface-1); cursor:pointer; font-size:11px; }
 .creative-alternatives-choice button.active { color:var(--text); background:var(--surface-3); font-weight:550; }
 .creative-alternatives-reason { display:grid; gap:7px; }
-.creative-alternatives-reason textarea { max-width:820px; font-size:11px; resize:vertical; line-height:1.55; }
+.creative-alternatives-reason textarea { max-width:820px; font-size:11px; resize: none; line-height:1.55; }
 .creative-alternatives-decision > button { justify-self:start; }
 .creative-alternatives-boundary { margin:0; border-left:2px solid var(--border); padding:8px 12px; font-size:10px; line-height:1.75; color:var(--muted); }
 .creative-alternatives-error { margin:0; font-size:11px; color:var(--danger); }

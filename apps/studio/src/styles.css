@@ -70,25 +70,6 @@ textarea {
   background: var(--accent-strong);
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: var(--surface-1);
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--surface-4);
-  border: 2px solid var(--surface-1);
-  border-radius: 8px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--dim);
-}
-
 .boot-screen {
   height: 100%;
   display: grid;
@@ -357,7 +338,6 @@ textarea {
   display: flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 10px;
   border: 1px solid var(--field-edge); border-radius: var(--control-radius); background: var(--field-fill); color: var(--muted);
 }
-.studio-settings-search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 .studio-settings-search input {
   min-inline-size: 0; inline-size: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit;
 }
@@ -1159,7 +1139,6 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
   min-inline-size: 0;
   padding: 12px 8px;
   overflow: auto;
-  scrollbar-width: thin;
   background: var(--surface-1);
 }
 
@@ -1315,10 +1294,6 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
   scrollbar-gutter: stable;
 }
 
-:is(.assistant-instruction, .assistant-requests, .assistant-fields) {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
-}
 
 :is(.assistant-instruction, .assistant-requests, .assistant-fields)::-webkit-scrollbar-button {
   display: none;
@@ -1390,7 +1365,7 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
   box-shadow: 0 6px 24px #0004;
 }
 .agent-attachment-picker:popover-open { display: flex; flex-direction: column; gap: 4px; }
-.agent-attachment-scroll { min-block-size: 0; overflow: auto; scrollbar-width: thin; }
+.agent-attachment-scroll { min-block-size: 0; overflow: auto; }
 .agent-attachment-picker .button {
   inline-size: 100%;
   min-block-size: 44px;
@@ -1413,7 +1388,7 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
 .agent-attachment-note { margin: 0; padding: 6px 8px; }
 .assistant-project-references, .assistant-request-references {
   display: flex; gap: 6px; min-inline-size: 0; max-inline-size: 100%; list-style: none;
-  margin: 0; padding: 0; overflow-x: auto; scrollbar-width: thin;
+  margin: 0; padding: 0; overflow-x: auto;
 }
 .assistant-project-references > li { display: flex; flex: 0 0 auto; max-inline-size: 100%; min-inline-size: 0; }
 .assistant-request-references > li {
@@ -2873,7 +2848,7 @@ select,
 
 textarea {
   padding: 8px 9px;
-  resize: vertical;
+  resize: none;
   line-height: 1.5;
 }
 
@@ -4403,7 +4378,7 @@ select:focus {
 
 .inspector-section .scene-beat-row textarea {
   min-height: 48px;
-  resize: vertical;
+  resize: none;
 }
 
 .scene-beat-time-grid {
@@ -6574,7 +6549,6 @@ select:focus {
   gap: 3px;
   max-block-size: min(58vh, 480px);
   overflow: auto;
-  scrollbar-width: thin;
 }
 .delivery-profile-row {
   inline-size: 100%;
@@ -6760,7 +6734,7 @@ select:focus {
 }
 .delivery-field-grid textarea,
 .localized-text-ledger textarea {
-  resize: vertical;
+  resize: none;
   min-height: 74px;
   font: inherit;
 }
@@ -7783,7 +7757,7 @@ select:focus {
   box-shadow: inset 1px 0 var(--accent);
 }
 .audio-transcript-row textarea,
-.audio-transcript-new textarea { min-height: 48px; resize: vertical; }
+.audio-transcript-new textarea { min-height: 48px; resize: none; }
 .audio-time-pair {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -8853,7 +8827,7 @@ select:focus {
   color: var(--text);
   font: inherit;
   font-size: 11px;
-  resize: vertical;
+  resize: none;
 }
 .workflow-form input:focus,
 .workflow-form textarea:focus,
@@ -9714,7 +9688,7 @@ select:focus {
 .otio-cut-review .otio-cut-approval input:not([type]) {
   width: 100%; min-width: 0; color: var(--text); background: var(--field-fill);
   border: 1px solid var(--field-border-state, var(--field-border)); border-radius: var(--control-radius);
-  padding: 9px 11px; font-size: 12px; line-height: 1.5; resize: vertical;
+  padding: 9px 11px; font-size: 12px; line-height: 1.5; resize: none;
 }
 .otio-cut-review textarea::placeholder { color: var(--muted); }
 .otio-cut-review .portable-plan {

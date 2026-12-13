@@ -131,13 +131,14 @@ export function matchShortcut(event: KeyboardEvent, scopes: readonly ShortcutSco
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT"
+    || target.closest("select") !== null
     || target.closest("[role='textbox'], [role='combobox'], [role='searchbox']") !== null;
 }
 
 /** Widgets that use arrows, Home, End and Page keys for themselves. */
 export function ownsNavigationKeys(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  return target.closest("[role='tablist'], [role='menu'], [role='menubar'], [role='listbox'], [role='tree'], [role='radiogroup'], [role='slider'], [role='separator'], [role='grid'], [role='spinbutton'], input[type='range']") !== null;
+  return target.closest("select, [role='tablist'], [role='menu'], [role='menubar'], [role='listbox'], [role='tree'], [role='radiogroup'], [role='slider'], [role='separator'], [role='grid'], [role='spinbutton'], input[type='range']") !== null;
 }
 
 const shortcutEvent = "motionwright:shortcut";

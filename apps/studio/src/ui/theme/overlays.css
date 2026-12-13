@@ -62,7 +62,10 @@ dialog::backdrop {
   background: var(--tonal-fill);
 }
 
-.studio-settings-search:focus-within { outline: 0; box-shadow: 0 0 0 2px var(--focus); }
+.studio-settings-search:focus-within { box-shadow: none; outline: 2px solid var(--focus); outline-offset: 1px; }
+.studio-settings-search:hover:not(:focus-within) { background: var(--tonal-hover, var(--tonal-active)); }
+/* The wrapper draws the one ring; the field inside never draws its own. */
+:is(.command-palette-search, .rail-search, .studio-settings-search) input:is(:focus, :focus-visible) { outline: 0; }
 
 .studio-settings-navigation button {
   min-block-size: 40px;

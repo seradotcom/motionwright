@@ -27,7 +27,14 @@ body {
   background: color-mix(in srgb, var(--focus) 32%, transparent);
 }
 
+/* One scrollbar everywhere. The track is inset so the thumb never runs into a rounded corner. */
+:root { --scrollbar-inset: 10px; }
+:is(dialog, [popover]) { --scrollbar-inset: 14px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-button { display: none; }
 ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-track:vertical { margin-block: var(--scrollbar-inset); }
+::-webkit-scrollbar-track:horizontal { margin-inline: var(--scrollbar-inset); }
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border: 3px solid transparent;
@@ -346,6 +353,10 @@ body {
 }
 
 .app-shell:not([data-editor-desk]) .editor-grid > .center-stack {
+  /* height:auto so the bottom gutter is inside the grid row instead of clipped by it. */
+  block-size: auto;
+  min-block-size: 0;
+  align-self: stretch;
   margin: 0 var(--shell-gutter) var(--shell-gutter);
   border-radius: var(--panel-radius);
   background: var(--surface-1);
@@ -532,6 +543,7 @@ kbd {
 
 /* The timeline is an island in every workspace, not only in the editor. */
 .app-shell:not([data-editor-desk]) > .timeline-panel {
+  border-radius: var(--panel-radius);
   background: var(--surface-1);
   box-shadow: var(--island-edge);
   overflow: hidden;
@@ -543,7 +555,8 @@ kbd {
   margin-block-end: var(--shell-gutter);
   margin-inline-end: var(--shell-gutter);
 }
-.audio-workspace { scroll-padding-block-end: 12px; padding-block-end: 12px; }
+.audio-workspace { scroll-padding-block-end: 12px; padding-block-end: 24px; }
+:is(.brief-workspace, .workspace-scroll) { padding-block-end: 24px; }
 
 /* Review is information, not a warning. */
 .state-review { background: var(--info); }

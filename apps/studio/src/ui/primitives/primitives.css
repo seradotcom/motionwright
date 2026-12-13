@@ -223,7 +223,7 @@
 
   .mw-textarea {
     padding-block: var(--mw-space-2);
-    resize: vertical;
+    resize: none;
   }
 
   :is(.mw-text-input, .mw-number-input, .mw-select, .mw-textarea):hover:not(:disabled, [readonly]) {

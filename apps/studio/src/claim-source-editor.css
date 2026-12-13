@@ -10,7 +10,7 @@
 .claim-editor { min-width: 0; display: grid; gap: 1rem; }
 .claim-editor > label, .claim-reviews > label { display: grid; gap: 0.4rem; }
 .claim-editor input:not([type="checkbox"]):not([type="file"]), .claim-editor textarea, .claim-editor select { width: 100%; min-width: 0; box-sizing: border-box; }
-.claim-editor textarea { resize: vertical; }
+.claim-editor textarea { resize: none; }
 .claim-editor .claim-version-toggle { display: flex; align-items: center; gap: 0.5rem; }
 .claim-editor .claim-version-toggle input { width: auto; }
 .claim-comparisons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0.8rem; }

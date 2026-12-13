@@ -591,7 +591,7 @@
 
 .project-library-brief:not([hidden]) { display: grid; gap: 6px; }
 .project-library-brief { grid-column: 1 / -1; margin-block-end: 8px; }
-.project-library-brief textarea { min-block-size: 72px; resize: vertical; }
+.project-library-brief textarea { min-block-size: 72px; resize: none; }
 
 .project-library-create p {
   grid-row: auto;
