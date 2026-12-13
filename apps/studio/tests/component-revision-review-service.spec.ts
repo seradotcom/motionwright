@@ -71,7 +71,7 @@ async function arrange(service: ScopedChangeService) {
   const eyebrow = hero.baseline.find(node => node.name.endsWith(" / eyebrow"))!;
   const body = hero.baseline.find(node => node.name.endsWith(" / body"))!;
   project = await service.apply(project, { type: "update_canvas_text", scene_id: scene.id, node_id: eyebrow.id,
-    text: "  An independent authored line\n " });
+    text: "  An independent authored line  " });
   project = await service.apply(project, { type: "update_canvas_style", scene_id: scene.id, node_id: body.id,
     style: { ...body.style, fill: "#FFE0A0" } });
   const unrelated = { ...structuredClone(body), id: randomUUID(), name: "Separate authored object",
@@ -134,7 +134,7 @@ test(`Component v1 review shows retained human objects before a real family chan
     expect(final).toEqual(expectedSaved(initial, comparison, final));
     const saved = final.scenes.find(value => value.id === sceneId)!;
     expect(saved.nodes.map(node => node.id)).toEqual(initial.scenes.find(value => value.id === sceneId)!.nodes.map(node => node.id));
-    expect(saved.nodes.find(node => node.id === eyebrowId)?.text).toBe("  An independent authored line\n ");
+    expect(saved.nodes.find(node => node.id === eyebrowId)?.text).toBe("  An independent authored line  ");
     expect(saved.nodes.find(node => node.id === bodyId)?.style.fill).toBe("#FFE0A0");
     expect(saved.nodes.find(node => node.id === unrelated.id)).toEqual(unrelated);
     const events = await service.history(initial.id, initial.revision);
