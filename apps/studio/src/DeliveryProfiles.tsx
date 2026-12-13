@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "./studioIcons";
-import { SceneCutPicker } from "./delivery/SceneCutPicker";
+import { SceneCutPicker, sceneCutSummary } from "./delivery/SceneCutPicker";
+import "./delivery/export-card.css";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, lastFramingTime, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { createPortal } from "react-dom";
@@ -937,6 +938,13 @@ export default function DeliveryProfiles({
   const exportReady = Boolean(desktopMode && selected && !profileDraftBlocked && !recipeDraftBlocked
     && Boolean(activeExportToken)
     && masterDeliveryPath.trim().toLowerCase().endsWith(".mp4"));
+  // One Export button walks the steps in order: render, then mix into an MP4, then save it.
+  const exportStep: "render" | "master" | "save" = exportReady || activeExportToken ? "save"
+    : currentMotion && !mixedRendererCut ? "master" : "render";
+  const exportStepText = exportStep === "save"
+    ? exportReady ? "Step 3 of 3. Saves the MP4 to " + masterDeliveryPath.trim() + "." : "Step 3 of 3. Choose where to save the MP4 below."
+    : exportStep === "master" ? "Step 2 of 3. Mix picture and sound into one MP4."
+      : "Step 1 of 3. Render the scenes of this output.";
 
   const preflightKey = JSON.stringify([
     project.id,
@@ -2029,26 +2037,39 @@ export default function DeliveryProfiles({
                 </span>}
               </div>
 
-              <div className="delivery-overview-actions">
-                {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
-                  Review the framing below. Film checks the saved output profile.
-                </p>}
-                <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
-                  {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
-                </a>
-              </div>
-
-              <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
-                <Button className="button" onClick={openCaptionReview}>
-                  <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
-                </Button>
-                <Button className="button" onClick={() => {
-                  if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
-                }}>
-                  <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
-                    : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
-                </Button>
-              </div>
+              <section className="delivery-export-card" aria-label="Export summary">
+                <div className="delivery-overview-actions">
+                  {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
+                    Review the framing below. Film checks the saved output profile.
+                  </p>}
+                  {!reviewingFilmProfile && exportReady
+                    ? <Button variant="primary" className="button button-primary" disabled={busy !== null} onClick={exportMaster}>
+                      <FileOutput size={15} aria-hidden="true" /> Export
+                    </Button>
+                    : !reviewingFilmProfile && exportStep === "master"
+                      ? <a className="button button-primary" href="#delivery-master" onClick={jumpToDeliverySection}>Make the MP4</a>
+                      : <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
+                        {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
+                      </a>}
+                  {!reviewingFilmProfile && <p className="delivery-export-step">{exportStepText}</p>}
+                </div>
+                <dl className="delivery-export-rows">
+                  <div><dt>Scenes</dt><dd>{sceneCutSummary(project.scenes.length, customCut,
+                    customCut ? project.scenes.filter(item => profileDraft.values.included_scene_ids.includes(item.id)).length : project.scenes.length,
+                    project.scenes.filter(item => draft.protected_scene_ids.includes(item.id)).length)}</dd></div>
+                </dl>
+                <div className="delivery-profile-checks" role="group" aria-label="Output profile checks">
+                  <Button className="button" onClick={openCaptionReview}>
+                    <span>Caption check</span><strong>{captionReadingVerdict(captionReport)}</strong>
+                  </Button>
+                  <Button className="button" onClick={() => {
+                    if (audioTargetsSection.current) revealDeliverySection(audioTargetsSection.current);
+                  }}>
+                    <span>Audio targets</span><strong>{targetsDraft.awaiting ? "Save unconfirmed" : targetsDraftBlocked ? "Draft"
+                      : targetsDraft.savedValues.target_lufs || targetsDraft.savedValues.target_true_peak_dbtp ? "Saved" : "No targets"}</strong>
+                  </Button>
+                </div>
+              </section>
 
               <DeliveryFramingComparison project={project} active={selected} scene={scene}
                 playhead={playhead} resume={framingResume} outputStatus={outputStatus}

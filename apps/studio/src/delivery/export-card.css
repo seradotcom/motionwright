@@ -1,0 +1,61 @@
+/* Deliver overview: what goes out, then one Export action. */
+.delivery-export-card {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  padding: 12px;
+  border-radius: var(--card-radius);
+  background: var(--surface-1);
+  box-shadow: var(--island-edge);
+}
+.delivery-export-rows {
+  display: grid;
+  margin: 0;
+  gap: 0;
+}
+.delivery-export-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 32px;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--border-soft);
+}
+.delivery-export-rows dt { color: var(--muted); font-size: 12px; line-height: 18px; }
+.delivery-export-rows dd { margin: 0; font-size: 13px; line-height: 18px; text-align: end; min-inline-size: 0; overflow-wrap: anywhere; }
+.delivery-export-card .delivery-overview-actions { gap: 6px 12px; }
+.delivery-export-step {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+/* The checks read as the same rows as Scenes: label left, state right. */
+.delivery-export-card .delivery-export-rows > div { border-block-end: 0; padding-block-start: 0; }
+.delivery-export-card > .delivery-profile-checks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-block-start: -10px;
+}
+.delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding: 6px 0;
+  border: 0;
+  border-block-start: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: start;
+}
+.delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button):hover { background: none; }
+.delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button):hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button) span { font-size: 12px; color: var(--muted); }
+.delivery-export-card > .delivery-profile-checks > :is(.mw-button, .button) strong { font-size: 13px; font-weight: 500; }
+.delivery-export-card .delivery-overview-actions { padding-block-end: 10px; border-block-end: 1px solid var(--border-soft); }

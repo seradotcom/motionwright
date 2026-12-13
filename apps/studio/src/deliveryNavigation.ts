@@ -102,8 +102,9 @@ export function revealDeliverySection(target: HTMLElement, focusTarget: HTMLElem
   const disclosure = focusTarget.closest<HTMLDetailsElement>("details[data-delivery-disclosure]");
   if (disclosure) disclosure.open = true;
   const inset = Math.max(Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0, deliveryStickyInset(viewport));
-  viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top
-    - viewport.getBoundingClientRect().top - inset, behavior: "auto" });
+  // Round down so a target on a fractional offset is never clipped under the sticky edge.
+  viewport.scrollTo({ top: Math.floor(viewport.scrollTop + target.getBoundingClientRect().top
+    - viewport.getBoundingClientRect().top - inset), behavior: "auto" });
   focusTarget.focus({ preventScroll: true });
   return true;
 }
