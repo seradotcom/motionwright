@@ -243,7 +243,8 @@ class RetainedLargeMasterReceiptTests(unittest.TestCase):
         executed = {"pid": STUDIO["pid"], "sha256": request["binary_sha256"]}
 
         def launch(_, profile, *, seconds, window_interaction, owner_connection):
-            self.assertEqual((seconds, owner_connection), (120, connection))
+            self.assertIn(seconds, (119, 120))  # whole seconds left before launch
+            self.assertEqual(owner_connection, connection)
             (profile / "app-run.log").write_bytes(b"process original")
             self.assertTrue(window_interaction(profile))
 
