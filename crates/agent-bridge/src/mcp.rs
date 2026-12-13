@@ -492,7 +492,7 @@ impl Server {
             "untrusted_fields": [
                 "request.scene.name", "request.scene.objective", "request.scope[].name", "request.scope[].text",
                 "request.scenes[].name", "request.scenes[].objective", "request.references", "request.brand_profile",
-                "request.asset_references[].name", "request.frame_annotations", "request.board_items"
+                "request.asset_references[].name", "request.frame_annotations", "request.board_items", "request.board_relations"
             ],
         }))
     }
