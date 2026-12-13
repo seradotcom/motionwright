@@ -1,0 +1,39 @@
+import { IconButton } from "../ui";
+import { File as FileGlyph, MousePointer2, Plus, Square, Type, type StudioIcon } from "../studioIcons";
+import { BeatGlyph, EllipseGlyph, FrameGlyph, HandGlyph, NoteGlyph } from "./boardIcons";
+import { boardShortcutHint, type BoardShortcutId } from "./boardShortcuts";
+
+export type BoardTool = "select" | "hand" | "note" | "text" | "rect" | "ellipse" | "scene" | "beat";
+
+const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortcut: BoardShortcutId }[] = [
+  { tool: "select", label: "Select", icon: MousePointer2, shortcut: "board-select" },
+  { tool: "hand", label: "Hand", icon: HandGlyph, shortcut: "board-hand" },
+  { tool: "note", label: "Note", icon: NoteGlyph, shortcut: "board-note" },
+  { tool: "text", label: "Text", icon: Type, shortcut: "board-text" },
+  { tool: "rect", label: "Rectangle", icon: Square, shortcut: "board-rect" },
+  { tool: "ellipse", label: "Ellipse", icon: EllipseGlyph, shortcut: "board-ellipse" },
+  { tool: "scene", label: "Scene", icon: FrameGlyph, shortcut: "board-scene" },
+  { tool: "beat", label: "Beat", icon: BeatGlyph, shortcut: "board-beat" },
+];
+
+/** The floating tool island at the bottom of the board. */
+export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile, onQuickInsert }: {
+  tool: BoardTool;
+  onTool: (tool: BoardTool) => void;
+  /** Why files cannot be added here, or null when they can. */
+  fileUnavailable: string | null;
+  onAddFile: () => void;
+  onQuickInsert: () => void;
+}) {
+  return <div className="board-toolbar" role="toolbar" aria-label="Board tools" onPointerDown={event => event.stopPropagation()}>
+    {TOOLS.map(({ tool: value, label, icon, shortcut }) =>
+      <IconButton key={value} icon={icon} label={label} pressed={tool === value} data-studio-tooltip={label + " (" + boardShortcutHint(shortcut) + ")"}
+        aria-keyshortcuts={boardShortcutHint(shortcut).replace(" ", "+")} onClick={() => onTool(value)} />)}
+    <span className="board-toolbar-rule" aria-hidden="true" />
+    <IconButton icon={FileGlyph} label="Add file" aria-disabled={fileUnavailable ? true : undefined}
+      data-studio-tooltip={fileUnavailable ?? "Add file (" + boardShortcutHint("board-file") + ")"}
+      onClick={() => { if (!fileUnavailable) onAddFile(); }} />
+    <IconButton icon={Plus} label="Quick insert" data-studio-tooltip={"Quick insert (" + boardShortcutHint("board-quick-insert") + ")"}
+      onClick={onQuickInsert} />
+  </div>;
+}
