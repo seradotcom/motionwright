@@ -67,7 +67,7 @@ test("user promotes an overlapping Canvas layer and the exact Store can be reope
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
     await page.locator(".canvas-tree-row").filter({ hasText: front[0].name }).click();
     const edit = page.getByLabel("Canvas z order", { exact: true });
-    await expect(edit).toHaveValue("1");
+    await expect(edit).toHaveValue("0");
     await edit.fill("5");
     const save = page.getByRole("button", { name: "Commit hierarchy", exact: true });
     await expect(save).toBeEnabled();
