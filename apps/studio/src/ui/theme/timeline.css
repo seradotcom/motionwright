@@ -302,12 +302,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* One toolbar row: the view controls sit inside the header between the
-   output format and the transport. Narrow panels wrap them onto a second row. */
+/* One toolbar row at every width above phone size: the view controls sit inside the
+   header between the output format and the transport; what does not fit folds into menus. */
 :root .timeline-panel.timeline-with-navigation { grid-template-rows: auto minmax(0, 1fr); }
 :root .timeline-panel.timeline-with-navigation.timeline-folded { grid-template-rows: auto; }
 :root .timeline-with-navigation .timeline-header {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   column-gap: 10px;
   border-bottom: 1px solid var(--hairline);
 }
@@ -353,13 +353,11 @@
   :root .timeline-header .timeline-point-toggle { inline-size: 32px; min-inline-size: 32px; padding: 0; justify-content: center; border-radius: var(--button-radius); }
 }
 @container timeline (max-width: 859px) {
-  :root .timeline-header > .timeline-navigation {
-    order: 10;
-    flex-basis: 100%;
-    flex-wrap: wrap;
-    padding-block: 6px 0;
-    border-top: 1px solid var(--hairline);
-  }
+  /* Narrow panels keep one row: view controls fold into "View options". */
+  :root .timeline-header > .timeline-navigation { flex-wrap: nowrap; }
+}
+@container timeline (min-width: 671px) and (max-width: 859px) {
+  :root .timeline-header .timeline-timebase { max-inline-size: 96px; }
 }
 
 /* One control size in the header: 32px high, 13px labels at 540. */

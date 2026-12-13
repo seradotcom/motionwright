@@ -1,4 +1,4 @@
-import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, StepBack, StepForward, type StudioIcon } from "./studioIcons";
+import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, StepBack, StepForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -1332,17 +1332,6 @@ export default function Timeline({
                 <Button size="compact" className="button compact timeline-icon-tool" disabled={!selectedSceneId}
                   aria-label="Fit scene" data-studio-tooltip="Fit scene" data-shortcut="fit-scene" onClick={fitSelectedScene}><ScanSearch size={15} aria-hidden="true" /><span className="timeline-tool-label">Fit scene</span></Button>
               </div>
-              {view.zoom > 1 && <div className="timeline-tool-group" role="group" aria-label="Pan and locate">
-                <Button size="compact" className="button compact" aria-label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)}><ArrowLeft size={14} aria-hidden="true" /></Button>
-                <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - fittedWindow.span)} step="any"
-                  value={fittedWindow.start} onChange={event => {
-                    const start = Number(event.target.value);
-                    stopFit();
-                    setView(current => ({ ...current, start }));
-                  }}/>
-                <Button size="compact" className="button compact" aria-label="Pan timeline later" disabled={fittedWindow.end >= duration} onClick={() => pan(fittedWindow.span / 2)}><ArrowRight size={14} aria-hidden="true" /></Button>
-                <Button size="compact" className="button compact" onClick={revealPlayhead}>Show playhead</Button>
-              </div>}
               <div className="timeline-tool-group" role="group" aria-label="View settings">
                 <label className="timeline-snap-pill" data-snap={view.snap} data-studio-tooltip="Snap" data-shortcut="cycle-snap"><Magnet size={15} aria-hidden="true" /><span className="sr-only">Snap </span><select aria-label="Timeline snapping" value={view.snap} onChange={event => setView(current => ({ ...current,snap:event.target.value as TimelineSnap }))}>
                   <option value="frames">Frames</option><option value="cues">Cues and frames</option><option value="off">Off</option>
@@ -1356,7 +1345,6 @@ export default function Timeline({
                   <Eye size={15} aria-hidden="true" /><span className="timeline-tool-label">{timelineCopyEn.hideEmptyTracks}</span>
                 </Button>
               </div>
-              {view.zoom > 1 && <span className="timeline-window-label">{formatTime(fittedWindow.start,rate,mode)} to {formatTime(fittedWindow.end,rate,mode)}</span>}
             </div>
           </div>
           {points.length > 0 && <div className="timeline-point-disclosure" onKeyDown={event => {
@@ -1456,6 +1444,20 @@ export default function Timeline({
         </div>
       </div>
       <div id={timelineBodyId} className="timeline-body" ref={body} hidden={folded}>
+        {/* Zoomed in: a slim scroll strip under the tracks, never in the toolbar row. */}
+        {view.zoom > 1 && <div className="timeline-pan-strip" role="group" aria-label="Pan and locate">
+          <IconButton icon={ArrowLeft} size="sm" label="Pan timeline earlier" disabled={fittedWindow.start <= 0} onClick={() => pan(-fittedWindow.span / 2)} />
+          <input type="range" aria-label="Timeline pan" min={0} max={Math.max(0,duration - fittedWindow.span)} step="any"
+            aria-valuetext={formatTime(fittedWindow.start,rate,mode) + " to " + formatTime(fittedWindow.end,rate,mode)}
+            value={fittedWindow.start} onChange={event => {
+              const start = Number(event.target.value);
+              stopFit();
+              setView(current => ({ ...current, start }));
+            }}/>
+          <IconButton icon={ArrowRight} size="sm" label="Pan timeline later" disabled={fittedWindow.end >= duration} onClick={() => pan(fittedWindow.span / 2)} />
+          <span className="timeline-window-label num">{formatTime(fittedWindow.start,rate,mode)} to {formatTime(fittedWindow.end,rate,mode)}</span>
+          <IconButton icon={LocateFixed} size="sm" label="Show playhead" onClick={revealPlayhead} />
+        </div>}
         <div className="track-labels" style={rows} aria-hidden="true">
           <div className="ruler-label" />
           <div data-lane="scene"><Film size={14} aria-hidden="true" /><span>Scenes</span>
