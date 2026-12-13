@@ -6735,8 +6735,24 @@ fn storage_error(error: motionwright_storage::StorageError) -> Error {
             ErrorCode::Conflict,
             "Production request id was reused with different input",
         ),
-        _ => backend("Motionwright production receipt storage failed"),
+        other => backend(format!(
+            "Motionwright production receipt storage failed: {}",
+            storage_error_tag(&other)
+        )),
     }
+}
+
+/// Closed variant names only (no payload text), so a failing lane can say
+/// which storage path failed without leaking paths or SQL.
+fn storage_error_tag(error: &motionwright_storage::StorageError) -> String {
+    let debug = format!("{error:?}");
+    let head = debug.split('"').next().unwrap_or_default();
+    head.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|token| token.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .filter(|token| !matches!(*token, "Error" | "Some" | "None"))
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
