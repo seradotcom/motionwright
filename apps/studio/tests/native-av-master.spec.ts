@@ -42,7 +42,10 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   const first = boot.project.scenes[0];
   const second = boot.project.scenes[1];
   const master = boot.project.deliverables[0];
-  // The synthetic source covers only these Motion Canvas scenes.
+  // The synthetic source covers only these Motion Canvas scenes. Keep the
+  // project to the same two scenes so the measured voice spans the whole
+  // original clock instead of requiring a separately reviewed voice cut.
+  boot.project.scenes = [first, second];
   master.included_scene_ids = [first.id, second.id];
   const assetId = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
   const takeId = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
@@ -200,7 +203,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   const masterPanel = page.getByRole("region", { name: "Canonical audiovisual mastering" });
   const assemble = masterPanel.getByRole("button", { name: "Assemble native AV master" });
   await expect(assemble).toBeDisabled();
-  await expect(masterPanel).toContainText("Complete a real native render");
+  await expect(masterPanel).toContainText("Render the saved Motion Canvas cut");
 
   await page.getByLabel(first.name + " narrative role").selectOption("hook");
   await page.getByLabel(first.name + " motion archetype").selectOption("statement");
