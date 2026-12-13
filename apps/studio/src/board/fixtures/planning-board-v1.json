@@ -1,0 +1,20 @@
+{
+  "schema": "motionwright.planning-board/1",
+  "project_id": "6f1d2a8e-4b8c-4f6a-9d3e-0c1b2a3d4e5f",
+  "board_revision": 3,
+  "next_seq": 8,
+  "layout_mode": "freeform",
+  "structured_view": "by_scene",
+  "items": [
+    { "id": "a1000000-0000-4000-8000-000000000001", "kind": "scene_frame", "rect": { "x": 0, "y": 0, "w": 640, "h": 420 }, "z": 0, "parent": null, "text": "Opening", "detail": "", "asset_id": null, "scene_id": "b2000000-0000-4000-8000-000000000001", "shape": null, "tone": 0, "seq": 1 },
+    { "id": "a1000000-0000-4000-8000-000000000002", "kind": "scene_frame", "rect": { "x": 736, "y": 0, "w": 640, "h": 420 }, "z": 0, "parent": null, "text": "The reveal", "detail": "", "asset_id": null, "scene_id": null, "shape": null, "tone": 0, "seq": 2 },
+    { "id": "a1000000-0000-4000-8000-000000000003", "kind": "image", "rect": { "x": 24, "y": 64, "w": 240, "h": 160 }, "z": 1, "parent": "a1000000-0000-4000-8000-000000000001", "text": "Product on a dark table", "detail": "", "asset_id": "c3000000-0000-4000-8000-000000000001", "scene_id": null, "shape": null, "tone": 0, "seq": 3 },
+    { "id": "a1000000-0000-4000-8000-000000000004", "kind": "note", "rect": { "x": 296, "y": 64, "w": 200, "h": 200 }, "z": 1, "parent": "a1000000-0000-4000-8000-000000000001", "text": "Slow push in, no music yet", "detail": "", "asset_id": null, "scene_id": null, "shape": null, "tone": 2, "seq": 4 },
+    { "id": "a1000000-0000-4000-8000-000000000005", "kind": "beat", "rect": { "x": 760, "y": 64, "w": 240, "h": 96 }, "z": 1, "parent": "a1000000-0000-4000-8000-000000000002", "text": "Reveal the logo", "detail": "The audience sees the brand for the first time", "asset_id": null, "scene_id": null, "shape": null, "tone": 0, "seq": 5 },
+    { "id": "a1000000-0000-4000-8000-000000000006", "kind": "video", "rect": { "x": 24, "y": 520, "w": 240, "h": 135 }, "z": 0, "parent": null, "text": "", "detail": "", "asset_id": "c3000000-0000-4000-8000-000000000002", "scene_id": null, "shape": null, "tone": 0, "seq": 6 },
+    { "id": "a1000000-0000-4000-8000-000000000007", "kind": "shape", "rect": { "x": 320, "y": 520, "w": 160, "h": 96 }, "z": 0, "parent": null, "text": "Maybe", "detail": "", "asset_id": null, "scene_id": null, "shape": "ellipse", "tone": 0, "seq": 7 }
+  ],
+  "arrows": [
+    { "id": "d4000000-0000-4000-8000-000000000001", "from": "a1000000-0000-4000-8000-000000000001", "to": "a1000000-0000-4000-8000-000000000002", "label": "Match cut on the table edge" }
+  ]
+}
