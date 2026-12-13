@@ -106,7 +106,7 @@
 /* A subtle 24px dot grid, only between 50% and 200% zoom. */
 .board-canvas[data-grid] {
   /* Texture, not structure: the dots sit just above the canvas, and fade out as you zoom away. */
-  background-image: radial-gradient(circle, var(--board-dot) 0.9px, transparent 1.3px);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--board-dot) calc(var(--board-dot-fade, 1) * 100%), transparent) 0.9px, transparent 1.3px);
   background-size: var(--board-grid-size) var(--board-grid-size);
   background-position: calc(var(--board-grid-x) - var(--board-grid-size) / 2) calc(var(--board-grid-y) - var(--board-grid-size) / 2);
 }
@@ -1824,3 +1824,54 @@ textarea.board-inline-field {
   translate: -50% -50%;
   pointer-events: none;
 }
+
+/* Quick insert: the search sits on the popover's own surface, with a hairline under it. */
+.board-popover.board-quick-insert {
+  width: 280px;
+  padding: 6px;
+  border-radius: 14px;
+}
+
+.board-quick-insert .board-quick-search {
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+}
+
+.board-quick-insert .board-quick-search:focus-visible { outline: none; }
+
+.board-quick-insert .mw-menu-row {
+  min-height: 32px;
+  border-radius: 8px;
+  font-size: var(--mw-font-size-5);
+}
+
+.board-quick-insert .mw-menu-row svg { color: var(--muted); }
+
+/* Dark only: a very soft vignette, the table under a lamp. No pointer events. */
+:root:not([data-theme="light"]) .board-canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 60%, color-mix(in srgb, var(--mw-ink) 30%, transparent) 100%);
+  pointer-events: none;
+}
+
+/* Outline: a 640 column; group headers with a quiet count; rows with a kind icon and the kind as a word. */
+.board-outline-group { max-width: 640px; margin-bottom: 20px; }
+.board-outline h3 { display: flex; align-items: baseline; gap: 12px; font-size: var(--mw-font-size-6, 14px); font-weight: 620; }
+.board-outline h3 > a { padding: 6px var(--mw-space-3); }
+.board-outline-count { color: var(--dim); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-regular, 450); }
+.board-outline li > a { display: flex; align-items: center; gap: 10px; min-height: 32px; box-sizing: border-box; padding: 0 var(--mw-space-3); border-radius: 10px; }
+.board-outline-icon { flex: none; color: var(--dim); }
+.board-outline-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-outline-kind { flex: none; color: var(--dim); font-size: var(--mw-font-size-3); }
+
+/* Renaming a linked scene happens in the editor: a small note where the person asked. */
+.board-popover.board-rename-note { width: 264px; gap: 8px; padding: 12px; }
+.board-rename-note > p { margin: 0; color: var(--muted); font-size: var(--mw-font-size-5); line-height: 1.45; }
+.board-rename-note > .mw-button { align-self: flex-start; }

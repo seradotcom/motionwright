@@ -27,7 +27,7 @@ import { createBoardItem, DEFAULT_ITEM_SIZE } from "./board/boardModel";
 import { matchBoardShortcut } from "./board/boardShortcuts";
 import type { BoardUndoEntry } from "./board/boardUndo";
 import {
-  fitRect, fitRow, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
+  fitRect, fitRow, gridFade, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
   unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
 } from "./board/boardViewport";
 import type { BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardOp, BoardRect } from "./board/planningBoardContract";
@@ -37,6 +37,7 @@ import BoardFrameDialog from "./board/BoardFrameDialog";
 import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
 import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow, RELATION_NAMES, relationBlock, reverseBlock, ROUTE_GAP_UNDER_PARTS, sameSceneGroups } from "./board/boardArrows";
 import BoardSeparateSceneDialog from "./board/BoardSeparateSceneDialog";
+import BoardRenameNote from "./board/BoardRenameNote";
 import BoardArrowBar from "./board/BoardArrowBar";
 import { newBoardId } from "./board/boardModel";
 import { lassoHits, lassoPath, lassoSelection, type LassoMode } from "./board/boardLasso";
@@ -125,6 +126,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [creatingFrame, setCreatingFrame] = useState<string | null>(null);
   const [frameDialog, setFrameDialog] = useState<{ frameId: string; number: number } | null>(null);
   const [separateDialog, setSeparateDialog] = useState<{ frameId: string; number: number } | null>(null);
+  /** The linked frame whose name was asked to change: renaming happens in the editor. */
+  const [renameNote, setRenameNote] = useState<string | null>(null);
   const [tabFocus, setTabFocus] = useState(false);
   const [selectedArrow, setSelectedArrow] = useState<string | null>(null);
   const [editingArrow, setEditingArrow] = useState<string | null>(null);
@@ -788,9 +791,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setEditingArrow(selectedArrow);
       return;
     }
-    const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+    // A drag gesture captures the pointer, so the double-click can land on the canvas: look under the pointer.
+    const target = (event.target as Element).closest("[data-board-item]") ? event.target as Element
+      : document.elementFromPoint(event.clientX, event.clientY) ?? event.target as Element;
+    const id = target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
     const item = id ? doc?.items.find(candidate => candidate.id === id) : undefined;
-    if (item && canEdit(item)) { setSelection(new Set([item.id])); setEditingId(item.id); }
+    if (item && canEdit(item)) { setSelection(new Set([item.id])); setEditingId(item.id); return; }
+    if (item && isLiveLinkedFrame(item, liveScenes) && target.closest("[data-board-frame-header]")) setRenameNote(item.id);
   };
 
   const onFocusCapture = (event: ReactFocusEvent) => {
@@ -867,6 +874,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         const id = selection.size === 1 ? [...selection][0] : null;
         const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
         if (item && canEdit(item)) setEditingId(item.id);
+        else if (item && isLiveLinkedFrame(item, liveScenes)) setRenameNote(item.id);
         return;
       }
       case "board-escape":
@@ -1014,7 +1022,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       ? <BoardOutline doc={doc} project={project} onShow={showItem} onShowArrow={showArrow} />
       : <div ref={canvas} className="board-canvas" role="application" aria-label="Board" aria-roledescription="board canvas" tabIndex={0}
         data-tool={spaceHeld ? "hand" : tool} data-panning={gesture?.type === "pan" || undefined} data-grid={gridVisible(view.zoom) || undefined}
-        style={{ ["--board-grid-size" as string]: grid.size + "px", ["--board-grid-x" as string]: grid.offsetX + "px", ["--board-grid-y" as string]: grid.offsetY + "px" }}
+        style={{ ["--board-grid-size" as string]: grid.size + "px", ["--board-grid-x" as string]: grid.offsetX + "px", ["--board-grid-y" as string]: grid.offsetY + "px",
+          ["--board-dot-fade" as string]: gridFade(view.zoom) }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; setHoveredFrame(null); }}
         data-tab-focus={tabFocus || undefined} data-arrow-blocked={arrowBlocked || undefined}
@@ -1094,6 +1103,19 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
           onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}
       </div>}
+    {renameNote && (() => {
+      const frame = placedItems.find(item => item.id === renameNote);
+      if (!frame?.scene_id) return null;
+      const sceneId = frame.scene_id;
+      // Under the frame's name row, kept on screen.
+      const corner = worldToScreen(view, { x: frame.rect.x, y: frame.rect.y });
+      const close = () => {
+        setRenameNote(null);
+        requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(frame.id) + "\"]")?.focus({ preventScroll: true }));
+      };
+      return <BoardRenameNote at={{ x: Math.max(8, Math.min(corner.x, size.width - 272)), y: Math.max(52, Math.min(corner.y + 52, size.height - 140)) }}
+        onClose={close} onOpenInEditor={() => { setRenameNote(null); onOpenInEditor(sceneId); }} />;
+    })()}
     {separateDialog && <BoardSeparateSceneDialog number={separateDialog.number}
       onCancel={() => { setSeparateDialog(null); focusCanvas(); }}
       onConfirm={() => { const id = separateDialog.frameId; setSeparateDialog(null); void createScene(id, true); }} />}

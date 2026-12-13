@@ -25,7 +25,7 @@ export default function BoardSeparateSceneDialog({ number, onCancel, onConfirm }
     <p>This frame is a part of Scene {number}. Creating a scene makes it a separate scene and changes the link to Then.</p>
     <footer className="dialog-footer-pair">
       <Button className="button" onClick={onCancel}>Cancel</Button>
-      <Button className="button" variant="primary" onClick={onConfirm}>Create separate scene</Button>
+      <Button className="button" onClick={onConfirm}>Create separate scene</Button>
     </footer>
   </dialog>;
 }

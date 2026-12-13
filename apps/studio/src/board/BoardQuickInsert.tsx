@@ -72,7 +72,7 @@ export default function BoardQuickInsert({ at, fileUnavailable, shapesUnavailabl
         tabIndex={-1} icon={item.icon} label={item.label} description={item.disabled ? item.description : undefined}
         data-active={index === current || undefined} disabled={item.disabled} aria-disabled={item.disabled || undefined}
         onPointerEnter={() => setActive(index)} onClick={() => pick(item)} />)}
-      {items.length === 0 && <p className="board-quick-empty">Nothing matches.</p>}
+      {items.length === 0 && <p className="board-quick-empty">No matches</p>}
     </div>
   </div>;
 }

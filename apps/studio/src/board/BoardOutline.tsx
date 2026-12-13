@@ -1,5 +1,7 @@
+import { Film, Image as ImageGlyph, MoveRight, Square, Type, Volume2, type StudioIcon } from "../studioIcons";
 import type { Asset, Project } from "../types";
-import { boardItemName } from "./BoardCard";
+import { BeatGlyph, EllipseGlyph, NoteGlyph } from "./boardIcons";
+import { boardItemName, plural } from "./BoardCard";
 import { frameState, sceneIndex, type BoardScene } from "./boardScenes";
 import type { BoardArrow, BoardItem, PlanningBoardDocument } from "./planningBoardContract";
 
@@ -23,6 +25,13 @@ export function boardOutline(doc: Pick<PlanningBoardDocument, "items">, scenes: 
   return groups;
 }
 
+const RELATION_WORDS: Record<BoardArrow["kind"], string> = { then: "Arrow", same_scene: "Same scene", alternative: "Alternative" };
+
+const KIND_ROWS: Record<Exclude<BoardItem["kind"], "scene_frame">, { word: string; icon: StudioIcon }> = {
+  image: { word: "Image", icon: ImageGlyph }, video: { word: "Video", icon: Film }, audio: { word: "Audio", icon: Volume2 },
+  note: { word: "Note", icon: NoteGlyph }, text: { word: "Text", icon: Type }, shape: { word: "Shape", icon: Square }, beat: { word: "Beat", icon: BeatGlyph },
+};
+
 /** A plain list of the board for screen readers and keyboard use. Choosing a card shows it on the canvas. */
 export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
   doc: PlanningBoardDocument;
@@ -45,20 +54,33 @@ export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
             {group.state === "linked" && <span className="num board-outline-number">{group.number}</span>}
             {group.state === "draft" && <span className="board-outline-draft">Draft</span>}{group.title}
           </a>
-          : group.title}
+          : <span className="board-outline-loose">{group.title}</span>}
+        {group.items.length > 0 && <span className="board-outline-count num" aria-hidden="true">{plural(group.items.length, "item")}</span>}
       </h3>
       {group.items.length === 0 && !doc.arrows.some(arrow => relationLine(arrow, group.frame?.id, titles) !== null)
         ? <p className="board-outline-empty">No cards yet.</p>
         : <ul>
-          {group.items.map(item => <li key={item.id}>
-            <a href={"#board-" + item.id} onClick={event => { event.preventDefault(); onShow(item.id); }}>
-              {boardItemName(item, item.asset_id ? assets.get(item.asset_id) : undefined)}
-            </a>
-          </li>)}
+          {group.items.map(item => {
+            const name = boardItemName(item, item.asset_id ? assets.get(item.asset_id) : undefined);
+            const row = item.kind === "scene_frame" ? null : KIND_ROWS[item.kind];
+            const Glyph = item.kind === "shape" && item.shape === "ellipse" ? EllipseGlyph : row?.icon;
+            // The kind is said once, as a word on the right; the name keeps it for screen readers.
+            return <li key={item.id}>
+              <a href={"#board-" + item.id} aria-label={name} onClick={event => { event.preventDefault(); onShow(item.id); }}>
+                {Glyph && <Glyph size={14} aria-hidden="true" className="board-outline-icon" />}
+                <span className="board-outline-text">{row ? name.replace(/^(Image|Video|Audio|Note|Text|Beat|Ellipse|Rectangle): /, "") : name}</span>
+                {row && <span className="board-outline-kind" aria-hidden="true">{item.kind === "shape" ? (item.shape === "ellipse" ? "Ellipse" : "Rectangle") : row.word}</span>}
+              </a>
+            </li>;
+          })}
           {group.frame && doc.arrows.flatMap(arrow => {
             const line = relationLine(arrow, group.frame!.id, titles);
             return line === null ? [] : [<li key={arrow.id}>
-              <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>{line}</a>
+              <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>
+                <MoveRight size={14} aria-hidden="true" className="board-outline-icon" />
+                <span className="board-outline-text">{line}</span>
+                <span className="board-outline-kind" aria-hidden="true">{RELATION_WORDS[arrow.kind]}</span>
+              </a>
             </li>];
           })}
         </ul>}

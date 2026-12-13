@@ -182,8 +182,7 @@ export const BoardCard = memo(function BoardCard({
         {editing
           ? <InlineText value={item.text} multiline={false} placeholder="Scene name" label="Scene name" className="board-frame-name-field"
             onCommit={commitText} onCancel={onCancelEdit} />
-          : <span className="board-frame-name" data-board-edit-name=""
-            data-studio-tooltip={frame?.state === "linked" ? "Rename this scene in the editor" : undefined}>{frameTitle(item, frame)}</span>}
+          : <span className="board-frame-name" data-board-edit-name="">{frameTitle(item, frame)}</span>}
         {frame?.state === "missing"
           ? <span className="board-frame-missing"><GitBranch size={12} aria-hidden="true" />Not in this branch</span>
           : count > 0 && <span className="board-frame-count num" aria-hidden="true">{plural(count, "item")}</span>}

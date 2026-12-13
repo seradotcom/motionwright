@@ -119,8 +119,8 @@ test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) =
   // The outline lists cards by scene and takes you back to one.
   await page.getByRole("button", { name: "Outline" }).click();
   const outline = page.getByRole("navigation", { name: "Board outline" });
-  await expect(outline.getByRole("region", { name: "Draft scene: Untitled scene" })).toContainText("Note: Shot list");
-  await expect(outline.getByRole("region", { name: "Not in a scene" })).toContainText("Video: turntable.mp4");
+  await expect(outline.getByRole("region", { name: "Draft scene: Untitled scene" }).getByRole("link", { name: "Note: Shot list" })).toBeVisible();
+  await expect(outline.getByRole("region", { name: "Not in a scene" }).getByRole("link", { name: "Video: turntable.mp4" })).toBeVisible();
   await outline.getByRole("link", { name: /^Beat: Reveal the logo/ }).click();
   await expect(canvas).toBeVisible();
   await expect(page.getByRole("button", { name: /Beat: Reveal the logo/ })).toHaveAttribute("aria-pressed", "true");
@@ -541,4 +541,19 @@ test("By kind and All media show cards by kind and scene, select them and never 
   await page.getByRole("button", { name: "Freeform" }).click();
   await page.getByRole("button", { name: "Structured" }).click();
   await expect(viewSelect).toHaveValue("all_media");
+});
+
+test("asking to rename a linked scene explains where, and Escape returns to the frame", async ({ page }) => {
+  await page.goto(HARNESS);
+  const opening = page.getByRole("button", { name: /^Scene 1: Opening/ });
+  await opening.locator(".board-frame-name").dblclick();
+  const note = page.getByRole("dialog", { name: "Rename this scene" });
+  await expect(note).toContainText("Rename it in the editor.");
+  await expect(note.getByRole("button", { name: "Open in editor" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveCount(0);
+  await expect(opening).toBeFocused();
+  await page.keyboard.press("Enter");
+  await note.getByRole("button", { name: "Open in editor" }).click();
+  await expect.poll(() => page.evaluate(() => window.boardHarness!.opened.length)).toBe(1);
 });

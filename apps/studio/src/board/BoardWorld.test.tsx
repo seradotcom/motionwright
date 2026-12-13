@@ -59,7 +59,8 @@ describe("BoardWorld", () => {
     const html = render([frame]);
     expect(html).toContain(">Opening</span>");
     expect(html).not.toContain("Old copy");
-    expect(html).toContain("Rename this scene in the editor");
+    // Renaming is explained on request (double-click or Enter), not by a tooltip on every hover.
+    expect(html).not.toContain("Rename this scene in the editor");
     expect(html).not.toContain("board-frame-count");
   });
 

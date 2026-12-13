@@ -9,7 +9,9 @@ export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 export const GRID_STEP = 24;
 /** The dot grid shows only where it helps placing things, not as texture. */
-export const GRID_MIN_ZOOM = 0.5;
+export const GRID_MIN_ZOOM = 0.4;
+/** The dots fade in between 40% and this zoom, instead of appearing all at once. */
+export const GRID_FULL_ZOOM = 0.55;
 export const GRID_MAX_ZOOM = 2;
 /** Below this, cards are plain blocks without text. */
 export const BLOCK_ZOOM = 0.25;
@@ -114,6 +116,11 @@ export function cullItems<T extends Pick<BoardItem, "rect">>(items: readonly T[]
 
 export function gridVisible(zoom: number): boolean {
   return zoom >= GRID_MIN_ZOOM - 1e-9 && zoom <= GRID_MAX_ZOOM + 1e-9;
+}
+
+/** How strong the dots are at this zoom, from 0 to 1. */
+export function gridFade(zoom: number): number {
+  return Math.max(0, Math.min(1, (zoom - GRID_MIN_ZOOM) / (GRID_FULL_ZOOM - GRID_MIN_ZOOM)));
 }
 
 /** Background size and offset of the dot grid for the current view. */

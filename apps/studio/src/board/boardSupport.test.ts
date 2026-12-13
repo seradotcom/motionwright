@@ -4,7 +4,7 @@ import { applyBoardOps, createBoardItem, emptyBoard } from "./boardModel";
 import { deleteOps, duplicateOps, groupAsSceneOps, insertOps, moveOps } from "./boardActions";
 import { BOARD_UNDO_LIMIT, BoardUndoStack, diffBoards, opsToRestore } from "./boardUndo";
 import {
-  clampZoom, cullItems, fitRect, gridStyle, gridVisible, resizeRect, screenToWorld, stepZoom, unionRect, wheelZoomFactor,
+  clampZoom, cullItems, fitRect, gridFade, gridStyle, gridVisible, resizeRect, screenToWorld, stepZoom, unionRect, wheelZoomFactor,
   worldToScreen, zoomAt, MAX_ZOOM, MIN_ZOOM,
 } from "./boardViewport";
 import { boardComboMatches, boardShortcuts, matchBoardShortcut } from "./boardShortcuts";
@@ -174,8 +174,11 @@ describe("board viewport", () => {
   });
 
   it("shows the dot grid only from 50% to 200% and keeps it aligned with the pan", () => {
-    expect(gridVisible(0.49)).toBe(false);
-    expect(gridVisible(0.5)).toBe(true);
+    expect(gridVisible(0.39)).toBe(false);
+    expect(gridVisible(0.4)).toBe(true);
+    expect(gridFade(0.4)).toBe(0);
+    expect(gridFade(0.475)).toBeCloseTo(0.5, 5);
+    expect(gridFade(0.6)).toBe(1);
     expect(gridVisible(2)).toBe(true);
     expect(gridVisible(2.1)).toBe(false);
     expect(gridStyle({ x: -30, y: 50, zoom: 1 })).toEqual({ size: 24, offsetX: 18, offsetY: 2 });
