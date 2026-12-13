@@ -1,0 +1,545 @@
+import {
+  useCallback, useEffect, useMemo, useRef, useState,
+  type FocusEvent as ReactFocusEvent, type JSX, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import "./board-workspace.css";
+import { Button, IconButton } from "./ui";
+import { List, Minus, Plus, TriangleAlert } from "./studioIcons";
+import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
+import type { Asset, Project } from "./types";
+import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
+import type { BoardEditPatch } from "./board/BoardCard";
+import BoardEmptyState from "./board/BoardEmptyState";
+import BoardOutline from "./board/BoardOutline";
+import BoardQuickInsert, { type QuickInsertKind } from "./board/BoardQuickInsert";
+import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
+import BoardToolbar, { type BoardTool } from "./board/BoardToolbar";
+import BoardUndoToast from "./board/BoardUndoToast";
+import { BoardWorld } from "./board/BoardWorld";
+import { deleteOps, duplicateOps, groupAsSceneOps, insertOps, movingSet, moveOps, resizeOps, updateItemOps } from "./board/boardActions";
+import { createBoardItem, DEFAULT_ITEM_SIZE } from "./board/boardModel";
+import { matchBoardShortcut } from "./board/boardShortcuts";
+import type { BoardUndoEntry } from "./board/boardUndo";
+import {
+  fitRect, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
+  unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
+} from "./board/boardViewport";
+import type { BoardItem, BoardItemKind, BoardRect } from "./board/planningBoardContract";
+import type { PlanningBoardStore } from "./board/planningBoardStore";
+import { useBoardDocument } from "./board/useBoardDocument";
+
+export type BoardWorkspaceProps = {
+  project: Project;
+  store: PlanningBoardStore;
+  onOpenInEditor: (sceneId: string) => void;
+  /** The composer text and the board items it is about. */
+  onAskAgent: (prompt: string, itemIds: string[]) => void;
+};
+
+type Gesture =
+  | { type: "pan"; start: BoardPoint; view: BoardView }
+  | { type: "move"; start: BoardPoint; ids: Set<string>; moving: Set<string>; clicked: string; dx: number; dy: number; moved: boolean; shift: boolean }
+  | { type: "resize"; start: BoardPoint; id: string; handle: ResizeHandle; rect: BoardRect; next: BoardRect }
+  | { type: "marquee"; origin: BoardPoint; current: BoardPoint; base: Set<string> }
+  | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint };
+
+type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
+
+const NO_MEDIA_REASON = "This project has no media yet. Import files in the desktop app to add them here.";
+const DRAG_THRESHOLD = 3;
+const EDITABLE: ReadonlySet<BoardItemKind> = new Set(["note", "text", "shape", "scene_frame", "beat"]);
+const KIND_WORDS: Record<BoardItemKind, string> = {
+  image: "image", video: "video", audio: "audio", note: "note", text: "text", shape: "shape", scene_frame: "scene", beat: "beat",
+};
+
+const isDesktop = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+function toolKind(tool: BoardTool): BoardItemKind | null {
+  switch (tool) {
+    case "note": return "note";
+    case "text": return "text";
+    case "rect": case "ellipse": return "shape";
+    case "scene": return "scene_frame";
+    case "beat": return "beat";
+    default: return null;
+  }
+}
+
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent }: BoardWorkspaceProps): JSX.Element {
+  const board = useBoardDocument(store, project.id);
+  const { doc, commit, setNotice } = board;
+  const canvas = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [view, setView] = useState<BoardView>({ x: 0, y: 0, zoom: 1 });
+  const [tool, setTool] = useState<BoardTool>("select");
+  const [selection, setSelection] = useState<Set<string>>(() => new Set());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [gesture, setGesture] = useState<Gesture | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [popover, setPopover] = useState<Popover | null>(null);
+  const [outline, setOutline] = useState(false);
+  const [toast, setToast] = useState<{ message: string; entry: BoardUndoEntry; key: number } | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const gestureRef = useRef<Gesture | null>(null);
+  const cursor = useRef<BoardPoint | null>(null);
+  const pointerFocus = useRef(false);
+  const fitted = useRef<string | null>(null);
+  const desktop = useMemo(isDesktop, []);
+  const mediaAssets = useMemo(() => boardAssets(project.assets), [project.assets]);
+  const fileUnavailable = mediaAssets.length === 0 ? NO_MEDIA_REASON : null;
+
+  const updateGesture = (next: Gesture | null) => { gestureRef.current = next; setGesture(next); };
+
+  // Window size, for culling and fitting.
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [outline, doc === null]);
+
+  const fitTo = useCallback((rect: BoardRect | null, maxZoom = 1) => {
+    if (size.width === 0) return;
+    if (!rect) { setView({ x: size.width / 2, y: size.height / 2, zoom: 1 }); return; }
+    setView(fitRect(rect, size, 72, maxZoom));
+  }, [size]);
+  const fitAll = useCallback(() => fitTo(doc ? unionRect(doc.items.map(item => item.rect)) : null), [doc, fitTo]);
+  const fitSelection = useCallback(() => {
+    if (!doc) return;
+    const rect = unionRect(doc.items.filter(item => selection.has(item.id)).map(item => item.rect));
+    if (rect) fitTo(rect, 2); else fitAll();
+  }, [doc, fitAll, fitTo, selection]);
+
+  // Open each project's board showing everything on it.
+  useEffect(() => {
+    if (!doc || size.width === 0 || fitted.current === doc.project_id) return;
+    fitted.current = doc.project_id;
+    fitAll();
+  }, [doc, fitAll, size.width]);
+
+  useEffect(() => {
+    setSelection(new Set());
+    setEditingId(null);
+    setPopover(null);
+    setToast(null);
+  }, [project.id]);
+
+  // Drop selection of cards that no longer exist (undo, reload).
+  useEffect(() => {
+    if (!doc) return;
+    const ids = new Set(doc.items.map(item => item.id));
+    setSelection(current => [...current].every(id => ids.has(id)) ? current : new Set([...current].filter(id => ids.has(id))));
+    if (editingId && !ids.has(editingId)) setEditingId(null);
+  }, [doc, editingId]);
+
+  const localPoint = (event: { clientX: number; clientY: number }): BoardPoint => {
+    const bounds = canvas.current?.getBoundingClientRect();
+    return { x: event.clientX - (bounds?.left ?? 0), y: event.clientY - (bounds?.top ?? 0) };
+  };
+
+  // Wheel pans, Ctrl or Cmd + wheel (and trackpad pinch) zooms around the cursor.
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      if ((event.target as Element | null)?.closest(".board-popover, .board-inline-field, .board-beat-editor")) return;
+      event.preventDefault();
+      const point = localPoint(event);
+      if (event.ctrlKey || event.metaKey) {
+        setView(current => zoomAt(current, current.zoom * wheelZoomFactor(event.deltaY, event.deltaMode), point));
+      } else {
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+        const dx = (event.shiftKey && event.deltaX === 0 ? event.deltaY : event.deltaX) * unit;
+        const dy = (event.shiftKey && event.deltaX === 0 ? 0 : event.deltaY) * unit;
+        setView(current => panBy(current, -dx, -dy));
+      }
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [outline, doc === null]);
+
+  const displayItems = useMemo(() => {
+    if (!doc) return [];
+    if (gesture?.type === "move" && gesture.moved) {
+      return doc.items.map(item => gesture.moving.has(item.id)
+        ? { ...item, rect: { ...item.rect, x: item.rect.x + gesture.dx, y: item.rect.y + gesture.dy } } : item);
+    }
+    if (gesture?.type === "resize") return doc.items.map(item => item.id === gesture.id ? { ...item, rect: gesture.next } : item);
+    return doc.items;
+  }, [doc, gesture]);
+
+  const focusCanvas = () => canvas.current?.focus({ preventScroll: true });
+
+  const viewCenterWorld = () => screenToWorld(viewRef.current, { x: size.width / 2, y: size.height / 2 });
+  const cursorWorld = () => cursor.current ? screenToWorld(viewRef.current, cursor.current) : viewCenterWorld();
+
+  const insertItem = useCallback((item: BoardItem, edit: boolean) => {
+    if (!doc) return;
+    const entry = commit(insertOps(doc, { ...item, seq: doc.next_seq }), "Add " + KIND_WORDS[item.kind]);
+    if (!entry) return;
+    setSelection(new Set([item.id]));
+    setEditingId(edit && EDITABLE.has(item.kind) ? item.id : null);
+    if (!edit) focusCanvas();
+  }, [commit, doc]);
+
+  const insertKind = useCallback((kind: BoardItemKind, center: BoardPoint, extra: { shape?: "rect" | "ellipse"; asset?: Asset } = {}) => {
+    if (!doc) return;
+    const size = extra.asset && boardKindForAsset(extra.asset) ? DEFAULT_ITEM_SIZE[boardKindForAsset(extra.asset)!] : DEFAULT_ITEM_SIZE[kind];
+    const item = createBoardItem(kind, {
+      x: Math.round(center.x - size.w / 2), y: Math.round(center.y - size.h / 2), seq: doc.next_seq,
+      shape: extra.shape, asset_id: extra.asset?.id ?? null,
+      text: kind === "scene_frame" ? "Untitled scene" : "",
+    });
+    insertItem(item, kind === "note" || kind === "text" || kind === "beat");
+  }, [doc, insertItem]);
+
+  const openFilePicker = useCallback((screen: BoardPoint, world: BoardPoint) => {
+    if (fileUnavailable) { setNotice(fileUnavailable); return; }
+    setPopover({ kind: "file", screen, world });
+  }, [fileUnavailable, setNotice]);
+
+  const toolbarAnchor = () => ({ x: Math.max(12, size.width / 2 - 120), y: Math.max(12, size.height - 340) });
+
+  const pickQuickInsert = (kind: QuickInsertKind) => {
+    const target = popover;
+    setPopover(null);
+    if (!target) return;
+    if (kind === "file") { openFilePicker(target.screen, target.world); return; }
+    const map: Record<Exclude<QuickInsertKind, "file">, BoardItemKind> = { note: "note", text: "text", shape: "shape", scene: "scene_frame", beat: "beat" };
+    insertKind(map[kind], target.world, { shape: "rect" });
+  };
+
+  const deleteSelection = useCallback(() => {
+    if (!doc || selection.size === 0) return;
+    const doomed = doc.items.filter(item => selection.has(item.id));
+    const entry = commit(deleteOps(doc, selection), "Delete");
+    if (!entry) return;
+    setSelection(new Set());
+    const message = doomed.length === 1 ? "Deleted " + (doomed[0].kind === "scene_frame" ? "a scene frame" : "a " + KIND_WORDS[doomed[0].kind])
+      : "Deleted " + doomed.length + " items";
+    setToast({ message, entry, key: Date.now() });
+    focusCanvas();
+  }, [commit, doc, selection]);
+
+  const commitEdit = useCallback((id: string, patch: BoardEditPatch) => {
+    setEditingId(null);
+    if (doc) commit(updateItemOps(doc, id, patch), "Edit");
+    requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
+  }, [commit, doc]);
+  const cancelEdit = useCallback(() => {
+    const id = editingId;
+    setEditingId(null);
+    requestAnimationFrame(() => {
+      const card = id ? canvas.current?.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(id) + "\"]") : null;
+      (card ?? canvas.current)?.focus({ preventScroll: true });
+    });
+  }, [editingId]);
+
+  const showItem = useCallback((id: string) => {
+    setOutline(false);
+    setSelection(new Set([id]));
+    const item = doc?.items.find(candidate => candidate.id === id);
+    if (!item) return;
+    // Wait for the canvas to be measured again after leaving the outline.
+    requestAnimationFrame(() => {
+      const element = canvas.current;
+      if (!element) return;
+      setView(fitRect(item.rect, { width: element.clientWidth, height: element.clientHeight }, 120, 1));
+      requestAnimationFrame(() => element.querySelector<HTMLElement>("[data-board-item=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
+    });
+  }, [doc]);
+
+  // ---------- Pointer gestures ----------
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!doc || editingId && (event.target as Element).closest(".board-inline-field, .board-beat-editor")) return;
+    const target = event.target as Element;
+    const point = localPoint(event);
+    cursor.current = point;
+    const world = screenToWorld(view, point);
+    pointerFocus.current = true;
+    if (event.button === 1 || (event.button === 0 && (tool === "hand" || spaceHeld))) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      focusCanvas();
+      updateGesture({ type: "pan", start: point, view });
+      return;
+    }
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const handle = target.closest<HTMLElement>("[data-board-handle]")?.dataset.boardHandle as ResizeHandle | undefined;
+    if (handle && selection.size === 1) {
+      const item = doc.items.find(candidate => selection.has(candidate.id));
+      if (item) { updateGesture({ type: "resize", start: world, id: item.id, handle, rect: item.rect, next: item.rect }); return; }
+    }
+    if (toolKind(tool)) {
+      focusCanvas();
+      event.preventDefault();
+      updateGesture({ type: "create", tool, origin: world, current: world });
+      return;
+    }
+    const card = target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+    if (card) {
+      let next = selection;
+      if (event.shiftKey) {
+        next = new Set(selection);
+        if (next.has(card)) next.delete(card); else next.add(card);
+        setSelection(next);
+        if (!next.has(card)) return;
+      } else if (!selection.has(card)) {
+        next = new Set([card]);
+        setSelection(next);
+      }
+      updateGesture({ type: "move", start: world, ids: next, moving: movingSet(doc, next), clicked: card, dx: 0, dy: 0, moved: false, shift: event.shiftKey });
+      return;
+    }
+    focusCanvas();
+    event.preventDefault();
+    const base = event.shiftKey ? new Set(selection) : new Set<string>();
+    if (!event.shiftKey) setSelection(new Set());
+    updateGesture({ type: "marquee", origin: world, current: world, base });
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const point = localPoint(event);
+    cursor.current = point;
+    const current = gestureRef.current;
+    if (!current || !doc) return;
+    const world = screenToWorld(viewRef.current, point);
+    switch (current.type) {
+      case "pan":
+        setView({ ...current.view, x: current.view.x + point.x - current.start.x, y: current.view.y + point.y - current.start.y });
+        return;
+      case "move": {
+        const dx = world.x - current.start.x, dy = world.y - current.start.y;
+        const moved = current.moved || Math.hypot(dx, dy) * viewRef.current.zoom > DRAG_THRESHOLD;
+        updateGesture({ ...current, dx: Math.round(dx), dy: Math.round(dy), moved });
+        return;
+      }
+      case "resize":
+        updateGesture({ ...current, next: resizeRect(current.rect, current.handle, world.x - current.start.x, world.y - current.start.y) });
+        return;
+      case "marquee": {
+        const rect = normalizeRect(current.origin, world);
+        const hits = doc.items.filter(item => item.kind === "scene_frame" ? rectContains(rect, item.rect) : rectsIntersect(rect, item.rect));
+        setSelection(new Set([...current.base, ...hits.map(item => item.id)]));
+        updateGesture({ ...current, current: world });
+        return;
+      }
+      case "create":
+        updateGesture({ ...current, current: world });
+        return;
+    }
+  };
+
+  const finishCreate = (current: Extract<Gesture, { type: "create" }>) => {
+    const kind = toolKind(current.tool);
+    if (!kind || !doc) return;
+    const dragged = normalizeRect(current.origin, current.current);
+    const drawn = (kind === "shape" || kind === "scene_frame" || kind === "text") && dragged.w * view.zoom > 8 && dragged.h * view.zoom > 8;
+    setTool("select");
+    if (drawn) {
+      const item = createBoardItem(kind, {
+        x: Math.round(dragged.x), y: Math.round(dragged.y), w: Math.max(8, Math.round(dragged.w)), h: Math.max(8, Math.round(dragged.h)),
+        seq: doc.next_seq, shape: current.tool === "ellipse" ? "ellipse" : "rect", text: kind === "scene_frame" ? "Untitled scene" : "",
+      });
+      insertItem(item, kind === "text");
+      return;
+    }
+    insertKind(kind, current.origin, { shape: current.tool === "ellipse" ? "ellipse" : "rect" });
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = gestureRef.current;
+    pointerFocus.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (!current || !doc) { updateGesture(null); return; }
+    updateGesture(null);
+    switch (current.type) {
+      case "move":
+        if (current.moved) commit(moveOps(doc, current.ids, current.dx, current.dy), current.ids.size === 1 ? "Move" : "Move " + current.ids.size + " items");
+        else if (!current.shift && selection.size > 1) setSelection(new Set([current.clicked]));
+        return;
+      case "resize":
+        commit(resizeOps(doc, current.id, current.next), "Resize");
+        return;
+      case "create":
+        finishCreate(current);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const onDoubleClick = (event: ReactMouseEvent) => {
+    const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+    const item = id ? doc?.items.find(candidate => candidate.id === id) : undefined;
+    if (item && EDITABLE.has(item.kind)) { setSelection(new Set([item.id])); setEditingId(item.id); }
+  };
+
+  const onFocusCapture = (event: ReactFocusEvent) => {
+    if (pointerFocus.current) return;
+    const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
+    if (id && !(event.target as Element).closest(".board-inline-field, .board-beat-editor, .board-frame-open") && !selection.has(id)) setSelection(new Set([id]));
+  };
+
+  // ---------- Keyboard ----------
+
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!doc || isTypingTarget(event.target) || event.nativeEvent.isComposing) return;
+    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-open")) return;
+    const shortcut = matchBoardShortcut(event.nativeEvent, singleKeyShortcutsEnabled());
+    if (!shortcut) return;
+    // Board keys belong to the board: editor shortcuts never see them here.
+    event.preventDefault();
+    event.stopPropagation();
+    const center = { x: size.width / 2, y: size.height / 2 };
+    switch (shortcut.id) {
+      case "board-pan": setSpaceHeld(true); return;
+      case "board-select": setTool("select"); return;
+      case "board-hand": setTool("hand"); return;
+      case "board-note": setTool("note"); return;
+      case "board-text": setTool("text"); return;
+      case "board-rect": setTool("rect"); return;
+      case "board-ellipse": setTool("ellipse"); return;
+      case "board-scene": setTool("scene"); return;
+      case "board-beat": setTool("beat"); return;
+      case "board-file": openFilePicker(toolbarAnchor(), cursorWorld()); return;
+      case "board-quick-insert": {
+        const screen = cursor.current ?? center;
+        setPopover({ kind: "insert", screen, world: screenToWorld(view, screen) });
+        return;
+      }
+      case "board-group": {
+        const { ops, frameId } = groupAsSceneOps(doc, selection);
+        if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
+        return;
+      }
+      case "board-duplicate": {
+        const { ops, ids } = duplicateOps(doc, selection);
+        if (ids.length && commit(ops, "Duplicate")) setSelection(new Set(ids));
+        return;
+      }
+      case "board-delete": deleteSelection(); return;
+      case "board-undo": board.undo(); return;
+      case "board-redo": board.redo(); return;
+      case "board-select-all": setSelection(new Set(doc.items.map(item => item.id))); return;
+      case "board-nudge": case "board-nudge-fine": {
+        const step = shortcut.id === "board-nudge" ? 8 : 1;
+        const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+        const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+        commit(moveOps(doc, selection, dx, dy, false), "Nudge");
+        return;
+      }
+      case "board-edit": {
+        const id = selection.size === 1 ? [...selection][0] : null;
+        const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
+        if (item && EDITABLE.has(item.kind)) setEditingId(item.id);
+        return;
+      }
+      case "board-escape":
+        if (gestureRef.current) { updateGesture(null); return; }
+        if (tool !== "select") { setTool("select"); return; }
+        setSelection(new Set());
+        focusCanvas();
+        return;
+      case "board-fit-all": fitAll(); return;
+      case "board-fit-selection": fitSelection(); return;
+      case "board-zoom-in": setView(current => zoomAt(current, stepZoom(current.zoom, 1), center)); return;
+      case "board-zoom-out": setView(current => zoomAt(current, stepZoom(current.zoom, -1), center)); return;
+    }
+  };
+
+  const onKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === " " && spaceHeld) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSpaceHeld(false);
+    }
+  };
+
+  // ---------- Render ----------
+
+  const center = { x: size.width / 2, y: size.height / 2 };
+  const zoomBy = (direction: 1 | -1) => setView(current => zoomAt(current, stepZoom(current.zoom, direction), center));
+  const grid = gridStyle(view);
+  const marquee = gesture?.type === "marquee" || (gesture?.type === "create" && gesture.tool !== "note" && gesture.tool !== "beat")
+    ? (() => {
+      const a = worldToScreen(view, gesture.origin);
+      const b = worldToScreen(view, gesture.current);
+      return normalizeRect(a, b);
+    })() : null;
+  const empty = doc !== null && doc.items.length === 0;
+  const popoverAt = (point: BoardPoint) => ({
+    x: Math.max(8, Math.min(point.x, size.width - 272)),
+    y: Math.max(8, Math.min(point.y, size.height - 328)),
+  });
+  const statusNotice = board.notice;
+
+  if (!doc) {
+    return <section className="board-workspace" aria-label="Board">
+      <div className="board-state">
+        {board.loadError
+          ? <><p>Couldn't open the board. {board.loadError}</p><Button size="compact" onClick={() => void board.reload()}>Try again</Button></>
+          : <p>Opening the board</p>}
+      </div>
+    </section>;
+  }
+
+  return <section className="board-workspace" aria-label="Board">
+    <header className="board-topbar">
+      <div className="board-topbar-title">
+        <h2>Board</h2>
+        {statusNotice && <p className="board-notice" role="status"><TriangleAlert size={14} aria-hidden="true" />{statusNotice}</p>}
+      </div>
+      <Button variant="ghost" size="compact" icon={List} aria-pressed={outline} onClick={() => setOutline(open => !open)}>Outline</Button>
+    </header>
+
+    {outline
+      ? <BoardOutline doc={doc} project={project} onShow={showItem} />
+      : <div ref={canvas} className="board-canvas" role="application" aria-label="Board" aria-roledescription="board canvas" tabIndex={0}
+        data-tool={spaceHeld ? "hand" : tool} data-panning={gesture?.type === "pan" || undefined} data-grid={gridVisible(view.zoom) || undefined}
+        style={{ ["--board-grid-size" as string]: grid.size + "px", ["--board-grid-x" as string]: grid.offsetX + "px", ["--board-grid-y" as string]: grid.offsetY + "px" }}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; }}
+        onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusCapture={onFocusCapture}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSpaceHeld(false); }}>
+        <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
+          project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor} />
+        {marquee && <BoardSelectionMarquee rect={marquee} />}
+        {empty && <BoardEmptyState importUnavailable={fileUnavailable}
+          onAsk={text => onAskAgent(text, [])}
+          onImport={() => openFilePicker(toolbarAnchor(), viewCenterWorld())}
+          onAddNote={() => insertKind("note", viewCenterWorld())}
+          onAddScene={() => insertKind("scene_frame", viewCenterWorld())} />}
+        {popover?.kind === "insert" && <BoardQuickInsert at={popoverAt(popover.screen)} fileUnavailable={fileUnavailable}
+          onPick={pickQuickInsert} onClose={() => { setPopover(null); focusCanvas(); }} />}
+        {popover?.kind === "file" && <BoardAssetPicker assets={mediaAssets} at={popoverAt(popover.screen)}
+          onPick={asset => {
+            const target = popover;
+            setPopover(null);
+            const kind = boardKindForAsset(asset);
+            if (kind) insertKind(kind, target.world, { asset });
+          }}
+          onClose={() => { setPopover(null); focusCanvas(); }} />}
+        <BoardToolbar tool={tool} onTool={next => { setTool(next); focusCanvas(); }} fileUnavailable={fileUnavailable}
+          onAddFile={() => openFilePicker(toolbarAnchor(), viewCenterWorld())}
+          onQuickInsert={() => setPopover({ kind: "insert", screen: toolbarAnchor(), world: viewCenterWorld() })} />
+        <div className="board-zoom" role="group" aria-label="Zoom" onPointerDown={event => event.stopPropagation()}>
+          <IconButton icon={Minus} label="Zoom out" size="sm" onClick={() => zoomBy(-1)} disabled={view.zoom <= 0.1 + 1e-6} />
+          <Button variant="ghost" size="compact" className="board-zoom-readout num" aria-label={"Zoom " + zoomLabel(view.zoom) + ", reset to 100%"}
+            data-studio-tooltip="Reset to 100%" onClick={() => setView(current => zoomAt(current, 1, center))}>{zoomLabel(view.zoom)}</Button>
+          <IconButton icon={Plus} label="Zoom in" size="sm" onClick={() => zoomBy(1)} disabled={view.zoom >= 4 - 1e-6} />
+          <span className="board-toolbar-rule" aria-hidden="true" />
+          <Button variant="ghost" size="compact" data-studio-tooltip="Show everything (Shift 1)" onClick={fitAll}>Fit</Button>
+        </div>
+        {toast && <BoardUndoToast message={toast.message} toastKey={toast.key}
+          onUndo={() => { board.undoEntry(toast.entry); setToast(null); focusCanvas(); }} onDismiss={() => setToast(null)} />}
+      </div>}
+  </section>;
+}
