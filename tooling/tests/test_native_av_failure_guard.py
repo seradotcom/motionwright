@@ -328,6 +328,29 @@ class MotionFailureClassDiagnosticTests(unittest.TestCase):
         self.assertIn("motion_failure_class=vite_build", text)
         self.assertIn("error_code=BackendFailed", text)
 
+    def test_message_is_fingerprinted_never_echoed(self):
+        import hashlib
+        from native_av_failure_guard import NativeCommandFailure
+        report = self.classify("Stale revision 42 at /home/private/x")
+        self.assertEqual(report["reported_message_fingerprint"],
+                         hashlib.sha256(b"Stale revision 42 at /home/private/x").hexdigest()[:16])
+        self.assertEqual(report["reported_message_shape_fingerprint"],
+                         hashlib.sha256(b"Stale revision # at /home/private/x").hexdigest()[:16])
+        self.assertNotIn("private", str(NativeCommandFailure(report)))
+
+    def test_failed_protocol_steps_are_named_with_closed_codes_only(self):
+        from native_av_failure_guard import classify_native_command_failure
+        receipts = [
+            {"command": "driver.motion-canvas.render.start", "stage": "failed",
+             "payload": {"error": {"code": "Conflict", "message": "secret"}}},
+            {"command": "/home/x evil", "stage": "failed",
+             "payload": {"error": {"code": "Weird"}}},
+        ]
+        envelope = {"error": {"code": "Conflict", "message": "m", "outcome_known": True}, "receipts": receipts}
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertEqual(report["failed_receipt_commands"], ["driver.motion-canvas.render.start:Conflict"])
+
 
 if __name__ == "__main__":
     unittest.main()
