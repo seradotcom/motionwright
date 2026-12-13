@@ -191,6 +191,64 @@ test("the canvas ring shows for Tab, not after a click", async ({ page }) => {
   await expect(canvas).toHaveAttribute("data-tab-focus", "true");
 });
 
+test("draws, describes, selects and deletes an arrow between scenes", async ({ page }) => {
+  await page.goto(HARNESS);
+  const canvas = page.getByRole("application", { name: "Board" });
+  const opening = page.getByRole("button", { name: /^Scene 1: Opening/ });
+  const reveal = page.getByRole("button", { name: /^Draft scene: The reveal/ });
+  await canvas.focus();
+  await page.keyboard.press("a");
+  await expect(page.getByRole("button", { name: "Arrow", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Drag from one frame to the other: the new arrow opens its words for editing.
+  const from = (await reveal.boundingBox())!;
+  const to = (await opening.boundingBox())!;
+  await page.mouse.move(from.x + 120, from.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 120, to.y + 14, { steps: 8 });
+  await expect(opening).toHaveAttribute("data-ring", "true");
+  await page.mouse.up();
+  const field = page.getByRole("textbox", { name: "Transition" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("placeholder", "Describe the transition");
+  await field.fill("Whip pan back");
+  await page.keyboard.press("Enter");
+  const arrow = page.getByRole("button", { name: "Arrow from The reveal to Opening: Whip pan back" });
+  await expect(arrow).toBeFocused();
+  await expect(arrow).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Arrow", exact: true })).toHaveAttribute("aria-pressed", "false");
+
+  // Enter edits again; Escape keeps the words.
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(arrow).toBeVisible();
+
+  // Delete removes it with Undo.
+  await arrow.focus();
+  await page.keyboard.press("Delete");
+  await expect(arrow).toHaveCount(0);
+  await page.getByRole("status").filter({ hasText: "Deleted an arrow" }).getByRole("button", { name: "Undo" }).click();
+  await expect(arrow).toBeVisible();
+
+  // The outline lists it under the frame it leaves.
+  await page.getByRole("button", { name: "Outline" }).click();
+  const outline = page.getByRole("navigation", { name: "Board outline" });
+  await expect(outline.getByRole("region", { name: "Draft scene: The reveal" })).toContainText("To Opening: Whip pan back");
+  await outline.getByRole("link", { name: "To Opening: Whip pan back" }).click();
+  await expect(arrow).toHaveAttribute("aria-pressed", "true");
+
+  // Click, then click: a second arrow the same way is refused; Escape stops.
+  await canvas.focus();
+  await page.keyboard.press("a");
+  await reveal.click({ position: { x: 120, y: 14 } });
+  await opening.click({ position: { x: 120, y: 14 } });
+  await expect(page.getByRole("button", { name: /^Arrow from The reveal to Opening/ })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("rolls back a refused change and reloads after a conflict", async ({ page }) => {
   await page.goto(HARNESS);
   const note = page.getByRole("button", { name: "Note: Slow push in, no music yet" });

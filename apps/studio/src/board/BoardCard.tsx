@@ -37,8 +37,8 @@ export function boardItemName(item: BoardItem, asset: Asset | undefined, frame?:
   return KIND_NAMES[item.kind] + ": " + (item.text || "Empty");
 }
 
-function InlineText({ value, multiline, placeholder, label, onCommit, onCancel, className }: {
-  value: string; multiline: boolean; placeholder: string; label: string; className?: string;
+export function InlineText({ value, multiline, placeholder, label, onCommit, onCancel, className, maxLength }: {
+  value: string; multiline: boolean; placeholder: string; label: string; className?: string; maxLength?: number;
   onCommit: (value: string) => void; onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(value);
@@ -61,7 +61,7 @@ function InlineText({ value, multiline, placeholder, label, onCommit, onCancel, 
     if (event.key === "Enter" && (!multiline || !event.shiftKey)) { event.preventDefault(); finish(true); }
   };
   const common = {
-    ref: field, value: draft, placeholder, "aria-label": label, className: "board-inline-field " + (className ?? ""),
+    ref: field, value: draft, placeholder, "aria-label": label, maxLength, className: "board-inline-field " + (className ?? ""),
     onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
     onKeyDown, onBlur: () => finish(true), onPointerDown: (event: { stopPropagation(): void }) => event.stopPropagation(),
   };
@@ -126,13 +126,15 @@ export type BoardCardProps = {
   frame?: BoardFrameInfo;
   /** A frame whose header actions show (selected or under the pointer). */
   actions?: boolean;
+  /** The frame an arrow being drawn starts from or would join. */
+  ring?: boolean;
   onCommitEdit: (id: string, patch: BoardEditPatch) => void;
   onCancelEdit: () => void;
 };
 
 /** One card on the board. Pointer gestures are handled by the canvas; the card only draws and edits. */
 export const BoardCard = memo(function BoardCard({
-  item, asset, project, desktop, selected, editing, block, frame, actions = false, onCommitEdit, onCancelEdit,
+  item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, onCommitEdit, onCancelEdit,
 }: BoardCardProps) {
   const style = { transform: "translate(" + item.rect.x + "px, " + item.rect.y + "px)", width: item.rect.w, height: item.rect.h };
   const common = {
@@ -153,7 +155,8 @@ export const BoardCard = memo(function BoardCard({
   if (item.kind === "scene_frame") {
     const count = frame?.count ?? 0;
     return <div {...common} className="board-card board-frame" data-linked={frame?.state === "linked" || undefined}
-      data-draft={frame?.state === "draft" || undefined} data-actions={actions || undefined}>
+      data-draft={frame?.state === "draft" || undefined} data-actions={actions || undefined}
+      data-ring={ring || undefined}>
       <div className="board-frame-header" data-board-frame-header="">
         {frame?.state === "linked" && <span className="board-frame-number num">{frame.number}</span>}
         {frame?.state === "draft" && <span className="board-frame-draft">Draft</span>}

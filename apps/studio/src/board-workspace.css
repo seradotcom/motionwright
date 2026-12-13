@@ -494,7 +494,7 @@ textarea.board-inline-field {
   text-align: center;
 }
 
-/* ---------- Arrows (read only) ---------- */
+/* ---------- Arrows ---------- */
 .board-arrows {
   position: absolute;
   top: 0;
@@ -508,6 +508,10 @@ textarea.board-inline-field {
   stroke-width: 1.5px;
 }
 
+.board-arrows line[data-selected] {
+  stroke: var(--text);
+}
+
 .board-arrows marker path {
   fill: none;
   stroke: var(--dim);
@@ -516,25 +520,70 @@ textarea.board-inline-field {
   stroke-linejoin: round;
 }
 
-.board-arrow-label[data-above] {
-  margin-top: calc(-1 * var(--mw-space-5));
+.board-arrows marker.board-arrow-head-strong path {
+  stroke: var(--text);
 }
 
+/* Centered on the line and never wider than it; a short arrow carries it above. */
 .board-arrow-label {
   position: absolute;
   top: 0;
   left: 0;
+  box-sizing: border-box;
   max-width: 240px;
   padding: 4px 10px;
   overflow: hidden;
   border-radius: var(--mw-radius-round);
+  outline: none;
   background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
   color: var(--muted);
   font-size: var(--mw-font-size-4);
   white-space: nowrap;
   text-overflow: ellipsis;
-  pointer-events: none;
+  cursor: default;
+}
+
+.board-arrow-label[data-above] {
+  margin-top: -28px;
+}
+
+/* Without words the capsule appears only while the arrow is selected, hovered or focused. */
+.board-arrow-label[data-empty] {
+  color: var(--dim);
+  opacity: 0;
+}
+
+.board-arrow-label[data-empty]:is([data-active], :focus-visible) {
+  opacity: 1;
+}
+
+.board-arrow-label[aria-pressed="true"],
+.board-arrow-label:has(.board-arrow-field) {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+  color: var(--text);
+}
+
+.board-arrow-label:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.board-arrow-field {
+  width: 200px;
+  max-width: 100%;
+}
+
+/* The frames an arrow being drawn starts from and would join. */
+.board-frame[data-ring] {
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+
+.board-canvas[data-tool="arrow"] {
+  cursor: crosshair;
+}
+
+.board-canvas[data-arrow-blocked] {
+  cursor: not-allowed;
 }
 
 /* ---------- Selection ---------- */
@@ -663,7 +712,7 @@ textarea.board-inline-field {
 
 .board-quick-search:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 
 .board-quick-list {

@@ -15,7 +15,7 @@ export type BoardShortcutCombo = {
 
 export type BoardShortcutId =
   | "board-select" | "board-hand" | "board-note" | "board-text" | "board-rect" | "board-ellipse" | "board-scene"
-  | "board-beat" | "board-file" | "board-quick-insert" | "board-group" | "board-duplicate" | "board-delete"
+  | "board-beat" | "board-arrow" | "board-file" | "board-quick-insert" | "board-group" | "board-duplicate" | "board-delete"
   | "board-undo" | "board-redo" | "board-select-all" | "board-nudge" | "board-nudge-fine" | "board-edit"
   | "board-escape" | "board-fit-all" | "board-fit-selection" | "board-zoom-in" | "board-zoom-out" | "board-pan";
 
@@ -42,6 +42,7 @@ export const boardShortcuts: readonly BoardShortcutEntry[] = [
   entry("board-ellipse", "Ellipse", [{ key: "o" }], { singleKey: true }),
   entry("board-scene", "Scene", [{ key: "s" }], { singleKey: true }),
   entry("board-beat", "Beat", [{ key: "b" }], { singleKey: true }),
+  entry("board-arrow", "Arrow between scenes", [{ key: "a" }], { singleKey: true }),
   entry("board-file", "Add file", [{ key: "i" }], { singleKey: true }),
   entry("board-quick-insert", "Quick insert", [{ key: "/" }], { singleKey: true }),
   entry("board-group", "Group as scene", [{ key: "g", mod: true }]),

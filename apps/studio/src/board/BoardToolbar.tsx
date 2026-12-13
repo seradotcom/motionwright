@@ -1,9 +1,9 @@
 import { IconButton } from "../ui";
-import { File as FileGlyph, MousePointer2, Plus, Square, Type, type StudioIcon } from "../studioIcons";
+import { File as FileGlyph, MousePointer2, MoveRight, Plus, Square, Type, type StudioIcon } from "../studioIcons";
 import { BeatGlyph, EllipseGlyph, FrameGlyph, HandGlyph, NoteGlyph } from "./boardIcons";
 import { boardShortcutHint, type BoardShortcutId } from "./boardShortcuts";
 
-export type BoardTool = "select" | "hand" | "note" | "text" | "rect" | "ellipse" | "scene" | "beat";
+export type BoardTool = "select" | "hand" | "note" | "text" | "rect" | "ellipse" | "scene" | "beat" | "arrow";
 
 const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortcut: BoardShortcutId }[] = [
   { tool: "select", label: "Select", icon: MousePointer2, shortcut: "board-select" },
@@ -14,6 +14,7 @@ const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortc
   { tool: "ellipse", label: "Ellipse", icon: EllipseGlyph, shortcut: "board-ellipse" },
   { tool: "scene", label: "Scene", icon: FrameGlyph, shortcut: "board-scene" },
   { tool: "beat", label: "Beat", icon: BeatGlyph, shortcut: "board-beat" },
+  { tool: "arrow", label: "Arrow", icon: MoveRight, shortcut: "board-arrow" },
 ];
 
 /** The floating tool island at the bottom of the board. */

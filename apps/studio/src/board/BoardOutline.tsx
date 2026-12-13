@@ -24,13 +24,15 @@ export function boardOutline(doc: Pick<PlanningBoardDocument, "items">, scenes: 
 }
 
 /** A plain list of the board for screen readers and keyboard use. Choosing a card shows it on the canvas. */
-export default function BoardOutline({ doc, project, onShow }: {
+export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
   doc: PlanningBoardDocument;
   project: Project;
   onShow: (id: string) => void;
+  onShowArrow?: (id: string) => void;
 }) {
   const assets = new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset]));
   const groups = boardOutline(doc, project.scenes);
+  const titles = new Map(groups.flatMap(group => group.frame ? [[group.frame.id, group.title] as [string, string]] : []));
   return <nav className="board-outline" aria-label="Board outline">
     {groups.length === 0 && <p className="board-outline-empty">The board is empty.</p>}
     {groups.map(group => <section key={group.frame?.id ?? "loose"} className="board-outline-group"
@@ -45,12 +47,17 @@ export default function BoardOutline({ doc, project, onShow }: {
           </a>
           : group.title}
       </h3>
-      {group.items.length === 0
+      {group.items.length === 0 && !doc.arrows.some(arrow => arrow.from === group.frame?.id)
         ? <p className="board-outline-empty">No cards yet.</p>
         : <ul>
           {group.items.map(item => <li key={item.id}>
             <a href={"#board-" + item.id} onClick={event => { event.preventDefault(); onShow(item.id); }}>
               {boardItemName(item, item.asset_id ? assets.get(item.asset_id) : undefined)}
+            </a>
+          </li>)}
+          {group.frame && doc.arrows.filter(arrow => arrow.from === group.frame!.id).map(arrow => <li key={arrow.id}>
+            <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>
+              {"To " + (titles.get(arrow.to) ?? "a removed frame") + (arrow.label ? ": " + arrow.label : "")}
             </a>
           </li>)}
         </ul>}

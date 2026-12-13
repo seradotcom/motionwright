@@ -30,6 +30,8 @@ import type { PlanningBoardStore } from "./board/planningBoardStore";
 import { useBoardDocument } from "./board/useBoardDocument";
 import BoardFrameDialog from "./board/BoardFrameDialog";
 import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
+import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow } from "./board/boardArrows";
+import { newBoardId } from "./board/boardModel";
 
 export type BoardWorkspaceProps = {
   project: Project;
@@ -48,7 +50,8 @@ type Gesture =
   | { type: "move"; start: BoardPoint; ids: Set<string>; moving: Set<string>; clicked: string; dx: number; dy: number; moved: boolean; shift: boolean }
   | { type: "resize"; start: BoardPoint; id: string; handle: ResizeHandle; rect: BoardRect; next: BoardRect }
   | { type: "marquee"; origin: BoardPoint; current: BoardPoint; base: Set<string> }
-  | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint };
+  | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint }
+  | { type: "arrow"; from: string; current: BoardPoint; moved: boolean };
 
 type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
 
@@ -95,6 +98,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [creatingFrame, setCreatingFrame] = useState<string | null>(null);
   const [frameDialog, setFrameDialog] = useState<{ frameId: string; number: number } | null>(null);
   const [tabFocus, setTabFocus] = useState(false);
+  const [selectedArrow, setSelectedArrow] = useState<string | null>(null);
+  const [editingArrow, setEditingArrow] = useState<string | null>(null);
+  const [hoveredArrow, setHoveredArrow] = useState<string | null>(null);
+  /** Click, then click: the frame an arrow starts from while the pointer looks for its end. */
+  const [arrowFrom, setArrowFrom] = useState<{ from: string; current: BoardPoint } | null>(null);
   const linking = useRef(false);
   const lastKeyWasTab = useRef(false);
   const viewRef = useRef(view);
@@ -163,6 +171,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     setPopover(null);
     setToast(null);
     setFrameDialog(null);
+    setSelectedArrow(null);
+    setEditingArrow(null);
+    setArrowFrom(null);
   }, [project.id]);
 
   // Drop selection of cards that no longer exist (undo, reload).
@@ -171,7 +182,52 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const ids = new Set(doc.items.map(item => item.id));
     setSelection(current => [...current].every(id => ids.has(id)) ? current : new Set([...current].filter(id => ids.has(id))));
     if (editingId && !ids.has(editingId)) setEditingId(null);
-  }, [doc, editingId]);
+    const arrows = new Set(doc.arrows.map(arrow => arrow.id));
+    if (selectedArrow && !arrows.has(selectedArrow)) setSelectedArrow(null);
+    if (editingArrow && !arrows.has(editingArrow)) setEditingArrow(null);
+  }, [doc, editingArrow, editingId, selectedArrow]);
+
+  // Selecting cards and selecting an arrow exclude each other.
+  useEffect(() => { if (selection.size > 0) setSelectedArrow(null); }, [selection]);
+  useEffect(() => { if (tool !== "arrow") setArrowFrom(null); }, [tool]);
+
+  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(doc.items.map(item => [item.id, item]))) : [], [doc]);
+  const arrowUnder = (world: BoardPoint) => hitArrow(segments, world, ARROW_HIT_PX / viewRef.current.zoom);
+
+  const createArrow = (from: string, to: string) => {
+    if (!doc || !canConnect(doc, from, to)) return;
+    const arrow = { id: newBoardId(), from, to, label: "" };
+    setArrowFrom(null);
+    setTool("select");
+    if (!commit([{ op: "put_arrow", arrow }], "Add arrow")) return;
+    setSelection(new Set());
+    setSelectedArrow(arrow.id);
+    setEditingArrow(arrow.id);
+  };
+
+  const commitArrowLabel = useCallback((id: string, label: string) => {
+    setEditingArrow(null);
+    const arrow = doc?.arrows.find(candidate => candidate.id === id);
+    const next = label.trim().slice(0, 240);
+    if (arrow && arrow.label !== next) commit([{ op: "put_arrow", arrow: { ...arrow, label: next } }], "Describe the transition");
+    requestAnimationFrame(() => canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
+  }, [commit, doc]);
+  const cancelArrowLabel = useCallback(() => {
+    const id = editingArrow;
+    setEditingArrow(null);
+    requestAnimationFrame(() => {
+      const capsule = id ? canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(id) + "\"]") : null;
+      (capsule ?? canvas.current)?.focus({ preventScroll: true });
+    });
+  }, [editingArrow]);
+
+  const deleteArrow = (id: string) => {
+    if (!doc) return;
+    const entry = commit([{ op: "remove_arrow", id }], "Delete arrow");
+    setSelectedArrow(null);
+    if (entry) undoToast("Deleted an arrow", entry);
+    focusCanvas();
+  };
 
   const localPoint = (event: { clientX: number; clientY: number }): BoardPoint => {
     const bounds = canvas.current?.getBoundingClientRect();
@@ -249,8 +305,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     setPopover(null);
     if (!target) return;
     if (kind === "file") { openFilePicker(target.screen, target.world); return; }
-    const map: Record<Exclude<QuickInsertKind, "file">, BoardItemKind> = { note: "note", text: "text", shape: "shape", scene: "scene_frame", beat: "beat" };
-    insertKind(map[kind], target.world, { shape: "rect" });
+    if (kind === "arrow") { setTool("arrow"); focusCanvas(); return; }
+    const map: Record<Exclude<QuickInsertKind, "file" | "arrow">, BoardItemKind> = {
+      note: "note", text: "text", shape: "shape", ellipse: "shape", scene: "scene_frame", beat: "beat",
+    };
+    insertKind(map[kind], target.world, { shape: kind === "ellipse" ? "ellipse" : "rect" });
   };
 
   const deleteSelection = useCallback(() => {
@@ -322,6 +381,21 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     });
   }, [doc]);
 
+  const showArrow = useCallback((id: string) => {
+    const arrow = doc?.arrows.find(candidate => candidate.id === id);
+    if (!doc || !arrow) return;
+    setOutline(false);
+    setSelection(new Set());
+    setSelectedArrow(id);
+    const rect = unionRect(doc.items.filter(item => item.id === arrow.from || item.id === arrow.to).map(item => item.rect));
+    requestAnimationFrame(() => {
+      const element = canvas.current;
+      if (!element || !rect) return;
+      setView(fitRect(rect, { width: element.clientWidth, height: element.clientHeight }, 72, 1));
+      requestAnimationFrame(() => element.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(id) + "\"]")?.focus({ preventScroll: true }));
+    });
+  }, [doc]);
+
   // ---------- Pointer gestures ----------
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -345,12 +419,37 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const item = doc.items.find(candidate => selection.has(candidate.id));
       if (item) { updateGesture({ type: "resize", start: world, id: item.id, handle, rect: item.rect, next: item.rect }); return; }
     }
+    if (tool === "arrow") {
+      focusCanvas();
+      event.preventDefault();
+      const end = arrowEnd(doc, target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem) ?? frameAtPoint(doc, world);
+      if (arrowFrom) {
+        if (end && canConnect(doc, arrowFrom.from, end)) createArrow(arrowFrom.from, end);
+        else if (!end) setArrowFrom(null);
+        return;
+      }
+      if (end) updateGesture({ type: "arrow", from: end, current: world, moved: false });
+      return;
+    }
     if (toolKind(tool)) {
       focusCanvas();
       event.preventDefault();
       updateGesture({ type: "create", tool, origin: world, current: world });
       return;
     }
+    // Cards sit above arrows; a line is hit on empty board or over a frame.
+    const overCard = target.closest<HTMLElement>("[data-board-item]")?.dataset.kind;
+    const arrowId = target.closest<HTMLElement>("[data-board-arrow]")?.dataset.boardArrow
+      ?? (overCard && overCard !== "scene_frame" ? null : arrowUnder(world));
+    if (arrowId && !target.closest(".board-arrow-field")) {
+      event.preventDefault();
+      setSelection(new Set());
+      setSelectedArrow(arrowId);
+      if (editingArrow && editingArrow !== arrowId) setEditingArrow(null);
+      canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(arrowId) + "\"]")?.focus({ preventScroll: true });
+      return;
+    }
+    setSelectedArrow(null);
     const card = target.closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
     if (card) {
       let next = selection;
@@ -383,6 +482,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const frame = item?.kind === "scene_frame" ? item.id : item?.parent ?? null;
       const overAction = (event.target as Element).closest(".board-frame-create");
       if (!overAction && frame !== hoveredFrame) setHoveredFrame(frame);
+      const world = screenToWorld(viewRef.current, point);
+      const overCard = item && item.kind !== "scene_frame";
+      const arrow = (event.target as Element).closest<HTMLElement>("[data-board-arrow]")?.dataset.boardArrow
+        ?? (overCard || tool !== "select" ? null : arrowUnder(world));
+      if (arrow !== hoveredArrow) setHoveredArrow(arrow ?? null);
+      if (arrowFrom) setArrowFrom({ ...arrowFrom, current: world });
     }
     if (!current || !doc) return;
     const world = screenToWorld(viewRef.current, point);
@@ -408,6 +513,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       }
       case "create":
         updateGesture({ ...current, current: world });
+        return;
+      case "arrow":
+        updateGesture({ ...current, current: world, moved: current.moved || frameAtPoint(doc, world) !== current.from });
         return;
     }
   };
@@ -446,12 +554,23 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "create":
         finishCreate(current);
         return;
+      case "arrow": {
+        const end = frameAtPoint(doc, current.current);
+        if (end && end !== current.from) { if (canConnect(doc, current.from, end)) createArrow(current.from, end); return; }
+        // A click on a frame starts click, then click; a drag that ends on empty board cancels.
+        if (end === current.from) setArrowFrom({ from: current.from, current: current.current });
+        return;
+      }
       default:
         return;
     }
   };
 
   const onDoubleClick = (event: ReactMouseEvent) => {
+    if (selectedArrow && (event.target as Element).closest("[data-board-arrow]") || selectedArrow && !(event.target as Element).closest("[data-board-item]")) {
+      setEditingArrow(selectedArrow);
+      return;
+    }
     const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
     const item = id ? doc?.items.find(candidate => candidate.id === id) : undefined;
     if (item && canEdit(item)) { setSelection(new Set([item.id])); setEditingId(item.id); }
@@ -459,6 +578,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const onFocusCapture = (event: ReactFocusEvent) => {
     if (pointerFocus.current) return;
+    const arrowId = (event.target as Element).closest<HTMLElement>("[data-board-arrow]")?.dataset.boardArrow;
+    if (arrowId) { if (!editingArrow) { setSelection(new Set()); setSelectedArrow(arrowId); } return; }
     const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
     if (id && !(event.target as Element).closest(".board-inline-field, .board-beat-editor, .board-frame-open") && !selection.has(id)) setSelection(new Set([id]));
   };
@@ -484,6 +605,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-ellipse": setTool("ellipse"); return;
       case "board-scene": setTool("scene"); return;
       case "board-beat": setTool("beat"); return;
+      case "board-arrow": setTool("arrow"); return;
       case "board-file": openFilePicker(toolbarAnchor(), cursorWorld()); return;
       case "board-quick-insert": {
         const screen = cursor.current ?? center;
@@ -500,7 +622,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         if (ids.length && commit(ops, "Duplicate")) setSelection(new Set(ids));
         return;
       }
-      case "board-delete": deleteSelection(); return;
+      case "board-delete":
+        if (selectedArrow) deleteArrow(selectedArrow); else deleteSelection();
+        return;
       case "board-undo": board.undo(); return;
       case "board-redo": board.redo(); return;
       case "board-select-all": setSelection(new Set(doc.items.map(item => item.id))); return;
@@ -512,6 +636,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         return;
       }
       case "board-edit": {
+        if (selectedArrow) { setEditingArrow(selectedArrow); return; }
         const id = selection.size === 1 ? [...selection][0] : null;
         const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
         if (item && canEdit(item)) setEditingId(item.id);
@@ -519,7 +644,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       }
       case "board-escape":
         if (gestureRef.current) { updateGesture(null); return; }
+        if (arrowFrom) { setArrowFrom(null); return; }
         if (tool !== "select") { setTool("select"); return; }
+        if (selectedArrow) { setSelectedArrow(null); focusCanvas(); return; }
         setSelection(new Set());
         focusCanvas();
         return;
@@ -555,6 +682,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     y: Math.max(8, Math.min(point.y, size.height - 328)),
   });
   const statusNotice = board.notice;
+  const arrowPointer = gesture?.type === "arrow" ? { from: gesture.from, current: gesture.current } : arrowFrom;
+  const arrowTarget = arrowPointer && doc ? frameAtPoint(doc, arrowPointer.current) : null;
+  const draftArrow = arrowPointer && (gesture?.type !== "arrow" || gesture.moved || arrowFrom)
+    ? { from: arrowPointer.from, to: arrowPointer.current, target: doc && canConnect(doc, arrowPointer.from, arrowTarget) ? arrowTarget : null }
+    : null;
+  const arrowBlocked = !!arrowPointer && !!arrowTarget && arrowTarget !== arrowPointer.from && !draftArrow?.target;
 
   if (!doc) {
     return <section className="board-workspace" aria-label="Board">
@@ -576,13 +709,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     </header>
 
     {outline
-      ? <BoardOutline doc={doc} project={project} onShow={showItem} />
+      ? <BoardOutline doc={doc} project={project} onShow={showItem} onShowArrow={showArrow} />
       : <div ref={canvas} className="board-canvas" role="application" aria-label="Board" aria-roledescription="board canvas" tabIndex={0}
         data-tool={spaceHeld ? "hand" : tool} data-panning={gesture?.type === "pan" || undefined} data-grid={gridVisible(view.zoom) || undefined}
         style={{ ["--board-grid-size" as string]: grid.size + "px", ["--board-grid-x" as string]: grid.offsetX + "px", ["--board-grid-y" as string]: grid.offsetY + "px" }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; setHoveredFrame(null); }}
-        data-tab-focus={tabFocus || undefined}
+        data-tab-focus={tabFocus || undefined} data-arrow-blocked={arrowBlocked || undefined}
         onFocus={event => { if (event.target === event.currentTarget) setTabFocus(lastKeyWasTab.current); }}
         onDoubleClick={onDoubleClick} onKeyDown={onKeyDown} onKeyUp={onKeyUp} onFocusCapture={onFocusCapture}
         onBlur={event => {
@@ -591,7 +724,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         }}>
         <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
-          hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined} />
+          hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined}
+          selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
+          onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {empty && <BoardEmptyState
           onAsk={text => onAskAgent(text, [])}
