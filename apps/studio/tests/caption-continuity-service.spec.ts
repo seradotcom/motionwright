@@ -138,7 +138,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     const panel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
     const vttPath = info.outputPath("reviewed-captions.vtt");
     await panel.getByLabel("Caption file destination", { exact: true }).fill(vttPath);
-    await panel.getByRole("button", { name: "Export sidecar", exact: true }).click();
+    await panel.getByRole("button", { name: "Save caption file", exact: true }).click();
     await expect(page.getByText(/Caption sidecar written.*r11/)).toBeVisible();
     const vtt = await readFile(vttPath, "utf8");
     expect(vtt).toBe("WEBVTT\n\n00:00:00.200 --> 00:00:00.900\nCorrección revisada — capítulo A\n\n00:00:01.100 --> 00:00:02.400\nSegunda decisión\ncontinua durante varios fotogramas\n\n");
@@ -146,7 +146,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     await panel.getByRole("combobox", { name: "Format", exact: true }).selectOption("srt");
     await button(page, "Save profile").click(); await revision(page, 12);
     const srtPath = info.outputPath("reviewed-captions.srt"); await panel.getByLabel("Caption file destination", { exact: true }).fill(srtPath);
-    await panel.getByRole("button", { name: "Export sidecar", exact: true }).click(); await expect(page.getByText(/Caption sidecar written.*r12/)).toBeVisible();
+    await panel.getByRole("button", { name: "Save caption file", exact: true }).click(); await expect(page.getByText(/Caption sidecar written.*r12/)).toBeVisible();
     const srt = await readFile(srtPath, "utf8");
     expect(srt).toBe("1\n00:00:00,200 --> 00:00:00,900\nCorrección revisada — capítulo A\n\n2\n00:00:01,100 --> 00:00:02,400\nSegunda decisión\ncontinua durante varios fotogramas\n\n");
     await (await openDeliveryProfileAction(page, "derive")).click(); await revision(page, 13);
@@ -161,7 +161,7 @@ test("fourteen authored revisions retain multi-frame caption spans, output varia
     const held = holdSidecarReply(source); heldReplies.push(held);
     const latePath = info.outputPath("original-profile-late-reply.srt");
     await panel.getByLabel("Caption file destination", { exact: true }).fill(latePath);
-    await panel.getByRole("button", { name: "Export sidecar", exact: true }).click();
+    await panel.getByRole("button", { name: "Save caption file", exact: true }).click();
     const lateResult = await held.written;
     expect(lateResult).toMatchObject({ project_id: project.id, revision: "14", profile_id: original.id });
     await page.getByRole("list", { name: "Delivery profile index", exact: true }).getByText(variant.name, { exact: true }).click();
@@ -280,7 +280,7 @@ test("caption emphasis keeps source words and exact cue identity through WebVTT 
     await button(page, "Deliver").click();
     await openOtherFormats(page);
     const sidecarPanel = page.getByRole("region", { name: "Caption sidecar export", exact: true });
-    await sidecarPanel.getByLabel("Sidecar", { exact: true }).check();
+    await sidecarPanel.getByLabel("Separate file", { exact: true }).check();
     await sidecarPanel.getByRole("combobox", { name: "Format", exact: true }).selectOption("web_vtt");
     await openDeliveryProfileCustomization(page);
     await page.getByRole("combobox", { name: "Voice take", exact: true }).selectOption(track.id);

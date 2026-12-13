@@ -150,7 +150,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   await expect(render).toBeDisabled();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Configure Semwright runtime", exact: true }).press("Enter");
+  await page.getByRole("button", {name:"Set up the render engine", exact: true }).press("Enter");
   const setup = page.getByLabel("Configure Semwright runtime", { exact: true });
   const setupHeading = setup.getByRole("heading", { name: "Connect a Semwright runtime" });
   await expect(setupHeading).toBeFocused();
@@ -174,7 +174,7 @@ test("v0.1 first owner render requires exact Film and rechecked CLI without faki
   await expect(render).toBeDisabled();
   await checkFilm.click();
   await expect(render).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Configure Semwright runtime", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Set up the render engine", exact: true })).toHaveCount(0);
 
   const calls = await page.evaluate(() => (
     window as unknown as { __OWNER_FIRST_RENDER__: {attempts: number; effects: number} }
@@ -189,5 +189,5 @@ test("browser demo explicitly rejects owner-native dispatch without any grants",
   await expect(page.getByLabel("First native production readiness")).toContainText("Install Motionwright to use the trusted Semwright native runtime.");
   await expect(page.getByRole("button", { name: "Render native segments" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Check the render engine again" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Configure Semwright runtime", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Set up the render engine", exact: true })).toHaveCount(0);
 });

@@ -10532,3 +10532,5 @@ select:focus {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); min-inline-size: 0;
 }
 .otio-cut-review .portable-operation > .otio-proposal-source { grid-column: 1 / -1; }
+/* Type floor: Deliver and OTIO notes never drop below 11px. */
+:is(.otio-cut-review .portable-heading span, .portable-operation-copy span, .portable-runtime-note, .caption-reading-result) { font-size: 11px; }

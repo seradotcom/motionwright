@@ -902,7 +902,7 @@ test("delivery profiles are versioned and filesystem claims remain truthful", as
 
   await openOtherFormats(page);
   await expect(page.getByLabel("Caption file destination")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Export sidecar", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save caption file", exact: true })).toBeDisabled();
   await expect(page.getByText("Desktop filesystem capability is required.").first()).toBeVisible();
 });
 
@@ -1068,7 +1068,7 @@ test("OpenTimelineIO export stays filesystem-gated and never implies lossless in
   await expect(section.getByLabel("Timeline file destination")).toBeDisabled();
   await expect(section.getByRole("button", { name: "Export .otio", exact: true })).toBeDisabled();
   await expect(section.getByText(/browser demo does not fabricate an OTIO file/)).toBeVisible();
-  await expect(section.getByText(/The loss report lists media and edits that OTIO leaves out/)).toBeVisible();
+  await expect(section.getByText(/The loss report lists media and edits that the file cannot carry/)).toBeVisible();
 });
 
 test("audio cue seeking and canvas share the same global editorial clock", async ({ page }) => {

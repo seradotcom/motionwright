@@ -50,12 +50,12 @@ test("draft caption and burn-in changes update the advisory without committing",
   await report.locator("summary").click();
   await expect(report.locator("summary")).toContainText("Needs correction");
   const exportPanel=page.getByRole("region",{name:"Caption sidecar export"});
-  await exportPanel.getByLabel("Sidecar").uncheck();
+  await exportPanel.getByLabel("Separate file").uncheck();
   await expect(report.locator("summary")).toContainText("Disabled");
   await expect(page.getByRole("button",{name:"Caption check Disabled",exact:true})).toBeVisible();
   await expect(report).toContainText("captions disabled");
-  await exportPanel.getByLabel("Sidecar").check();
-  await exportPanel.getByLabel("Burn-in").check();
+  await exportPanel.getByLabel("Separate file").check();
+  await exportPanel.getByLabel("On the video").check();
   await expect(report).toContainText("Native burn-in needed");
   await expect(report.locator("summary")).toContainText("Needs correction");
   await expect(report).toContainText("Unsaved profile draft");

@@ -67,7 +67,7 @@ export default function HybridNativeDelivery({
       <p className="delivery-truth-note">{runtimeIssue}</p>
       {onConfigureRuntime && <div className="delivery-editor-actions">
         <Button size="compact" className="button compact" onClick={onConfigureRuntime}>
-          Configure Semwright runtime
+          Set up the render engine
         </Button>
       </div>}
     </>}

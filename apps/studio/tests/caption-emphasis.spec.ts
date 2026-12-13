@@ -67,7 +67,7 @@ test("caption word selection follows editing, shared playback and explicit forma
   const sidecar = page.getByRole("region", { name: "Caption sidecar export", exact: true });
   await sidecar.getByRole("combobox", { name: "Format", exact: true }).selectOption("srt");
   await expect(sidecar.getByLabel("Caption style format conflict")).toContainText("Choose WebVTT");
-  await expect(sidecar.getByRole("button", { name: "Export sidecar", exact: true })).toBeDisabled();
+  await expect(sidecar.getByRole("button", { name: "Save caption file", exact: true })).toBeDisabled();
   await sidecar.getByRole("combobox", { name: "Format", exact: true }).selectOption("web_vtt");
   await expect(sidecar.getByLabel("Caption style format conflict")).toHaveCount(0);
   await expect(revision).toHaveText("r" + (initialRevision + 2));

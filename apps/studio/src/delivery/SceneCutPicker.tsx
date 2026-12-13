@@ -27,7 +27,7 @@ export function SceneCutPicker({ scenes, customCut, includedIds, protectedIds, o
   open: boolean;
   onOpenChange: (open: boolean) => void;
   frames: (scene: Scene) => number | bigint | null;
-  /** Replace the included scene ids (custom cut only). */
+  /** Replace the included scene ids; on a full cut this starts a custom cut. */
   onInclude: (ids: string[]) => void;
   /** Replace the always-kept scene ids. */
   onKeep: (ids: string[]) => void;
@@ -96,7 +96,7 @@ export function SceneCutPicker({ scenes, customCut, includedIds, protectedIds, o
             </div>
             <div className="caption-toggle-group">
               <label className="caption-toggle">
-                <input type="checkbox" checked={isIncluded} disabled={!customCut}
+                <input type="checkbox" checked={isIncluded}
                   onChange={event => {
                     const next = new Set(included);
                     if (event.target.checked) next.add(scene.id); else next.delete(scene.id);

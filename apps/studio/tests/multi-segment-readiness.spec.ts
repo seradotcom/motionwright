@@ -171,7 +171,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   await page.getByRole("button", { name: "Check Film projection" }).click();
   await expect(page.getByLabel("First native production readiness")).toContainText("Ready to request source rendering.");
   const filmResult = page.getByLabel("Native Film preflight result");
-  await expect(filmResult).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
+  await expect(filmResult).toContainText("This cut needs 480 frames. The render engine can verify up to 204 at this resolution.");
   const cut = page.getByRole("region", { name: "Scenes in this output", exact: true });
   const filmLimit = page.locator("#delivery-render-limit");
   await expect(filmLimit).toContainText("480 frames");
@@ -196,7 +196,7 @@ test("Deliver checks multi-segment source readiness with only an owner preview t
   const report = page.getByLabel("Multi-segment source preflight result");
   await expect(report).toContainText("2 segments");
   await expect(report).toContainText("480 exact frames");
-  await expect(report).toContainText("This cut needs 480 frames. Native mastering can verify up to 204 at this resolution.");
+  await expect(report).toContainText("This cut needs 480 frames. The render engine can verify up to 204 at this resolution.");
   const master = page.getByRole("region", { name: "Mix into an MP4" });
   const assemble = master.getByRole("button", { name: "Assemble multi-segment MP4" });
   await expect(assemble).toBeDisabled();

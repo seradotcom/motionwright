@@ -1049,7 +1049,7 @@ export default function DeliveryProfiles({
   const mltLimitMessage = mltReport && typeof mltFrameLimit === "number" && Number.isSafeInteger(mltFrameLimit)
     && mltFrameLimit > 0 && mltReport.total_frames > mltFrameLimit
     ? "This cut needs " + mltReport.total_frames.toLocaleString("en-US")
-      + " frames. Native mastering can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
+      + " frames. The render engine can verify up to " + mltFrameLimit.toLocaleString("en-US") + " at this resolution."
     : "This cut is longer than the render engine can verify at this resolution.";
   const matchingProjection = !currentPreflight || (currentPreflight.verdict === "projection_ready"
     && currentPreflight.within_mlt_observation_budget === false && currentPreflight.total_frames === mltReport?.total_frames
@@ -2046,6 +2046,8 @@ export default function DeliveryProfiles({
                     ? <Button variant="primary" className="button button-primary" disabled={busy !== null} onClick={exportMaster}>
                       <FileOutput size={15} aria-hidden="true" /> Export
                     </Button>
+                    : !reviewingFilmProfile && exportStep === "save"
+                      ? <a className="button button-primary" href="#delivery-export" onClick={jumpToDeliverySection}>Choose where to save</a>
                     : !reviewingFilmProfile && exportStep === "master"
                       ? <a className="button button-primary" href="#delivery-master" onClick={jumpToDeliverySection}>Make the MP4</a>
                       : <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
@@ -2054,7 +2056,7 @@ export default function DeliveryProfiles({
                   {!reviewingFilmProfile && <p className="delivery-export-step">{exportStepText}</p>}
                 </div>
                 <dl className="delivery-export-rows">
-                  <div><dt>Scenes</dt><dd>{sceneCutSummary(project.scenes.length, customCut,
+                  <div><dt><a href="#delivery-variant-content" onClick={jumpToDeliverySection}>Scenes</a></dt><dd>{sceneCutSummary(project.scenes.length, customCut,
                     customCut ? project.scenes.filter(item => profileDraft.values.included_scene_ids.includes(item.id)).length : project.scenes.length,
                     project.scenes.filter(item => draft.protected_scene_ids.includes(item.id)).length)}</dd></div>
                   <div><dt>Captions</dt><dd>{!draft.captions ? "Off" : draft.burn_in_captions ? "File and on the video" : "Separate file"}</dd></div>
@@ -2653,7 +2655,7 @@ export default function DeliveryProfiles({
                   {onConfigureRuntime && selected && renderReady && !mixedRendererCut && runtimeIssue && !runtimeProbeBusy && (
                     <Button className="button" disabled={busy !== null}
                       onClick={() => onConfigureRuntime(selected.id)}>
-                      Configure Semwright runtime
+                      Set up the render engine
                     </Button>
                   )}
                   {canOpenMaster && <a className="button button-primary" href="#delivery-master"
@@ -2722,7 +2724,6 @@ export default function DeliveryProfiles({
                       Manifest-ready at r{currentMultiSource.revision}:
                       {" "}{currentMultiSource.segments.length} segments,
                       {" "}{currentMultiSource.total_frames} exact frames,
-                      {" "}MLT profile {currentMultiSource.mlt_profile}.
                       {" "}{currentMultiSource.within_mlt_observation_budget === false ? mltLimitMessage
                         : currentMultiSource.within_mlt_observation_budget === true ? "Within what the render engine can verify."
                           : "The render engine did not report its limit for this result."}
@@ -3061,9 +3062,9 @@ export default function DeliveryProfiles({
               {reviewReturn}
               {!activeExportToken && (
                 <div className="delivery-export-next">
-                  <p>{mixedRendererCut ? "Export the finished MP4 from its hybrid master." : "Open a verified master to export it."}</p>
-                  <a className="button button-primary" href={mixedRendererCut ? "#" + hybridMasterSectionId : "#delivery-master"}
-                    onClick={jumpToDeliverySection}>{mixedRendererCut ? "Open hybrid master" : "Open Master"}</a>
+                  <p>Mix the MP4 first, then save it here.</p>
+                  <a className="button" href={mixedRendererCut ? "#" + hybridMasterSectionId : "#delivery-master"}
+                    onClick={jumpToDeliverySection}>Go to Mix</a>
                 </div>
               )}
               <details className="delivery-mp4-settings detail-disclosure" open={activeExportToken ? true : undefined}>
@@ -3104,7 +3105,7 @@ export default function DeliveryProfiles({
                   aria-describedby={desktopMode ? undefined : "delivery-verify-shortcut-desktop"}>
                   <CircleCheck size={14} aria-hidden="true" /> Verify delivered MP4
                 </a>
-                {!desktopMode && <span id="delivery-verify-shortcut-desktop">Requires Desktop</span>}
+                {!desktopMode && <span id="delivery-verify-shortcut-desktop">Needs the desktop app</span>}
               </div>
               {currentAv && currentAv.revision !== project.revision && (
                 <div className="delivery-truth-note warning">
@@ -3199,13 +3200,13 @@ export default function DeliveryProfiles({
             <section className="caption-export-panel" aria-label="Caption sidecar export">
               <header>
                 <div>
-                  <strong>Caption sidecar</strong>
+                  <strong>Caption file</strong>
                   <span>Generated only from transcript segments with known timing evidence.</span>
                 </div>
                 <div className="caption-toggle-group">
                   <label className="caption-toggle">
                     <input type="checkbox" checked={draft.captions} onChange={(event) => setDraft({ ...draft, captions: event.target.checked })} />
-                    Sidecar
+                    Separate file
                   </label>
                   <label className="caption-toggle">
                     <input
@@ -3214,7 +3215,7 @@ export default function DeliveryProfiles({
                       disabled={!draft.captions}
                       onChange={(event) => setDraft({ ...draft, burn_in_captions: event.target.checked })}
                     />
-                    Burn-in
+                    On the video
                   </label>
                 </div>
               </header>
@@ -3244,7 +3245,7 @@ export default function DeliveryProfiles({
                   disabled={!desktopMode || !captionReady || profileDraftBlocked || !sidecarPath.trim() || busy !== null}
                   onClick={exportCaptions}
                 >
-                  <FileOutput size={14} /> {busy === "caption" ? "Writing…" : "Export sidecar"}
+                  <FileOutput size={14} /> {busy === "caption" ? "Writing…" : "Save caption file"}
                 </Button>
               </div>
               {!desktopMode && (
@@ -3252,7 +3253,7 @@ export default function DeliveryProfiles({
               )}
               {draft.burn_in_captions && (
                 <div className="delivery-truth-note warning" role="status">
-                  <CircleDashed size={14} /> Saved Burn-in renders timed transcript text through the pinned Semwright Motion Canvas Film when the current voice digest and exact frame times are valid. Sidecar export remains separate. A separately authorized native MLT H.264/AAC master is restricted to two or more verified Motion Canvas segments and a measured WAV. Its decoded pixel proof and human font/legibility review remain independent publication gates; other profiles cannot silently burn in captions.
+                  <CircleDashed size={14} /> Saved Burn-in renders timed transcript text when the current voice digest and exact frame times are valid. Sidecar export remains separate. A separately authorized native MLT H.264/AAC master is restricted to two or more verified Motion Canvas segments and a measured WAV. Its decoded pixel proof and human font/legibility review remain independent publication gates; other profiles cannot silently burn in captions.
                 </div>
               )}
               {draft.captions && profileTranscript.length === 0 && (
@@ -3276,7 +3277,7 @@ export default function DeliveryProfiles({
               <header>
                 <div>
                   <strong>Timeline file (.otio)</strong>
-                  <span>Export the full saved cut. The loss report lists media and edits that OTIO leaves out.</span>
+                  <span>Export the full saved cut. The loss report lists media and edits that the file cannot carry.</span>
                 </div>
                 <span className="status-pill status-unknown">Loss report</span>
               </header>
@@ -3300,7 +3301,7 @@ export default function DeliveryProfiles({
                 </Button>
               </div>
               {!desktopMode && (
-                <div className="delivery-truth-note"><CircleDashed size={14} /> Desktop filesystem capability is required; browser demo does not fabricate an OTIO file.</div>
+                <div className="delivery-truth-note"><CircleDashed size={14} /> Exporting needs the desktop app.</div>
               )}
               {otioLosses.length > 0 && (
                 <div className="otio-loss-report" role="status" aria-label="OTIO loss report">

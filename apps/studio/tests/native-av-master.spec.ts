@@ -219,7 +219,7 @@ test("desktop AV master is linked only to session-native visual evidence and a m
   await expect(page.getByLabel("First native production readiness")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Render native segments again", exact: true })).toBeEnabled();
   await expect(assemble).toBeEnabled();
-  await renderStage.getByRole("link", { name: "Open Master", exact: true }).press("Enter");
+  await renderStage.getByRole("link", { name: "Go to Mix", exact: true }).press("Enter");
   await expect(masterPanel).toBeFocused();
   const revision = await page.locator(".revision-chip").first().innerText();
 

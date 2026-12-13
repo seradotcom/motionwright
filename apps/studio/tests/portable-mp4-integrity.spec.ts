@@ -135,10 +135,10 @@ test("browser preview cannot claim to verify local files", async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 768 });
     await exportLink.press("Enter");
     await expect(verifyLink).toBeInViewport({ ratio: 1 });
-    await expect(verifyLink).toHaveAccessibleDescription("Requires Desktop");
+    await expect(verifyLink).toHaveAccessibleDescription("Needs the desktop app");
     await expect(page.getByLabel("Verified MP4 export path")).toBeHidden();
     await page.keyboard.press("Tab");
-    const master = page.getByRole("link", { name: "Open hybrid master", exact: true });
+    const master = page.getByRole("link", { name: "Go to Mix", exact: true });
     await expect(master).toBeFocused();
     await expect(master).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("Tab");
