@@ -619,7 +619,8 @@ test("real portable handoff preserves authored audio, isolates an old import req
     await targetPage.goto("/");
     // The remembered source project is absent from this store. Select the
     // actual target project through Library without erasing recovery data.
-    await expect(targetPage.getByRole("alert", { name: "Project open error" })).toContainText("project not found");
+    await expect(targetPage.getByRole("alert", { name: "Project open error" })).toContainText("The requested saved project is unavailable.");
+    await button(targetPage, "Open project library").click();
     await expect(targetPage.getByRole("heading", { name: "Project library", exact: true })).toBeVisible();
     await button(targetPage, "Open " + targetOriginal.title).click();
     await revision(targetPage, targetOriginal.revision);
