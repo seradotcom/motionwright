@@ -19,7 +19,7 @@ export const versionNumber = (version: string | null) => version?.match(/\d+(?:\
  * the same dialog as the composer.
  */
 export function AgentConnections({ name, onConnect }: { name: string; onConnect: (agentId?: SetupClientId) => void }) {
-  const { state, error: stateError } = useBridgeState(10_000);
+  const { state, error: stateError } = useBridgeState(10_000, true);
   const [agents, setAgents] = useState<DetectedAgent[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +218,7 @@ function RecentActivity({ name }: { name: string }) {
 
 /** Settings, Agent, "Access for agents": the master switch and what agents did. */
 export function AgentAccessSettings({ name }: { name: string }) {
-  const { state, error: stateError } = useBridgeState();
+  const { state, error: stateError } = useBridgeState(undefined, true);
   const [error, setError] = useState<string | null>(null);
   if (!bridgeAvailable()) return null;
   return <section className="settings-group" aria-labelledby={name + "-access"}>

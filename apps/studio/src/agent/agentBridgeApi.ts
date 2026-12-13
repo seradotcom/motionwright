@@ -135,30 +135,61 @@ export const liveConnections = (state: BridgeState | null) =>
   state?.enabled ? state.connections.filter(connection => connection.revoked_at_ms === null) : [];
 
 /**
+ * Whether this computer has ever used the bridge. Until it has, nothing reads
+ * the bridge at startup; the destination menu, Settings and the connect
+ * dialog read it when they open.
+ */
+const usedKey = "motionwright.agent.bridge.used";
+const bridgeUsed = () => { try { return localStorage.getItem(usedKey) === "1"; } catch { return false; } };
+const markBridgeUsed = () => { try { localStorage.setItem(usedKey, "1"); } catch { /* storage unavailable */ } };
+
+/** One shared copy of the bridge state: every surface reads the same answer, and a refresh is one call. */
+const store = {
+  state: null as BridgeState | null,
+  error: null as string | null,
+  inflight: null as Promise<void> | null,
+  listeners: new Set<() => void>(),
+};
+function readBridgeState(): Promise<void> {
+  if (!bridgeAvailable()) return Promise.resolve();
+  store.inflight ??= agentBridge.state().then(next => {
+    store.state = next;
+    store.error = null;
+    if (next.enabled || next.connections.length) markBridgeUsed();
+  }, reason => { store.error = reason instanceof Error ? reason.message : String(reason); })
+    .finally(() => { store.inflight = null; store.listeners.forEach(listener => listener()); });
+  return store.inflight;
+}
+
+/**
  * Bridge state shared by Settings, the runner chip and the proposal tray.
  * Agents act outside the Studio, so a caller waiting for one can ask to look
- * again every `pollMs`; the state is also read again when the window regains focus.
+ * again every `pollMs`; the state is also read again when the window regains
+ * focus. `active` reads it even on a computer that never used the bridge.
  */
-export function useBridgeState(pollMs?: number): { state: BridgeState | null; error: string | null; refresh: () => void } {
-  const [state, setState] = useState<BridgeState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const refresh = useCallback(() => {
-    if (!bridgeAvailable()) return;
-    agentBridge.state().then(next => { setState(next); setError(null); },
-      reason => setError(reason instanceof Error ? reason.message : String(reason)));
+export function useBridgeState(pollMs?: number, active = false): { state: BridgeState | null; error: string | null; refresh: () => void } {
+  const [, rerender] = useState(0);
+  const reading = active || bridgeUsed() || store.state !== null;
+  const refresh = useCallback(() => { void readBridgeState(); }, []);
+  useEffect(() => {
+    const update = () => rerender(value => value + 1);
+    store.listeners.add(update);
+    return () => { store.listeners.delete(update); };
   }, []);
   useEffect(() => {
-    refresh();
-    window.addEventListener(changeEvent, refresh);
+    if (!reading) return;
+    if (store.state === null || active) refresh();
+    const onChange = () => { markBridgeUsed(); refresh(); };
+    window.addEventListener(changeEvent, onChange);
     window.addEventListener("focus", refresh);
     const timer = pollMs && bridgeAvailable() ? window.setInterval(refresh, pollMs) : undefined;
     return () => {
-      window.removeEventListener(changeEvent, refresh);
+      window.removeEventListener(changeEvent, onChange);
       window.removeEventListener("focus", refresh);
       window.clearInterval(timer);
     };
-  }, [refresh, pollMs]);
-  return { state, error, refresh };
+  }, [refresh, pollMs, reading, active]);
+  return { state: store.state, error: store.error, refresh };
 }
 
 /** Relative time for activity and inbox rows, in plain words. */

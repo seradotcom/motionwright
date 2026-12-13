@@ -47,11 +47,13 @@ export function Stepper({ steps, current, onGo }: { steps: readonly string[]; cu
 }
 
 /** A selectable card in a radio group. */
-export function ChoiceCard({ name, checked, title, description, status, onChoose, icon }: {
-  name: string; checked: boolean; title: string; description: string; status?: ReactNode; onChoose: () => void; icon?: ReactNode;
+export function ChoiceCard({ name, checked, title, description, status, onChoose, onPress, icon }: {
+  name: string; checked: boolean; title: string; description: string; status?: ReactNode; onChoose: () => void;
+  /** Runs on every click, also when the card is already chosen. */
+  onPress?: () => void; icon?: ReactNode;
 }) {
   return <label className="choice-card" data-checked={checked || undefined}>
-    <input type="radio" name={name} checked={checked} onChange={onChoose} />
+    <input type="radio" name={name} checked={checked} onChange={onChoose} onClick={onPress} />
     {icon && <span className="choice-card-icon" aria-hidden="true">{icon}</span>}
     <span className="choice-card-copy"><strong>{title}</strong><small>{description}</small></span>
     {status}
@@ -130,10 +132,10 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         <h2 id={titleId} ref={heading} tabIndex={-1}>Choose where the Agent's requests go</h2>
         <p className="setup-lede">You can change this at any time in Settings.</p>
         <div className="setup-choices" role="radiogroup" aria-label="Where requests go">
-          {desktop && <ChoiceCard name={name + "-runner"} checked={runner.kind === "agent" || runner.kind === "none"}
+          {desktop && <ChoiceCard name={name + "-runner"} checked={runner.kind === "agent"}
             title={runner.kind === "agent" ? runner.label : "Connect an agent"}
             description={runner.kind === "agent" ? "Requests are shared with " + runner.label + "." : "Use the agent you already have on this computer."}
-            icon={<AgentTerminal size={16} />} onChoose={() => { if (runner.kind !== "agent") setConnecting(true); }} />}
+            icon={<AgentTerminal size={16} />} onChoose={() => setConnecting(true)} onPress={() => { if (runner.kind !== "agent") setConnecting(true); }} />}
           {manualRunners.map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
             title={item.menuLabel} description={item.description}
             onChoose={() => chooseAgentRunner(item.id)} />)}

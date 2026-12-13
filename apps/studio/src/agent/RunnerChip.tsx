@@ -64,7 +64,7 @@ const RunnerChip = forwardRef<RunnerChipHandle, Props>(function RunnerChip({ run
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const desktop = bridgeAvailable();
-  const { state } = useBridgeState(open ? 5_000 : undefined);
+  const { state } = useBridgeState(open ? 5_000 : undefined, open);
   const agents = useMemo(() => agentRunnersFrom(state), [state]);
   const selectedAgent = runner.kind === "agent" ? agents.find(item => item.id === runner.id) ?? runner : null;
   const Icon = chipIcon(runner);
@@ -104,7 +104,7 @@ const RunnerChip = forwardRef<RunnerChipHandle, Props>(function RunnerChip({ run
   const agentDetail = (item: AgentRunner) => {
     const status = item.status;
     const scope = agents.filter(other => other.label === item.label).length > 1 ? item.menuDescription : null;
-    if (status?.state === "unavailable") return <><span>{status.reason}</span><span className="agent-runner-detail">Fix in Settings</span></>;
+    if (status?.state === "unavailable") return <span>{status.reason}</span>;
     if (status?.state === "waiting") return <><span>Waiting for first contact</span>{scope && <span className="agent-runner-detail">{scope}</span>}</>;
     return <><span>Connected</span><span className="agent-runner-detail">
       {scope ?? (item.lastSeenMs ? "Last seen " + relativeTime(item.lastSeenMs).toLowerCase() : null)}</span></>;
@@ -152,13 +152,17 @@ const RunnerChip = forwardRef<RunnerChipHandle, Props>(function RunnerChip({ run
               <MenuChoice rowClassName="agent-runner-row" indicator="check" icon={item.status?.state === "unavailable" ? AlertTriangle : AgentTerminal}
                 name={name} value={item.id} checked={item.id === runner.id}
                 label={item.label} description={agentDetail(item)}
-                onChange={() => {
-                  if (unavailable) { close(); onManage?.(); return; }
-                  chooseAgentRunner(item.id, item.label);
-                }}
-                onKeyDown={closeOnEnter} />
+                // An unavailable agent is often the chosen one: a click, not a change, sends it to Settings.
+                onClick={unavailable ? event => { event.preventDefault(); close(); onManage?.(); } : undefined}
+                onChange={() => { if (!unavailable) chooseAgentRunner(item.id, item.label); }}
+                onKeyDown={event => {
+                  if (unavailable && event.key === "Enter") { event.preventDefault(); close(); onManage?.(); return; }
+                  closeOnEnter(event);
+                }} />
               {waiting && onConnect && <Button size="compact" variant="ghost" className="button compact agent-runner-finish"
                 onClick={() => connect(item.connectionId)}>Finish setup</Button>}
+              {unavailable && onManage && <Button size="compact" variant="ghost" className="button compact agent-runner-finish"
+                onClick={() => { close(); onManage(); }}>Fix in Settings</Button>}
             </div>;
           })}
         </div>}

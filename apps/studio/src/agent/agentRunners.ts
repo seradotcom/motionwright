@@ -87,12 +87,18 @@ export const connectedFooter = (client: string) =>
 export const waitingFooter = (client: string) =>
   client + " has not contacted the Studio yet. Finish its setup, then ask it to check Motionwright.";
 
+export const unavailableFooter = (client: string, reason: string) =>
+  client + " cannot receive requests now: " + reason.charAt(0).toLowerCase() + reason.slice(1).replace(/\.$/, "")
+  + ". Fix it in Settings, or send the request as a file or as text.";
+
 /** The footer line under the destination menu: what the current choice means. */
 export function runnerFooter(runner: AgentRunner): string {
   if (runner.kind === "none") return noAgentFooter;
   if (runner.kind === "manual") return agentRunnerFooter;
   const client = runner.label;
-  return runner.status?.state === "waiting" ? waitingFooter(client) : connectedFooter(client);
+  const status = runner.status;
+  if (status?.state === "unavailable") return unavailableFooter(client, status.reason);
+  return status?.state === "waiting" ? waitingFooter(client) : connectedFooter(client);
 }
 
 /** Catalogue agents by the label a connection was created with. */
@@ -192,7 +198,7 @@ export function useAgentRunner(): AgentRunner {
   }, []);
   // An agent's first contact happens outside the Studio, so a waiting choice looks again now and then.
   const waiting = stored.id?.startsWith("agent:") ?? false;
-  const { state } = useBridgeState(waiting ? 10_000 : undefined);
+  const { state } = useBridgeState(waiting ? 10_000 : undefined, waiting);
   const runner = useMemo(() => resolveRunner(stored.id, stored.label, state, desktop), [stored, state, desktop]);
   // A chosen agent that was revoked falls back once, and says so once.
   useEffect(() => {

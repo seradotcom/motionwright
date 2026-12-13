@@ -41,7 +41,7 @@ export default function ConnectAgentDialog({ connectionId, initialAgent, onClose
   const [created, setCreated] = useState<{ id: string; snippet: SetupSnippet | null } | null>(connectionId ? { id: connectionId, snippet: null } : null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { state } = useBridgeState(step === 3 ? 2_000 : undefined);
+  const { state } = useBridgeState(step === 3 ? 2_000 : undefined, true);
 
   const found = (agents ?? []).filter(agent => agent.found && setupClientFor(agent.id));
   const client = setupClients.find(item => item.id === choice) ?? otherClient;
@@ -105,7 +105,7 @@ export default function ConnectAgentDialog({ connectionId, initialAgent, onClose
     onCancel={event => { event.preventDefault(); if (step === 3) finish(); else onClose(); }}>
     <p className="connect-agent-step">Step {step} of 3</p>
     {step === 1 && <>
-      <h2 id={titleId} ref={heading} tabIndex={-1}>Connect an agent</h2>
+      <h2 id={titleId}>Connect an agent</h2>
       <p className="connect-agent-purpose">Motionwright works with the agent you already use. It does not start it or sign in for you.</p>
       <div className="connect-agent-choices">
         <div role="radiogroup" aria-labelledby={name + "-found"} aria-busy={checking || undefined} className="connect-agent-group">

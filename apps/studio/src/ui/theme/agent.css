@@ -539,7 +539,6 @@
   position-area: block-start span-inline-end;
   position-try-fallbacks: flip-block;
 }
-.agent-runner-group > h5 { margin: 8px 8px 2px; color: var(--dim); font-size: var(--mw-font-size-2, 11px); font-weight: var(--mw-weight-medium); }
 
 /* Proposals: what agents left for review */
 :root .proposal-tray-trigger[data-waiting] { position: relative; }
