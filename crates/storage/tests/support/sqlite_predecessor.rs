@@ -8,6 +8,12 @@ pub(super) fn strip_schema_six_for_predecessor_fixture(db: &Connection) {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, STORAGE_SCHEMA_VERSION);
+    // Schema 7 added only the planning board table.
+    let boards: i64 = db
+        .query_row("SELECT COUNT(*) FROM planning_boards", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(boards, 0, "fixture cannot discard a planning board");
+    db.execute_batch("DROP TABLE planning_boards").unwrap();
     for table in ["production_operation_roots", "production_operation_debits"] {
         let count: i64 = db
             .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {

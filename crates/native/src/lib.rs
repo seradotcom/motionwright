@@ -105,6 +105,10 @@ fn storage_error(error: StorageError) -> Error {
             ErrorCode::StaleReference,
             "Motionwright project changed since observation",
         ),
+        StorageError::BoardConflict { .. } => Error::new(
+            ErrorCode::StaleReference,
+            "Board changed elsewhere since observation",
+        ),
         StorageError::RequestReuse => Error::new(
             ErrorCode::Conflict,
             "Request id was already used for different input",

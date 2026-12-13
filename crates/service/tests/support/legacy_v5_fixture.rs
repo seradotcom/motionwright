@@ -1,8 +1,8 @@
 //! Historical-schema setup for Service reader regressions.
 //!
-//! The closed v6 seed is read only. A separate, newly created database receives
+//! The closed current (v7) seed is read only. A separate, newly created database receives
 //! the exact v5 schema and logical rows, then the legacy-only mutation BEFORE
-//! its first Store admission. The real Store performs the v5-to-v6 migration.
+//! its first Store admission. The real Store performs the v5-to-current migration.
 //! This is not evidence from an old producer binary, Native execution or CAS
 //! reopen; fixtures with assets/imports are deliberately unsupported.
 
@@ -87,9 +87,10 @@ pub fn from_closed_seed(seed: &Path, destination: &Path, prepare: impl FnOnce(&C
         source
             .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
     for table in [
+        "planning_boards",
         "cas_import_commits",
         "production_operation_roots",
         "production_operation_debits",
@@ -103,7 +104,7 @@ pub fn from_closed_seed(seed: &Path, destination: &Path, prepare: impl FnOnce(&C
                 })
                 .unwrap(),
             0,
-            "this legacy SQL fixture cannot relocate CAS or discard v6 state in {table}"
+            "this legacy SQL fixture cannot relocate CAS or discard v6 or v7 state in {table}"
         );
     }
     for row in rows(&source, "SELECT document_json FROM projects ORDER BY id").1 {
@@ -183,6 +184,6 @@ pub fn from_closed_seed(seed: &Path, destination: &Path, prepare: impl FnOnce(&C
     assert_eq!(
         fs::read(seed).unwrap(),
         original,
-        "the v6 seed is immutable"
+        "the current seed is immutable"
     );
 }

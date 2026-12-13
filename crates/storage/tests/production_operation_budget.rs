@@ -25,7 +25,7 @@ fn setup() -> (
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("project.sqlite3");
     let mut store = Store::open(&path).unwrap();
-    assert_eq!(STORAGE_SCHEMA_VERSION, 6);
+    assert_eq!(STORAGE_SCHEMA_VERSION, 7);
     let project = store.create_named_project("Budgeted project").unwrap();
     (temp, path, store, project)
 }
@@ -1145,7 +1145,7 @@ fn missing_schema6_cas_fence_refuses_open_without_repairing_user_database() {
     assert_eq!(
         raw.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
     drop(raw);
     assert!(Store::open(&path).is_err());
@@ -1299,7 +1299,7 @@ fn invalid_or_null_writer_marker_rejects_a_valid_project_update_but_six_allows_i
 
 fn reconstruct_empty_budget_predecessor_schema5(path: &std::path::Path) {
     // Disposable fixture: preserve the real v5 common storage/CAS/receipt
-    // objects, strip only the introduced v6 objects and set v5 user_version.
+    // objects, strip only the introduced v6 and v7 objects and set v5 user_version.
     // This is not evidence of an actual old executable or installed migration.
     let conn = Connection::open(path).unwrap();
     let names = {
@@ -1322,7 +1322,8 @@ fn reconstruct_empty_budget_predecessor_schema5(path: &std::path::Path) {
         conn.execute_batch(&format!("DROP TRIGGER {name}")).unwrap();
     }
     conn.execute_batch(
-        "DROP TABLE production_operation_debits;
+        "DROP TABLE planning_boards;
+         DROP TABLE production_operation_debits;
          DROP TABLE production_operation_roots;
          PRAGMA user_version=5;",
     )
@@ -1412,7 +1413,7 @@ fn active_predecessor_immediate_writer_prevents_partial_schema6_migration() {
             .unwrap()
             .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
 }
 
@@ -2333,7 +2334,7 @@ fn main() {
             legacy
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            6
+            7
         );
         // This second rejection is independent of the stale snapshot and proves
         // that the same already-open connection cannot bypass the new fence.
@@ -2472,7 +2473,7 @@ fn main() {
             readback
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            6
+            7
         );
         assert_eq!(readback.query_row(
             "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name GLOB 'mw_writer_v6_*'",
@@ -2785,7 +2786,7 @@ fn main() {
             legacy
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            6
+            7
         );
         drop(prepared);
         drop(legacy);

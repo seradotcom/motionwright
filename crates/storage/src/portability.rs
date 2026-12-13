@@ -737,11 +737,13 @@ impl Store {
                 "legacy archive asset set is incomplete".into(),
             ));
         }
+        let planning_board = PlanningBoard::empty(project.id);
         let payload_sha256 = backup_digest(
             PROJECT_BACKUP_FORMAT_VERSION,
             STORAGE_SCHEMA_VERSION,
             &project,
             &[],
+            Some(&planning_board),
         )?;
         let exported_at = project.updated_at.to_rfc3339();
         let backup = ProjectBackup {
@@ -751,6 +753,7 @@ impl Store {
             project,
             events: vec![],
             payload_sha256,
+            planning_board: Some(planning_board),
         };
         ensure_backup_secret_free(&backup, Some(MAX_BUNDLE_MANIFEST_BYTES))?;
         let project = backup_import_plan(&backup, check_target)?;
@@ -1017,12 +1020,16 @@ impl Store {
             }
             events
         };
+        // Same snapshot as the project and journal: the board is exported
+        // exactly as it stood beside this revision.
+        let planning_board = crate::planning_board::load(&tx, id)?;
 
         let payload_sha256 = backup_digest(
             PROJECT_BACKUP_FORMAT_VERSION,
             STORAGE_SCHEMA_VERSION,
             &project,
             &events,
+            Some(&planning_board),
         )?;
         let backup = ProjectBackup {
             format_version: PROJECT_BACKUP_FORMAT_VERSION,
@@ -1031,6 +1038,7 @@ impl Store {
             project,
             events,
             payload_sha256,
+            planning_board: Some(planning_board),
         };
         validate_backup(&backup)?;
         tx.commit()?;

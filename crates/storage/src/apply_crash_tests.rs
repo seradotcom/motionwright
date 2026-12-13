@@ -809,6 +809,7 @@ fn binding_migration_ddl_rolls_back_after_abrupt_exit() {
             .unwrap();
         // Source-equivalent schema3 representation; not an old binary.
         // Strip only source-verified future v6 fences and empty budget data.
+        crate::planning_board::strip_schema_seven_for_predecessor_fixture(&store.conn);
         crate::root_operation_budget::strip_schema_six_for_predecessor_fixture(&store.conn);
         store
             .conn

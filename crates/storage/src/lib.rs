@@ -1,6 +1,6 @@
 use motionwright_domain::{
-    Change, DomainError, PaidGenerationEdit, PaidGenerationEventKind, Project, RevisionStamp,
-    UtcTimestamp,
+    Change, DomainError, PaidGenerationEdit, PaidGenerationEventKind, PlanningBoard, Project,
+    RevisionStamp, UtcTimestamp,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,7 @@ mod derived_cache;
 mod file_import;
 mod identity_evidence;
 mod integrity;
+mod planning_board;
 mod portability;
 mod production;
 mod project_creation;
@@ -119,6 +120,10 @@ pub enum StorageError {
     NotFound,
     #[error("stale project base: expected revision {expected}, current revision {actual}")]
     Conflict { expected: u64, actual: u64 },
+    #[error(
+        "Board changed elsewhere: expected board revision {expected}, current board revision {actual}"
+    )]
+    BoardConflict { expected: u64, actual: u64 },
     #[error("request id was reused with a different payload")]
     RequestReuse,
     #[error("invalid apply receipt: {0}")]
@@ -155,8 +160,11 @@ pub enum StorageError {
 
 pub type Result<T> = std::result::Result<T, StorageError>;
 
-pub const STORAGE_SCHEMA_VERSION: u32 = 6;
-pub const PROJECT_BACKUP_FORMAT_VERSION: u32 = 1;
+pub const STORAGE_SCHEMA_VERSION: u32 = 7;
+/// Format 2 adds the planning board. Format 1 backups still import, with an
+/// empty board.
+pub const PROJECT_BACKUP_FORMAT_VERSION: u32 = 2;
+const MIN_PROJECT_BACKUP_FORMAT_VERSION: u32 = 1;
 pub const PROJECT_BUNDLE_FORMAT_VERSION: u32 = 1;
 const MAX_BUNDLE_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_BUNDLE_BLOBS: usize = 4096;
@@ -326,6 +334,9 @@ pub struct ProjectBackup {
     pub project: Project,
     pub events: Vec<ProjectEvent>,
     pub payload_sha256: String,
+    /// Present from format 2. Absent in format 1, which imports an empty board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planning_board: Option<PlanningBoard>,
 }
 
 fn backup_import_plan(
@@ -742,7 +753,8 @@ fn validate_existing_project_store_layout(conn: &Connection, version: u32) -> Re
     validate_production_receipt_order_layout(conn, version)?;
     apply_receipt_binding::validate_schema(conn, version)?;
     cas_retention::validate_schema(conn, version)?;
-    root_operation_budget::validate_schema(conn, version)
+    root_operation_budget::validate_schema(conn, version)?;
+    planning_board::validate_schema(conn, version)
 }
 
 /// A SQLite schema is not proof that the caller owns the path to it.
@@ -1044,6 +1056,7 @@ impl Store {
         apply_receipt_binding::migrate_schema(&schema_tx, locked_schema)?;
         cas_retention::migrate_schema(&schema_tx, locked_schema)?;
         root_operation_budget::migrate_schema(&schema_tx, locked_schema)?;
+        planning_board::migrate_schema(&schema_tx, locked_schema)?;
         if locked_schema < STORAGE_SCHEMA_VERSION {
             schema_tx.pragma_update(None, "user_version", i64::from(STORAGE_SCHEMA_VERSION))?;
         }
@@ -1558,6 +1571,9 @@ impl Store {
                     &event.created_at,
                 ],
             )?;
+        }
+        if let Some(board) = &backup.planning_board {
+            planning_board::insert_imported(&tx, board)?;
         }
         // Prepare both authoritative SQLite tables BEFORE publishing media.
         // A rejected project or journal write cannot orphan CAS. The writer
@@ -2214,17 +2230,52 @@ fn backup_digest(
     source_storage_schema: u32,
     project: &Project,
     events: &[ProjectEvent],
+    planning_board: Option<&PlanningBoard>,
 ) -> Result<String> {
-    let canonical = serde_json::to_vec(&(format_version, source_storage_schema, project, events))?;
+    // Format 1 digests stay byte-identical; the board joins the tuple only
+    // when present, which format 2 requires.
+    let canonical = match planning_board {
+        None => serde_json::to_vec(&(format_version, source_storage_schema, project, events))?,
+        Some(board) => serde_json::to_vec(&(
+            format_version,
+            source_storage_schema,
+            project,
+            events,
+            board,
+        ))?,
+    };
     Ok(hex::encode(Sha256::digest(canonical)))
 }
 
 fn validate_backup(backup: &ProjectBackup) -> Result<()> {
-    if backup.format_version != PROJECT_BACKUP_FORMAT_VERSION {
+    if !(MIN_PROJECT_BACKUP_FORMAT_VERSION..=PROJECT_BACKUP_FORMAT_VERSION)
+        .contains(&backup.format_version)
+    {
         return Err(StorageError::InvalidBackup(format!(
             "unsupported format version {}",
             backup.format_version
         )));
+    }
+    match (backup.format_version, &backup.planning_board) {
+        (1, None) => {}
+        (1, Some(_)) => {
+            return Err(StorageError::InvalidBackup(
+                "format 1 backups cannot carry a planning board".into(),
+            ));
+        }
+        (_, None) => {
+            return Err(StorageError::InvalidBackup(
+                "backup is missing its planning board".into(),
+            ));
+        }
+        (_, Some(board)) => {
+            board.validate()?;
+            if board.project_id != backup.project.id {
+                return Err(StorageError::InvalidBackup(
+                    "planning board belongs to another project".into(),
+                ));
+            }
+        }
     }
     if backup.source_storage_schema > STORAGE_SCHEMA_VERSION {
         return Err(StorageError::UnsupportedSchemaVersion {
@@ -2238,6 +2289,7 @@ fn validate_backup(backup: &ProjectBackup) -> Result<()> {
         backup.source_storage_schema,
         &backup.project,
         &backup.events,
+        backup.planning_board.as_ref(),
     )?;
     if expected != backup.payload_sha256 {
         return Err(StorageError::InvalidBackup(
@@ -3147,6 +3199,7 @@ mod tests {
             manifest.backup.source_storage_schema,
             &manifest.backup.project,
             &manifest.backup.events,
+            manifest.backup.planning_board.as_ref(),
         )
         .unwrap();
         fs::write(

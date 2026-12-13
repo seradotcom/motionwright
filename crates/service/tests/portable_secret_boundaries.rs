@@ -42,15 +42,22 @@ fn rejected<T>(result: Result<T, StorageError>, marker: &str) {
 }
 
 fn rehash(backup: &mut ProjectBackup) {
-    backup.payload_sha256 = hex::encode(Sha256::digest(
-        serde_json::to_vec(&(
+    let canonical = match &backup.planning_board {
+        None => serde_json::to_vec(&(
             backup.format_version,
             backup.source_storage_schema,
             &backup.project,
             &backup.events,
-        ))
-        .unwrap(),
-    ));
+        )),
+        Some(board) => serde_json::to_vec(&(
+            backup.format_version,
+            backup.source_storage_schema,
+            &backup.project,
+            &backup.events,
+            board,
+        )),
+    };
+    backup.payload_sha256 = hex::encode(Sha256::digest(canonical.unwrap()));
 }
 
 type DestinationStorageSnapshot = Vec<(PathBuf, Option<Vec<u8>>)>;
