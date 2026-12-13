@@ -405,6 +405,14 @@ export const Keyboard = /* @__PURE__ */ icon("keyboard", [
   ["path",{"d":"M10 14l4 .01"}],
 ]);
 
+/** The planning board: one wide column beside two stacked panels. */
+export const LayoutBoard = /* @__PURE__ */ icon("layout-board", [
+  ["path",{"d":"M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"}],
+  ["path",{"d":"M4 9h8"}],
+  ["path",{"d":"M12 15h8"}],
+  ["path",{"d":"M12 4v16"}],
+]);
+
 export const Layers = /* @__PURE__ */ icon("stack", [
   ["path",{"d":"M12 6l-8 4l8 4l8 -4l-8 -4"}],
   ["path",{"d":"M4 14l8 4l8 -4"}],
