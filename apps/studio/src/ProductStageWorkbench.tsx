@@ -20,7 +20,7 @@ import {
   PRODUCT_STAGE_DISCLOSURE
 } from "./productStage";
 import type { ProductStageConfig } from "./productStage";
-import { DisclosureChevron } from "./ui";
+import { DisclosureChevron, SegmentedControl } from "./ui";
 const aspects=[
   {label:"16:9",width:1920,height:1080},
   {label:"9:16",width:1080,height:1920},
@@ -182,15 +182,13 @@ function ProductStageEditor({project,scene,commit,busy,playhead,onSeek,onOpenCan
       <section className="stage-viewer" aria-label="ProductStage editable study viewer">
         <h3>Stage preview</h3>
         <div className="stage-preview-controls">
-          <div className="production-segmented" aria-label="ProductStage preview aspect">
-            {aspects.map(item=><button type="button" key={item.label} aria-pressed={item===aspect} onClick={()=>setAspect(item)}>
-              {item.label}</button>)}
-          </div>
-          {stored && <div className="production-segmented" aria-label="ProductStage preview mode">
-            {(["saved","proposed","compare"] as const).map(value=><button type="button" key={value}
-              aria-pressed={previewMode===value} disabled={value!=="saved" && Boolean(previewError)} onClick={()=>setMode(value)}>
-              {value==="saved"?"Saved":value==="proposed"?"Proposed":"Compare"}</button>)}
-          </div>}
+          <SegmentedControl label="ProductStage preview aspect" value={aspect.label}
+            items={aspects.map(item=>({ value: item.label, label: item.label }))}
+            onChange={label=>{ const next=aspects.find(item=>item.label===label); if(next) setAspect(next); }} />
+          {stored && <SegmentedControl label="ProductStage preview mode" value={previewMode}
+            items={(["saved","proposed","compare"] as const).map(value=>({ value, label: value==="saved"?"Saved":value==="proposed"?"Proposed":"Compare",
+              disabled: value!=="saved" && Boolean(previewError) }))}
+            onChange={setMode} />}
         </div>
         <div className={"stage-previews"+(stored && previewMode==="compare"?" stage-previews-compare":"")}>
           {stored && previewMode!=="proposed" && renderStage(aspect===aspects[0]?savedNodes:savedReflow,stored.config.frame,"Saved")}

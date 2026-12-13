@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { StudioIcon } from "../../studioIcons";
 import { classNames } from "./classNames";
 
@@ -12,6 +12,35 @@ export type SegmentedItem<T extends string> = {
   disabled?: boolean;
 };
 
+/**
+ * Slides one pill under the chosen segment, so a new choice visibly moves
+ * there. The pill is measured from the chosen segment; it only animates after
+ * it was placed once, and CSS drops the motion for reduced motion.
+ */
+function useSegmentThumb(value: unknown) {
+  const track = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = track.current;
+    if (!element) return;
+    const place = () => {
+      const chosen = element.querySelector<HTMLElement>(":scope > .mw-segment:is([aria-pressed=\"true\"], :has(> input:checked))");
+      if (!chosen) { element.removeAttribute("data-thumb"); return; }
+      element.style.setProperty("--thumb-x", chosen.offsetLeft + "px");
+      element.style.setProperty("--thumb-w", chosen.offsetWidth + "px");
+      if (!element.hasAttribute("data-thumb")) {
+        element.setAttribute("data-thumb", "placed");
+        // Let the first position land before motion is allowed.
+        requestAnimationFrame(() => { if (element.hasAttribute("data-thumb")) element.setAttribute("data-thumb", "ready"); });
+      }
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(element);
+    return () => observer?.disconnect();
+  }, [value]);
+  return track;
+}
+
 /** A track of pressed buttons: the selected one is an elevated pill. Sizes 28 and 32. */
 export function SegmentedControl<T extends string>({ label, items, value, onChange, size = "28", className, itemClassName }: {
   label: string;
@@ -22,7 +51,9 @@ export function SegmentedControl<T extends string>({ label, items, value, onChan
   className?: string;
   itemClassName?: string;
 }) {
-  return <div role="group" aria-label={label} className={classNames("mw-segmented", className)} data-size={size}>
+  const track = useSegmentThumb(value);
+  return <div ref={track} role="group" aria-label={label} className={classNames("mw-segmented", className)} data-size={size}>
+    <span className="mw-segmented-thumb" aria-hidden="true" />
     {items.map(({ value: item, label: text, icon: Glyph, name, tooltip, disabled }) =>
       <button key={item} type="button" className={classNames("mw-segment", itemClassName)} aria-pressed={item === value}
         aria-label={name} data-studio-tooltip={tooltip} disabled={disabled} onClick={() => onChange(item)}>
@@ -43,7 +74,9 @@ export function SegmentedChoice<T extends string>({ name, items, value, onChange
   size?: "28" | "32";
   className?: string;
 }) {
-  return <div className={classNames("mw-segmented", className)} data-size={size} data-choice="">
+  const track = useSegmentThumb(value);
+  return <div ref={track} className={classNames("mw-segmented", className)} data-size={size} data-choice="">
+    <span className="mw-segmented-thumb" aria-hidden="true" />
     {items.map(({ value: item, label: text, icon: Glyph, tooltip, disabled }) =>
       <label key={item} className="mw-segment" data-studio-tooltip={tooltip} data-disabled={disabled || undefined}>
         <input type="radio" className="sr-only" name={name} value={item} checked={item === value} disabled={disabled}

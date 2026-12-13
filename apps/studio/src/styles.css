@@ -2761,11 +2761,8 @@ kbd {
       cursor: pointer;
     }
     .app-shell :is(.media-filters, .production-tool-select) select option:disabled { color: var(--disabled-ink); cursor: default; }
-    .app-shell :is(.media-filters, .production-tool-select) select option:checked:not(:disabled) {
-      background: var(--accent-wash);
-      font-weight: 650;
-    }
-    .app-shell :is(.media-filters, .production-tool-select) select option:hover:not(:checked, :disabled) { background: var(--tool-hover); }
+    .app-shell :is(.media-filters, .production-tool-select) select option:checked:not(:disabled) { font-weight: 540; }
+    .app-shell :is(.media-filters, .production-tool-select) select option:hover:not(:disabled) { background: var(--tool-hover); }
     .app-shell :is(.media-filters, .production-tool-select) select option:focus-visible {
       outline: 2px solid var(--focus);
       outline-offset: -2px;

@@ -384,16 +384,27 @@
     cursor: pointer;
     outline: 0;
   }
+  /* One state system for every menu: the pointer or focus is a tonal fill; the chosen row keeps no fill and carries the check. */
+  :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option + option { margin-block-start: 2px; }
   :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option:is(:hover, :focus-visible, :focus):not(:disabled) { background: var(--tonal-fill); }
-  :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option:checked { background: var(--tonal-active); font-weight: 540; }
+  :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option:checked { font-weight: 540; }
   :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option:disabled { color: var(--disabled-ink); cursor: default; }
+  /* A placeholder ("Select a scene") is a caption, not a row. */
+  :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option[value=""]:disabled {
+    min-block-size: 24px;
+    padding-block: 4px 2px;
+    color: var(--dim);
+    font-size: var(--mw-font-size-3);
+    font-weight: var(--mw-weight-medium);
+  }
+  :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option[value=""]:disabled::checkmark { display: none; }
   :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size]) option::checkmark {
     order: 2;
     margin-inline-start: auto;
     content: "";
     inline-size: 14px;
     block-size: 14px;
-    background: var(--muted);
+    background: var(--text);
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
   }

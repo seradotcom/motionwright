@@ -7,7 +7,7 @@ import {
 } from "./craftLibrary";
 import type { CanvasNode } from "./types";
 import "./craft-library.css";
-import { DisclosureChevron } from "./ui";
+import { DisclosureChevron, SegmentedControl } from "./ui";
 
 const formats = [
   { label: "16:9", width: 1920, height: 1080 },
@@ -138,10 +138,9 @@ export default function CraftLibraryWorkbench({ onOpen, restored, onRestored }: 
         {definition.example ? <>
           <div className="craft-library-study-toolbar">
             <strong>Editable source study</strong>
-            {definition.example.kind !== "procedural" && <div className="production-segmented" aria-label="Craft preview aspect">
-              {formats.map(item => <button type="button" key={item.label} aria-pressed={item.label === format}
-                onClick={() => setSelection(value => ({ ...value, format: item.label }))}>{item.label}</button>)}
-            </div>}
+            {definition.example.kind !== "procedural" && <SegmentedControl label="Craft preview aspect" value={format}
+              items={formats.map(item => ({ value: item.label, label: item.label }))}
+              onChange={label => setSelection(value => ({ ...value, format: label }))} />}
           </div>
           {current?.error ? <div className="craft-library-error" role="alert">
             <p>{current.error}</p>

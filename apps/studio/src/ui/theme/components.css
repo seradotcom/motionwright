@@ -32,7 +32,9 @@
 :root .mw-menu-row[data-size="tall"] { min-block-size: 52px; align-items: center; }
 :root .mw-menu-row:hover:not(:disabled, [data-disabled]) { background: var(--tonal-fill); }
 :root .mw-menu-row:active:not(:disabled, [data-disabled]) { background: var(--tonal-active); }
-:root .mw-menu-row:is([aria-pressed="true"], [aria-checked="true"], [data-selected], :has(> input:checked)) { background: var(--tonal-active); }
+/* The chosen row keeps no fill: its check (or radio) says it, so hover and choice never look like two styles. */
+:root .mw-menu-row:is([aria-pressed="true"], [aria-checked="true"], [data-selected], :has(> input:checked)) { font-weight: var(--mw-weight-medium); }
+:root .mw-menu-row + .mw-menu-row { margin-block-start: 2px; }
 :root .mw-menu-row:is(:disabled, [data-disabled]) { color: var(--dim); cursor: default; }
 :root .mw-menu-row:focus-visible,
 :root .mw-menu-row:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -72,6 +74,8 @@
 
 /* ---------- Segmented control ---------- */
 :root .mw-segmented {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -120,8 +124,35 @@
 /* In a form the track fills its row and splits it evenly. */
 :root .mw-segmented[data-choice] { display: flex; inline-size: 100%; max-inline-size: 360px; }
 :root .mw-segmented[data-choice] > .mw-segment { flex: 1 1 0; }
+/* The chosen pill slides between segments. Until it is placed, the chosen segment draws its own pill. */
+:root .mw-segmented > .mw-segmented-thumb {
+  position: absolute;
+  z-index: -1;
+  inset-block: 2px;
+  inset-inline-start: 0;
+  inline-size: var(--thumb-w, 0);
+  border-radius: var(--mw-radius-round);
+  background: var(--surface-4);
+  box-shadow: 0 1px 2px color-mix(in srgb, black 24%, transparent);
+  translate: var(--thumb-x, 0) 0;
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-theme="light"] .mw-segmented > .mw-segmented-thumb {
+  background: var(--surface-1);
+  box-shadow: 0 1px 1px color-mix(in srgb, black 12%, transparent);
+}
+:root .mw-segmented[data-thumb] > .mw-segmented-thumb { opacity: 1; }
+:root .mw-segmented[data-thumb="ready"] > .mw-segmented-thumb {
+  transition: translate 220ms var(--mw-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1)), inline-size 220ms var(--mw-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+:root .mw-segmented[data-thumb] > .mw-segment:is([aria-pressed="true"], :has(> input:checked)) { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root .mw-segmented[data-thumb="ready"] > .mw-segmented-thumb { transition: none; }
+}
 @media (forced-colors: active) {
   :root .mw-segmented > .mw-segment:is([aria-pressed="true"], :has(> input:checked)) { outline: 1px solid Highlight; }
+  :root .mw-segmented > .mw-segmented-thumb { display: none; }
 }
 
 /* ---------- Switch ---------- */
