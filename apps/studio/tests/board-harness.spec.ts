@@ -15,6 +15,8 @@ async function readout(page: Page) {
 }
 
 test("creates, moves, undoes, groups, zooms and lists cards", async ({ page }) => {
+  // Positions are measured right after a drop; reduced motion skips the lift's settle.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(HARNESS);
   const canvas = page.getByRole("application", { name: "Board" });
   await expect(canvas).toBeVisible();
@@ -322,7 +324,7 @@ test("an empty board opens on the Agent composer", async ({ page }) => {
   await expect(composer).toBeVisible();
   // Nothing can be imported in the browser preview, so the action is not offered.
   await expect(page.getByRole("button", { name: "Import media" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Continue in the Agent" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Prepare request" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Add file" })).toHaveAttribute("aria-disabled", "true");
   await composer.fill("A 30 second launch film");
   await composer.press("Enter");

@@ -15,8 +15,8 @@ export type FrameState =
   | { state: "draft" }
   | { state: "missing" };
 
-const FRAME_GAP = 96;
-const FRAME_STEP = 736;
+const FRAME_GAP = 144;
+const FRAME_STEP = 784;
 
 export function frameState(frame: Pick<BoardItem, "scene_id">, sceneIndex: ReadonlyMap<string, { number: number; name: string }>): FrameState {
   if (frame.scene_id === null) return { state: "draft" };

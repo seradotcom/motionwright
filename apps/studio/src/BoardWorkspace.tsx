@@ -17,12 +17,12 @@ import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
 import BoardToolbar, { type BoardTool } from "./board/BoardToolbar";
 import BoardUndoToast from "./board/BoardUndoToast";
 import { BoardWorld } from "./board/BoardWorld";
-import { deleteOps, duplicateOps, groupAsSceneOps, insertOps, movingSet, moveOps, resizeOps, updateItemOps } from "./board/boardActions";
+import { deleteOps, dropTarget, duplicateOps, groupAsSceneOps, insertOps, movingSet, moveOps, resizeOps, updateItemOps } from "./board/boardActions";
 import { createBoardItem, DEFAULT_ITEM_SIZE } from "./board/boardModel";
 import { matchBoardShortcut } from "./board/boardShortcuts";
 import type { BoardUndoEntry } from "./board/boardUndo";
 import {
-  fitRect, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
+  fitRect, fitRow, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
   unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
 } from "./board/boardViewport";
 import type { BoardItem, BoardItemKind, BoardRect } from "./board/planningBoardContract";
@@ -61,6 +61,8 @@ type Toast = { message: string; key: number; action: { label: string; run: () =>
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
 const DRAG_THRESHOLD = 3;
+/** Below this, Structured frames are blocks without words, so "Fit" stops here. */
+const STRUCTURED_MIN_FIT = 0.4;
 const SHAPES_IN_FREEFORM = "Shapes are placed in Freeform";
 const EDITABLE: ReadonlySet<BoardItemKind> = new Set(["note", "text", "shape", "scene_frame", "beat"]);
 const KIND_WORDS: Record<BoardItemKind, string> = {
@@ -174,6 +176,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       .flatMap(segment => segment.points.map(point => ({ x: point.x, y: point.y, w: 1, h: 1 }))) : [];
     fitTo(unionRect([...placedItems.map(item => item.rect), ...(layout?.frames.map(frame => frame.rect) ?? []), ...lanes]));
   }, [arrowRoute, doc, fitTo, layout, placedItems]);
+  // Structured stays readable: "Fit" shows the row from its start at 40% or more; Shift 1 still shows everything.
+  const fitStructured = useCallback(() => {
+    if (!layout || size.width === 0) { fitAll(); return; }
+    const rect = unionRect([...placedItems.map(item => item.rect), ...layout.frames.map(frame => frame.rect)]);
+    if (!rect) { fitAll(); return; }
+    setView(fitRow({ ...rect, y: rect.y - 48, h: rect.h + 48 }, size, STRUCTURED_MIN_FIT, 72));
+  }, [fitAll, layout, placedItems, size]);
   const fitSelection = useCallback(() => {
     if (!doc) return;
     const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
@@ -204,10 +213,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (shownMode.current === null || !shownMode.current.startsWith(doc.project_id + ":")) { shownMode.current = mode; return; }
     if (shownMode.current === mode) return;
     shownMode.current = mode;
-    if (doc.layout_mode === "structured") fitAll();
+    if (doc.layout_mode === "structured") fitStructured();
     else if (freeformView.current) setView(freeformView.current);
     else fitAll();
-  }, [doc, fitAll, size.width]);
+  }, [doc, fitAll, fitStructured, size.width]);
 
   // Open each project's board showing everything on it.
   useEffect(() => {
@@ -579,7 +588,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
       const item = id ? doc.items.find(candidate => candidate.id === id) : undefined;
       const frame = item?.kind === "scene_frame" ? item.id : item?.parent ?? null;
-      const overAction = (event.target as Element).closest(".board-frame-create");
+      const overAction = (event.target as Element).closest(".board-frame-action");
       if (!overAction && frame !== hoveredFrame) setHoveredFrame(frame);
       const world = screenToWorld(viewRef.current, point);
       const overCard = item && item.kind !== "scene_frame";
@@ -691,7 +700,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const arrowId = (event.target as Element).closest<HTMLElement>("[data-board-arrow]")?.dataset.boardArrow;
     if (arrowId) { if (!editingArrow) { setSelection(new Set()); setSelectedArrow(arrowId); } return; }
     const id = (event.target as Element).closest<HTMLElement>("[data-board-item]")?.dataset.boardItem;
-    if (id && !(event.target as Element).closest(".board-inline-field, .board-beat-editor, .board-frame-open") && !selection.has(id)) setSelection(new Set([id]));
+    if (id && !(event.target as Element).closest(".board-inline-field, .board-beat-editor, .board-frame-action") && !selection.has(id)) setSelection(new Set([id]));
   };
 
   // ---------- Keyboard ----------
@@ -699,7 +708,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") setTabFocus(false);
     if (!doc || isTypingTarget(event.target) || event.nativeEvent.isComposing) return;
-    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-open")) return;
+    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-action")) return;
     const shortcut = matchBoardShortcut(event.nativeEvent, singleKeyShortcutsEnabled());
     if (!shortcut) return;
     // Board keys belong to the board: editor shortcuts never see them here.
@@ -802,6 +811,17 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     : null;
   const structuredDrop = structured && gesture?.type === "move" && gesture.moved
     ? structuredPointTarget({ x: gesture.start.x + gesture.dx, y: gesture.start.y + gesture.dy }) : null;
+  // Freeform: the frame a dragged card would join lights up before you let go.
+  const freeformDrop = (() => {
+    if (structured || !doc || gesture?.type !== "move" || !gesture.moved) return null;
+    const clicked = doc.items.find(item => item.id === gesture.clicked);
+    if (!clicked || clicked.kind === "scene_frame" || (clicked.parent && gesture.moving.has(clicked.parent))) return null;
+    const target = dropTarget(doc, { ...clicked.rect, x: clicked.rect.x + gesture.dx, y: clicked.rect.y + gesture.dy }, gesture.moving)?.id ?? null;
+    return target !== clicked.parent ? target : null;
+  })();
+  // Cards in hand are lifted; frames are not, they are the table.
+  const liftedCards = gesture?.type === "move" && gesture.moved && doc
+    ? new Set([...gesture.ids].filter(id => doc.items.find(item => item.id === id)?.kind !== "scene_frame")) : undefined;
   const arrowBlocked = !!arrowPointer && !!arrowTarget && arrowTarget !== arrowPointer.from && !draftArrow?.target;
 
   if (!doc) {
@@ -851,8 +871,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined}
           selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
           onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow}
-          handles={!structured} dropTarget={structuredDrop} arrowRoute={arrowRoute}
-          lifted={structured && gesture?.type === "move" && gesture.moved ? gesture.ids : undefined}
+          handles={!structured} dropTarget={structuredDrop ?? freeformDrop} arrowRoute={arrowRoute}
+          lifted={liftedCards}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
@@ -881,7 +901,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             data-studio-tooltip="Reset to 100%" onClick={() => setView(current => zoomAt(current, 1, center))}>{zoomLabel(view.zoom)}</Button>
           <IconButton icon={Plus} label="Zoom in" size="sm" onClick={() => zoomBy(1)} disabled={view.zoom >= 4 - 1e-6} />
           <span className="board-toolbar-rule" aria-hidden="true" />
-          <Button variant="ghost" size="compact" data-studio-tooltip="Show everything (Shift 1)" onClick={fitAll}>Fit</Button>
+          <Button variant="ghost" size="compact" data-studio-tooltip={structured ? "Fit the row (Shift 1 shows everything)" : "Show everything (Shift 1)"}
+            onClick={structured ? fitStructured : fitAll}>Fit</Button>
         </div>
         {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
           onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}

@@ -91,6 +91,21 @@ export function arrowSegments(arrows: readonly BoardArrow[], byId: ReadonlyMap<s
   });
 }
 
+/** Pulls both ends of a polyline in by `gap` along their own segments, so an arrow keeps air from the frames it joins. */
+export function trimEnds(points: readonly BoardPointLike[], gap: number): BoardPointLike[] {
+  if (points.length < 2 || gap <= 0) return [...points];
+  const pull = (from: BoardPointLike, toward: BoardPointLike) => {
+    const length = Math.hypot(toward.x - from.x, toward.y - from.y);
+    // Never past the segment's middle, so a short arrow does not turn around.
+    const step = Math.min(gap, length / 2);
+    return length === 0 ? from : { x: from.x + (toward.x - from.x) * step / length, y: from.y + (toward.y - from.y) * step / length };
+  };
+  const out = [...points];
+  out[0] = pull(points[0], points[1]);
+  out[out.length - 1] = pull(points[points.length - 1], points[points.length - 2]);
+  return out;
+}
+
 /** An SVG path through the points with 8 px rounded corners. */
 export function arrowPath(points: readonly BoardPointLike[], radius = 8): string {
   if (points.length < 3) return "M" + points.map(p => p.x + " " + p.y).join("L");

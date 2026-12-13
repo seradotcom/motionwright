@@ -141,22 +141,31 @@
   color: var(--text);
   font-size: var(--mw-font-size-6);
   line-height: 1.45;
+  /* Settling after a drag: a short spring on scale only; position never glides while it follows the pointer. */
+  transition: box-shadow var(--mw-duration-1) var(--mw-ease-out), scale 240ms var(--mw-ease-spring);
 }
 
+/* Selection is immediate: a 1.5px ring 3px out, following the card's corners. */
 .board-card[data-selected] {
   outline: calc(1.5px / var(--board-zoom)) solid var(--text);
-  outline-offset: calc(2px / var(--board-zoom));
+  outline-offset: calc(3px / var(--board-zoom));
+}
+
+/* Several selected: a lighter ring on each, and one shared box around them. */
+.board-world[data-multi] .board-card[data-selected]:not(.board-frame) {
+  outline: calc(1px / var(--board-zoom)) solid color-mix(in srgb, var(--text) 60%, transparent);
 }
 
 .board-card:focus-visible {
   outline: calc(2px / var(--board-zoom)) solid var(--focus);
-  outline-offset: calc(2px / var(--board-zoom));
+  outline-offset: calc(3px / var(--board-zoom));
 }
 
 .board-card-title {
   overflow: hidden;
   font-size: var(--mw-font-size-5);
   font-weight: var(--mw-weight-strong);
+  letter-spacing: -0.01em;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -164,8 +173,8 @@
 .board-card-caption {
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-size: var(--mw-font-size-4);
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -187,25 +196,49 @@
   color: var(--dim);
 }
 
-/* Notes: four neutral tones, never a saturated yellow. */
-.board-note {
-  padding: var(--mw-space-4);
+/* Sheets: media, notes and beats sit on the table with a short contact shadow. */
+.board-note,
+.board-beat,
+.board-media {
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: var(--board-sheet-shadow);
 }
 
-.board-note[data-tone="1"] { background: color-mix(in srgb, var(--text) 5%, var(--surface-2)); }
-.board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 9%, var(--surface-2)); }
-.board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 14%, var(--surface-2)); }
+.board-canvas[data-tool="select"] :is(.board-note, .board-beat, .board-media):hover {
+  box-shadow: var(--board-sheet-shadow-hover);
+}
 
-:root[data-theme="light"] .board-note {
+/* In hand: lifted a little, and see-through enough to show where it will land. */
+.board-card[data-lifted] {
+  z-index: 2;
+  scale: 1.02;
+  opacity: 0.96;
+  transition: box-shadow var(--mw-duration-1) var(--mw-ease-out), scale var(--mw-duration-1) var(--mw-ease-out);
+}
+
+.board-card[data-lifted]:is(.board-note, .board-beat, .board-media) {
+  box-shadow: var(--board-lift-shadow);
+}
+
+/* Notes: four quiet neutral tones, never a saturated yellow. */
+.board-note {
+  padding: 14px 16px;
+  font-size: var(--mw-font-size-6);
+  font-weight: var(--mw-weight-regular);
+  line-height: 1.45;
+}
+
+.board-note[data-tone="1"] { background: color-mix(in srgb, var(--text) 4%, var(--surface-2)); }
+.board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 7%, var(--surface-2)); }
+.board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 10%, var(--surface-2)); }
+
+:root[data-theme="light"] :is(.board-note, .board-beat, .board-media) {
   background: var(--surface-1);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
 }
 
 :root[data-theme="light"] .board-note[data-tone="1"] { background: color-mix(in srgb, var(--text) 3%, var(--surface-1)); }
-:root[data-theme="light"] .board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 6%, var(--surface-1)); }
-:root[data-theme="light"] .board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 10%, var(--surface-1)); }
+:root[data-theme="light"] .board-note[data-tone="2"] { background: color-mix(in srgb, var(--text) 5%, var(--surface-1)); }
+:root[data-theme="light"] .board-note[data-tone="3"] { background: color-mix(in srgb, var(--text) 8%, var(--surface-1)); }
 
 /* Text has no surface: titles and explanations sit on the board. */
 .board-text {
@@ -216,23 +249,26 @@
   font-weight: var(--mw-weight-strong);
   letter-spacing: -0.015em;
   line-height: 1.25;
+  overflow: visible;
 }
 
-/* Shapes are annotations: a 1px outline and an optional label. */
+/* Text and shapes are not sheets: on hover, a quiet outline 4px out. */
+.board-canvas[data-tool="select"] :is(.board-text, .board-shape):not([data-selected]):hover {
+  outline: calc(1px / var(--board-zoom)) solid var(--hairline-strong);
+  outline-offset: calc(4px / var(--board-zoom));
+}
+
+/* Shapes are annotations: an outline as strong as an arrow, and an optional label. */
 .board-shape {
   align-items: center;
   justify-content: center;
   padding: var(--mw-space-2);
-  border-radius: 0;
+  border-radius: var(--mw-radius-2);
   overflow: visible;
 }
 
 .board-shape[data-shape="ellipse"] {
   border-radius: 50%;
-}
-
-.board-shape[data-shape="rect"] {
-  border-radius: 6px;
 }
 
 .board-shape-outline {
@@ -244,8 +280,8 @@
 
 .board-shape-outline :is(rect, ellipse) {
   fill: none;
-  stroke: var(--muted);
-  stroke-width: 1px;
+  stroke: var(--dim);
+  stroke-width: calc(1.5px / var(--board-zoom));
 }
 
 .board-shape-rect {
@@ -262,12 +298,20 @@
   text-overflow: ellipsis;
 }
 
-/* Beats: a label and the objective it serves. */
+/* Beats: a small index card. The lane colour on its leading edge says what it is, as on the timeline. */
 .board-beat {
   gap: 2px;
-  padding: var(--mw-space-3) var(--mw-space-4);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  padding: 10px 14px 12px 16px;
+  border-radius: var(--control-radius);
+  box-shadow: inset 3px 0 0 var(--lane-beat), var(--board-sheet-shadow);
+}
+
+.board-canvas[data-tool="select"] .board-beat:hover {
+  box-shadow: inset 3px 0 0 var(--lane-beat), var(--board-sheet-shadow-hover);
+}
+
+.board-card.board-beat[data-lifted] {
+  box-shadow: inset 3px 0 0 var(--lane-beat), var(--board-lift-shadow);
 }
 
 .board-beat-kicker {
@@ -276,7 +320,11 @@
   gap: 6px;
   margin-bottom: 2px;
   color: var(--dim);
-  font-size: var(--mw-font-size-3);
+  font-size: var(--mw-font-size-2);
+}
+
+.board-beat-kicker svg {
+  color: var(--lane-beat);
 }
 
 .board-beat-detail {
@@ -295,21 +343,23 @@
   height: 100%;
 }
 
-/* Media: the picture sits in the dark well, the words below it. */
-.board-media {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-
+/* Media: the picture matted inside its card, like a print, and its name below. */
 .board-poster {
   position: relative;
   display: grid;
   flex: 1;
   min-height: 0;
+  margin: 4px 4px 0;
   place-items: center;
   overflow: hidden;
-  /* The picture sits in the dark in both themes. */
+  border-radius: calc(var(--card-radius) - 4px);
+  /* A picture sits in the dark in both themes; an empty well is not a picture. */
   background: var(--editor-monitor-well, var(--mw-graphite-0));
+}
+
+.board-poster:not(:has(img)),
+.board-poster[data-missing] {
+  background: var(--board-placeholder-fill);
 }
 
 .board-poster img {
@@ -322,6 +372,10 @@
 .board-poster-placeholder {
   display: grid;
   place-items: center;
+  color: var(--dim);
+}
+
+.board-poster:has(img) .board-poster-placeholder {
   color: var(--mw-graphite-9);
 }
 
@@ -329,18 +383,37 @@
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--mw-space-3);
-  height: 28px;
-  padding: 0 var(--mw-space-3);
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  min-width: 0;
+}
+
+.board-media-kind {
+  flex: none;
+  color: var(--dim);
+}
+
+.board-media-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-media-caption[data-missing] .board-media-name {
+  color: var(--muted);
 }
 
 .board-audio {
   display: flex;
   align-items: center;
-  gap: var(--mw-space-3);
+  gap: 12px;
   height: 100%;
-  padding: 0 var(--mw-space-4);
+  padding: 0 14px;
 }
 
 .board-audio-glyph {
@@ -354,25 +427,101 @@
   min-width: 0;
 }
 
-/* Scene frames: a strong hairline, a tonal wash and a 28px header. */
+.board-audio-title {
+  overflow: hidden;
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-audio[data-missing] .board-audio-title {
+  color: var(--muted);
+}
+
+/* Scene frames: a clean surface that covers the dots, and its name above it at screen size. */
 .board-frame {
   border-radius: var(--panel-radius);
-  background: color-mix(in srgb, var(--text) 3%, transparent);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  background: var(--board-frame-fill);
+  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) var(--hairline-strong);
   overflow: visible;
+  transition: box-shadow var(--mw-duration-1) var(--mw-ease-out), outline-color var(--mw-duration-2) var(--mw-ease-out);
 }
 
+.board-canvas[data-tool="select"] .board-frame:not(.board-area):hover {
+  box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* A Draft is not yet a scene: a dashed edge, which turns solid once the scene exists. */
+.board-frame[data-draft] {
+  box-shadow: none;
+  outline: calc(1px / var(--board-zoom)) dashed var(--hairline-strong);
+  outline-offset: calc(-1px / var(--board-zoom));
+}
+
+.board-canvas[data-tool="select"] .board-frame[data-draft]:hover {
+  box-shadow: none;
+  outline-color: color-mix(in srgb, var(--text) 22%, transparent);
+}
+
+/* A scene missing from this branch: still there, not counted. */
+.board-frame[data-missing] {
+  background: transparent;
+}
+
+/* A selected frame's ring replaces its edge: one line, not two. */
+.board-frame[data-selected],
+.board-frame[data-ring] {
+  outline: none;
+  box-shadow: inset 0 0 0 calc(1.5px / var(--board-zoom)) var(--text);
+}
+
+.board-frame[data-draft]:is([data-selected], [data-ring]) {
+  box-shadow: none;
+  outline: calc(1.5px / var(--board-zoom)) solid var(--text);
+  outline-offset: calc(-1.5px / var(--board-zoom));
+}
+
+/* A card about to join a frame: the frame reaches for it. */
+.board-frame[data-ring]:not([data-selected]) {
+  box-shadow: inset 0 0 0 calc(1.5px / var(--board-zoom)) var(--text), 0 0 0 calc(4px / var(--board-zoom)) var(--tonal-fill);
+}
+
+.board-frame:focus-visible {
+  outline: calc(2px / var(--board-zoom)) solid var(--focus);
+  outline-offset: calc(2px / var(--board-zoom));
+}
+
+/* The name row lives above the frame and keeps its size at any zoom. */
 .board-frame-header {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  box-sizing: border-box;
   display: flex;
-  flex: none;
   align-items: center;
-  gap: var(--mw-space-2);
-  height: 28px;
-  padding: 0 var(--mw-space-1) 0 var(--mw-space-3);
-  border-bottom: 1px solid var(--hairline);
+  gap: 8px;
+  width: calc(100% * var(--board-zoom));
+  height: 30px;
+  padding: 0 2px 6px;
+  transform: scale(calc(1 / var(--board-zoom)));
+  transform-origin: 0 100%;
+  white-space: nowrap;
 }
 
-.board-frame-number {
+/* Room for the frame's action at the end of the row. */
+.board-frame[data-linked] .board-frame-header,
+.board-frame[data-draft][data-actions] .board-frame-header {
+  padding-right: 36px;
+}
+
+.board-frame[data-draft][data-actions] .board-frame-header {
+  padding-right: 112px;
+}
+
+.board-frame-number,
+.board-frame-draft {
+  flex: none;
   color: var(--dim);
   font-size: var(--mw-font-size-4);
   font-weight: var(--mw-weight-medium);
@@ -381,68 +530,102 @@
 .board-frame-name {
   min-width: 0;
   overflow: hidden;
+  color: var(--text);
   font-size: var(--mw-font-size-5);
   font-weight: var(--mw-weight-strong);
-  white-space: nowrap;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
 }
 
-.board-frame-missing {
-  flex: none;
-  color: var(--muted);
-  font-size: var(--mw-font-size-3);
-}
-
 .board-frame-count {
-  margin-left: auto;
-  padding-right: var(--mw-space-2);
+  flex: none;
+  margin-left: 4px;
   color: var(--dim);
   font-size: var(--mw-font-size-4);
 }
 
-.board-frame[data-linked] .board-frame-count {
-  padding-right: 32px;
-}
-
-.board-frame-draft {
+.board-frame-missing {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+}
+
+/* An empty frame says what it is for, at screen size, until the first card arrives. */
+.board-frame-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   color: var(--dim);
-  font-size: var(--mw-font-size-3);
-  font-weight: 600;
+  font-size: var(--mw-font-size-4);
+  white-space: nowrap;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--board-zoom)));
+  pointer-events: none;
 }
 
-/* "Create scene" covers the counter instead of pushing it aside. */
-.board-frame[data-draft][data-actions] .board-frame-count {
-  visibility: hidden;
-}
-
-/* "Create scene" sits where a linked frame has "Open in editor". */
-.board-frame-create {
+/* The frame's action ("Open in editor", "Create scene") at the end of its name row. */
+.board-frame-action {
   position: absolute;
   top: 0;
   left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
 }
 
-.board-frame-create > .mw-button {
-  transform: translateX(-100%);
-}
-
-/* Sits over the frame header's end; kept outside the card so controls never nest. */
-.board-frame-open {
+.board-frame-action-inner {
   position: absolute;
-  top: 0;
-  left: 0;
+  right: 0;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  opacity: 0;
+  transition: opacity var(--mw-duration-1) var(--mw-ease-out);
 }
 
-/* Below 25% zoom: plain blocks, no words. */
+.board-frame-action-inner .mw-icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.board-frame-action-inner .mw-button {
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+
+.board-frame-action:is([data-visible], :focus-within) .board-frame-action-inner {
+  opacity: 1;
+}
+
+/* Below 25% zoom: blocks of their kind, and frames keep their number and name. */
 .board-card[data-block] {
-  background: var(--surface-3);
+  background: var(--board-placeholder-fill);
   box-shadow: none;
+}
+
+.board-card[data-block][data-poster] {
+  background: var(--editor-monitor-well, var(--mw-graphite-0));
+}
+
+.board-card[data-block][data-kind="beat"] {
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  box-shadow: inset calc(3px / var(--board-zoom)) 0 0 var(--lane-beat);
+}
+
+.board-card[data-block][data-kind="note"] {
+  background: color-mix(in srgb, var(--text) 7%, var(--surface-2));
 }
 
 .board-card[data-block][data-kind="scene_frame"] {
   border-radius: var(--panel-radius);
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+  background: var(--board-frame-fill);
   box-shadow: inset 0 0 0 calc(1px / var(--board-zoom)) var(--hairline-strong);
 }
 
@@ -511,52 +694,75 @@ textarea.board-inline-field {
 }
 
 .board-arrows :is(line, path) {
+  --board-arrow-ink: color-mix(in srgb, var(--text) 42%, transparent);
   fill: none;
-  stroke: var(--dim);
+  stroke: var(--board-arrow-ink);
   stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke var(--mw-duration-1) var(--mw-ease-out);
 }
 
-.board-arrows path[data-selected] {
-  stroke: var(--text);
+.board-arrows path[data-tone="hover"] { stroke: var(--muted); }
+.board-arrows path[data-tone="strong"] { stroke: var(--text); }
+
+/* Being drawn: dashed until it reaches a frame it can join. */
+.board-arrows .board-arrow-draft {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
 }
 
-.board-arrows marker path {
+.board-arrows .board-arrow-draft[data-joined] {
+  stroke-dasharray: none;
+}
+
+.board-arrow-marker path {
   fill: none;
-  stroke: var(--dim);
-  stroke-width: 1.5px;
+  stroke: color-mix(in srgb, var(--text) 42%, transparent);
+  stroke-width: 1.9px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.board-arrows marker.board-arrow-head-strong path {
-  stroke: var(--text);
+.board-arrow-marker circle {
+  fill: color-mix(in srgb, var(--text) 42%, transparent);
 }
 
-/* Centered on the line and never wider than it; a short arrow carries it above. */
+.board-arrow-marker[data-tone="hover"] path { stroke: var(--muted); }
+.board-arrow-marker[data-tone="hover"] circle { fill: var(--muted); }
+.board-arrow-marker[data-tone="strong"] path { stroke: var(--text); }
+.board-arrow-marker[data-tone="strong"] circle { fill: var(--text); }
+
+/* The transition: a chip at screen size, centred on the line and never wider than it. */
 .board-arrow-label {
   position: absolute;
   top: 0;
   left: 0;
   box-sizing: border-box;
+  height: 22px;
   max-width: 240px;
-  padding: 4px 10px;
+  padding: 0 10px;
   overflow: hidden;
   border-radius: var(--mw-radius-round);
   outline: none;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  background: var(--surface-1);
+  box-shadow: 0 0 0 1px var(--hairline-strong);
   color: var(--muted);
-  font-size: var(--mw-font-size-4);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+  line-height: 22px;
   white-space: nowrap;
   text-overflow: ellipsis;
+  transform-origin: 0 0;
   cursor: default;
+  transition: color var(--mw-duration-1) var(--mw-ease-out), box-shadow var(--mw-duration-1) var(--mw-ease-out);
 }
 
 .board-arrow-label[data-above] {
-  margin-top: -28px;
+  margin-top: -26px;
 }
 
-/* Without words the capsule appears only while the arrow is selected, hovered or focused. */
+/* Without words the chip appears only while the arrow is in use. */
 .board-arrow-label[data-empty] {
   color: var(--dim);
   opacity: 0;
@@ -568,17 +774,25 @@ textarea.board-inline-field {
 
 .board-arrow-label[data-active] {
   z-index: 2;
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--hairline-strong), var(--shadow-popover);
+}
+
+.board-arrow-label[data-empty][data-active] {
+  color: var(--dim);
 }
 
 .board-arrow-label[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1.5px var(--text);
+  box-shadow: 0 0 0 1.5px var(--text), var(--shadow-popover);
   color: var(--text);
 }
 
-/* Editing shows one ring, the focus ring, on the capsule itself. */
+/* Editing shows one ring, the focus ring, on the chip itself. */
 .board-arrow-label[data-editing] {
   z-index: 2;
-  box-shadow: inset 0 0 0 2px var(--focus);
+  height: 28px;
+  line-height: 28px;
+  box-shadow: inset 0 0 0 2px var(--focus), var(--shadow-popover);
   color: var(--text);
 }
 
@@ -597,11 +811,6 @@ textarea.board-inline-field {
   box-shadow: none;
 }
 
-/* The frames an arrow being drawn starts from and would join. */
-.board-frame[data-ring] {
-  box-shadow: inset 0 0 0 calc(1.5px / var(--board-zoom)) var(--text);
-}
-
 .board-canvas[data-tool="arrow"] {
   cursor: crosshair;
 }
@@ -618,16 +827,23 @@ textarea.board-inline-field {
   pointer-events: none;
 }
 
+/* 10px handles with a 20px grip, centred on the corners. */
 .board-handle {
   position: absolute;
   box-sizing: border-box;
-  width: calc(8px / var(--board-zoom));
-  height: calc(8px / var(--board-zoom));
-  border: calc(1px / var(--board-zoom)) solid var(--text);
-  border-radius: calc(2px / var(--board-zoom));
-  background: var(--surface-1);
+  width: calc(10px / var(--board-zoom));
+  height: calc(10px / var(--board-zoom));
+  border: calc(1.5px / var(--board-zoom)) solid var(--text);
+  border-radius: calc(3px / var(--board-zoom));
+  background: var(--canvas);
   pointer-events: auto;
   translate: -50% -50%;
+}
+
+.board-handle::before {
+  content: "";
+  position: absolute;
+  inset: calc(-5px / var(--board-zoom));
 }
 
 .board-handle[data-board-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
@@ -635,13 +851,23 @@ textarea.board-inline-field {
 .board-handle[data-board-handle="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
 .board-handle[data-board-handle="se"] { top: 100%; left: 100%; cursor: nwse-resize; }
 
+.board-selection-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: calc(1px / var(--board-zoom)) solid var(--text);
+  border-radius: calc(var(--card-radius) + 6px / var(--board-zoom));
+  pointer-events: none;
+}
+
 .board-marquee {
   position: absolute;
   top: 0;
   left: 0;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--text) 40%, transparent);
-  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--text) 45%, transparent);
+  border-radius: 4px;
   background: var(--tonal-fill);
   pointer-events: none;
 }
@@ -650,42 +876,63 @@ textarea.board-inline-field {
 .board-toolbar,
 .board-zoom {
   position: absolute;
+  bottom: var(--mw-space-4);
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 2px;
+  height: 44px;
   padding: 6px;
-  border-radius: var(--popover-radius);
+  border-radius: 16px;
   background: var(--surface-1);
   box-shadow: var(--shadow-popover);
   cursor: default;
 }
 
 .board-toolbar {
-  bottom: var(--mw-space-4);
   left: 50%;
   translate: -50% 0;
 }
 
-.board-toolbar .mw-icon-button {
+/* Only the active tool is bright. */
+.board-toolbar .mw-icon-button,
+.board-zoom .mw-icon-button {
   width: 32px;
   height: 32px;
-  border-radius: var(--mw-radius-3);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+}
+
+.board-toolbar .mw-icon-button:hover,
+.board-zoom .mw-icon-button:hover {
+  background: var(--tonal-fill);
+  color: var(--text);
+}
+
+.board-toolbar .mw-icon-button:is([aria-pressed="true"], [data-active]) {
+  background: var(--tonal-active);
+  color: var(--text);
 }
 
 .board-zoom {
   right: var(--mw-space-4);
-  bottom: var(--mw-space-4);
-  padding: 4px;
+}
+
+.board-zoom .mw-button {
+  height: 28px;
 }
 
 .board-zoom-readout {
-  min-width: 56px;
+  min-width: 48px;
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
 }
 
 .board-toolbar-rule {
+  flex: none;
   width: 1px;
   height: 20px;
-  margin: 0 4px;
+  margin: 0 6px;
   background: var(--hairline-strong);
 }
 
@@ -760,23 +1007,35 @@ textarea.board-inline-field {
 /* ---------- Undo toast ---------- */
 .board-toast {
   position: absolute;
-  bottom: 72px;
+  bottom: 76px;
   left: 50%;
   z-index: 3;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: var(--mw-space-2);
-  padding: 4px 4px 4px var(--mw-space-4);
+  gap: 8px;
+  height: 40px;
+  max-width: min(480px, calc(100% - 32px));
+  padding: 0 6px 0 16px;
   border-radius: var(--mw-radius-round);
   background: var(--surface-2);
   box-shadow: var(--shadow-popover);
   font-size: var(--mw-font-size-5);
   translate: -50% 0;
-  animation: board-fade var(--mw-duration-3) var(--mw-ease-out);
+  animation: board-rise 240ms var(--mw-ease-out);
 }
 
 .board-toast-message {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-toast .mw-button {
+  height: 28px;
+  font-weight: var(--mw-weight-medium);
 }
 
 /* ---------- Empty board ---------- */
@@ -787,8 +1046,7 @@ textarea.board-inline-field {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--mw-space-3);
-  padding-bottom: 64px;
+  padding-bottom: 80px;
   pointer-events: none;
 }
 
@@ -796,22 +1054,76 @@ textarea.board-inline-field {
   pointer-events: auto;
 }
 
+/* Three ghost cards, stacked. They fan out under the pointer or while files are dragged over: the only decoration that moves. */
+.board-empty-stack {
+  position: relative;
+  width: 200px;
+  height: 92px;
+  margin-bottom: 24px;
+}
+
+.board-empty-sheet {
+  position: absolute;
+  inset: 8px 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface-2);
+  box-shadow: var(--board-sheet-shadow);
+  color: var(--dim);
+  transition: transform 240ms var(--mw-ease-spring);
+}
+
+:root[data-theme="light"] .board-empty-sheet {
+  background: var(--surface-1);
+}
+
+.board-empty-sheet:nth-child(1) { transform: translateX(-10px) rotate(-7deg); }
+.board-empty-sheet:nth-child(2) { transform: translateX(10px) rotate(7deg); }
+.board-empty-sheet:nth-child(3) { z-index: 1; }
+
+/* The cards behind show their icon at the edge that peeks out. */
+.board-empty-sheet:nth-child(1) { justify-items: start; padding-left: 10px; }
+.board-empty-sheet:nth-child(2) { justify-items: end; padding-right: 10px; }
+
+.board-empty-stack:hover .board-empty-sheet:nth-child(1),
+.board-empty[data-dragging] .board-empty-sheet:nth-child(1) { transform: translateX(-40px) translateY(4px) rotate(-14deg); }
+.board-empty-stack:hover .board-empty-sheet:nth-child(2),
+.board-empty[data-dragging] .board-empty-sheet:nth-child(2) { transform: translateX(40px) translateY(4px) rotate(14deg); }
+.board-empty-stack:hover .board-empty-sheet:nth-child(3),
+.board-empty[data-dragging] .board-empty-sheet:nth-child(3) { transform: translateY(-4px); }
+
+.board-empty-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--mw-font-size-8);
+  font-weight: var(--mw-weight-strong);
+  letter-spacing: -0.02em;
+}
+
+.board-empty-lede {
+  margin: 8px 0 20px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-5);
+}
+
 .board-empty-composer {
   box-sizing: border-box;
   display: flex;
-  align-items: flex-end;
-  gap: var(--mw-space-2);
-  width: min(560px, calc(100% - 48px));
-  padding: var(--mw-space-3) var(--mw-space-3) var(--mw-space-3) var(--mw-space-4);
-  border-radius: var(--card-radius);
+  flex-direction: column;
+  gap: 8px;
+  width: min(600px, calc(100% - 48px));
+  padding: 14px 14px 12px 16px;
+  border-radius: 18px;
   background: var(--surface-2);
   box-shadow: var(--shadow-popover);
+  transition: box-shadow var(--mw-duration-1) var(--mw-ease-out);
 }
 
 .board-empty-input {
-  flex: 1;
-  min-height: 48px;
-  padding: 6px 0;
+  min-height: 44px;
+  max-height: calc(6 * 1.45em);
+  padding: 0;
   border: 0;
   outline: none;
   background: transparent;
@@ -820,6 +1132,7 @@ textarea.board-inline-field {
   font-size: var(--mw-font-size-6);
   line-height: 1.45;
   resize: none;
+  field-sizing: content;
   user-select: text;
 }
 
@@ -828,15 +1141,62 @@ textarea.board-inline-field {
 }
 
 .board-empty-composer:focus-within {
+  box-shadow: var(--shadow-popover), 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.board-empty-composer:has(:focus-visible) {
   box-shadow: var(--shadow-popover), 0 0 0 2px var(--focus);
+}
+
+.board-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* The send button: a round paper button, the one primary on this screen. */
+.board-empty-send {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary-fill);
+  color: var(--primary-ink);
+  cursor: pointer;
+  transition: opacity var(--mw-duration-1) var(--mw-ease-out), scale var(--mw-duration-1) var(--mw-ease-out);
+}
+
+.board-empty-send:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.board-empty-send:not(:disabled):active {
+  scale: 0.94;
+}
+
+.board-empty-send:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.board-empty-send:not(:disabled):hover {
+  background: var(--primary-hover);
+}
+
+.board-empty-note {
+  margin: 10px 0 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
 }
 
 .board-empty-actions {
   display: flex;
-  gap: var(--mw-space-1);
-  padding: 2px var(--mw-space-2);
-  border-radius: var(--mw-radius-round);
-  background: var(--canvas);
+  gap: 4px;
+  margin-top: 16px;
 }
 
 /* ---------- Outline ---------- */
@@ -918,10 +1278,31 @@ textarea.board-inline-field {
   to { opacity: 1; }
 }
 
+@keyframes board-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .board-popover,
-  .board-toast {
+  .board-toast,
+  .board-frame-dialog {
     animation: none;
+  }
+
+  .board-card,
+  .board-card[data-lifted],
+  .board-empty-sheet,
+  .board-frame-action-inner {
+    transition: none;
+  }
+
+  .board-card[data-lifted] {
+    scale: 1;
+  }
+
+  .board-empty-sheet:nth-child(n) {
+    transform: none;
   }
 
   .board-outline a {
@@ -929,61 +1310,86 @@ textarea.board-inline-field {
   }
 }
 
-/* Delete on a linked frame: the same dialog shape as the Agent consent dialog. */
+/* Delete on a linked frame: the system dialog. */
 .board-frame-dialog {
   inline-size: min(440px, calc(100vw - 32px));
   padding: 24px 0 0;
   border: 0;
-  border-radius: 24px;
-  background: var(--surface-2, var(--surface-1));
+  border-radius: var(--dialog-radius);
+  background: var(--surface-2);
   color: var(--text);
-  box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4));
+  box-shadow: var(--shadow-dialog);
+  outline: none;
+  animation: board-fade 240ms var(--mw-ease-out);
 }
 
 .board-frame-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-  backdrop-filter: blur(6px);
+  background: var(--scrim);
+  backdrop-filter: var(--scrim-filter);
 }
 
 .board-frame-dialog > h2 {
   margin: 0 24px 8px;
   font-size: var(--mw-font-size-7);
   font-weight: var(--mw-weight-strong);
+  letter-spacing: -0.01em;
   line-height: 1.35;
 }
 
 .board-frame-dialog > p {
-  margin: 0 24px 16px;
+  margin: 0 24px 24px;
   color: var(--muted);
   font-size: var(--mw-font-size-5);
+  line-height: 1.5;
 }
 
 /* ---------- Structured ---------- */
-.board-section-label {
+/* Section labels ("Drafts") sit above the frames' name row, at screen size, in sentence case. */
+.board-section-anchor {
   position: absolute;
   top: 0;
   left: 0;
-  color: var(--dim);
-  font-size: var(--mw-font-size-2);
-  font-weight: var(--mw-weight-strong);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
   pointer-events: none;
 }
 
-/* "Unsorted" looks like a frame but is not one: no number, no actions, nothing to select. */
+.board-section-label {
+  position: absolute;
+  bottom: 40px;
+  left: 2px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+}
+
+/* "Unsorted" is not a frame and does not look like one: no fill, a dashed edge, nothing to select. */
 .board-area {
+  background: transparent;
+  box-shadow: none;
+  outline: calc(1px / var(--board-zoom)) dashed var(--hairline-strong);
+  outline-offset: calc(-1px / var(--board-zoom));
   pointer-events: none;
+}
+
+.board-area .board-frame-name {
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  letter-spacing: 0;
 }
 
 .board-area[data-drop-target] {
-  box-shadow: inset 0 0 0 calc(1.5px / var(--board-zoom)) var(--text);
+  background: var(--tonal-fill);
+  outline: calc(1.5px / var(--board-zoom)) solid var(--text);
+  outline-offset: calc(-1.5px / var(--board-zoom));
 }
 
 /* Switching layout, cards travel to their places; reduced motion places them at once. */
 .board-canvas[data-layout-motion] .board-card {
-  transition: transform var(--mw-duration-2) var(--mw-ease-out), width var(--mw-duration-2) var(--mw-ease-out),
+  transition: translate var(--mw-duration-2) var(--mw-ease-out), width var(--mw-duration-2) var(--mw-ease-out),
     height var(--mw-duration-2) var(--mw-ease-out);
 }
 
@@ -993,12 +1399,6 @@ textarea.board-inline-field {
   }
 }
 
-/* A card dragged to another scene in Structured is lifted, and does not glide while it follows the pointer. */
-.board-card[data-lifted] {
-  z-index: 2;
-  box-shadow: var(--shadow-popover, 0 24px 64px rgb(0 0 0 / 0.4));
-  transition: none;
-}
 
 /* Structured beats are 72 px tall: one line of label, one of objective. */
 .board-canvas[data-layout="structured"] .board-beat {
@@ -1016,5 +1416,5 @@ textarea.board-inline-field {
 }
 
 :root[data-theme="light"] .board-canvas {
-  --board-dot: color-mix(in srgb, var(--mw-ink) 7%, transparent);
+  --board-dot: color-mix(in srgb, var(--mw-ink) 6%, transparent);
 }

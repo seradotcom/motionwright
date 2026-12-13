@@ -90,6 +90,15 @@
   --lane-mix: 16%;
   --lane-row-mix: 3%;
   --accent-graphic: var(--safelight);
+
+  /* Board: frames are a clean surface; cards are sheets with a short contact shadow because they move on a plane. */
+  --board-frame-fill: color-mix(in srgb, var(--surface-1) 60%, var(--canvas));
+  --board-sheet-shadow: inset 0 1px 0 color-mix(in srgb, var(--mw-white) 5%, transparent), 0 0 0 1px var(--hairline),
+    0 8px 18px -10px color-mix(in srgb, var(--mw-ink) 70%, transparent);
+  --board-sheet-shadow-hover: inset 0 1px 0 color-mix(in srgb, var(--mw-white) 5%, transparent), 0 0 0 1px var(--hairline-strong),
+    0 8px 18px -10px color-mix(in srgb, var(--mw-ink) 70%, transparent);
+  --board-lift-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 48px -16px color-mix(in srgb, var(--mw-ink) 80%, transparent);
+  --board-placeholder-fill: color-mix(in srgb, var(--text) 6%, var(--surface-2));
 }
 
 :root[data-theme="light"] {
@@ -108,6 +117,13 @@
   --dim: var(--mw-paper-8);
   --safelight: var(--mw-safelight-5);
   --accent: var(--mw-paper-10);
+  --board-frame-fill: color-mix(in srgb, var(--surface-1) 55%, var(--canvas));
+  --board-sheet-shadow: 0 0 0 1px var(--hairline), 0 1px 2px color-mix(in srgb, var(--mw-paper-10) 8%, transparent),
+    0 10px 22px -14px color-mix(in srgb, var(--mw-paper-10) 22%, transparent);
+  --board-sheet-shadow-hover: 0 0 0 1px var(--hairline-strong), 0 1px 2px color-mix(in srgb, var(--mw-paper-10) 8%, transparent),
+    0 10px 22px -14px color-mix(in srgb, var(--mw-paper-10) 22%, transparent);
+  --board-lift-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 48px -18px color-mix(in srgb, var(--mw-paper-10) 34%, transparent);
+  --board-placeholder-fill: color-mix(in srgb, var(--text) 5%, var(--surface-2));
   --accent-foreground: var(--mw-paper-1);
   --accent-strong: var(--mw-ink);
   --accent-wash: var(--tonal-active);

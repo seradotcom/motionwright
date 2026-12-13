@@ -249,7 +249,7 @@ export const DEFAULT_ITEM_SIZE: Record<BoardItemKind, { w: number; h: number }> 
   image: { w: 240, h: 160 },
   video: { w: 240, h: 135 },
   audio: { w: 240, h: 72 },
-  note: { w: 200, h: 200 },
+  note: { w: 220, h: 96 },
   text: { w: 280, h: 48 },
   shape: { w: 160, h: 96 },
   scene_frame: { w: 640, h: 420 },

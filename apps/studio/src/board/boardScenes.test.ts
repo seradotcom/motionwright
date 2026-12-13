@@ -20,7 +20,7 @@ describe("syncSceneFrames", () => {
     const next = apply(doc, syncSceneFrames(doc, scenes));
     const frames = next.items.filter(item => item.kind === "scene_frame");
     expect(frames.map(frame => [frame.scene_id, frame.text, frame.rect.x, frame.rect.y])).toEqual([
-      ["s1", "One", 0, 0], ["s2", "Two", 736, 0], ["s3", "Three", 1472, 0],
+      ["s1", "One", 0, 0], ["s2", "Two", 784, 0], ["s3", "Three", 1568, 0],
     ]);
     expect(frames.every(frame => frame.rect.w === 640 && frame.rect.h === 420)).toBe(true);
   });

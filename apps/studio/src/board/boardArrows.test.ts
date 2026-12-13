@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
-import { arrowEnd, arrowName, arrowPath, arrowSegments, canConnect, segmentCrossesRect, capsuleLayout, distanceToSegment, frameAtPoint, hitArrow, TWO_WAY_OFFSET } from "./boardArrows";
+import { arrowEnd, arrowName, arrowPath, arrowSegments, canConnect, segmentCrossesRect, capsuleLayout, distanceToSegment, frameAtPoint, hitArrow, trimEnds, TWO_WAY_OFFSET } from "./boardArrows";
 import type { PlanningBoardDocument } from "./planningBoardContract";
 
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
@@ -93,5 +93,13 @@ describe("routing in Structured", () => {
   it("finds segments that cross a rect", () => {
     expect(segmentCrossesRect({ x: 0, y: 50 }, { x: 300, y: 50 }, { x: 100, y: 0, w: 100, h: 100 })).toBe(true);
     expect(segmentCrossesRect({ x: 0, y: 150 }, { x: 300, y: 150 }, { x: 100, y: 0, w: 100, h: 100 })).toBe(false);
+  });
+});
+
+describe("trimEnds", () => {
+  it("pulls both ends in along their own segments and never past the middle", () => {
+    expect(trimEnds([{ x: 0, y: 0 }, { x: 100, y: 0 }], 6)).toEqual([{ x: 6, y: 0 }, { x: 94, y: 0 }]);
+    expect(trimEnds([{ x: 0, y: 0 }, { x: 0, y: 50 }, { x: 80, y: 50 }], 10)).toEqual([{ x: 0, y: 10 }, { x: 0, y: 50 }, { x: 70, y: 50 }]);
+    expect(trimEnds([{ x: 0, y: 0 }, { x: 8, y: 0 }], 6)).toEqual([{ x: 4, y: 0 }, { x: 4, y: 0 }]);
   });
 });

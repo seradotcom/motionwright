@@ -14,10 +14,11 @@ export default function BoardFrameDialog({ number, onCancel, onOpenInEditor }: {
   const titleId = useId();
   useEffect(() => {
     const element = dialog.current;
-    if (element && !element.open && typeof element.showModal === "function") element.showModal();
+    if (element && !element.open && typeof element.showModal === "function") { element.showModal(); element.focus(); }
     return () => element?.close?.();
   }, []);
-  return <dialog ref={dialog} className="board-frame-dialog" aria-labelledby={titleId}
+  // Focus starts on the dialog itself, so opening it with the mouse shows no ring on Cancel.
+  return <dialog ref={dialog} className="board-frame-dialog" aria-labelledby={titleId} tabIndex={-1}
     onCancel={event => { event.preventDefault(); onCancel(); }} onKeyDown={event => event.stopPropagation()}
     onPointerDown={event => event.stopPropagation()}>
     <h2 id={titleId}>This frame is Scene {number}</h2>

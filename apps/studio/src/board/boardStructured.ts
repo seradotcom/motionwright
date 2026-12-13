@@ -9,10 +9,11 @@ import type { BoardItem, BoardRect, PlanningBoardDocument } from "./planningBoar
 
 export const STRUCTURED = {
   frameWidth: 736,
-  frameGap: 64,
-  sectionGap: 128,
+  frameGap: 144,
+  sectionGap: 240,
   margin: 16,
-  header: 40,
+  /** Frame names sit above the frame, so content starts after the margin alone. */
+  header: 20,
   zoneGap: 16,
   cardGap: 8,
   beat: { w: 170, h: 72, perRow: 4 },
@@ -160,7 +161,8 @@ export function layoutByScene(doc: Pick<PlanningBoardDocument, "items" | "arrows
   for (const frame of linked) place(frame.id, "linked", children.get(frame.id) ?? []);
   if (drafts.length > 0) {
     startSection();
-    draftsLabel = { x, y: -28 };
+    // The frame tops: the label is drawn above the frames' own name row.
+    draftsLabel = { x, y: 0 };
     for (const id of ordered.order) place(id, "draft", children.get(draftById.get(id)!.id) ?? []);
   }
   if (missing.length > 0) {
@@ -203,7 +205,7 @@ export function freeformAfterFrames(doc: Pick<PlanningBoardDocument, "items">, s
   if (frames.length === 0) return { x: 0, y: 0, ...size };
   const right = Math.max(...frames.map(frame => frame.rect.x + frame.rect.w));
   const top = Math.min(...frames.map(frame => frame.rect.y));
-  return { x: right + 96, y: top, ...size };
+  return { x: right + 144, y: top, ...size };
 }
 
 /** Where a card lands in Freeform when it joins `target` (a frame id, or Unsorted). */

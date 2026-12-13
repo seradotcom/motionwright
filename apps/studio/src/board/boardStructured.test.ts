@@ -36,9 +36,9 @@ describe("layoutByScene", () => {
     const doc = board();
     const layout = layoutByScene(doc, [{ id: OPENING_SCENE, name: "Opening" }]);
     expect(layout.frames.map(item => item.section)).toEqual(["linked", "draft", "unsorted"]);
-    expect(layout.frames.map(item => item.rect.x)).toEqual([0, 736 + 128, 736 + 128 + 736 + 128]);
+    expect(layout.frames.map(item => item.rect.x)).toEqual([0, 736 + 240, 736 + 240 + 736 + 240]);
     expect(layout.frames.every(item => item.rect.y === 0 && item.rect.w === STRUCTURED.frameWidth)).toBe(true);
-    expect(layout.draftsLabel?.x).toBe(736 + 128);
+    expect(layout.draftsLabel?.x).toBe(736 + 240);
     expect(layout.frames.at(-1)?.id).toBe(UNSORTED_ID);
   });
 
@@ -52,12 +52,12 @@ describe("layoutByScene", () => {
     ];
     const layout = layoutByScene({ items, arrows: [] }, []);
     const at = (id: string) => layout.rects.get(id)!;
-    expect(at("b1")).toEqual({ x: 16, y: 40, w: 170, h: 72 });
+    expect(at("b1")).toEqual({ x: 16, y: 20, w: 170, h: 72 });
     // Video comes before images, each kind on its own row.
-    expect(at("v1")).toEqual({ x: 16, y: 128, w: 144, h: 108 });
-    expect(at("i1")).toEqual({ x: 16, y: 244, w: 144, h: 108 });
-    expect(at("n1")).toEqual({ x: 16 + 448 + 16, y: 128, w: 240, h: 120 });
-    expect(at("f").h).toBe(244 + 108 + 16);
+    expect(at("v1")).toEqual({ x: 16, y: 108, w: 144, h: 108 });
+    expect(at("i1")).toEqual({ x: 16, y: 224, w: 144, h: 108 });
+    expect(at("n1")).toEqual({ x: 16 + 448 + 16, y: 108, w: 240, h: 120 });
+    expect(at("f").h).toBe(224 + 108 + 16);
   });
 
   it("shows an empty Unsorted only when asked, so a drag can land there", () => {

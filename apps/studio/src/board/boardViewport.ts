@@ -77,6 +77,17 @@ export function fitRect(rect: BoardRect, size: BoardSize, padding = 64, maxZoom 
   };
 }
 
+/**
+ * Like fitRect, but never below `minZoom`: when the whole row would need less,
+ * it starts from the row's left edge at `minZoom` and leaves the rest to the right.
+ */
+export function fitRow(rect: BoardRect, size: BoardSize, minZoom: number, padding = 64, maxZoom = 1): BoardView {
+  const fitted = fitRect(rect, size, padding, maxZoom);
+  if (fitted.zoom >= minZoom) return fitted;
+  const zoom = clampZoom(minZoom);
+  return { zoom, x: padding - rect.x * zoom, y: size.height / 2 - (rect.y + rect.h / 2) * zoom };
+}
+
 /** The part of the world that shows in the window, grown by `margin` screen px. */
 export function visibleWorldRect(view: BoardView, size: BoardSize, margin = CULL_MARGIN): BoardRect {
   const topLeft = screenToWorld(view, { x: -margin, y: -margin });

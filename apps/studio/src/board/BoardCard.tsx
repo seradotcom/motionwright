@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import MediaPoster from "../MediaPoster";
-import { Film, Image as ImageGlyph, Volume2 } from "../studioIcons";
+import { File as FileGlyph, Film, GitBranch, Image as ImageGlyph, Volume2 } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import type { BoardItem } from "./planningBoardContract";
 import { BeatGlyph } from "./boardIcons";
@@ -93,24 +93,27 @@ function BeatEditor({ item, onCommit, onCancel }: { item: BoardItem; onCommit: (
 }
 
 function MediaBody({ item, asset, project, desktop }: { item: BoardItem; asset: Asset | undefined; project: Project; desktop: boolean }) {
-  const Glyph = item.kind === "video" ? Film : item.kind === "audio" ? Volume2 : ImageGlyph;
+  const Glyph = !asset ? FileGlyph : item.kind === "video" ? Film : item.kind === "audio" ? Volume2 : ImageGlyph;
+  // A description, when there is one, says more than the file name.
   const caption = item.text || asset?.name || "File not in this project";
   if (item.kind === "audio") {
-    return <div className="board-audio">
-      <Glyph size={18} aria-hidden="true" className="board-audio-glyph" />
+    const second = item.text && asset ? asset.name : null;
+    return <div className="board-audio" data-missing={!asset || undefined}>
+      <Glyph size={16} aria-hidden="true" className="board-audio-glyph" />
       <span className="board-audio-copy">
-        <span className="board-card-title">{asset?.name ?? "File not in this project"}</span>
-        {item.text && <span className="board-card-caption">{item.text}</span>}
+        <span className="board-audio-title">{caption}</span>
+        {second && <span className="board-card-caption">{second}</span>}
       </span>
     </div>;
   }
-  const placeholder = <span className="board-poster-placeholder"><Glyph size={22} aria-hidden="true" /></span>;
+  const placeholder = <span className="board-poster-placeholder"><Glyph size={20} aria-hidden="true" /></span>;
   return <>
     {asset
       ? <MediaPoster className="board-poster" asset={asset} project={project} enabled={desktop}>{placeholder}</MediaPoster>
-      : <span className="board-poster" aria-hidden="true">{placeholder}</span>}
-    <span className="board-media-caption">
-      <span className="board-card-caption">{caption}</span>
+      : <span className="board-poster" data-missing="" aria-hidden="true">{placeholder}</span>}
+    <span className="board-media-caption" data-missing={!asset || undefined}>
+      {item.kind === "video" && asset && <Film size={12} aria-hidden="true" className="board-media-kind" />}
+      <span className="board-media-name">{caption}</span>
     </span>
   </>;
 }
@@ -138,7 +141,8 @@ export type BoardCardProps = {
 export const BoardCard = memo(function BoardCard({
   item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, lifted = false, onCommitEdit, onCancelEdit,
 }: BoardCardProps) {
-  const style = { transform: "translate(" + item.rect.x + "px, " + item.rect.y + "px)", width: item.rect.w, height: item.rect.h };
+  // Position through `translate`, so a lift's `scale` grows the card about its own centre.
+  const style = { translate: item.rect.x + "px " + item.rect.y + "px", width: item.rect.w, height: item.rect.h };
   const common = {
     "data-board-item": item.id,
     "data-kind": item.kind,
@@ -152,13 +156,25 @@ export const BoardCard = memo(function BoardCard({
     tabIndex: 0,
     style,
   };
-  if (block) return <div {...common} className="board-card" data-block="" />;
+  if (block) {
+    // Far away a frame keeps its number and name; everything else is a plain block of its kind.
+    if (item.kind !== "scene_frame") return <div {...common} className="board-card" data-block="" data-poster={item.asset_id && asset ? "" : undefined} />;
+    return <div {...common} className="board-card board-frame" data-block="" data-draft={frame?.state === "draft" || undefined}
+      data-missing={frame?.state === "missing" || undefined}>
+      <div className="board-frame-header" data-board-frame-header="">
+        {frame?.state === "linked" && <span className="board-frame-number num">{frame.number}</span>}
+        {frame?.state === "draft" && <span className="board-frame-draft">Draft</span>}
+        <span className="board-frame-name">{frameTitle(item, frame)}</span>
+      </div>
+    </div>;
+  }
   const commitText = (text: string) => onCommitEdit(item.id, { text });
 
   if (item.kind === "scene_frame") {
     const count = frame?.count ?? 0;
     return <div {...common} className="board-card board-frame" data-linked={frame?.state === "linked" || undefined}
-      data-draft={frame?.state === "draft" || undefined} data-actions={actions || undefined}
+      data-draft={frame?.state === "draft" || undefined} data-missing={frame?.state === "missing" || undefined}
+      data-empty={count === 0 || undefined} data-actions={actions || undefined}
       data-ring={ring || undefined}>
       <div className="board-frame-header" data-board-frame-header="">
         {frame?.state === "linked" && <span className="board-frame-number num">{frame.number}</span>}
@@ -168,9 +184,11 @@ export const BoardCard = memo(function BoardCard({
             onCommit={commitText} onCancel={onCancelEdit} />
           : <span className="board-frame-name" data-board-edit-name=""
             data-studio-tooltip={frame?.state === "linked" ? "Rename this scene in the editor" : undefined}>{frameTitle(item, frame)}</span>}
-        {frame?.state === "missing" && <span className="board-frame-missing">Not in this branch</span>}
-        {count > 0 && <span className="board-frame-count num" aria-hidden="true" data-studio-tooltip={plural(count, "item")}>{count}</span>}
+        {frame?.state === "missing"
+          ? <span className="board-frame-missing"><GitBranch size={12} aria-hidden="true" />Not in this branch</span>
+          : count > 0 && <span className="board-frame-count num" aria-hidden="true">{plural(count, "item")}</span>}
       </div>
+      {count === 0 && frame?.state !== "missing" && !editing && <span className="board-frame-hint" aria-hidden="true">Drop media or notes here</span>}
     </div>;
   }
 
@@ -206,6 +224,6 @@ export const BoardCard = memo(function BoardCard({
     {editing
       ? <InlineText value={item.text} multiline placeholder={item.kind === "note" ? "Write a note" : "Text"}
         label={item.kind === "note" ? "Note text" : "Text"} onCommit={commitText} onCancel={onCancelEdit} />
-      : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || (item.kind === "note" ? "Empty note" : "Text")}</span>}
+      : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || (item.kind === "note" ? "Write a note" : "Text")}</span>}
   </div>;
 });

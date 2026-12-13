@@ -3,7 +3,7 @@ import { Button, IconButton } from "../ui";
 import { ExternalLink } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import { BoardCard, frameTitle, InlineText, type BoardEditPatch, type BoardFrameInfo } from "./BoardCard";
-import { ARROW_LABEL_MAX, arrowName, arrowPath, arrowSegments, capsuleLayout, edgePoint, type BoardPointLike } from "./boardArrows";
+import { ARROW_LABEL_MAX, arrowName, arrowPath, arrowSegments, capsuleLayout, edgePoint, trimEnds, type BoardPointLike } from "./boardArrows";
 import { paintOrder } from "./boardModel";
 import { frameState, sceneIndex } from "./boardScenes";
 import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
@@ -83,6 +83,15 @@ export const BoardWorld = memo(function BoardWorld({
   // Selected and edited cards always render so focus never falls out of the board.
   const shown = ordered.filter(item => selection.has(item.id) || item.id === editingId || rectsIntersect(item.rect, visible));
   const single = selection.size === 1 ? byId.get([...selection][0]) : undefined;
+  // Several selected: one shared box 6 px (on screen) around them all.
+  const selectionBox = useMemo(() => {
+    if (selection.size < 2) return null;
+    const rects = [...selection].map(id => byId.get(id)?.rect).filter((rect): rect is BoardRect => !!rect);
+    if (rects.length < 2) return null;
+    const pad = 6 / view.zoom;
+    const x = Math.min(...rects.map(rect => rect.x)) - pad, y = Math.min(...rects.map(rect => rect.y)) - pad;
+    return { x, y, w: Math.max(...rects.map(rect => rect.x + rect.w)) + pad - x, h: Math.max(...rects.map(rect => rect.y + rect.h)) + pad - y };
+  }, [byId, selection, view.zoom]);
 
   const segments = useMemo(() => arrowSegments(arrows, byId, arrowRoute), [arrowRoute, arrows, byId]);
   const arrowShapes = segments.filter(({ arrow, points }) => {
@@ -99,59 +108,71 @@ export const BoardWorld = memo(function BoardWorld({
   })() : null;
   const rings = new Set([draftArrow?.from, draftArrow?.target, dropTarget].filter((id): id is string => !!id));
 
-  return <div className="board-world" data-block={block || undefined}
+  return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined}
     style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.zoom + ")", ["--board-zoom" as string]: view.zoom }}>
-    {labels.map(label => <span key={label.text} className="board-section-label"
-      style={{ transform: "translate(" + label.x + "px, " + label.y + "px)" }}>{label.text}</span>)}
+    {labels.map(label => <span key={label.text} className="board-section-anchor"
+      style={{ transform: "translate(" + label.x + "px, " + label.y + "px) scale(" + 1 / view.zoom + ")" }}>
+      <span className="board-section-label">{label.text}</span>
+    </span>)}
     {areas.map(area => <div key={area.id} className="board-card board-frame board-area" data-board-area={area.id}
       data-drop-target={dropTarget === area.id || undefined}
       style={{ transform: "translate(" + area.rect.x + "px, " + area.rect.y + "px)", width: area.rect.w, height: area.rect.h }}>
-      {!block && <div className="board-frame-header"><span className="board-frame-name">{area.title}</span></div>}
+      <div className="board-frame-header"><span className="board-frame-name">{area.title}</span></div>
+      {!block && !items.some(item => item.parent === null && item.kind !== "scene_frame" && rectsIntersect(item.rect, area.rect))
+        && <span className="board-frame-hint">Nothing unsorted</span>}
     </div>)}
     {shown.filter(item => item.kind === "scene_frame").map(item =>
       <BoardCard key={item.id} item={item} asset={undefined} project={project} desktop={desktop} selected={selection.has(item.id)}
         editing={editingId === item.id} block={block} frame={frames.get(item.id)}
         actions={selection.has(item.id) || hoveredFrame === item.id || creatingFrame === item.id} ring={rings.has(item.id)}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
-    {!block && onCreateScene && shown.filter(item => frames.get(item.id)?.state === "draft" && editingId !== item.id
-      && (selection.has(item.id) || hoveredFrame === item.id || creatingFrame === item.id)).map(item =>
-      <span key={"create-" + item.id} className="board-frame-create"
-        style={{ transform: "translate(" + (item.rect.x + item.rect.w - 2) + "px, " + item.rect.y + "px)" }}>
-        <Button variant="ghost" size="compact" aria-busy={creatingFrame === item.id || undefined} disabled={creatingFrame !== null}
-          data-studio-tooltip="Add this scene to the project"
-          onPointerDown={event => event.stopPropagation()} onClick={() => onCreateScene(item.id)}>{creatingFrame === item.id ? "Creating scene" : "Create scene"}</Button>
-      </span>)}
-    {!block && shown.filter(item => frames.get(item.id)?.state === "linked").map(item =>
-      // A sibling of the frame card, not inside it, so no control nests in another.
-      <span key={"open-" + item.id} className="board-frame-open"
-        style={{ transform: "translate(" + (item.rect.x + item.rect.w - 30) + "px, " + (item.rect.y + 1) + "px)" }}>
-        <IconButton icon={ExternalLink} label="Open in editor" size="sm" shape="round"
+    {!block && shown.filter(item => item.kind === "scene_frame" && editingId !== item.id).map(item => {
+      const info = frames.get(item.id);
+      const visible = selection.has(item.id) || hoveredFrame === item.id || creatingFrame === item.id;
+      const control = info?.state === "linked"
+        ? <IconButton icon={ExternalLink} label="Open in editor" size="sm" shape="round"
           onPointerDown={event => event.stopPropagation()} onClick={() => onOpenInEditor(item.scene_id!)} />
-      </span>)}
+        : info?.state === "draft" && onCreateScene && visible
+          ? <Button variant="ghost" size="compact" aria-busy={creatingFrame === item.id || undefined} disabled={creatingFrame !== null}
+            data-studio-tooltip="Add this scene to the project"
+            onPointerDown={event => event.stopPropagation()} onClick={() => onCreateScene(item.id)}>{creatingFrame === item.id ? "Creating scene" : "Create scene"}</Button>
+          : null;
+      if (!control) return null;
+      // A sibling of the frame card, not inside it, so no control nests in another. It sits at the end of the name row, at screen size.
+      return <span key={"action-" + item.id} className="board-frame-action" data-visible={visible || undefined}
+        data-kind={info?.state === "linked" ? "open" : "create"}
+        style={{ transform: "translate(" + (item.rect.x + item.rect.w) + "px, " + item.rect.y + "px) scale(" + 1 / view.zoom + ")" }}>
+        <span className="board-frame-action-inner">{control}</span>
+      </span>;
+    })}
     {(arrowShapes.length > 0 || draftLine) && <svg className="board-arrows" aria-hidden="true" width="1" height="1">
       <defs>
-        <marker id="board-arrow-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"
-          markerUnits="userSpaceOnUse">
-          <path d="M1 1L9 5L1 9" />
-        </marker>
-        <marker id="board-arrow-head-strong" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"
-          markerUnits="userSpaceOnUse" className="board-arrow-head-strong">
-          <path d="M1 1L9 5L1 9" />
-        </marker>
+        {(["rest", "hover", "strong"] as const).map(tone => <g key={tone}>
+          <marker id={"board-arrow-head-" + tone} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={10 / view.zoom} markerHeight={10 / view.zoom}
+            orient="auto-start-reverse" markerUnits="userSpaceOnUse" className={"board-arrow-marker"} data-tone={tone}>
+            <path d="M1.5 1.5L9 5L1.5 8.5" />
+          </marker>
+          <marker id={"board-arrow-tail-" + tone} viewBox="0 0 10 10" refX="5" refY="5" markerWidth={6 / view.zoom} markerHeight={6 / view.zoom}
+            markerUnits="userSpaceOnUse" className="board-arrow-marker" data-tone={tone}>
+            <circle cx="5" cy="5" r="4.2" />
+          </marker>
+        </g>)}
       </defs>
       {arrowShapes.map(({ arrow, points }) => {
-        const strong = arrow.id === selectedArrow || arrow.id === hoveredArrow || arrow.id === editingArrow;
-        return <path key={arrow.id} d={arrowPath(points)} vectorEffect="non-scaling-stroke"
-          data-selected={strong || undefined} markerEnd={strong ? "url(#board-arrow-head-strong)" : "url(#board-arrow-head)"} />;
+        const strong = arrow.id === selectedArrow || arrow.id === editingArrow;
+        const tone = strong ? "strong" : arrow.id === hoveredArrow ? "hover" : "rest";
+        // Both ends keep 6 px of air from the frames.
+        return <path key={arrow.id} d={arrowPath(trimEnds(points, 6 / view.zoom))} vectorEffect="non-scaling-stroke" data-tone={tone}
+          markerStart={"url(#board-arrow-tail-" + tone + ")"} markerEnd={"url(#board-arrow-head-" + tone + ")"} />;
       })}
       {draftLine && <line className="board-arrow-draft" x1={draftLine.start.x} y1={draftLine.start.y} x2={draftLine.end.x} y2={draftLine.end.y}
-        vectorEffect="non-scaling-stroke" markerEnd="url(#board-arrow-head)" />}
+        vectorEffect="non-scaling-stroke" data-joined={draftArrow?.target ? "" : undefined} markerEnd="url(#board-arrow-head-hover)" />}
     </svg>}
     {!block && arrowShapes.map(({ arrow, mid, length }) => {
       const editing = arrow.id === editingArrow;
       const active = arrow.id === selectedArrow || arrow.id === hoveredArrow;
       // At rest the capsule fits the line; in use it shows its words whole.
-      const fitted = capsuleLayout(length);
+      const fitted = capsuleLayout(length * view.zoom);
       const layout = active || editing ? { maxWidth: ARROW_LABEL_MAX, above: false } : fitted;
       const name = arrowName(arrow, title(arrow.from), title(arrow.to));
       return <span key={arrow.id} className="board-arrow-label" role={editing ? undefined : "button"} tabIndex={editing ? undefined : 0}
@@ -160,7 +181,7 @@ export const BoardWorld = memo(function BoardWorld({
         data-editing={editing || undefined}
         data-empty={!arrow.label && !editing || undefined} data-active={active || editing || undefined}
         data-studio-tooltip={arrow.label || undefined}
-        style={{ transform: "translate(" + mid.x + "px, " + mid.y + "px) translate(-50%, -50%)", maxWidth: layout.maxWidth }}>
+        style={{ transform: "translate(" + mid.x + "px, " + mid.y + "px) scale(" + 1 / view.zoom + ") translate(-50%, -50%)", maxWidth: layout.maxWidth }}>
         {editing && onCommitArrow && onCancelArrow
           ? <InlineText value={arrow.label} multiline={false} placeholder="Describe the transition" label="Transition"
             maxLength={ARROW_LABEL_MAX} className="board-arrow-field" onCommit={label => onCommitArrow(arrow.id, label)} onCancel={onCancelArrow} />
@@ -171,6 +192,8 @@ export const BoardWorld = memo(function BoardWorld({
       <BoardCard key={item.id} item={item} asset={item.asset_id ? assets.get(item.asset_id) : undefined} project={project} desktop={desktop}
         selected={selection.has(item.id)} editing={editingId === item.id} block={block} lifted={lifted?.has(item.id)}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
+    {selectionBox && <div className="board-selection-box" aria-hidden="true"
+      style={{ transform: "translate(" + selectionBox.x + "px, " + selectionBox.y + "px)", width: selectionBox.w, height: selectionBox.h }} />}
     {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"
       style={{ transform: "translate(" + single.rect.x + "px, " + single.rect.y + "px)", width: single.rect.w, height: single.rect.h }}>
       {HANDLES.map(handle => <span key={handle} className="board-handle" data-board-handle={handle} />)}
