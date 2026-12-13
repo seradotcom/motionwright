@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { adoptWorkflowDraft, closeKnownWorkflowAttempt, exportWorkflowDraft, importWorkflowDraft, persistWorkflowSession,
   readWorkflowPayload, restoreWorkflowCopy, retryWorkflowCustody, workflowCommand, workflowCopies, workflowDiagnostic } from "./workflowActionDraft";
 import type { WorkflowSession, WorkflowStore, WorkflowPointers } from "./workflowActionDraft";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, DisclosureChevron, FileButton } from "./ui";
 
 type Props = {
   session: WorkflowSession; storage: WorkflowStore; pointers: WorkflowPointers; inFlight: boolean; backupError: string | null;
@@ -68,8 +68,8 @@ export default function WorkflowActionRecovery({ session, storage, pointers, inF
       {session.failedSource?.raw !== null && session.failedSource?.raw !== undefined && <Button size="compact" className="button compact"
         onClick={() => download(session.failedSource!.raw!, "workflow-original-unreadable-copy.json")}>Export original unreadable copy</Button>}
     </div>
-    <div className="workflow-form"><label><span>Import workflow author input</span><input type="file" accept="application/json,.json"
-      disabled={inFlight || reading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }} /></label></div>
+    <div className="workflow-form"><FileButton accept="application/json,.json" aria-label="Import workflow author input"
+      disabled={inFlight || reading} onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }}>Import author input</FileButton></div>
     {reading && <p role="status">Reading author input…</p>}{fileError && <p role="alert">{fileError}</p>}
     <details><summary><DisclosureChevron />Independent local recovery copies</summary>
       <p>Each writer keeps its own copy. Restoring merges input into a new writer and preserves any later input already in this editor.</p>

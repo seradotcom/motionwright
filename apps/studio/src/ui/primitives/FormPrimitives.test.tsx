@@ -53,3 +53,20 @@ describe("ScrubSlider", () => {
     expect(html).toContain("1.00 s");
   });
 });
+
+describe("Hint and FileButton", () => {
+  it("names a hint after its subject and carries the explanation as its tooltip", async () => {
+    const { Hint } = await import("./Hint");
+    const html = renderToStaticMarkup(<Hint subject="review state">Where this scene stands in review.</Hint>);
+    expect(html).toContain('aria-label="About review state"');
+    expect(html).toContain('data-studio-tooltip="Where this scene stands in review."');
+  });
+  it("keeps the real file input inside the label with the action as its name", async () => {
+    const { FileButton } = await import("./FileButton");
+    const html = renderToStaticMarkup(<FileButton accept=".json">Import beat draft</FileButton>);
+    expect(html).toContain('type="file"');
+    expect(html).toContain('aria-label="Import beat draft"');
+    expect(html).toContain('accept=".json"');
+    expect(html).not.toContain("Choose File");
+  });
+});

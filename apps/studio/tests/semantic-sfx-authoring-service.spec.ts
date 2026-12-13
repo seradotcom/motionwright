@@ -32,6 +32,11 @@ declare global {
 }
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
+/** Sound recovery lives in a closed "Recovery" disclosure; open it before using its buttons. */
+async function openRecovery(scope: Locator) {
+  const recovery = scope.locator("details.sfx-recovery");
+  if (!(await recovery.evaluate(element => (element as HTMLDetailsElement).open))) await recovery.locator("summary").click();
+}
 const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true });
 const workspace = (page: Page) => page.getByRole("region", { name: "Sound events", exact: true });
 const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -708,6 +713,7 @@ test("a real Remove with a held reply preserves the later raw draft as a discove
     await expect(field(snapshotRow, rawLabel)).toHaveJSProperty("readOnly", true);
     const openingReadFailures = await page.evaluate(() => window.__SFX_SERVICE_BLOCKED_READS__ ?? 0);
     expect(openingReadFailures).toBeGreaterThan(0);
+    await openRecovery(editor);
     await button(editor, "Refresh sound recovery copies").click();
     await expect(editor).toContainText("Injected retained SFX copy read failure after catalogue.");
     await expect(field(editor, "SFX Offset frames")).toHaveCount(0);
@@ -736,6 +742,7 @@ test("a real Remove with a held reply preserves the later raw draft as a discove
     // Removing the fault alone cannot reopen or replace the selected draft.
     await expect(field(editor, "SFX Offset frames")).toHaveCount(0);
     await expect(retainedTarget).toHaveAttribute("aria-pressed", "true");
+    await openRecovery(editor);
     await button(editor, "Refresh sound recovery copies").click();
     await expect(field(editor, "SFX Offset frames")).toHaveValue("1e");
     await expect(field(editor, "SFX Release frames")).toHaveValue("1e");
@@ -909,6 +916,7 @@ test("a first SFX pointer read failure can confirm null without losing new raw i
     expect(await emptySlot()).toEqual({ pointer: null, copies: [] });
     expect(await observe("unobserved pointer did not overwrite the empty recovery slot")).toEqual(baseline);
     expect(mutationCounts(service)).toEqual(initialCounts);
+    await openRecovery(editor);
     await button(editor, "Retry sound recovery copy").click();
     await expect(editor).toContainText("Confirmed the sound recovery copy.");
     const recovered = await ownCopy(page, baseline, "new"); observations.confirmedEmptySlot = recovered;
@@ -972,11 +980,13 @@ test("a silent pending-copy write blocks SFX grant and dispatch; Retry confirms 
     await unchangedRaw(page, before);
     expect(await observe("silent recovery failure prevented both grant and apply")).toEqual(baseline);
     expect(mutationCounts(service)).toEqual(initialCounts);
+    await openRecovery(editor);
     await button(editor, "Retry sound recovery copy").click();
     await expect(button(editor, "Save sound event")).toBeDisabled();
     expect(mutationCounts(service)).toEqual(initialCounts);
     await unchangedRaw(page, before);
     await page.evaluate(() => window.__SFX_SERVICE_RESTORE__!());
+    await openRecovery(editor);
     await button(editor, "Retry sound recovery copy").click();
     await expect(editor).toContainText("Confirmed the sound recovery copy.");
     await expect(field(editor, "SFX Offset frames")).toHaveValue("8");

@@ -566,6 +566,30 @@ function AudioWorkspaceEditor({
   commitTranscriptCreation,
 }: AudioWorkspaceProps) {
   const workspace = useRef<HTMLElement>(null);
+  const sectionNav = useRef<HTMLElement>(null);
+  const [currentSection, setCurrentSection] = useState<string>(audioSections[0].id);
+  /* The section nav says where you are: the last section whose heading has passed under it. */
+  useEffect(() => {
+    const scroller = workspace.current;
+    if (!scroller) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = (sectionNav.current?.getBoundingClientRect().bottom ?? scroller.getBoundingClientRect().top) + 24;
+      let next: string = audioSections[0].id;
+      for (const section of audioSections) {
+        const heading = scroller.querySelector<HTMLElement>(section.heading);
+        if (heading && heading.getBoundingClientRect().top <= line) next = section.id;
+      }
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) next = audioSections[audioSections.length - 1].id;
+      setCurrentSection(current => current === next ? current : next);
+    };
+    const queue = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    scroller.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+    return () => { scroller.removeEventListener("scroll", queue); window.removeEventListener("resize", queue); cancelAnimationFrame(frame); };
+  }, []);
   const soundPreset = craftTarget === "focus-hit" || craftTarget === "transition-tail" ? craftTarget : undefined;
   const focusTarget = soundPreset ? "sound-events" : craftTarget;
   useEffect(() => {
@@ -772,9 +796,11 @@ function AudioWorkspaceEditor({
         </div>
       </header>
       {craftContext && <CraftSourceBar context={craftContext} />}
-      <nav className="audio-section-nav" aria-label="Audio sections">
+      <nav ref={sectionNav} className="audio-section-nav" aria-label="Audio sections">
         {audioSections.map(({ id, label, shortLabel, heading, icon: Icon }) =>
-          <button type="button" key={id} aria-label={label} aria-controls={"audio-" + id + "-section"} onClick={() => {
+          <button type="button" key={id} aria-label={label} aria-controls={"audio-" + id + "-section"}
+            aria-current={currentSection === id ? "true" : undefined} onClick={() => {
+            setCurrentSection(id);
             const destination = workspace.current?.querySelector<HTMLElement>(heading);
             destination?.focus({ preventScroll: true });
             destination?.scrollIntoView({ block: "start", inline: "nearest" });

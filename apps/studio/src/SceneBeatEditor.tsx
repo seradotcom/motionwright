@@ -1,4 +1,4 @@
-import { Clock3, Plus, X } from "./studioIcons";
+import { Plus, X } from "./studioIcons";
 import { useEffect, useRef, useState } from "react";
 import { bootstrap, projectHistory } from "./api";
 import {
@@ -14,7 +14,7 @@ import { formatBeatTime, inspectBeatCoverage, inspectBeatTiming } from "./sceneB
 import type { Beat, Change, Project, RationalTime, Scene } from "./types";
 import { seconds } from "./types";
 import { formatEditorTimecode as formatTime, type TimecodeMode } from "./timecode";
-import { Button, IconButton, DisclosureChevron } from "./ui";
+import { Button, FileButton, IconButton, DisclosureChevron } from "./ui";
 
 type Commit = (change: Change) => Promise<Project>;
 type Session = {
@@ -274,20 +274,20 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
   return <section className="scene-beat-editor" aria-label="Scene beats">
     <div className="scene-beat-editor-head"><div><strong>Scene beats</strong>
       <span>{savedBeats.length} authored, {formatTime(seconds(canonicalScene.duration), rate, mode)}</span></div>
-      <span className={"beat-coverage " + (covered ? "ready" : "needs-work")}>
+      <span className={"beat-coverage " + (covered ? "ready" : "needs-work")} tabIndex={0}
+        data-studio-tooltip="Beats should cover the scene with no gaps or overlaps. Motion carries on across beat boundaries.">
         {savedBeats.length === 0 && coverage.ok ? "scene span" : covered ? "timing covered" : "timing gap"}</span></div>
     {!coverage.ok && <p className="inspector-empty" role="alert" aria-label="Scene beat coverage validation">{coverage.message}</p>}
-    {!rows.length && <p className="inspector-empty">No authored beats. Native Film currently preserves this as one full-scene shot.</p>}
+    {!rows.length && <p className="inspector-empty">No beats yet. The scene plays as one shot.</p>}
     <div className="scene-beat-list">{rows.map(session => <SceneBeatRow key={session.draft.scope} session={session}
       project={project} scene={canonicalScene} locked={locked} commit={commit} rate={rate} mode={mode} />)}</div>
     <Button className="button full" disabled={locked || busy || !firstGap || savedBeats.length >= 32}
       data-studio-tooltip={firstGap ? "Fill the first uncovered interval" : "No uncovered timing gap remains"} onClick={fillGap}>
       <Plus size={12} /> Fill timing gap</Button>
-    <div className="renderer-note"><Clock3 size={13} />Authored beats may be incomplete while editing. Full coverage requires exact, non-overlapping beats. Animation and camera motion continue across beat boundaries on the scene clock; native render limits are checked at dispatch.</div>
-    <details role="region" aria-label="Beat recovery files"><summary><DisclosureChevron />Recover a beat from a file</summary>
-      <p>Import a downloaded beat copy for this project generation, branch and scene, up to 128 KiB. Import never saves or retries a Project change.</p>
-      <label>Import beat draft file<input type="file" accept="application/json,.json" aria-label="Import beat draft file"
-        onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void readFile(file); }} /></label>
+    <details role="region" aria-label="Beat recovery files"><summary data-studio-tooltip="Copies of unsaved input kept on this computer. Restoring one never saves by itself."><DisclosureChevron />Recovery</summary>
+      <p>Imports as a draft. Nothing is saved until you save.</p>
+      <FileButton accept="application/json,.json" aria-label="Import beat draft file"
+        onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; void readFile(file); }}>Import beat draft</FileButton>
       {fileCandidate && <section role="region" aria-label="Imported beat candidate"><h4>{fileCandidate.name}</h4>
         <BeatValues value={fileCandidate.copy.draft.raw} />
         {beatUnconfirmed(fileCandidate.copy.draft) && <p>The imported original outcome is still unconfirmed.</p>}
@@ -297,7 +297,7 @@ export default function SceneBeatEditor({ project, scene, contentLocked, timingL
     </details>
     {(catalogError || readError) && <p role="alert" aria-label="Beat recovery list warning">{catalogError ?? readError}</p>}
     {(catalog.entries.length > 0 || catalog.limited) && <details role="region" aria-label="Beat recovery copies">
-      <summary><DisclosureChevron />Local beat recovery copies</summary><p>Copies belong to this project generation, branch, scene and beat. Restoring never saves or recreates a beat.</p>
+      <summary><DisclosureChevron />Recovery copies</summary><p>Restoring a copy never saves by itself.</p>
       {catalog.limited && <p role="status">The recovery list reached its inspection limit. No copy was removed automatically.</p>}
       {/* Keep the dynamic recovery rows under one stable disclosure child. */}
       <div>

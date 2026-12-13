@@ -7,7 +7,7 @@ import { useClaimSourceDraft } from "./useClaimSourceDraft";
 import { useReviewDraft } from "./reviewDraft";
 import { ReviewRecoveryStatus, ReviewResolution } from "./ReviewWorkspace";
 import "./claim-source-editor.css";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, DisclosureChevron, FileButton } from "./ui";
 
 type Commit = (change: Change | ClaimSourceChange) => Promise<Project>;
 export type ClaimReviewEntry = {
@@ -189,15 +189,15 @@ function ClaimEditForm({ project, target, commit, reviewEntry, needsRecheck }: {
     {draft.intent && editor.validation && !editor.unknown && <p className="claim-help" role="status">{editor.validation}</p>}
     <div className="sheet-actions">
       <span>{session.custody.expectedRaw && !session.storageError ? "Recoverable in this browser" : "Local input"}
-        {", "}Saving a content change makes resolved reviews on this branch need recheck.</span>
+        {". "}Saving makes resolved reviews on this branch need a recheck.</span>
       <Button variant="primary" className="button button-primary" disabled={editor.blocked} onClick={() => void editor.save()}>
         {target === "new" ? "Add claim" : "Save claim changes"}</Button>
     </div>
-    <details className="claim-recovery"><summary><DisclosureChevron />Claim draft recovery, {session.copies.length} copies</summary>
-      <p>Copies retain complete raw input and uncertain attempts. They do not carry permission to change a project.</p>
+    <details className="claim-recovery"><summary data-studio-tooltip="Copies of unsaved input kept on this computer. Restoring one never saves by itself."><DisclosureChevron />Recovery <span className="claim-recovery-count">{session.copies.length}</span></summary>
+      <p>Copies keep your raw input. They cannot change the project by themselves.</p>
       <div className="sheet-actions"><Button size="compact" className="button compact" onClick={() => editor.download()}>Export claim draft</Button>
-        <label className="button compact">Import claim draft<input type="file" aria-label="Import claim draft" accept="application/json,.json"
-          disabled={editor.saving || !!draft.pending} onChange={event => { const file = event.target.files?.[0]; if (file) void editor.importCopy(file); event.currentTarget.value = ""; }} /></label>
+        <FileButton accept="application/json,.json"
+          disabled={editor.saving || !!draft.pending} onChange={event => { const file = event.target.files?.[0]; if (file) void editor.importCopy(file); event.currentTarget.value = ""; }}>Import claim draft</FileButton>
         <Button size="compact" className="button compact" onClick={editor.refresh}>Refresh claim copies</Button></div>
       {session.limited && <p role="alert">Only the first 4096 storage keys could be inspected. No hidden copy was removed.</p>}
       {session.copies.map(copy => <article className="claim-copy" key={copy.key}>

@@ -211,14 +211,18 @@ dialog::backdrop {
 
 .studio-options-project-tools { border-block-start-color: var(--hairline); }
 
-/* Studio tooltips. */
+/* Studio tooltips: one engine, one look. Names are short and strong; explanations read as a sentence. */
 .studio-control-tooltip {
+  max-inline-size: min(260px, calc(100vw - 16px));
+  padding: 6px 8px;
+  border: 0;
   border-radius: var(--mw-radius-2);
   background: var(--surface-4);
   color: var(--text);
-  font-size: var(--mw-font-size-3);
+  font: 540 var(--mw-font-size-3)/1.35 var(--font-ui);
   box-shadow: var(--shadow-popover);
 }
+.studio-control-tooltip[data-kind="explain"] { font-size: var(--mw-font-size-4); font-weight: 450; line-height: 1.4; }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.studio-settings-dialog, .assistant-change-files, .timeline-marker-dialog)[open],

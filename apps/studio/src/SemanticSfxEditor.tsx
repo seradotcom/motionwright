@@ -770,8 +770,11 @@ function SfxDraftEditor({
         </details>
       )}
 
-      <section className="sfx-recovery" aria-labelledby={id + "-recovery-heading"}>
-        <h4 id={id + "-recovery-heading"}>Sound draft recovery</h4>
+      <details className="sfx-recovery" aria-labelledby={id + "-recovery-heading"}
+        open={Boolean(session.storageError || catalogue.error) || undefined}>
+        <summary id={id + "-recovery-heading"}
+          data-studio-tooltip="Copies of unsaved input kept on this computer. Restoring one never saves by itself.">
+          <DisclosureChevron />Recovery</summary>
         {session.storageError && <p className="sfx-error" role="alert">{message(session.storageError)}</p>}
         {catalogue.error && <p className="sfx-error" role="alert">Recovery catalogue: {catalogue.error}</p>}
         {catalogue.limited && <p className="sfx-help">The recovery catalogue is limited; this list may not include every retained copy.</p>}
@@ -789,7 +792,7 @@ function SfxDraftEditor({
           </Button>
         </div>
         {copies.length === 0 ? (
-          <p className="sfx-help">No retained copies are listed for this project generation and branch.</p>
+          <p className="sfx-help">No copies kept.</p>
         ) : (
           <ul className="sfx-copy-list" aria-label="Retained sound recovery copies">
             {copies.map((copy) => {
@@ -834,7 +837,7 @@ function SfxDraftEditor({
             })}
           </ul>
         )}
-      </section>
+      </details>
     </section>
   );
 }

@@ -101,6 +101,8 @@ export function installStudioTooltips() {
         next.setAttribute("aria-describedby", existing ? existing + " " + descriptionId : descriptionId);
       }
       tip.textContent = label;
+      /* Longer text explains something; it reads as a sentence, not as a control's name. */
+      if (label.length > 40) tip.dataset.kind = "explain";
       if (shortcut) {
         const keys = document.createElement("span");
         keys.className = "shortcut-keys";

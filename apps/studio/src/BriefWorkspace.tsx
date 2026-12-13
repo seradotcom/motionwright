@@ -13,7 +13,15 @@ import {
   inspectBriefOutcome, briefOutcomeReviewMatches, retainReviewedBriefIntent,
 } from "./briefDraft";
 import type { BriefDraft, BriefField, BriefGroup, BriefRecoveryEntry, BriefSubmission, BriefOutcomeReview, UnreadableBriefRecovery } from "./briefDraft";
-import { Button, Chip, DisclosureChevron } from "./ui";
+import { Button, DisclosureChevron } from "./ui";
+import type { ProjectState } from "./types";
+
+const briefStateLabel: Record<ProjectState, string> = { current: "Up to date", stale: "Out of date", unknown: "Not checked" };
+const briefStateHelp: Record<ProjectState, string> = {
+  current: "The brief matches the saved project.",
+  stale: "The saved project changed since this view loaded. Reload it before saving.",
+  unknown: "The Studio could not confirm this brief against the saved project.",
+};
 
 // The existing mutation coordinator must reject a failed or uncertain call.
 // A nonthrowing error-display callback cannot establish the original reply.
@@ -400,8 +408,8 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
       event.stopPropagation();
     }
   }}>
-    <header className="workspace-heading brief-heading"><div className="brief-heading-copy"><div className="brief-heading-title"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2><Chip>Agent reads this</Chip></div>
-      <p className="inspector-purpose">The intent behind the film. Objective, audience, constraints and exclusions are sent with every Agent request.</p></div>
+    <header className="workspace-heading brief-heading"><div className="brief-heading-copy"><div className="brief-heading-title"><h2 ref={heading} tabIndex={-1} data-scene-form-saved>Project brief</h2></div>
+      <p className="inspector-purpose">The intent behind the film.</p></div>
       <div className="brief-heading-actions">
         {onAddScene && !claimReview && project.scenes.length === 0 && (
           <Button variant="primary" size="compact" className="button button-primary compact" data-scene-form-launcher
@@ -411,7 +419,8 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
           claimsHeading.current?.focus({ preventScroll: true });
           claimsHeading.current?.scrollIntoView({ block: "start" });
         }}>Claims and sources</Button>}
-        <span className={"status-pill status-" + project.state}>{project.state.toUpperCase()}</span>
+        <span className={"brief-state brief-state-" + project.state} tabIndex={0}
+          data-studio-tooltip={briefStateHelp[project.state]}>{briefStateLabel[project.state]}</span>
       </div>
     </header>
     {notice && <p className="production-notice" role="status">{notice}</p>}
@@ -510,9 +519,9 @@ function BriefEditor({ project, commit, commitClaim, onAddScene, claimReview }: 
     </section><aside className="document-side"><h3>Project details</h3>
       <div className="brief-facts vertical"><div><span>Revision</span><strong>r{project.revision}</strong></div>
         <div><span>Claims</span><strong>{project.brief.claims.length}</strong></div>
-        <div><span>Model receipts</span><strong>{project.model_invocations.length}</strong></div></div>
+        <div><span data-studio-tooltip="Records of generated content used in this project." tabIndex={0}>Model receipts</span><strong>{project.model_invocations.length}</strong></div></div>
       <p>{BRIEF_FIELDS.filter(field => briefFieldHasInput(draft.fields[field])).length} fields with local input.</p>
-      <details className="brief-recovery-limits"><summary><DisclosureChevron />Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
+      <details className="brief-recovery-limits"><summary data-studio-tooltip="How much unsaved input this browser keeps for the brief."><DisclosureChevron />Local recovery limits</summary><p>Up to 1 MiB per copy and 4 MiB across 64 copies. Studio preserves unsaved input and may remove redundant clean copies.</p></details>
       {contentLocked && <p role="status">Project content is locked. You can keep drafting; saving requires the existing project lock to be released.</p>}
       <Button size="compact" className="button compact" disabled={pending || briefHasUnconfirmedSubmission(draft) || !briefDraftHasWork(draft)} onClick={() => {
         submitted.current = null; setError(null); replace(createBriefDraft(projectRef.current));

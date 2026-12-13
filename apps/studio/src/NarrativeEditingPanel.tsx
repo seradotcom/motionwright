@@ -10,7 +10,7 @@ import { acknowledgeEditorialSubmission, adoptEditorialFile, compareEditorialFie
   rebaseReviewedEditorialFields, restoreEditorialCopy, retainEditorialFailure, retryEditorialCustody, EDITORIAL_COPY_PREFIX } from "./narrativeEditingDraft";
 import type { EditorialDraft, EditorialOutcomeReview, EditorialOutcomeTransport, EditorialSession } from "./narrativeEditingDraft";
 import type { Change, Project } from "./types";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, DisclosureChevron, FileButton } from "./ui";
 
 type Props = { project: Project; commit: (change: Change) => Promise<Project>; outcomeTransport?: EditorialOutcomeTransport; canvasConcept?: CanvasConceptEntry };
 type Live = EditorialSession & { inFlight: boolean; error: string | null; backupError: string | null; notice: string | null; notify?: () => void };
@@ -338,7 +338,8 @@ function EditorialOwner({ project, commit, outcomeTransport = transport, canvasC
     </fieldset>
     <details><summary><DisclosureChevron />Editorial recovery and portable author input</summary>
       <Button size="compact" className="button compact" onClick={() => attempt(exportInput)}>Export editorial author input</Button>
-      <label>Import editorial author input<input type="file" accept="application/json,.json" disabled={readingFile} onChange={event => void readFile(event.target.files?.[0])} /></label>
+      <FileButton accept="application/json,.json" aria-label="Import editorial author input" disabled={readingFile}
+        onChange={event => void readFile(event.target.files?.[0])}>Import author input</FileButton>
       {fileCandidate && <div>Candidate: {fileCandidate.name}. No input has been replaced.
         <Button size="compact" className="button compact" disabled={session.inFlight || !!pending} onClick={() => attempt(() => { adoptEditorialFile(session, fileCandidate.draft, window.localStorage, window.sessionStorage); invalidateFileRead(); setReviewConfirmed(false); session.backupError = null; })}>Preserve current input and import candidate</Button></div>}
       {copiesError && <p role="alert">{copiesError}</p>}

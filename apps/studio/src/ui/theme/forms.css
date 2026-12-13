@@ -322,6 +322,7 @@
     appearance: base-select;
     display: flex;
     align-items: center;
+    white-space: nowrap;
   }
   /* Timeline header pills keep their own trigger shape; only the list changes. */
   :root .app-shell .timeline-header select:not([multiple], [size]) {
@@ -329,6 +330,7 @@
     appearance: base-select;
     display: inline-flex;
     align-items: center;
+    white-space: nowrap;
   }
   :root :is(.app-shell, dialog, [popover]) select:not([multiple], [size])::picker-icon,
   :root .mw-select::picker-icon { display: none; }
@@ -405,3 +407,19 @@
     ::picker(select) { appearance: auto; }
   }
 }
+
+/* A label with a hint beside it. */
+:root .field-label-row { display: flex; align-items: center; gap: 4px; min-inline-size: 0; }
+:root .field-label-row > .field-label { margin: 0; }
+
+/* Brief status: quiet when healthy, a dot and plain words. */
+:root .brief-state {
+  display: inline-flex; align-items: center; gap: 6px; min-block-size: 28px; padding-inline: 8px;
+  border-radius: var(--mw-radius-round); color: var(--muted); font-size: var(--mw-font-size-4); font-weight: var(--mw-weight-medium);
+  cursor: default;
+}
+:root .brief-state::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--success); }
+:root .brief-state-stale::before { background: var(--warning); }
+:root .brief-state-unknown::before { background: var(--dim); }
+:root .brief-state:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:root .inspector-section .field-label-row { margin-block-start: 10px; }

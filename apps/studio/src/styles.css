@@ -761,14 +761,6 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
 .studio-control-tooltip {
   position: fixed;
   z-index: 1000;
-  max-inline-size: min(230px, calc(100vw - 16px));
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text);
-  box-shadow: 0 3px 11px #0004;
-  font: 500 .75rem/1.35 var(--font-ui);
   overflow-wrap: anywhere;
 }
 

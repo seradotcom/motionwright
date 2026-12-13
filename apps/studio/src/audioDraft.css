@@ -27,8 +27,10 @@
   font-size: 12px;
   font-weight: 620;
 }
-.audio-section-nav button:hover { background: var(--tool-hover); }
-.audio-section-nav svg { color: var(--muted); flex: none; }
+.audio-section-nav button { color: var(--muted); border: 0; border-radius: var(--mw-radius-round); }
+.audio-section-nav button:hover { background: var(--tonal-fill); color: var(--text); }
+.audio-section-nav button[aria-current="true"] { background: var(--tonal-active); color: var(--text); }
+.audio-section-nav svg { color: inherit; flex: none; }
 .audio-section-short-label { display: none; }
 .audio-section { min-inline-size: 0; padding-block-end: 14px; }
 .audio-section + .audio-section {

@@ -24,3 +24,7 @@ export { Disclosure, DisclosureChevron } from "./primitives/Disclosure";
 export { FormSection } from "./primitives/FormSection";
 export { ColorField } from "./primitives/ColorField";
 export { ScrubSlider } from "./primitives/ScrubSlider";
+export { Hint } from "./primitives/Hint";
+export type { HintProps } from "./primitives/Hint";
+export { FileButton } from "./primitives/FileButton";
+export type { FileButtonProps } from "./primitives/FileButton";

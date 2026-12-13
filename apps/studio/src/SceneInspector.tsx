@@ -5,7 +5,7 @@ import type { Ref } from "react";
 import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
-import { Button, Chip, Disclosure } from "./ui";
+import { Button, Disclosure, Hint } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
   if (renderer === "remotion") {
@@ -77,7 +77,6 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section inspector-scene-identity">
         <h2 data-studio-tooltip={scene.name}>{scene.name}</h2>
-        <p className="inspector-purpose">How this scene is built and where it stands in review. Changes are saved to the project history.</p>
         <label className="field-label" htmlFor="renderer">Renderer</label>
         <select
           id="renderer"
@@ -113,7 +112,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
           </div>
         </section>}
         {rendererLocked && <p className="renderer-note"><LockKeyhole size={13} aria-hidden="true"/>The renderer is locked.</p>}
-        <label className="field-label" htmlFor="scene-status">Review state</label>
+        <div className="field-label-row"><label className="field-label" htmlFor="scene-status">Review state</label>
+          <Hint subject="review state">Where this scene stands in review. Approved scenes can be delivered.</Hint></div>
         <select
           id="scene-status"
           aria-label="Scene status"
@@ -147,6 +147,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
             />
             <Button size="compact"
               className="button compact"
+              data-studio-tooltip="Change the length and move every later scene with it."
               disabled={editor.blocked || timingLocked || !duration.change}
               onClick={() => { if (duration.change) void editor.submit(duration.change); }}
             >
@@ -162,8 +163,8 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
       </section>
 
       <section className="inspector-section">
-        <div className="inspector-section-title">Objective <Chip>Agent reads this</Chip></div>
-        <p className="inspector-purpose">What this scene must achieve. Sent to the Agent with every request about this scene.</p>
+        <div className="inspector-section-title">Objective</div>
+        <p className="inspector-purpose">What this scene must achieve.</p>
         <textarea aria-label="Inspector scene objective" value={editor.draft.raw.objective} onChange={(event) => editor.edit("objective", event.target.value)} rows={5} disabled={contentLocked} />
         <Button
           className="button full"
@@ -218,7 +219,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <section className="inspector-section">
         <div className="inspector-section-title">Locks</div>
-        <p className="inspector-purpose">Protect content, timing or position from accidental edits, by you or by the Agent.</p>
+        <p className="inspector-purpose">Protect parts of this scene from edits.</p>
         {locks.length > 0 && (
           <div className="lock-list">
             {locks.map((lock) => (
