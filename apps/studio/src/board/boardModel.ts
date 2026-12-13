@@ -65,6 +65,7 @@ function checkText(value: unknown, what: string) {
 
 function checkId(value: unknown, what: string): asserts value is string {
   if (typeof value !== "string" || value.trim().length === 0) fail(what + " needs an id.");
+  if (/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value)) fail(what + " needs a real id.");
 }
 
 function checkItem(item: BoardItem) {
@@ -85,7 +86,7 @@ function checkItem(item: BoardItem) {
       fail(name + " has a size outside " + PLANNING_BOARD_LIMITS.minSize + " to " + PLANNING_BOARD_LIMITS.maxSize + ".");
     }
   }
-  if (typeof item.z !== "number" || !Number.isFinite(item.z)) fail(name + " has a layer that is not a finite number.");
+  if (typeof item.z !== "number" || !Number.isSafeInteger(item.z)) fail(name + " has a layer that is not a whole number.");
   if (!isNonNegativeInteger(item.seq)) fail(name + " has an invalid creation order.");
   checkText(item.text, name + " text");
   checkText(item.detail, name + " objective");
@@ -214,7 +215,7 @@ function applyOne(doc: PlanningBoardDocument, op: BoardOp) {
 export function applyBoardOps(doc: PlanningBoardDocument, request: PlanningBoardApplyRequest): PlanningBoardDocument {
   if (request.project_id !== doc.project_id) fail("The change is for another project.");
   if (request.expected_board_revision !== doc.board_revision) throw new BoardConflictError();
-  if (!Array.isArray(request.ops)) fail("The change has no operations.");
+  if (!Array.isArray(request.ops) || request.ops.length === 0) fail("The change has no operations.");
   if (request.ops.length > PLANNING_BOARD_LIMITS.maxOpsPerApply) {
     fail("A change can hold at most " + PLANNING_BOARD_LIMITS.maxOpsPerApply + " operations.");
   }

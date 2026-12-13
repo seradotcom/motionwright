@@ -75,7 +75,8 @@ describe("localPlanningBoardStore", () => {
   it("works without storage", async () => {
     const store = localPlanningBoardStore(null);
     const doc = await store.load("demo");
-    const next = await store.apply({ project_id: "demo", expected_board_revision: doc.board_revision, ops: [] });
+    const next = await store.apply({ project_id: "demo", expected_board_revision: doc.board_revision,
+      ops: [{ op: "set_layout", layout_mode: "structured", structured_view: "by_kind" }] });
     expect(next.board_revision).toBe(doc.board_revision + 1);
   });
 });

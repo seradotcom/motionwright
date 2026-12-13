@@ -143,6 +143,13 @@ describe("applyBoardOps", () => {
       .toThrow(BoardConflictError);
   });
 
+  it("matches the store on empty changes, nil ids and fractional layers", () => {
+    const doc = board();
+    expect(() => apply(doc, [])).toThrow(/no operations/);
+    expect(invalid(d => { item(d, NOTE).id = "00000000-0000-0000-0000-000000000000"; })).toThrow(BoardValidationError);
+    expect(invalid(d => { item(d, NOTE).z = 1.5; })).toThrow(BoardValidationError);
+  });
+
   it("rejects a change for another project", () => {
     const doc = board();
     expect(() => applyBoardOps(doc, { project_id: "other", expected_board_revision: doc.board_revision, ops: [] }))
