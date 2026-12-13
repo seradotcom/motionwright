@@ -4,6 +4,7 @@ import {
   BoardConflictError,
   BoardValidationError,
   emptyBoard,
+  normalizeBoard,
   validateBoard,
 } from "./boardModel";
 import type { PlanningBoardApplyRequest, PlanningBoardDocument } from "./planningBoardContract";
@@ -60,7 +61,7 @@ export function localPlanningBoardStore(storage: Storage | null = defaultStorage
     if (raw === null && memory.has(projectId)) return memory.get(projectId)!;
     if (raw !== null) {
       try {
-        const parsed = JSON.parse(raw) as PlanningBoardDocument;
+        const parsed = normalizeBoard(JSON.parse(raw) as PlanningBoardDocument);
         validateBoard(parsed);
         if (parsed.project_id === projectId) return parsed;
       } catch { /* fall through to a fresh sample */ }

@@ -236,8 +236,8 @@ test("draws, describes, selects and deletes an arrow between scenes", async ({ p
   // The outline lists it under the frame it leaves.
   await page.getByRole("button", { name: "Outline" }).click();
   const outline = page.getByRole("navigation", { name: "Board outline" });
-  await expect(outline.getByRole("region", { name: "Draft scene: The reveal" })).toContainText("To Opening: Whip pan back");
-  await outline.getByRole("link", { name: "To Opening: Whip pan back" }).click();
+  await expect(outline.getByRole("region", { name: "Draft scene: The reveal" })).toContainText("Then Opening: Whip pan back");
+  await outline.getByRole("link", { name: "Then Opening: Whip pan back" }).click();
   await expect(arrow).toHaveAttribute("aria-pressed", "true");
 
   // Click, then click: a second arrow the same way is refused; Escape stops.
@@ -459,4 +459,49 @@ test("Ask the Agent opens a pinned card, prepares the request and keeps the text
       await expect(page.getByRole("dialog", { name: "Ask the Agent" }).getByRole("textbox")).toHaveValue("Which one opens the film?");
     }
   }
+});
+
+test("an arrow says what two scenes are to each other, and can be reversed", async ({ page }) => {
+  await page.goto(HARNESS + "?relations=1");
+  const canvas = page.getByRole("application", { name: "Board" });
+  await expect(canvas).toBeVisible();
+  const kinds = () => page.locator(".board-arrows path[data-kind]").evaluateAll(paths => paths.map(item => item.getAttribute("data-kind")));
+  await expect.poll(kinds).toEqual(["then", "same_scene", "same_scene", "alternative"]);
+
+  // Selecting an arrow shows the Relation choice; a change is one undo step and keeps the arrow selected.
+  await page.getByRole("button", { name: "Arrival at night, alternative to Opening: Night exterior" }).click();
+  const relation = page.getByRole("radiogroup", { name: "Relation" });
+  await expect(relation.getByRole("radio", { name: "Alternative" })).toHaveAttribute("aria-checked", "true");
+  await relation.getByRole("radio", { name: "Then" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Relation set to Then." })).toHaveCount(1);
+  await expect.poll(kinds).toEqual(["then", "same_scene", "same_scene", "then"]);
+  await expect(relation).toBeVisible();
+  // Arrow keys move the choice.
+  await relation.getByRole("radio", { name: "Then" }).press("ArrowRight");
+  await expect(relation.getByRole("radio", { name: "Same scene" })).toBeFocused();
+  await expect.poll(kinds).toEqual(["then", "same_scene", "same_scene", "same_scene"]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(kinds).toEqual(["then", "same_scene", "same_scene", "then"]);
+
+  // Parts of one scene swap order; as Then the arrow reverses direction.
+  await page.getByRole("button", { name: "The door and Inside, same scene: Through the door" }).click();
+  await page.getByRole("button", { name: "Swap part order" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Inside is now the first part." })).toHaveCount(1);
+  await page.getByRole("radio", { name: "Then" }).click();
+  await page.getByRole("button", { name: "Reverse direction" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Arrow now goes from .*The door to .*Inside\./ })).toHaveCount(1);
+
+  // With an arrow each way, only Then is available, and the reason is given.
+  await page.keyboard.press("Escape");
+  await canvas.focus();
+  await page.keyboard.press("a");
+  const door = await cardBox(page, /^Draft scene: Inside/);
+  const back = await cardBox(page, /^Draft scene: The door/);
+  await page.mouse.click(door.x + door.width / 2, door.y + door.height / 2);
+  await page.mouse.click(back.x + back.width / 2, back.y + back.height / 2);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Arrow from The door to Inside/ }).click();
+  await expect(page.getByRole("radio", { name: "Same scene" })).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("radio", { name: "Same scene" })).toHaveAttribute("aria-description", "Remove the arrow going the other way first.");
+  await expect(page.getByRole("button", { name: "Reverse direction" })).toHaveAttribute("aria-disabled", "true");
 });

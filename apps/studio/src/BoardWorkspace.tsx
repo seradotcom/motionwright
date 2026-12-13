@@ -7,7 +7,7 @@ import "./board-workspace.css";
 import { Button, IconButton } from "./ui";
 import { List, Minus, Plus, TriangleAlert } from "./studioIcons";
 import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
-import type { AssistantBoardReference, AssistantPrefillResult } from "./assistantExchange";
+import type { AssistantBoardReference, AssistantBoardRelation, AssistantPrefillResult } from "./assistantExchange";
 import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
 import type { BoardEditPatch } from "./board/BoardCard";
@@ -15,7 +15,7 @@ import BoardEmptyState from "./board/BoardEmptyState";
 import BoardSelectionBar from "./board/BoardSelectionBar";
 import BoardOrderNote from "./board/BoardOrderNote";
 import BoardAgentCard, { type BoardAskStatus } from "./board/BoardAgentCard";
-import { askPlaceholder, boardReferences } from "./board/boardAgent";
+import { askPlaceholder, boardReferences, boardRelations } from "./board/boardAgent";
 import BoardOutline from "./board/BoardOutline";
 import BoardQuickInsert, { type QuickInsertKind } from "./board/BoardQuickInsert";
 import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
@@ -30,12 +30,14 @@ import {
   fitRect, fitRow, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
   unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
 } from "./board/boardViewport";
-import type { BoardItem, BoardItemKind, BoardRect } from "./board/planningBoardContract";
+import type { BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardOp, BoardRect } from "./board/planningBoardContract";
 import type { PlanningBoardStore } from "./board/planningBoardStore";
 import { useBoardDocument } from "./board/useBoardDocument";
 import BoardFrameDialog from "./board/BoardFrameDialog";
 import { isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
-import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow } from "./board/boardArrows";
+import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow, RELATION_NAMES, relationBlock, reverseBlock, ROUTE_GAP_UNDER_PARTS, sameSceneGroups } from "./board/boardArrows";
+import BoardSeparateSceneDialog from "./board/BoardSeparateSceneDialog";
+import BoardArrowBar from "./board/BoardArrowBar";
 import { newBoardId } from "./board/boardModel";
 import { lassoHits, lassoPath, lassoSelection, type LassoMode } from "./board/boardLasso";
 import { layoutByScene, structuredInsertItem, structuredMoveOps, UNSORTED_ID } from "./board/boardStructured";
@@ -49,7 +51,8 @@ export type BoardWorkspaceProps = {
    * The composer text and the board items it is about. Without `report` the Agent panel opens with them;
    * with it the request is prepared while the panel stays closed, and `report` says what became of it.
    */
-  onAskAgent: (prompt: string, board: AssistantBoardReference[], report?: (result: AssistantPrefillResult) => void) => void;
+  onAskAgent: (prompt: string, board: AssistantBoardReference[], report?: (result: AssistantPrefillResult) => void,
+    relations?: AssistantBoardRelation[]) => void;
   /** Whether the Agent panel is open: then "Ask the Agent" fills its composer instead of opening one on the board. */
   agentOpen?: boolean;
   /** Opens the Agent panel as it is (after a request from the board, or to connect an agent). */
@@ -119,10 +122,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [hoveredFrame, setHoveredFrame] = useState<string | null>(null);
   const [creatingFrame, setCreatingFrame] = useState<string | null>(null);
   const [frameDialog, setFrameDialog] = useState<{ frameId: string; number: number } | null>(null);
+  const [separateDialog, setSeparateDialog] = useState<{ frameId: string; number: number } | null>(null);
   const [tabFocus, setTabFocus] = useState(false);
   const [selectedArrow, setSelectedArrow] = useState<string | null>(null);
   const [editingArrow, setEditingArrow] = useState<string | null>(null);
   const [hoveredArrow, setHoveredArrow] = useState<string | null>(null);
+  /** Read aloud after a change that has no other visible message. */
+  const [spoken, setSpoken] = useState("");
   /** Click, then click: the frame an arrow starts from while the pointer looks for its end. */
   const [arrowFrom, setArrowFrom] = useState<{ from: string; current: BoardPoint } | null>(null);
   const linking = useRef(false);
@@ -181,7 +187,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   }, [doc, layout]);
 
   // In Structured an arrow that would cross another frame is routed under the row.
-  const arrowRoute = useMemo(() => layout ? { obstacles: layout.frames.map(frame => ({ id: frame.id, rect: frame.rect })) } : undefined, [layout]);
+  const arrowRoute = useMemo(() => layout ? {
+    obstacles: layout.frames.map(frame => ({ id: frame.id, rect: frame.rect })),
+    gap: layout.partGroups.length > 0 ? ROUTE_GAP_UNDER_PARTS : undefined,
+  } : undefined, [layout]);
 
   const fitTo = useCallback((rect: BoardRect | null, maxZoom = 1) => {
     if (size.width === 0) return;
@@ -281,7 +290,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const createArrow = (from: string, to: string) => {
     if (!doc || !canConnect(doc, from, to)) return;
-    const arrow = { id: newBoardId(), from, to, label: "" };
+    const arrow: BoardArrow = { id: newBoardId(), from, to, kind: "then", label: "" };
     setArrowFrom(null);
     setTool("select");
     if (!commit([{ op: "put_arrow", arrow }], "Add arrow")) return;
@@ -305,6 +314,20 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       (capsule ?? canvas.current)?.focus({ preventScroll: true });
     });
   }, [editingArrow]);
+
+  const frameName = (id: string) => (doc ? boardReferences(doc, [id], project.scenes, project.assets)[0]?.label : undefined) ?? "a removed frame";
+  const setArrowKind = (id: string, kind: BoardArrowKind) => {
+    const arrow = doc?.arrows.find(candidate => candidate.id === id);
+    if (!doc || !arrow || arrow.kind === kind || relationBlock(doc, id, kind)) return;
+    if (commit([{ op: "put_arrow", arrow: { ...arrow, kind } }], "Set relation")) setSpoken("Relation set to " + RELATION_NAMES[kind] + ".");
+  };
+  const reverseArrow = (id: string) => {
+    const arrow = doc?.arrows.find(candidate => candidate.id === id);
+    if (!doc || !arrow || reverseBlock(doc, id)) return;
+    if (!commit([{ op: "put_arrow", arrow: { ...arrow, from: arrow.to, to: arrow.from } }], arrow.kind === "same_scene" ? "Swap part order" : "Reverse direction")) return;
+    setSpoken(arrow.kind === "same_scene" ? frameName(arrow.to) + " is now the first part."
+      : "Arrow now goes from " + frameName(arrow.to) + " to " + frameName(arrow.from) + ".");
+  };
 
   const deleteArrow = (id: string) => {
     if (!doc) return;
@@ -444,7 +467,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     focusCanvas();
   }, [board, commit, doc, liveScenes, project.scenes, selection]);
 
-  const createScene = useCallback(async (frameId: string) => {
+  /** Linking a Draft that is a part of a linked scene first turns its Same scene links into Then, in the same batch. */
+  const createScene = useCallback(async (frameId: string, separate = false) => {
     const frame = doc?.items.find(item => item.id === frameId);
     if (!frame || !onCreateScene || creatingFrame) return;
     const name = sceneNameForDraft(frame.text, project.scenes.length);
@@ -454,7 +478,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const sceneId = await onCreateScene(name);
       const current = board.current();
       const latest = current?.items.find(item => item.id === frameId);
-      if (latest) commitQuiet([{ op: "put_item", item: { ...latest, scene_id: sceneId, text: name } }], "Create scene");
+      const relink: BoardOp[] = separate && current ? current.arrows
+        .filter(arrow => arrow.kind === "same_scene" && (arrow.from === frameId || arrow.to === frameId))
+        .map(arrow => ({ op: "put_arrow", arrow: { ...arrow, kind: "then" } })) : [];
+      if (latest) commitQuiet([...relink, { op: "put_item", item: { ...latest, scene_id: sceneId, text: name } }], "Create scene");
       const number = project.scenes.length + 1;
       setToast({ message: "Scene " + number + " created", key: Date.now(), action: { label: "Open in editor", run: () => onOpenInEditor(sceneId) } });
     } catch (error) {
@@ -464,6 +491,16 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setCreatingFrame(null);
     }
   }, [board, commitQuiet, creatingFrame, doc, onCreateScene, onOpenInEditor, project.scenes.length, setNotice]);
+
+  /** A Draft that is a part of a scene in the project asks first, since it becomes a separate scene. */
+  const requestCreateScene = (frameId: string) => {
+    if (!doc) return;
+    const group = sameSceneGroups(doc).find(ids => ids.includes(frameId)) ?? [];
+    const index = sceneIndex(project.scenes);
+    const linked = group.map(id => doc.items.find(item => item.id === id)?.scene_id).find(scene => scene && index.has(scene));
+    if (linked) { setSeparateDialog({ frameId, number: index.get(linked)!.number }); return; }
+    void createScene(frameId);
+  };
 
   const commitEdit = useCallback((id: string, patch: BoardEditPatch) => {
     setEditingId(null);
@@ -743,9 +780,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") setTabFocus(false);
     if (!doc || isTypingTarget(event.target) || event.nativeEvent.isComposing) return;
-    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-action, .board-selection-bar")) return;
+    if ((event.target as Element).closest(".board-popover, .board-toolbar, .board-zoom, .board-toast, .board-frame-action, .board-selection-bar:not(.board-arrow-bar)")) return;
     const shortcut = matchBoardShortcut(event.nativeEvent, singleKeyShortcutsEnabled());
     if (!shortcut) return;
+    // In the arrow bar, undo, redo, Reverse and Escape still reach the board; its own keys stay with its controls.
+    if ((event.target as Element).closest(".board-arrow-bar")
+      && !["board-undo", "board-redo", "board-reverse", "board-escape"].includes(shortcut.id)) return;
     // Board keys belong to the board: editor shortcuts never see them here.
     event.preventDefault();
     event.stopPropagation();
@@ -793,6 +833,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         commit(moveOps(doc, selection, dx, dy, false), "Nudge");
         return;
       }
+      case "board-reverse":
+        if (selectedArrow) reverseArrow(selectedArrow);
+        return;
       case "board-edit": {
         if (selectedArrow) { setEditingArrow(selectedArrow); return; }
         const id = selection.size === 1 ? [...selection][0] : null;
@@ -825,10 +868,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   };
 
   const askReferences = (ids: Iterable<string>) => doc ? boardReferences(doc, ids, project.scenes, project.assets) : [];
+  const askRelations = (ids: Iterable<string>) => doc ? boardRelations(doc, ids, project.scenes, project.assets) : [];
   /** Ask about the selection: into the open panel's composer, or in a card pinned to the selection's corner. */
   const openAsk = (ids: readonly string[]) => {
     if (!doc || ids.length === 0) return;
-    if (agentOpen) { onAskAgent("", askReferences(ids)); return; }
+    if (agentOpen) { onAskAgent("", askReferences(ids), undefined, askRelations(ids)); return; }
     const rect = unionRect(placedItems.filter(item => ids.includes(item.id)).map(item => item.rect));
     if (!rect) return;
     setAsk({ ids: [...ids], anchor: { x: rect.x + rect.w, y: rect.y }, status: null });
@@ -840,7 +884,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     onAskAgent(askDraft.trim(), askReferences(ids), result => {
       setAsk(current => current && current.ids === ids ? { ...current, status: result } : current);
       if (result.state === "sent" || result.state === "prepared") setAskDraft("");
-    });
+    }, askRelations(ids));
   };
   const closeAsk = () => { setAsk(null); focusCanvas(); };
 
@@ -858,6 +902,18 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const above = top.y - 6 - 12 - 36;
     const y = above >= 8 ? above : Math.min(bottom.y + 18, size.height - 112);
     return { x, y };
+  })() : null;
+  // A selected arrow: the arrow bar floats 12 px above its capsule (below it when there is no room). Hidden while its words are edited.
+  const arrowBar = selectedArrow && !editingArrow && !gesture && !popover && !ask && doc ? (() => {
+    const segment = segments.find(candidate => candidate.arrow.id === selectedArrow);
+    if (!segment) return null;
+    const mid = worldToScreen(view, segment.mid);
+    const x = Math.min(Math.max(mid.x, 200), size.width - 200);
+    const above = mid.y - 14 - 12 - 36;
+    const y = above >= 8 ? above : Math.min(mid.y + 14 + 12, size.height - 112);
+    const blocked = { then: relationBlock(doc, selectedArrow, "then"), same_scene: relationBlock(doc, selectedArrow, "same_scene"),
+      alternative: relationBlock(doc, selectedArrow, "alternative") };
+    return { at: { x, y }, kind: segment.arrow.kind, blocked, reverse: reverseBlock(doc, selectedArrow) };
   })() : null;
   const lasso = gesture?.type === "lasso" ? lassoPath(gesture.points.map(point => worldToScreen(view, point)), false) : null;
   const marquee = gesture?.type === "marquee" || (gesture?.type === "create" && gesture.tool !== "note" && gesture.tool !== "beat")
@@ -937,21 +993,25 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         }}>
         <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
-          hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? id => void createScene(id) : undefined}
+          hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? requestCreateScene : undefined}
           selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
           onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow}
           handles={!structured} dropTarget={structuredDrop ?? freeformDrop} arrowRoute={arrowRoute}
           lifted={liftedCards}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
-          labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} />
+          labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} partGroups={layout?.partGroups ?? []} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
         {ask && (() => {
           const refs = askReferences(ask.ids);
           return <BoardAgentCard pin={worldToScreen(view, ask.anchor)} bounds={size} chips={refs.map(ref => ref.label)}
+            relations={askRelations(ask.ids).length}
             placeholder={askPlaceholder(refs)} draft={askDraft} status={ask.status} onDraft={setAskDraft} onCancel={closeAsk} onSend={sendAsk}
             onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }} />;
         })()}
+        {arrowBar && selectedArrow && <BoardArrowBar at={arrowBar.at} kind={arrowBar.kind} blocked={arrowBar.blocked}
+          reverseBlocked={arrowBar.reverse} onKind={kind => setArrowKind(selectedArrow, kind)} onReverse={() => reverseArrow(selectedArrow)} />}
+        <p className="sr-only" role="status">{spoken}</p>
         {selectionBar && <BoardSelectionBar at={selectionBar} count={selection.size}
           onAsk={() => openAsk([...selection])}
           onGroup={structured ? null : () => {
@@ -989,6 +1049,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
           onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}
       </div>}
+    {separateDialog && <BoardSeparateSceneDialog number={separateDialog.number}
+      onCancel={() => { setSeparateDialog(null); focusCanvas(); }}
+      onConfirm={() => { const id = separateDialog.frameId; setSeparateDialog(null); void createScene(id, true); }} />}
     {frameDialog && <BoardFrameDialog number={frameDialog.number}
       onCancel={() => { setFrameDialog(null); focusCanvas(); }}
       onOpenInEditor={() => {

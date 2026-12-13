@@ -64,7 +64,7 @@ describe("validateBoard", () => {
     doc.next_seq = frames.length;
     doc.arrows = [];
     for (const from of frames) for (const to of frames) {
-      if (from !== to && doc.arrows.length <= PLANNING_BOARD_LIMITS.maxArrows) doc.arrows.push({ id: from.id + to.id, from: from.id, to: to.id, label: "" });
+      if (from !== to && doc.arrows.length <= PLANNING_BOARD_LIMITS.maxArrows) doc.arrows.push({ id: from.id + to.id, from: from.id, to: to.id, kind: "then", label: "" });
     }
     expect(() => validateBoard(doc)).toThrow(/more than 1000 arrows/);
   });
@@ -117,7 +117,7 @@ describe("validateBoard", () => {
     expect(invalid(doc => { doc.arrows[0].to = NOTE; })).toThrow(/existing scene frames/);
     expect(invalid(doc => { doc.arrows[0].to = "missing"; })).toThrow(/existing scene frames/);
     expect(invalid(doc => { doc.arrows.push({ ...doc.arrows[0], id: "other" }); })).toThrow(/repeats a pair/);
-    expect(invalid(doc => { doc.arrows.push({ id: "back", from: FRAME_B, to: FRAME_A, label: "" }); })).not.toThrow();
+    expect(invalid(doc => { doc.arrows.push({ id: "back", from: FRAME_B, to: FRAME_A, kind: "then", label: "" }); })).not.toThrow();
   });
 
   it("needs creation order unique and below the counter", () => {
@@ -197,9 +197,9 @@ describe("applyBoardOps", () => {
 
   it("puts and removes arrows", () => {
     const doc = board();
-    const back = apply(doc, [{ op: "put_arrow", arrow: { id: "back", from: FRAME_B, to: FRAME_A, label: "Back" } }]);
+    const back = apply(doc, [{ op: "put_arrow", arrow: { id: "back", from: FRAME_B, to: FRAME_A, kind: "then", label: "Back" } }]);
     expect(back.arrows).toHaveLength(2);
-    const relabeled = apply(back, [{ op: "put_arrow", arrow: { id: "back", from: FRAME_B, to: FRAME_A, label: "Return" } }]);
+    const relabeled = apply(back, [{ op: "put_arrow", arrow: { id: "back", from: FRAME_B, to: FRAME_A, kind: "then", label: "Return" } }]);
     expect(relabeled.arrows.find(arrow => arrow.id === "back")?.label).toBe("Return");
     expect(apply(doc, [{ op: "remove_arrow", id: ARROW }]).arrows).toHaveLength(0);
   });
@@ -232,6 +232,6 @@ describe("applyBoardOps", () => {
 
   it("rejects an arrow id that an item already uses", () => {
     const doc = board();
-    expect(() => apply(doc, [{ op: "put_arrow", arrow: { id: NOTE, from: FRAME_B, to: FRAME_A, label: "" } }])).toThrow(/used twice/);
+    expect(() => apply(doc, [{ op: "put_arrow", arrow: { id: NOTE, from: FRAME_B, to: FRAME_A, kind: "then", label: "" } }])).toThrow(/used twice/);
   });
 });

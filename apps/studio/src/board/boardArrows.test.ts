@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
 import { arrowEnd, arrowName, arrowPath, arrowSegments, canConnect, segmentCrossesRect, capsuleLayout, distanceToSegment, frameAtPoint, hitArrow, trimEnds, TWO_WAY_OFFSET } from "./boardArrows";
-import type { PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, PlanningBoardDocument } from "./planningBoardContract";
 
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
 const [OPENING, REVEAL] = ["a1000000-0000-4000-8000-000000000001", "a1000000-0000-4000-8000-000000000002"];
@@ -12,7 +12,7 @@ describe("arrow geometry", () => {
     const byId = new Map(doc.items.map(item => [item.id, item]));
     const [one] = arrowSegments(doc.arrows, byId);
     expect(one.length).toBeGreaterThan(0);
-    const back = { id: "back", from: REVEAL, to: OPENING, label: "" };
+    const back: BoardArrow = { id: "back", from: REVEAL, to: OPENING, kind: "then", label: "" };
     const [a, b] = arrowSegments([...doc.arrows, back], byId);
     // Horizontal frames: the two lines sit 6 px above and below the single one.
     expect(Math.abs(a.start.y - one.start.y)).toBeCloseTo(TWO_WAY_OFFSET, 5);
@@ -59,8 +59,8 @@ describe("arrow rules", () => {
   });
 
   it("names an arrow by its frames and words", () => {
-    expect(arrowName({ id: "a", from: "x", to: "y", label: "Match cut" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal: Match cut");
-    expect(arrowName({ id: "a", from: "x", to: "y", label: "" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal");
+    expect(arrowName({ id: "a", from: "x", to: "y", kind: "then", label: "Match cut" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal: Match cut");
+    expect(arrowName({ id: "a", from: "x", to: "y", kind: "then", label: "" }, "Opening", "The reveal")).toBe("Arrow from Opening to The reveal");
   });
 });
 
@@ -72,13 +72,13 @@ describe("routing in Structured", () => {
   const obstacles = [a, b, c].map(item => ({ id: item.id, rect: item.rect }));
 
   it("keeps an arrow between neighbours straight", () => {
-    const [segment] = arrowSegments([{ id: "x", from: "a", to: "b", label: "" }], byId, { obstacles });
+    const [segment] = arrowSegments([{ id: "x", from: "a", to: "b", kind: "then", label: "" }], byId, { obstacles });
     expect(segment.points).toHaveLength(2);
   });
 
   it("routes an arrow that would cross a frame under the row, each on its own lane", () => {
     const [first, second] = arrowSegments([
-      { id: "x", from: "a", to: "c", label: "" }, { id: "y", from: "c", to: "a", label: "" },
+      { id: "x", from: "a", to: "c", kind: "then", label: "" }, { id: "y", from: "c", to: "a", kind: "then", label: "" },
     ], byId, { obstacles });
     expect(first.points).toHaveLength(4);
     // Below the tallest frame (500) by 32, then 16 lower for the next.

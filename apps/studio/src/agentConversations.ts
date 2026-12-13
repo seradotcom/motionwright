@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
 import type { Project } from "./types";
-import type { AssistantAssetReference, AssistantBoardReference, AssistantBrandReference, AssistantPlanningProposal, AssistantReference } from "./assistantExchange";
+import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantBrandReference, AssistantPlanningProposal, AssistantReference } from "./assistantExchange";
 
 type ComposerReference = AssistantReference & { label: string };
 type PreparedRequest = { text: string; raw: string; scene: string; scope: string; playhead: number; revision: number; references: string[] };
@@ -10,6 +10,7 @@ export type AssistantComposer = {
   historyOpen?: boolean; brand?: AssistantBrandReference;
   assetReferences?: AssistantAssetReference[];
   boardReferences?: AssistantBoardReference[];
+  boardRelations?: AssistantBoardRelation[];
   planningProposals?: Array<{ id: string; proposal: AssistantPlanningProposal }>;
 };
 
@@ -243,6 +244,7 @@ export function useAgentConversations(scope: string | null, projectTitle: string
           && latest.composer.requests === next.composer.requests && latest.composer.references === next.composer.references
           && latest.composer.brand === next.composer.brand && latest.composer.assetReferences === next.composer.assetReferences
           && latest.composer.boardReferences === next.composer.boardReferences
+          && latest.composer.boardRelations === next.composer.boardRelations
           && latest.composer.planningProposals === next.composer.planningProposals) break;
         next = owner.conversations.get(id);
       }
@@ -262,7 +264,8 @@ export function useAgentConversations(scope: string | null, projectTitle: string
     const changed = before.composer.intention !== composer.intention || before.composer.requests !== composer.requests
       || before.composer.references !== composer.references || before.composer.brand !== composer.brand
       || before.composer.planningProposals !== composer.planningProposals || before.composer.assetReferences !== composer.assetReferences
-      || before.composer.boardReferences !== composer.boardReferences;
+      || before.composer.boardReferences !== composer.boardReferences
+      || before.composer.boardRelations !== composer.boardRelations;
     if (changed) session.lastActivity = Math.max(Date.now(), session.lastActivity + 1);
     session.conversations.set(active.id, { ...before, composer, projectTitle, savedAt: changed ? session.lastActivity : before.savedAt });
     if (changed) void persist(session, active.id);

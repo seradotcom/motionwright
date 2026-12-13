@@ -576,3 +576,11 @@
 .assistant-toggle[data-proposals-waiting]::after { content: ""; position: absolute; inset-block-start: 6px; inset-inline-end: 6px; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--info); }
 .proposal-row[data-waiting] { grid-template-columns: 16px minmax(0, 1fr); }
 .proposal-row-blocked { margin: 0; color: var(--muted); font-size: var(--mw-font-size-3); align-self: center; }
+
+/* Board relations travel with a request as one line under the chips, not as chips. */
+.assistant-board-relations {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+}

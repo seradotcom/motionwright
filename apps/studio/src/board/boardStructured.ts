@@ -1,3 +1,4 @@
+import { sameSceneGroups } from "./boardArrows";
 import { frameState, sceneIndex, type BoardScene } from "./boardScenes";
 import type { BoardItem, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
 
@@ -10,6 +11,8 @@ import type { BoardItem, BoardRect, PlanningBoardDocument } from "./planningBoar
 export const STRUCTURED = {
   frameWidth: 736,
   frameGap: 144,
+  /** Between the parts of one scene. */
+  partGap: 48,
   sectionGap: 240,
   margin: 16,
   /** Frame names sit above the frame, so content starts after the margin alone. */
@@ -28,15 +31,36 @@ export const UNSORTED_ID = "unsorted";
 export type DraftOrder = { order: string[]; clear: boolean };
 
 /**
- * The order of Draft frames. Arrows between two Drafts set it when they form
- * simple chains (at most one arrow in and one out, no cycle); each chain
+ * The order of Draft frames. Then arrows between two Drafts set it when they
+ * form simple chains (at most one arrow in and one out, no cycle); each chain
  * takes the place of its first frame's creation order. Otherwise Drafts go
- * in creation order and the order is unclear.
+ * in creation order and the order is unclear. The parts of one scene count as
+ * one Draft, placed where its first part is, and stay together in part order.
+ * Same scene and Alternative arrows never make the order unclear.
  */
 export function draftOrder(doc: Pick<PlanningBoardDocument, "items" | "arrows">, drafts: readonly BoardItem[]): DraftOrder {
-  const bySeq = [...drafts].sort((a, b) => a.seq - b.seq);
+  const draftIds = new Set(drafts.map(frame => frame.id));
+  const parts = new Map<string, string[]>();
+  const nodeOf = new Map<string, string>();
+  for (const group of sameSceneGroups(doc)) {
+    const members = group.filter(id => draftIds.has(id));
+    if (members.length < 2) continue;
+    parts.set(members[0], members);
+    for (const id of members) nodeOf.set(id, members[0]);
+  }
+  const node = (id: string) => nodeOf.get(id) ?? id;
+  const bySeq = [...drafts].filter(frame => node(frame.id) === frame.id).sort((a, b) => a.seq - b.seq);
   const ids = new Set(bySeq.map(frame => frame.id));
-  const links = doc.arrows.filter(arrow => ids.has(arrow.from) && ids.has(arrow.to));
+  const seen = new Set<string>();
+  const links = doc.arrows.filter(arrow => arrow.kind === "then" && draftIds.has(arrow.from) && draftIds.has(arrow.to))
+    .map(arrow => ({ from: node(arrow.from), to: node(arrow.to) }))
+    .filter(link => {
+      const key = link.from + ">" + link.to;
+      if (link.from === link.to || !ids.has(link.from) || !ids.has(link.to) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const expand = (order: string[]) => order.flatMap(id => parts.get(id) ?? [id]);
   const next = new Map<string, string>();
   const previous = new Map<string, string>();
   let clear = true;
@@ -54,20 +78,24 @@ export function draftOrder(doc: Pick<PlanningBoardDocument, "items" | "arrows">,
     }
     if (reached.size !== bySeq.length) clear = false;
   }
-  if (!clear) return { order: bySeq.map(frame => frame.id), clear: false };
+  if (!clear) return { order: expand(bySeq.map(frame => frame.id)), clear: false };
   const order: string[] = [];
   for (const frame of bySeq) {
     if (previous.has(frame.id)) continue;
     for (let id: string | undefined = frame.id; id; id = next.get(id)) order.push(id);
   }
-  return { order, clear: true };
+  return { order: expand(order), clear: true };
 }
 
 export type StructuredFrame = { id: string; rect: BoardRect; section: "linked" | "draft" | "missing" | "unsorted" };
 
+/** Frames that are parts of one scene, side by side: the bar and words under them. */
+export type StructuredPartGroup = { ids: string[]; rect: BoardRect };
+
 export type StructuredLayout = {
   /** Every item's place, frames included. */
   rects: Map<string, BoardRect>;
+  partGroups: StructuredPartGroup[];
   /** Frames left to right, with "Unsorted" last when it has cards (or when asked to show it empty). */
   frames: StructuredFrame[];
   /** Where the "Drafts" label sits, when there are Drafts. */
@@ -130,7 +158,19 @@ export function layoutByScene(doc: Pick<PlanningBoardDocument, "items" | "arrows
       const sa = states.get(a.id)!, sb = states.get(b.id)!;
       return (sa.state === "linked" && sb.state === "linked" ? sa.number - sb.number : 0) || a.seq - b.seq;
     });
-  const drafts = frames.filter(frame => states.get(frame.id)?.state === "draft");
+  // A Same scene group with a linked part takes that scene's place; its Draft parts sit beside it, not among the Drafts.
+  const groups = sameSceneGroups(doc);
+  const partsOf = new Map<string, string[]>();
+  const besideLinked = new Set<string>();
+  for (const group of groups) {
+    const anchor = group.find(id => states.get(id)?.state === "linked");
+    if (!anchor) continue;
+    const members = group.filter(id => id === anchor || states.get(id)?.state === "draft");
+    if (members.length < 2) continue;
+    partsOf.set(anchor, members);
+    for (const id of members) if (id !== anchor) besideLinked.add(id);
+  }
+  const drafts = frames.filter(frame => states.get(frame.id)?.state === "draft" && !besideLinked.has(frame.id));
   const ordered = draftOrder(doc, drafts);
   const draftById = new Map(drafts.map(frame => [frame.id, frame]));
   const missing = frames.filter(frame => states.get(frame.id)?.state === "missing").sort(bySeq);
@@ -149,21 +189,46 @@ export function layoutByScene(doc: Pick<PlanningBoardDocument, "items" | "arrows
   const placed: StructuredFrame[] = [];
   let x = 0;
   let draftsLabel: StructuredLayout["draftsLabel"] = null;
-  const place = (id: string, section: StructuredFrame["section"], contents: readonly BoardItem[]) => {
+  let gap: number = STRUCTURED.frameGap;
+  const place = (id: string, section: StructuredFrame["section"], contents: readonly BoardItem[], nextGap: number = STRUCTURED.frameGap) => {
+    if (placed.length > 0) x += gap;
     const height = layoutContents(contents, x, 0, rects);
     const rect = { x, y: 0, w: STRUCTURED.frameWidth, h: height };
     if (id !== UNSORTED_ID) rects.set(id, rect);
     placed.push({ id, rect, section });
-    x += STRUCTURED.frameWidth + STRUCTURED.frameGap;
+    x += STRUCTURED.frameWidth;
+    gap = nextGap;
   };
-  const startSection = () => { if (placed.length > 0) x += STRUCTURED.sectionGap - STRUCTURED.frameGap; };
+  const startSection = () => { if (placed.length > 0) gap = STRUCTURED.sectionGap; };
+  const partGroups: StructuredPartGroup[] = [];
+  /** Places the frames in order; consecutive parts of one scene sit 48 apart. */
+  const placeRun = (ids: readonly string[], section: (id: string) => StructuredFrame["section"]) => {
+    const groupOf = new Map<string, number>();
+    groups.forEach((group, index) => { for (const id of group) groupOf.set(id, index); });
+    ids.forEach((id, index) => {
+      const next = ids[index + 1];
+      const together = next !== undefined && groupOf.has(id) && groupOf.get(id) === groupOf.get(next);
+      place(id, section(id), children.get(id) ?? [], together ? STRUCTURED.partGap : STRUCTURED.frameGap);
+    });
+  };
 
-  for (const frame of linked) place(frame.id, "linked", children.get(frame.id) ?? []);
+  const linkedRun = linked.flatMap(frame => partsOf.get(frame.id) ?? [frame.id]);
+  placeRun(linkedRun, id => states.get(id)?.state === "linked" ? "linked" : "draft");
   if (drafts.length > 0) {
     startSection();
     // The frame tops: the label is drawn above the frames' own name row.
-    draftsLabel = { x, y: 0 };
-    for (const id of ordered.order) place(id, "draft", children.get(draftById.get(id)!.id) ?? []);
+    draftsLabel = { x: x + gap, y: 0 };
+    placeRun(ordered.order.filter(id => draftById.has(id)), () => "draft");
+  }
+  for (const group of groups) {
+    const shown = group.map(id => rects.get(id)).filter((rect): rect is BoardRect => !!rect);
+    if (shown.length < 2) continue;
+    // Only parts that ended up side by side form a visible group.
+    const sorted = [...shown].sort((a, b) => a.x - b.x);
+    const contiguous = sorted.every((rect, index) => index === 0 || Math.abs(rect.x - (sorted[index - 1].x + sorted[index - 1].w) - STRUCTURED.partGap) < 0.5);
+    if (!contiguous) continue;
+    const left = sorted[0].x, right = sorted[sorted.length - 1].x + sorted[sorted.length - 1].w;
+    partGroups.push({ ids: group.filter(id => rects.has(id)), rect: { x: left, y: 0, w: right - left, h: Math.max(...sorted.map(rect => rect.h)) } });
   }
   if (missing.length > 0) {
     startSection();
@@ -173,7 +238,7 @@ export function layoutByScene(doc: Pick<PlanningBoardDocument, "items" | "arrows
     startSection();
     place(UNSORTED_ID, "unsorted", loose);
   }
-  return { rects, frames: placed, draftsLabel, orderClear: ordered.clear };
+  return { rects, frames: placed, partGroups, draftsLabel, orderClear: ordered.clear };
 }
 
 // ---------- Editing in Structured ----------

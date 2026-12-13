@@ -17,13 +17,13 @@ export type SegmentedItem<T extends string> = {
  * there. The pill is measured from the chosen segment; it only animates after
  * it was placed once, and CSS drops the motion for reduced motion.
  */
-function useSegmentThumb(value: unknown) {
+export function useSegmentThumb(value: unknown) {
   const track = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = track.current;
     if (!element) return;
     const place = () => {
-      const chosen = element.querySelector<HTMLElement>(":scope > .mw-segment:is([aria-pressed=\"true\"], :has(> input:checked))");
+      const chosen = element.querySelector<HTMLElement>(":scope > .mw-segment:is([aria-pressed=\"true\"], [aria-checked=\"true\"], :has(> input:checked))");
       if (!chosen) { element.removeAttribute("data-thumb"); return; }
       element.style.setProperty("--thumb-x", chosen.offsetLeft + "px");
       element.style.setProperty("--thumb-w", chosen.offsetWidth + "px");

@@ -1,4 +1,4 @@
-import type { BoardArrow, BoardItem, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, BoardArrowKind, BoardItem, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
 
 /** Arrows join two scene frames, one per direction. These are their geometry and rules. */
 
@@ -62,6 +62,8 @@ export function segmentCrossesRect(a: BoardPointLike, b: BoardPointLike, rect: B
 /** Spacing of routed arrows: the first lane sits 32 below the tallest frame, each next one 16 lower. */
 export const ROUTE_GAP = 32;
 export const ROUTE_LANE = 16;
+/** Under a row that has parts of one scene, lanes start below the bar and words that mark them. */
+export const ROUTE_GAP_UNDER_PARTS = 112;
 
 /**
  * Edge to edge, straight. With `route`, an arrow whose line would cross
@@ -69,19 +71,20 @@ export const ROUTE_LANE = 16;
  * its frame, along its own lane, and up into the other frame.
  */
 export function arrowSegments(arrows: readonly BoardArrow[], byId: ReadonlyMap<string, BoardItem>,
-  route?: { obstacles: readonly { id: string; rect: BoardRect }[] }): ArrowSegment[] {
-  const pairs = new Set(arrows.map(arrow => arrow.from + ">" + arrow.to));
+  route?: { obstacles: readonly { id: string; rect: BoardRect }[]; gap?: number }): ArrowSegment[] {
+  const pairs = new Set(arrows.filter(arrow => arrow.kind === "then").map(arrow => arrow.from + ">" + arrow.to));
   const floor = route && route.obstacles.length > 0 ? Math.max(...route.obstacles.map(item => item.rect.y + item.rect.h)) : 0;
   let lane = 0;
   return arrows.flatMap(arrow => {
     const from = byId.get(arrow.from), to = byId.get(arrow.to);
     if (!from || !to) return [];
-    const twoWay = pairs.has(arrow.to + ">" + arrow.from);
+    // Only two Then arrows can share a pair, one each way.
+    const twoWay = arrow.kind === "then" && pairs.has(arrow.to + ">" + arrow.from);
     const straight = arrowGeometry(from.rect, to.rect, twoWay ? TWO_WAY_OFFSET : 0);
     const blocked = route?.obstacles.some(item => item.id !== arrow.from && item.id !== arrow.to
       && segmentCrossesRect(straight.start, straight.end, item.rect));
     if (!blocked) return [{ arrow, ...straight, points: [straight.start, straight.end] }];
-    const y = floor + ROUTE_GAP + ROUTE_LANE * lane++;
+    const y = floor + (route?.gap ?? ROUTE_GAP) + ROUTE_LANE * lane++;
     // A two-way pair leaves and arrives 6 px apart, so the ends never overlap.
     const shift = twoWay ? (from.rect.x < to.rect.x ? -TWO_WAY_OFFSET : TWO_WAY_OFFSET) : 0;
     const start = { x: from.rect.x + from.rect.w / 2 + shift, y: from.rect.y + from.rect.h };
@@ -162,13 +165,84 @@ export function frameAtPoint(doc: Pick<PlanningBoardDocument, "items">, point: B
   return hits[0]?.id ?? null;
 }
 
+/** Whether drawing a new arrow (always Then) from `from` to `to` keeps the board valid. */
 export function canConnect(doc: Pick<PlanningBoardDocument, "items" | "arrows">, from: string | null, to: string | null): boolean {
   if (!from || !to || from === to) return false;
   const kinds = new Map(doc.items.map(item => [item.id, item.kind]));
   if (kinds.get(from) !== "scene_frame" || kinds.get(to) !== "scene_frame") return false;
-  return !doc.arrows.some(arrow => arrow.from === from && arrow.to === to);
+  return !doc.arrows.some(arrow => (arrow.from === from && arrow.to === to)
+    || (arrow.from === to && arrow.to === from && arrow.kind !== "then"));
 }
 
+/**
+ * Frames joined by Same scene arrows, as groups of ids in part order:
+ * along the chain from the first part when the group is a simple chain, otherwise by creation order.
+ * Frames that are not part of any group are left out.
+ */
+export function sameSceneGroups(doc: Pick<PlanningBoardDocument, "items" | "arrows">, skip?: string): string[][] {
+  const links = doc.arrows.filter(arrow => arrow.kind === "same_scene" && arrow.id !== skip);
+  const parent = new Map<string, string>();
+  const root = (id: string): string => { let at = id; while (parent.get(at) !== undefined && parent.get(at) !== at) at = parent.get(at)!; return at; };
+  for (const link of links) {
+    for (const id of [link.from, link.to]) if (!parent.has(id)) parent.set(id, id);
+    const a = root(link.from), b = root(link.to);
+    if (a !== b) parent.set(b, a);
+  }
+  const seq = new Map(doc.items.map(item => [item.id, item.seq]));
+  const groups = new Map<string, string[]>();
+  for (const id of parent.keys()) {
+    const top = root(id);
+    groups.set(top, [...(groups.get(top) ?? []), id]);
+  }
+  return [...groups.values()].map(ids => {
+    ids.sort((a, b) => (seq.get(a) ?? 0) - (seq.get(b) ?? 0));
+    const inside = links.filter(link => ids.includes(link.from));
+    const next = new Map(inside.map(link => [link.from, link.to]));
+    const incoming = new Set(inside.map(link => link.to));
+    const firsts = ids.filter(id => !incoming.has(id));
+    const chain = inside.length === ids.length - 1 && firsts.length === 1 && next.size === inside.length;
+    if (!chain) return ids;
+    const ordered = [firsts[0]];
+    while (next.has(ordered[ordered.length - 1])) ordered.push(next.get(ordered[ordered.length - 1])!);
+    return ordered.length === ids.length ? ordered : ids;
+  }).sort((a, b) => (seq.get(a[0]) ?? 0) - (seq.get(b[0]) ?? 0));
+}
+
+/** Why an arrow cannot take this relation, or null when it can. Mirrors the board's validation. */
+export function relationBlock(doc: Pick<PlanningBoardDocument, "items" | "arrows">, arrowId: string, kind: BoardArrowKind): string | null {
+  const arrow = doc.arrows.find(candidate => candidate.id === arrowId);
+  if (!arrow || arrow.kind === kind) return null;
+  const back = doc.arrows.some(other => other.id !== arrow.id && other.from === arrow.to && other.to === arrow.from);
+  if (kind !== "then" && back) return "Remove the arrow going the other way first.";
+  if (kind === "same_scene") {
+    const scene = new Map(doc.items.map(item => [item.id, item.scene_id]));
+    const groups = sameSceneGroups(doc, arrow.id);
+    const members = (id: string) => groups.find(group => group.includes(id)) ?? [id];
+    const scenes = new Set([...members(arrow.from), ...members(arrow.to)].map(id => scene.get(id)).filter(Boolean));
+    if (scenes.size > 1) return "These frames are two different scenes.";
+  }
+  return null;
+}
+
+/** Why an arrow cannot be reversed, or null when it can. */
+export function reverseBlock(doc: Pick<PlanningBoardDocument, "arrows">, arrowId: string): string | null {
+  const arrow = doc.arrows.find(candidate => candidate.id === arrowId);
+  if (!arrow) return null;
+  return doc.arrows.some(other => other.id !== arrow.id && other.from === arrow.to && other.to === arrow.from)
+    ? "There is already an arrow each way." : null;
+}
+
+export const RELATION_NAMES: Record<BoardArrowKind, string> = { then: "Then", same_scene: "Same scene", alternative: "Alternative" };
+export const RELATION_PLACEHOLDERS: Record<BoardArrowKind, string> = {
+  then: "Describe the transition", same_scene: "Describe how the parts join", alternative: "Describe what changes",
+};
+export const RELATION_FIELD_LABELS: Record<BoardArrowKind, string> = {
+  then: "Transition", same_scene: "How the parts join", alternative: "What changes",
+};
+
 export function arrowName(arrow: BoardArrow, fromTitle: string, toTitle: string): string {
-  return "Arrow from " + fromTitle + " to " + toTitle + (arrow.label ? ": " + arrow.label : "");
+  const name = arrow.kind === "same_scene" ? fromTitle + " and " + toTitle + ", same scene"
+    : arrow.kind === "alternative" ? toTitle + ", alternative to " + fromTitle
+      : "Arrow from " + fromTitle + " to " + toTitle;
+  return name + (arrow.label ? ": " + arrow.label : "");
 }

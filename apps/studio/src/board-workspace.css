@@ -706,6 +706,10 @@ textarea.board-inline-field {
 .board-arrows path[data-tone="hover"] { stroke: var(--muted); }
 .board-arrows path[data-tone="strong"] { stroke: var(--text); }
 
+/* Relations differ by shape, never by colour: Alternative is dashed; its head stays solid. */
+.board-arrows path[data-kind="alternative"] { stroke-dasharray: 6 5; }
+.board-arrow-marker path { stroke-dasharray: none; }
+
 /* Being drawn: dashed until it reaches a frame it can join. */
 .board-arrows .board-arrow-draft {
   stroke: var(--muted);
@@ -1365,6 +1369,26 @@ textarea.board-inline-field {
   white-space: nowrap;
 }
 
+/* Structured: the parts of one scene share a bar under them, with words that say so. */
+.board-parts-bar {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  width: var(--board-parts-w);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hairline-strong);
+}
+
+.board-parts-label {
+  position: absolute;
+  top: 20px;
+  left: 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  white-space: nowrap;
+}
+
 /* "Unsorted" is not a frame and does not look like one: no fill, a dashed edge, nothing to select. */
 .board-area {
   background: transparent;
@@ -1661,3 +1685,15 @@ textarea.board-inline-field {
 .board-agent-card:has(.board-agent-input:focus-visible) {
   box-shadow: var(--shadow-popover), 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
 }
+
+/* Relations travel with a request as words, not chips. */
+.board-agent-relations {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+}
+
+/* The arrow bar: the relation track and Reverse direction. */
+.board-arrow-bar .mw-segmented { flex: none; }
+.board-arrow-bar .mw-icon-button[data-disabled] { opacity: 0.4; cursor: default; }

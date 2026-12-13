@@ -52,11 +52,20 @@ export interface BoardItem {
   seq: number;
 }
 
+/**
+ * What an arrow says about two frames. `then`: different scenes, `to` follows `from` (the label is the transition).
+ * `same_scene`: two parts of one scene, `from` first. `alternative`: `to` is another version of `from`.
+ */
+export type BoardArrowKind = "then" | "same_scene" | "alternative";
+export const BOARD_ARROW_KINDS: readonly BoardArrowKind[] = ["then", "same_scene", "alternative"];
+
 export interface BoardArrow {
   id: string;
   /** Both ends are scene frames. */
   from: string;
   to: string;
+  /** Documents saved before relations read as "then". */
+  kind: BoardArrowKind;
   label: string;
 }
 

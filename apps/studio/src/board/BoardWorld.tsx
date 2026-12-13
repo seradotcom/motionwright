@@ -3,7 +3,7 @@ import { Button, IconButton } from "../ui";
 import { ExternalLink } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import { BoardCard, frameTitle, InlineText, type BoardEditPatch, type BoardFrameInfo } from "./BoardCard";
-import { ARROW_LABEL_MAX, arrowName, arrowPath, arrowSegments, capsuleLayout, edgePoint, trimEnds, type BoardPointLike } from "./boardArrows";
+import { ARROW_LABEL_MAX, arrowName, RELATION_FIELD_LABELS, RELATION_PLACEHOLDERS, arrowPath, arrowSegments, capsuleLayout, edgePoint, trimEnds, type BoardPointLike } from "./boardArrows";
 import { paintOrder } from "./boardModel";
 import { frameState, sceneIndex } from "./boardScenes";
 import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
@@ -47,6 +47,8 @@ export type BoardWorldProps = {
   lifted?: ReadonlySet<string>;
   /** Section labels above a run of frames ("Drafts"). */
   labels?: readonly { text: string; x: number; y: number }[];
+  /** Structured: frames that are parts of one scene, marked with a bar and words under them. */
+  partGroups?: readonly { ids: readonly string[]; rect: { x: number; y: number; w: number; h: number } }[];
 };
 
 /**
@@ -58,7 +60,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
-  handles = true, areas = [], labels = [], dropTarget = null, lifted, arrowRoute,
+  handles = true, areas = [], labels = [], partGroups = [], dropTarget = null, lifted, arrowRoute,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -110,6 +112,12 @@ export const BoardWorld = memo(function BoardWorld({
 
   return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined}
     style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.zoom + ")", ["--board-zoom" as string]: view.zoom }}>
+    {!block && partGroups.map(group => <span key={group.ids.join()} className="board-section-anchor board-parts" aria-hidden="true"
+      style={{ transform: "translate(" + group.rect.x + "px, " + (group.rect.y + group.rect.h) + "px) scale(" + 1 / view.zoom + ")",
+        ["--board-parts-w" as string]: group.rect.w * view.zoom + "px" }}>
+      <span className="board-parts-bar" />
+      <span className="board-parts-label">{"One scene in " + group.ids.length + " parts"}</span>
+    </span>)}
     {labels.map(label => <span key={label.text} className="board-section-anchor"
       style={{ transform: "translate(" + label.x + "px, " + label.y + "px) scale(" + 1 / view.zoom + ")" }}>
       <span className="board-section-label">{label.text}</span>
@@ -162,8 +170,10 @@ export const BoardWorld = memo(function BoardWorld({
         const strong = arrow.id === selectedArrow || arrow.id === editingArrow;
         const tone = strong ? "strong" : arrow.id === hoveredArrow ? "hover" : "rest";
         // Both ends keep 6 px of air from the frames.
+        // Same scene joins two dots; the others end in a head.
+        const end = arrow.kind === "same_scene" ? "tail" : "head";
         return <path key={arrow.id} d={arrowPath(trimEnds(points, 6 / view.zoom))} vectorEffect="non-scaling-stroke" data-tone={tone}
-          markerStart={"url(#board-arrow-tail-" + tone + ")"} markerEnd={"url(#board-arrow-head-" + tone + ")"} />;
+          data-kind={arrow.kind} markerStart={"url(#board-arrow-tail-" + tone + ")"} markerEnd={"url(#board-arrow-" + end + "-" + tone + ")"} />;
       })}
       {draftLine && <line className="board-arrow-draft" x1={draftLine.start.x} y1={draftLine.start.y} x2={draftLine.end.x} y2={draftLine.end.y}
         vectorEffect="non-scaling-stroke" data-joined={draftArrow?.target ? "" : undefined} markerEnd="url(#board-arrow-head-hover)" />}
@@ -183,9 +193,9 @@ export const BoardWorld = memo(function BoardWorld({
         data-studio-tooltip={arrow.label || undefined}
         style={{ transform: "translate(" + mid.x + "px, " + mid.y + "px) scale(" + 1 / view.zoom + ") translate(-50%, -50%)", maxWidth: layout.maxWidth }}>
         {editing && onCommitArrow && onCancelArrow
-          ? <InlineText value={arrow.label} multiline={false} placeholder="Describe the transition" label="Transition"
+          ? <InlineText value={arrow.label} multiline={false} placeholder={RELATION_PLACEHOLDERS[arrow.kind]} label={RELATION_FIELD_LABELS[arrow.kind]}
             maxLength={ARROW_LABEL_MAX} className="board-arrow-field" onCommit={label => onCommitArrow(arrow.id, label)} onCancel={onCancelArrow} />
-          : arrow.label || "Describe the transition"}
+          : arrow.label || RELATION_PLACEHOLDERS[arrow.kind]}
       </span>;
     })}
     {shown.filter(item => item.kind !== "scene_frame").map(item =>

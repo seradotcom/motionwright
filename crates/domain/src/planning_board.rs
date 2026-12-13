@@ -3,6 +3,7 @@
 //! asset, but board edits never create project revisions or `Change`s. Only
 //! `board_revision` advances.
 use crate::*;
+use std::collections::HashMap;
 
 pub const PLANNING_BOARD_SCHEMA: &str = "motionwright.planning-board/1";
 pub const PLANNING_BOARD_MAX_ITEMS: usize = 2000;
@@ -89,6 +90,19 @@ pub struct BoardItem {
     pub seq: u64,
 }
 
+/// What an arrow says about two scene frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardArrowKind {
+    /// Different scenes; `to` follows `from` and the label is the transition.
+    #[default]
+    Then,
+    /// Two parts of one scene, `from` first.
+    SameScene,
+    /// `to` is another version of `from`.
+    Alternative,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoardArrow {
@@ -96,6 +110,9 @@ pub struct BoardArrow {
     /// Both ends are scene frames.
     pub from: Uuid,
     pub to: Uuid,
+    /// Documents saved before relations read as `then`.
+    #[serde(default)]
+    pub kind: BoardArrowKind,
     pub label: String,
 }
 
@@ -251,7 +268,7 @@ impl PlanningBoard {
         }
         let mut ids = HashSet::with_capacity(self.items.len() + self.arrows.len());
         let mut seqs = HashSet::with_capacity(self.items.len());
-        let mut frames = HashSet::new();
+        let mut frames = HashMap::new();
         for item in &self.items {
             item.validate_fields()?;
             if !ids.insert(item.id) {
@@ -263,12 +280,12 @@ impl PlanningBoard {
                 ));
             }
             if item.kind == BoardItemKind::SceneFrame {
-                frames.insert(item.id);
+                frames.insert(item.id, item.scene_id);
             }
         }
         for item in &self.items {
             if let Some(parent) = item.parent
-                && !frames.contains(&parent)
+                && !frames.contains_key(&parent)
             {
                 return Err(invalid(
                     "an item parent must be a scene frame on this board",
@@ -276,6 +293,8 @@ impl PlanningBoard {
             }
         }
         let mut pairs = HashSet::with_capacity(self.arrows.len());
+        let mut relations: HashMap<(Uuid, Uuid), BoardArrowKind> = HashMap::new();
+        let mut parts = PartGroups::default();
         for arrow in &self.arrows {
             if arrow.id.is_nil() || !ids.insert(arrow.id) {
                 return Err(invalid("item and arrow ids must be unique"));
@@ -284,14 +303,43 @@ impl PlanningBoard {
                 return Err(invalid("arrow label is too long"));
             }
             if arrow.from == arrow.to
-                || !frames.contains(&arrow.from)
-                || !frames.contains(&arrow.to)
+                || !frames.contains_key(&arrow.from)
+                || !frames.contains_key(&arrow.to)
             {
                 return Err(invalid("arrows connect two different scene frames"));
             }
             if !pairs.insert((arrow.from, arrow.to)) {
                 return Err(invalid(
                     "two scene frames can have only one arrow per direction",
+                ));
+            }
+            // One relation per pair of frames; only `then` may go both ways.
+            let unordered = if arrow.from < arrow.to {
+                (arrow.from, arrow.to)
+            } else {
+                (arrow.to, arrow.from)
+            };
+            if let Some(known) = relations.insert(unordered, arrow.kind)
+                && (known != arrow.kind || arrow.kind != BoardArrowKind::Then)
+            {
+                return Err(invalid("two scene frames can have only one relation"));
+            }
+            if arrow.kind == BoardArrowKind::SameScene {
+                parts.join(arrow.from, arrow.to);
+            }
+        }
+        // The parts of one scene belong to at most one project scene.
+        let mut group_scene: HashMap<Uuid, Uuid> = HashMap::new();
+        for id in parts.members() {
+            let Some(Some(scene)) = frames.get(&id) else {
+                continue;
+            };
+            let top = parts.root(id);
+            if let Some(other) = group_scene.insert(top, *scene)
+                && other != *scene
+            {
+                return Err(invalid(
+                    "two project scenes cannot be parts of the same scene",
                 ));
             }
         }
@@ -391,5 +439,39 @@ impl PlanningBoard {
             }
         }
         Ok(())
+    }
+}
+
+/// Union-find over frames joined by `same_scene` arrows.
+#[derive(Default)]
+struct PartGroups {
+    parent: HashMap<Uuid, Uuid>,
+}
+
+impl PartGroups {
+    fn root(&self, id: Uuid) -> Uuid {
+        let mut at = id;
+        while let Some(&next) = self.parent.get(&at) {
+            if next == at {
+                break;
+            }
+            at = next;
+        }
+        at
+    }
+
+    fn join(&mut self, a: Uuid, b: Uuid) {
+        let (ra, rb) = (self.root(a), self.root(b));
+        self.parent.entry(ra).or_insert(ra);
+        self.parent.entry(rb).or_insert(rb);
+        if ra != rb {
+            self.parent.insert(rb, ra);
+        }
+    }
+
+    fn members(&self) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = self.parent.keys().copied().collect();
+        ids.sort();
+        ids
     }
 }

@@ -7,7 +7,7 @@ import type { BoardArrow, BoardItem, PlanningBoardDocument } from "./planningBoa
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
 const OPENING_SCENE = "b2000000-0000-4000-8000-000000000001";
 const frame = (id: string, seq: number, scene_id: string | null = null) => createBoardItem("scene_frame", { id, x: 0, y: 0, seq, scene_id });
-const arrow = (from: string, to: string): BoardArrow => ({ id: from + to, from, to, label: "" });
+const arrow = (from: string, to: string): BoardArrow => ({ id: from + to, from, to, kind: "then", label: "" });
 
 describe("draftOrder", () => {
   const drafts = [frame("a", 1), frame("b", 2), frame("c", 3)];

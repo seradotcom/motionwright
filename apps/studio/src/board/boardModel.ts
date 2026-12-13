@@ -1,8 +1,10 @@
 import {
+  BOARD_ARROW_KINDS,
   BOARD_MEDIA_KINDS,
   PLANNING_BOARD_LIMITS,
   PLANNING_BOARD_SCHEMA,
   type BoardArrow,
+  type BoardArrowKind,
   type BoardItem,
   type BoardItemKind,
   type BoardOp,
@@ -143,6 +145,10 @@ export function validateBoard(doc: PlanningBoardDocument): void {
     if (kinds.get(item.parent) !== "scene_frame") fail("Item " + item.id + " sits in " + item.parent + ", which is not a scene frame.");
   }
   const pairs = new Set<string>();
+  const relations = new Map<string, BoardArrowKind>();
+  const sceneOf = new Map(doc.items.map(item => [item.id, item.scene_id]));
+  const group = new Map<string, string>();
+  const root = (id: string): string => { let at = id; while (group.has(at) && group.get(at) !== at) at = group.get(at)!; return at; };
   for (const arrow of doc.arrows) {
     checkId(arrow.id, "An arrow");
     if (ids.has(arrow.id)) fail("Id " + arrow.id + " is used twice.");
@@ -152,10 +158,37 @@ export function validateBoard(doc: PlanningBoardDocument): void {
     if (kinds.get(arrow.from) !== "scene_frame" || kinds.get(arrow.to) !== "scene_frame") {
       fail("Arrow " + arrow.id + " must join two existing scene frames.");
     }
+    if (!BOARD_ARROW_KINDS.includes(arrow.kind)) fail("Arrow " + arrow.id + " has an unknown relation.");
     const pair = arrow.from + "\u0000" + arrow.to;
     if (pairs.has(pair)) fail("Arrow " + arrow.id + " repeats a pair of scene frames.");
     pairs.add(pair);
+    // One relation per pair of frames; only "then" may go both ways.
+    const unordered = arrow.from < arrow.to ? arrow.from + "\u0000" + arrow.to : arrow.to + "\u0000" + arrow.from;
+    const known = relations.get(unordered);
+    if (known !== undefined && (known !== arrow.kind || arrow.kind !== "then")) fail("Arrow " + arrow.id + " gives two frames a second relation.");
+    relations.set(unordered, arrow.kind);
+    if (arrow.kind === "same_scene") {
+      const a = root(arrow.from), b = root(arrow.to);
+      group.set(a, a); group.set(b, b);
+      if (a !== b) group.set(b, a);
+    }
   }
+  // The parts of one scene belong to at most one project scene.
+  const groupScene = new Map<string, string>();
+  for (const id of group.keys()) {
+    const scene = sceneOf.get(id);
+    if (!scene) continue;
+    const top = root(id);
+    const other = groupScene.get(top);
+    if (other !== undefined && other !== scene) fail("Two project scenes cannot be parts of the same scene.");
+    groupScene.set(top, scene);
+  }
+}
+
+/** Fills fields that documents saved by an earlier version leave out. */
+export function normalizeBoard<T extends PlanningBoardDocument>(doc: T): T {
+  if (doc && Array.isArray(doc.arrows)) for (const arrow of doc.arrows) if (arrow && arrow.kind === undefined) arrow.kind = "then";
+  return doc;
 }
 
 function applyOne(doc: PlanningBoardDocument, op: BoardOp) {

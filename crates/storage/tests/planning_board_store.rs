@@ -1,6 +1,6 @@
 use motionwright_domain::{
-    BoardArrow, BoardItem, BoardItemKind, BoardLayoutMode, BoardOp, BoardRect, BoardStructuredView,
-    DomainError, PlanningBoard, PlanningBoardApplyRequest, Project,
+    BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardLayoutMode, BoardOp, BoardRect,
+    BoardStructuredView, DomainError, PlanningBoard, PlanningBoardApplyRequest, Project,
 };
 use motionwright_storage::{
     PROJECT_BACKUP_FORMAT_VERSION, ProjectBackup, STORAGE_SCHEMA_VERSION, StorageError, Store,
@@ -73,6 +73,7 @@ fn sketch(store: &mut Store, project: &Project) -> PlanningBoard {
         id: Uuid::new_v4(),
         from: a.id,
         to: b.id,
+        kind: BoardArrowKind::Then,
         label: "Match cut".into(),
     };
     store

@@ -6,7 +6,7 @@ import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, 
 import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
-  type AssistantAssetReference, type AssistantBoardReference, type AssistantComposerPrefill, type AssistantPrefillResult as PrefillResult, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
+  type AssistantAssetReference, type AssistantBoardReference, type AssistantBoardRelation, MAX_ASSISTANT_BOARD_RELATIONS, relationsFor, type AssistantComposerPrefill, type AssistantPrefillResult as PrefillResult, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
 import type { ScopedChangeDraft } from "./scopedChangeDraft";
 import type { AssetDescription } from "./MediaWorkspace";
 import ConnectAgentDialog from "./agent/ConnectAgentDialog";
@@ -146,7 +146,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   const [objectiveError, setObjectiveError] = useState<string | null>(null);
   const objectiveHeading = useRef<HTMLHeadingElement>(null);
   const [composer, setComposer] = useState(initialComposer);
-  const { intention, requests, references, brand, planningProposals, assetReferences = [], boardReferences = [], historyOpen = false } = composer;
+  const { intention, requests, references, brand, planningProposals, assetReferences = [], boardReferences = [], boardRelations, historyOpen = false } = composer;
+  const attachedRelations = Math.min(relationsFor(boardRelations, boardReferences).length, MAX_ASSISTANT_BOARD_RELATIONS);
   const [allBoardChips, setAllBoardChips] = useState(false);
   const mediaReferences = assetReferences.map(reference => ({ reference, asset: resolveAssistantAsset(project, reference) }));
   const attachableMedia = useMemo(() => projectMedia.filter((item): item is AttachableMedia => Boolean(item.asset.content_sha256)),
@@ -503,12 +504,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     onComposerPrefilled?.(composerPrefill);
     const board = composerPrefill.board;
     if (composerPrefill.prepare) {
-      prepare({ intention: composerPrefill.prompt, board: board ?? [], report: composerPrefill.report });
+      prepare({ intention: composerPrefill.prompt, board: board ?? [], relations: composerPrefill.relations, report: composerPrefill.report });
       return;
     }
     if (board) {
       setAllBoardChips(false);
-      updateComposer({ intention: composerPrefill.prompt || intention, boardReferences: board.length ? board : undefined, historyOpen: false });
+      updateComposer({ intention: composerPrefill.prompt || intention, boardReferences: board.length ? board : undefined,
+        boardRelations: board.length && composerPrefill.relations?.length ? composerPrefill.relations : undefined, historyOpen: false });
       requestAnimationFrame(() => instructionInput.current?.focus({ preventScroll: true }));
       return;
     }
@@ -536,12 +538,17 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     if (error?.field === "instruction") setError(null);
     setReferenceNotice({ text: "Removed " + label + "." });
   };
-  const prepare = (override?: { intention: string; board: readonly AssistantBoardReference[]; report?: (result: PrefillResult) => void }) => {
+  const prepare = (override?: { intention: string; board: readonly AssistantBoardReference[]; relations?: readonly AssistantBoardRelation[];
+    report?: (result: PrefillResult) => void; }) => {
     const text = override ? override.intention : intention;
     const board = override ? override.board : boardReferences;
+    const relations = relationsFor(override ? override.relations : boardRelations, board);
     const report = override?.report;
     // From the Board the text and chips are kept in the composer whatever happens, so nothing typed is lost.
-    const keep = () => { if (override) updateComposer({ intention: text, boardReferences: board.length ? [...board] : undefined, historyOpen: false }); };
+    const keep = () => {
+      if (override) updateComposer({ intention: text, boardReferences: board.length ? [...board] : undefined,
+        boardRelations: relations.length ? [...relations] : undefined, historyOpen: false });
+    };
     if (!override && !open) return;
     if (conversations?.loading || !text.trim()) return;
     if (!scopeAvailable) {
@@ -558,7 +565,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     }
     setError(null);
     try {
-      const attachments = { brand, assets: assetReferences, board };
+      const attachments = { brand, assets: assetReferences, board, relations };
       const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, text, references, planningTarget, attachments)
         : scene ? createAssistantRequest(project, scene, nodeId, playhead, text, references, objectiveEditing ? "objective" : "objects", attachments) : null;
       if (!raw) return;
@@ -567,7 +574,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : []),
           ...board.map(item => item.label)] };
       setConversationHistoryOpen(false);
-      updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, boardReferences: undefined, brand: undefined, historyOpen: true });
+      updateComposer({ intention: "", requests: [...requests, request], references: [], assetReferences: undefined, boardReferences: undefined, boardRelations: undefined, brand: undefined, historyOpen: true });
       if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
         setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
       const notice = runner.preparedNotice(requests.length + 1);
@@ -911,7 +918,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           {boardReferences.length > 0 && <ul className="assistant-project-references" aria-label="Board items">
             {(allBoardChips || boardReferences.length <= 6 ? boardReferences : boardReferences.slice(0, 5)).map(item => <li key={item.id}>
               <Chip size="control" icon={BoardItemGlyph} removeLabel={"Remove board item " + item.label} onRemove={() => {
-                updateComposer({ boardReferences: boardReferences.length > 1 ? boardReferences.filter(other => other !== item) : undefined });
+                const rest = boardReferences.filter(other => other !== item);
+                const kept = relationsFor(boardRelations, rest);
+                updateComposer({ boardReferences: rest.length ? rest : undefined, boardRelations: kept.length ? kept : undefined });
                 setReferenceNotice({ text: "Removed " + item.label + "." });
                 instructionInput.current?.focus();
               }}><bdi>{item.label}</bdi></Chip>
@@ -920,6 +929,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               <Button variant="ghost" size="compact" onClick={() => setAllBoardChips(true)}>+{boardReferences.length - 5} more</Button>
             </li>}
           </ul>}
+          {attachedRelations > 0 && <p className="assistant-board-relations">
+            {"Includes " + attachedRelations + (attachedRelations === 1 ? " relation" : " relations") + " between these scenes."}
+          </p>}
           {attachedBrand && <Chip size="control" icon={Palette} className="assistant-brand-context"><bdi>{attachedBrand.label}</bdi></Chip>}
           {brand && !attachedBrand && <div className="assistant-brand-context">
             <p role="status">The saved brand profile changed.</p>

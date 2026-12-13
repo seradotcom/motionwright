@@ -1,7 +1,8 @@
-import type { AssistantBoardReference } from "../assistantExchange";
+import { MAX_ASSISTANT_BOARD_RELATIONS, type AssistantBoardReference, type AssistantBoardRelation } from "../assistantExchange";
 import type { Asset } from "../types";
 import { frameState, sceneIndex, type BoardScene } from "./boardScenes";
 import type { BoardItem, PlanningBoardDocument } from "./planningBoardContract";
+
 
 const KIND_WORDS: Record<BoardItem["kind"], string> = {
   image: "Image", video: "Video", audio: "Audio", note: "Note", text: "Text", shape: "Shape", scene_frame: "Scene", beat: "Beat",
@@ -46,4 +47,34 @@ export function askPlaceholder(references: readonly AssistantBoardReference[]): 
   if (references.length === 1 && references[0].kind === "scene_frame") return "What should this scene do?";
   if (references.length === 1) return "Ask about this item";
   return "Ask about these " + references.length + " items";
+}
+
+/**
+ * The relations around the attached items: every arrow with at least one end
+ * on an attached frame, or on the frame an attached card sits in. The other
+ * end travels as a short reference. Both ends attached come first; at most 24.
+ */
+export function boardRelations(doc: Pick<PlanningBoardDocument, "items" | "arrows">, ids: Iterable<string>, projectScenes: readonly BoardScene[],
+  assets: readonly Asset[]): AssistantBoardRelation[] {
+  const byId = new Map(doc.items.map(item => [item.id, item]));
+  const anchorsOf = new Map<string, string[]>();
+  for (const id of ids) {
+    const item = byId.get(id);
+    const frame = item?.kind === "scene_frame" ? item.id : item?.parent;
+    if (!item || !frame) continue;
+    anchorsOf.set(frame, [...(anchorsOf.get(frame) ?? []), id]);
+  }
+  const end = (id: string) => {
+    const reference = boardReferences(doc, [id], projectScenes, assets)[0];
+    return { id, label: reference?.label ?? "A removed frame", scene_id: reference?.scene_id ?? null };
+  };
+  const found = doc.arrows.filter(arrow => anchorsOf.has(arrow.from) || anchorsOf.has(arrow.to)).map(arrow => ({
+    both: anchorsOf.has(arrow.from) && anchorsOf.has(arrow.to),
+    relation: {
+      kind: arrow.kind, note: arrow.label, from: end(arrow.from), to: end(arrow.to),
+      anchors: [...(anchorsOf.get(arrow.from) ?? []), ...(anchorsOf.get(arrow.to) ?? [])],
+    },
+  }));
+  return [...found.filter(entry => entry.both), ...found.filter(entry => !entry.both)]
+    .slice(0, MAX_ASSISTANT_BOARD_RELATIONS).map(entry => entry.relation);
 }

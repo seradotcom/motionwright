@@ -304,6 +304,73 @@ fn arrows_connect_distinct_scene_frames_once() {
 }
 
 #[test]
+fn arrows_without_a_kind_read_as_then() {
+    let mut value = serde_json::to_value(fixture()).unwrap();
+    value["arrows"][0].as_object_mut().unwrap().remove("kind");
+    let board: PlanningBoard = serde_json::from_value(value).unwrap();
+    assert_eq!(board.arrows[0].kind, BoardArrowKind::Then);
+    board.validate().unwrap();
+
+    let mut value = serde_json::to_value(fixture()).unwrap();
+    value["arrows"][0]["kind"] = "sideways".into();
+    assert!(serde_json::from_value::<PlanningBoard>(value).is_err());
+}
+
+#[test]
+fn two_frames_have_one_relation_and_only_then_goes_both_ways() {
+    let mut reverse = fixture().arrows[0].clone();
+    reverse.id = Uuid::new_v4();
+    std::mem::swap(&mut reverse.from, &mut reverse.to);
+
+    for (first, second, ok) in [
+        (BoardArrowKind::Then, BoardArrowKind::Then, true),
+        (BoardArrowKind::Then, BoardArrowKind::SameScene, false),
+        (BoardArrowKind::SameScene, BoardArrowKind::SameScene, false),
+        (
+            BoardArrowKind::Alternative,
+            BoardArrowKind::Alternative,
+            false,
+        ),
+        (BoardArrowKind::Alternative, BoardArrowKind::Then, false),
+    ] {
+        let mut board = fixture();
+        board.arrows[0].kind = first;
+        board.arrows.push(BoardArrow {
+            kind: second,
+            ..reverse.clone()
+        });
+        if ok {
+            board.validate().unwrap();
+        } else {
+            assert_invalid(&board, "one relation");
+        }
+    }
+}
+
+#[test]
+fn parts_of_one_scene_link_at_most_one_project_scene() {
+    let mut board = fixture();
+    board.arrows[0].kind = BoardArrowKind::SameScene;
+    // The fixture links only the first frame.
+    board.validate().unwrap();
+    item_mut(&mut board, FRAME_B).scene_id = Some(Uuid::new_v4());
+    assert_invalid(&board, "two project scenes");
+
+    // A shared project scene, or one linked part, is fine.
+    let scene = Uuid::new_v4();
+    item_mut(&mut board, FRAME_A).scene_id = Some(scene);
+    item_mut(&mut board, FRAME_B).scene_id = Some(scene);
+    board.validate().unwrap();
+    item_mut(&mut board, FRAME_B).scene_id = None;
+    board.validate().unwrap();
+
+    // Alternatives may link different scenes.
+    board.arrows[0].kind = BoardArrowKind::Alternative;
+    item_mut(&mut board, FRAME_B).scene_id = Some(Uuid::new_v4());
+    board.validate().unwrap();
+}
+
+#[test]
 fn sequence_numbers_are_unique_and_below_next_seq() {
     let mut board = fixture();
     item_mut(&mut board, NOTE).seq = 3;
@@ -464,6 +531,7 @@ fn a_failing_operation_rolls_back_the_whole_apply() {
                         id: Uuid::new_v4(),
                         from: id(FRAME_A),
                         to: id(FRAME_B),
+                        kind: BoardArrowKind::Then,
                         label: String::new(),
                     },
                 },

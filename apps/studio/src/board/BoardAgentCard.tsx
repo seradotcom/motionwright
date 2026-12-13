@@ -10,11 +10,13 @@ export type BoardAskStatus = AssistantPrefillResult | { state: "sending"; messag
  * card beside it with the attached items, the text and Prepare request. It
  * keeps its size at any zoom and follows the pin.
  */
-export default function BoardAgentCard({ pin, bounds, chips, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
+export default function BoardAgentCard({ pin, bounds, chips, relations = 0, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
   /** The pin, in screen pixels inside the canvas. */
   pin: { x: number; y: number };
   bounds: { width: number; height: number };
   chips: readonly string[];
+  /** How many relations between scenes go with the request. */
+  relations?: number;
   placeholder: string;
   draft: string;
   status: BoardAskStatus | null;
@@ -55,6 +57,9 @@ export default function BoardAgentCard({ pin, bounds, chips, placeholder, draft,
       {chips.length > 0 && <ul className="board-agent-chips" aria-label="Attached board items">
         {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
       </ul>}
+      {relations > 0 && <p className="board-agent-relations">
+        {"Includes " + relations + (relations === 1 ? " relation" : " relations") + " between these scenes."}
+      </p>}
       {done
         ? <div className="board-agent-status" role="status" data-state={status.state}>
           <span className="board-agent-dot" aria-hidden="true" />

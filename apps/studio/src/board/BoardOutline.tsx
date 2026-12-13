@@ -1,7 +1,7 @@
 import type { Asset, Project } from "../types";
 import { boardItemName } from "./BoardCard";
 import { frameState, sceneIndex, type BoardScene } from "./boardScenes";
-import type { BoardItem, PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, BoardItem, PlanningBoardDocument } from "./planningBoardContract";
 
 export type BoardOutlineGroup = { frame: BoardItem | null; state: "linked" | "draft" | "missing" | null; number: number | null; title: string; items: BoardItem[] };
 
@@ -47,7 +47,7 @@ export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
           </a>
           : group.title}
       </h3>
-      {group.items.length === 0 && !doc.arrows.some(arrow => arrow.from === group.frame?.id)
+      {group.items.length === 0 && !doc.arrows.some(arrow => relationLine(arrow, group.frame?.id, titles) !== null)
         ? <p className="board-outline-empty">No cards yet.</p>
         : <ul>
           {group.items.map(item => <li key={item.id}>
@@ -55,12 +55,26 @@ export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
               {boardItemName(item, item.asset_id ? assets.get(item.asset_id) : undefined)}
             </a>
           </li>)}
-          {group.frame && doc.arrows.filter(arrow => arrow.from === group.frame!.id).map(arrow => <li key={arrow.id}>
-            <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>
-              {"To " + (titles.get(arrow.to) ?? "a removed frame") + (arrow.label ? ": " + arrow.label : "")}
-            </a>
-          </li>)}
+          {group.frame && doc.arrows.flatMap(arrow => {
+            const line = relationLine(arrow, group.frame!.id, titles);
+            return line === null ? [] : [<li key={arrow.id}>
+              <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>{line}</a>
+            </li>];
+          })}
         </ul>}
     </section>)}
   </nav>;
+}
+
+/** How an arrow reads under one of its frames, or null when it is not listed there. Then is listed under its origin only. */
+export function relationLine(arrow: BoardArrow, frameId: string | undefined, titles: ReadonlyMap<string, string>): string | null {
+  if (!frameId || (arrow.from !== frameId && arrow.to !== frameId)) return null;
+  const name = (id: string) => titles.get(id) ?? "a removed frame";
+  const note = arrow.label ? ": " + arrow.label : "";
+  const origin = arrow.from === frameId;
+  if (arrow.kind === "then") return origin ? "Then " + name(arrow.to) + note : null;
+  if (arrow.kind === "same_scene") {
+    return (origin ? "Same scene as " + name(arrow.to) + ", this part first" : "Same scene as " + name(arrow.from) + ", this part second") + note;
+  }
+  return (origin ? "Alternative version: " + name(arrow.to) : "Alternative to " + name(arrow.from)) + note;
 }

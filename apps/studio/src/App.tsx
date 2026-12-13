@@ -30,7 +30,7 @@ import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnail
 import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
-import type { AssistantAssetReference, AssistantBoardReference, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
+import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
 import type { AgentConversationLink } from "./agentConversations";
 import { inboxReview } from "./agent/agentBridgeApi";
 import { ProposalsWaiting } from "./agent/ProposalTray";
@@ -4117,10 +4117,12 @@ export default function App() {
   };
   // Asking the Agent from the board only drafts the request; the person still sends it.
   /** From the Board: open the panel with the text and items, or (with `report`) prepare the request with the panel closed. */
-  const askAgentFromBoard = (prompt: string, board: AssistantBoardReference[] = [], report?: (result: AssistantPrefillResult) => void) => {
+  const askAgentFromBoard = (prompt: string, board: AssistantBoardReference[] = [], report?: (result: AssistantPrefillResult) => void,
+    relations: AssistantBoardRelation[] = []) => {
     const current = bootRef.current?.project;
     if (!current) return;
-    setAssistantPrefill({ scope: timelineSelectionScope(current), prefill: report ? { prompt, board, prepare: true, report } : { prompt, board } });
+    setAssistantPrefill({ scope: timelineSelectionScope(current),
+      prefill: report ? { prompt, board, relations, prepare: true, report } : { prompt, board, relations } });
     if (!report) openAssistantPanel();
   };
   // Loop keeps playing the scene that held the playhead when it was switched on.

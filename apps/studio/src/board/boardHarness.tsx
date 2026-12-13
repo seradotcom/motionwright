@@ -26,6 +26,8 @@ const empty = params.get("empty") === "1";
 const withAssets = params.get("assets") !== "0";
 /** Adds a frame whose scene is not in this branch and drafts whose arrows branch, for "Order unclear". */
 const extras = params.get("extras") === "1";
+/** Adds parts of one scene (beside a linked scene and among Drafts) and an alternative version. */
+const relations = params.get("relations") === "1";
 
 const project = {
   id: fixture.project_id,
@@ -45,6 +47,8 @@ declare global {
   interface Window {
     boardHarness?: {
       asked: { prompt: string; itemIds: string[]; prepared: boolean }[];
+      /** The relations sent with the last request, as "kind from>to". */
+      relations: string[];
       opened: string[];
       /** The next save fails this way, to check rollback and reload. */
       failNext: "conflict" | "error" | null;
@@ -55,7 +59,7 @@ declare global {
     };
   }
 }
-window.boardHarness = { asked: [], opened: [], failNext: null, failCreate: null };
+window.boardHarness = { asked: [], relations: [], opened: [], failNext: null, failCreate: null };
 
 function Harness() {
   const store = useMemo(() => memoryPlanningBoardStore(id => {
@@ -71,8 +75,20 @@ function Harness() {
       doc.items.push(createBoardItem("scene_frame", { id: ids[1], x: 736, y: 900, seq: doc.next_seq++, text: "Teaser" }));
       doc.items.push(createBoardItem("scene_frame", { id: ids[2], x: 1472, y: 900, seq: doc.next_seq++, text: "Outro" }));
       const reveal = "a1000000-0000-4000-8000-000000000002";
-      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000001", from: reveal, to: ids[1], label: "" });
-      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000002", from: reveal, to: ids[2], label: "Cut to black" });
+      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000001", from: reveal, to: ids[1], kind: "then", label: "" });
+      doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000002", from: reveal, to: ids[2], kind: "then", label: "Cut to black" });
+    }
+    if (relations) {
+      const opening = "a1000000-0000-4000-8000-000000000001";
+      const ids = ["f8000000-0000-4000-8000-000000000001", "f8000000-0000-4000-8000-000000000002", "f8000000-0000-4000-8000-000000000003",
+        "f8000000-0000-4000-8000-000000000004"];
+      doc.items.push(createBoardItem("scene_frame", { id: ids[0], x: 0, y: 900, seq: doc.next_seq++, text: "Opening, close" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[1], x: 736, y: 900, seq: doc.next_seq++, text: "The door" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[2], x: 1472, y: 900, seq: doc.next_seq++, text: "Inside" }));
+      doc.items.push(createBoardItem("scene_frame", { id: ids[3], x: 1472, y: 0, seq: doc.next_seq++, text: "Arrival at night" }));
+      doc.arrows.push({ id: "f9000000-0000-4000-8000-000000000001", from: opening, to: ids[0], kind: "same_scene", label: "" });
+      doc.arrows.push({ id: "f9000000-0000-4000-8000-000000000002", from: ids[1], to: ids[2], kind: "same_scene", label: "Through the door" });
+      doc.arrows.push({ id: "f9000000-0000-4000-8000-000000000003", from: opening, to: ids[3], kind: "alternative", label: "Night exterior" });
     }
     return doc;
   }), []);
@@ -106,8 +122,9 @@ function Harness() {
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
       agentOpen={params.get("agent") === "open"}
       onOpenAgent={() => { window.boardHarness!.asked.push({ prompt: "", itemIds: [], prepared: false }); setTick(tick => tick + 1); }}
-      onAskAgent={(prompt, board, report) => {
+      onAskAgent={(prompt, board, report, relations = []) => {
         window.boardHarness!.asked.push({ prompt, itemIds: board.map(item => item.id), prepared: !!report });
+        window.boardHarness!.relations = relations.map(relation => relation.kind + " " + relation.from.id + ">" + relation.to.id);
         setTick(tick => tick + 1);
         // ?agent=none: nothing to send to; otherwise a connected agent takes it.
         if (report) setTimeout(() => report(params.get("agent") === "none"
