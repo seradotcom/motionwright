@@ -18,6 +18,8 @@ export type BridgeConnection = {
   created_at_ms: number;
   revoked_at_ms: number | null;
   last_used_ms: number | null;
+  /** The model the agent last reported. Untrusted plain text. */
+  reported_model?: string | null;
 };
 export type BridgeState = {
   enabled: boolean;
@@ -47,6 +49,7 @@ export type ActivityEntry = {
   project_id: string | null;
   outcome: "ok" | "refused";
   detail: string | null;
+  model?: string | null;
 };
 export type DetectedAgent = {
   id: string;
@@ -88,8 +91,10 @@ export const agentBridge = {
     announce();
     return state;
   },
-  shareRequest: (projectId: string, request: string) =>
-    invoke<{ request_id: string }>("agent_bridge_share_request", { request: { project_id: projectId, request } }),
+  /** Shares a prepared request. With a connection, only that agent sees it. */
+  shareRequest: (projectId: string, request: string, forConnection?: string) =>
+    invoke<{ request_id: string }>("agent_bridge_share_request",
+      { request: { project_id: projectId, request, for_connection: forConnection ?? null } }),
   publishContext: (projectId: string) =>
     invoke<boolean>("agent_bridge_publish_context", { request: { project_id: projectId, include_brand: true, include_media: true } }),
   inbox: (projectId?: string) => invoke<InboxItem[]>("agent_bridge_inbox", { request: { project_id: projectId ?? null } }),

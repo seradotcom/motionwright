@@ -91,6 +91,18 @@ pub struct SharedRequest {
     pub created_at_ms: u64,
     pub state: RequestState,
     pub request: Value,
+    /// The one connection this request is addressed to. Requests written
+    /// before addressing existed have none and stay readable by every
+    /// connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_connection: Option<Uuid>,
+}
+
+impl SharedRequest {
+    /// Whether this connection may see the request.
+    pub fn is_for(&self, connection_id: Uuid) -> bool {
+        self.for_connection.is_none_or(|id| id == connection_id)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +204,9 @@ pub struct ActivityEntry {
     pub outcome: ActivityOutcome,
     #[serde(default)]
     pub detail: Option<String>,
+    /// The model the agent said it was running, as plain text. Untrusted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// A new connection and its key. The key is returned once and never stored.

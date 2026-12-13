@@ -43,8 +43,8 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "get_studio_info",
-            "Shows whether this connection works, what it may read and how to set it up.",
-            json!({}),
+            "Shows whether this connection works, what it may read and how to set it up. Pass the model you are running so the person can see it.",
+            json!({ "model": { "type": "string", "description": "The model you are running, as you would name it to the person, e.g. its product name. Optional; up to 80 characters." } }),
             &[],
         ),
         tool(
@@ -89,6 +89,7 @@ pub fn tools() -> Vec<Value> {
                 "request_id": { "type": "string", "description": "The request you answer. Without it, Whole project access is needed." },
                 "proposal": { "type": "object", "description": "The proposal object from get_proposal_contract." },
                 "summary": { "type": "string", "description": "One line the person sees in their inbox, up to 200 characters." },
+                "model": { "type": "string", "description": "The model you are running, as you would name it to the person, e.g. its product name. Optional; up to 80 characters." },
             }),
             &["proposal", "summary"],
         ),
@@ -308,6 +309,7 @@ impl Server {
         connection: Option<&Connection>,
         action: &str,
         project_id: Option<Uuid>,
+        args: &Map<String, Value>,
         result: &Result<Value>,
     ) {
         let entry = ActivityEntry {
@@ -325,6 +327,7 @@ impl Server {
                 .as_ref()
                 .err()
                 .map(|error| format!("{:?}", error.code)),
+            model: reported_model(args),
         };
         // The activity log is best effort; a full disk must not block a read.
         let _ = self.bridge.record(&entry);
@@ -332,20 +335,25 @@ impl Server {
 
     fn run_tool(&mut self, name: &str, args: &Map<String, Value>) -> Result<Value> {
         if name == "get_studio_info" {
-            return Ok(self.studio_info());
+            let info = self.studio_info();
+            // A working connection's first call is the proof that setup is done.
+            if let Ok(connection) = self.bridge.authenticate(self.key.as_deref()) {
+                self.log(Some(&connection), name, None, args, &Ok(Value::Null));
+            }
+            return Ok(info);
         }
         let connection = match self.bridge.authenticate(self.key.as_deref()) {
             Ok(connection) => connection,
             Err(error) => {
                 let result = Err(error);
-                self.log(None, name, None, &result);
+                self.log(None, name, None, args, &result);
                 return result;
             }
         };
         let result = self.rate_limit().and_then(|()| match name {
             "list_projects" => self.list_projects(&connection),
-            "list_requests" => self.list_requests(args),
-            "get_request" => self.get_request(args),
+            "list_requests" => self.list_requests(&connection, args),
+            "get_request" => self.get_request(&connection, args),
             "get_project_context" => self.get_project_context(&connection, args),
             "get_proposal_contract" => {
                 let kind = args
@@ -366,7 +374,7 @@ impl Server {
             _ => Err(BridgeError::new(ErrorCode::InvalidInput, "Unknown tool.")),
         });
         let project_id = optional_uuid(args, "project_id").ok().flatten();
-        self.log(Some(&connection), name, project_id, &result);
+        self.log(Some(&connection), name, project_id, args, &result);
         result
     }
 
@@ -402,7 +410,12 @@ impl Server {
     }
 
     fn list_projects(&self, connection: &Connection) -> Result<Value> {
-        let requests = self.bridge.requests(None)?;
+        let requests: Vec<_> = self
+            .bridge
+            .requests(None)?
+            .into_iter()
+            .filter(|request| request.is_for(connection.id))
+            .collect();
         let contexts = if connection.read_scope == ReadScope::WholeProject {
             self.bridge.contexts()?
         } else {
@@ -436,13 +449,14 @@ impl Server {
         Ok(json!({ "projects": projects, "untrusted_fields": ["projects[].title"] }))
     }
 
-    fn list_requests(&self, args: &Map<String, Value>) -> Result<Value> {
+    fn list_requests(&self, connection: &Connection, args: &Map<String, Value>) -> Result<Value> {
         let project_id = optional_uuid(args, "project_id")?;
         let state = args.get("state").and_then(Value::as_str).unwrap_or("open");
         let requests: Vec<Value> = self
             .bridge
             .requests(project_id)?
             .into_iter()
+            .filter(|request| request.is_for(connection.id))
             .filter(|request| match state {
                 "all" => true,
                 "closed" => request.state == RequestState::Closed,
@@ -462,11 +476,12 @@ impl Server {
         Ok(json!({ "requests": requests }))
     }
 
-    fn get_request(&self, args: &Map<String, Value>) -> Result<Value> {
+    fn get_request(&self, connection: &Connection, args: &Map<String, Value>) -> Result<Value> {
         let request_id = arg_uuid(args, "request_id")?;
         let request = self
             .bridge
             .request(request_id)?
+            .filter(|request| request.is_for(connection.id))
             .ok_or_else(|| BridgeError::new(ErrorCode::NotFound, "Request not found."))?;
         Ok(json!({
             "request_id": request.request_id,
@@ -601,6 +616,7 @@ impl Server {
                 let request = self
                     .bridge
                     .request(request_id)?
+                    .filter(|request| request.is_for(connection.id))
                     .ok_or_else(|| BridgeError::new(ErrorCode::NotFound, "Request not found."))?;
                 if request.state != RequestState::Open {
                     return Err(BridgeError::new(
@@ -734,4 +750,20 @@ impl Server {
         })?;
         Ok(json!({ "proposal_id": entry.proposal_id, "state": ReviewState::Withdrawn }))
     }
+}
+
+/// Longest model name kept from an agent.
+pub const MAX_MODEL_CHARS: usize = 80;
+
+/// The model an agent reported with a call: one line of plain text, or none.
+pub fn reported_model(args: &Map<String, Value>) -> Option<String> {
+    let text: String = args
+        .get("model")
+        .and_then(Value::as_str)?
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = text.chars().take(MAX_MODEL_CHARS).collect();
+    (!text.is_empty()).then_some(text)
 }

@@ -149,6 +149,7 @@ function ConnectionRow({ connection }: { connection: BridgeConnection }) {
 }
 
 const activityLabels: Record<string, string> = {
+  get_studio_info: "Checked the connection",
   list_projects: "Listed projects",
   list_requests: "Listed requests",
   get_request: "Read a request",

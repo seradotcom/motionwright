@@ -52,6 +52,8 @@ pub(crate) struct ConnectionView {
     created_at_ms: u64,
     revoked_at_ms: Option<u64>,
     last_used_ms: Option<u64>,
+    /// The latest model this agent reported. Untrusted plain text.
+    reported_model: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +84,10 @@ fn view(bridge: &Bridge) -> Result<BridgeView, String> {
                 .iter()
                 .find(|entry| entry.connection_id == Some(connection.id))
                 .map(|entry| entry.at_ms),
+            reported_model: activity
+                .iter()
+                .filter(|entry| entry.connection_id == Some(connection.id))
+                .find_map(|entry| entry.model.clone()),
             id: connection.id,
             client: connection.client,
             read_scope: connection.read_scope,
@@ -207,6 +213,9 @@ pub(crate) struct ShareRequest {
     project_id: Uuid,
     /// The exact JSON the Studio prepares for a request file.
     request: String,
+    /// The connection the person chose. Only that agent sees the request.
+    #[serde(default)]
+    for_connection: Option<Uuid>,
 }
 
 /// Checks a prepared request before agents can see it.
@@ -246,6 +255,7 @@ pub(crate) fn shared_request(
         created_at_ms: now_ms,
         state: RequestState::Open,
         request,
+        for_connection: None,
     })
 }
 
@@ -268,7 +278,18 @@ pub(crate) fn agent_bridge_share_request(
             "Turn on Studio as a server in Settings, Agent before sharing requests.".into(),
         );
     }
-    let shared = shared_request(request.project_id, &request.request, now_ms())?;
+    let mut shared = shared_request(request.project_id, &request.request, now_ms())?;
+    if let Some(id) = request.for_connection {
+        let live = bridge
+            .connections()
+            .map_err(bridge_error)?
+            .iter()
+            .any(|connection| connection.id == id && connection.revoked_at_ms.is_none());
+        if !live {
+            return Err("That agent is no longer connected. Choose another in the Agent.".into());
+        }
+        shared.for_connection = Some(id);
+    }
     bridge.publish_request(&shared).map_err(bridge_error)?;
     Ok(json!({ "request_id": shared.request_id }))
 }

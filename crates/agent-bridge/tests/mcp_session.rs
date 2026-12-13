@@ -81,6 +81,7 @@ fn setup(scope: ReadScope) -> Setup {
             created_at_ms: 10,
             state: RequestState::Open,
             request: fixture("objects-valid")["request"].clone(),
+            for_connection: None,
         })
         .unwrap();
     bridge.publish_context(&context(7)).unwrap();
@@ -469,4 +470,92 @@ fn answered_and_outdated_requests_close_and_contexts_can_be_forgotten() {
     assert!(!setup.bridge.whole_project_readers().unwrap());
     setup.bridge.clear_contexts().unwrap();
     assert!(setup.bridge.context(project_id()).unwrap().is_none());
+}
+
+#[test]
+fn a_request_addressed_to_one_connection_is_invisible_to_the_others() {
+    let setup = setup(ReadScope::AttachedItems);
+    let first = setup.bridge.connections().unwrap()[0].id;
+    let second = setup
+        .bridge
+        .create_connection("opencode", ReadScope::AttachedItems, false)
+        .unwrap()
+        .key;
+    let addressed = Uuid::new_v4();
+    setup
+        .bridge
+        .publish_request(&SharedRequest {
+            request_id: addressed,
+            project_id: project_id(),
+            kind: ProposalKind::Objects,
+            intention: "Only for Codex".into(),
+            created_at_ms: 20,
+            state: RequestState::Open,
+            request: fixture("objects-valid")["request"].clone(),
+            for_connection: Some(first),
+        })
+        .unwrap();
+    let ids = |replies: &[Value]| -> Vec<String> {
+        content(&replies[0])["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|request| request["request_id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let mine = session(
+        &setup,
+        Some(&setup.key),
+        &[call(1, "list_requests", json!({}))],
+    );
+    assert!(ids(&mine).contains(&addressed.to_string()));
+    assert!(ids(&mine).contains(&setup.request_id.to_string()));
+    let theirs = session(
+        &setup,
+        Some(&second),
+        &[
+            call(1, "list_requests", json!({})),
+            call(2, "get_request", json!({ "request_id": addressed })),
+            call(
+                3,
+                "submit_proposal",
+                json!({ "request_id": addressed, "proposal": fixture("objects-valid")["proposal"], "summary": "x" }),
+            ),
+        ],
+    );
+    // A request written before addressing existed stays visible to everyone.
+    assert_eq!(ids(&theirs), vec![setup.request_id.to_string()]);
+    assert_eq!(error_code(&theirs[1]), "not_found");
+    assert_eq!(error_code(&theirs[2]), "not_found");
+}
+
+#[test]
+fn the_model_an_agent_reports_is_kept_as_one_short_line_and_first_contact_is_recorded() {
+    let setup = setup(ReadScope::WholeProject);
+    let long = format!("  Model\n{}  ", "x".repeat(200));
+    session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(1, "get_studio_info", json!({})),
+            call(2, "get_studio_info", json!({ "model": long })),
+            call(3, "list_requests", json!({ "model": "   " })),
+        ],
+    );
+    let activity = setup.bridge.activity(10).unwrap();
+    assert_eq!(activity.len(), 3, "get_studio_info counts as contact");
+    let connection = setup.bridge.connections().unwrap()[0].id;
+    assert!(
+        activity
+            .iter()
+            .all(|entry| entry.connection_id == Some(connection))
+    );
+    assert_eq!(activity[0].model, None);
+    let model = activity[1].model.clone().unwrap();
+    assert!(model.starts_with("Model x"));
+    assert_eq!(model.chars().count(), 80);
+    assert_eq!(activity[2].model, None);
+    // Without a key nothing is recorded for get_studio_info.
+    session(&setup, None, &[call(1, "get_studio_info", json!({}))]);
+    assert_eq!(setup.bridge.activity(10).unwrap().len(), 3);
 }
