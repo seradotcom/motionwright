@@ -105,9 +105,21 @@ function projectionFailure(command: string, value: unknown): value is ServicePro
   }
 }
 
+/** The service's settled pre-publication export refusal, as the desktop returns it. */
+interface PortableExportNotStarted {
+  schema: "motionwright.portable-export-failure/1"; certainty: "not_started";
+  project_id: string; generation: string; revision: number; path: string; message: string;
+}
+function portableExportNotStarted(value: unknown): value is PortableExportNotStarted {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const failure = value as Record<string, unknown>;
+  return failure.schema === "motionwright.portable-export-failure/1" && failure.certainty === "not_started"
+    && typeof failure.message === "string" && failure.message.length > 0;
+}
+
 export type ServiceRpcResponse<T = unknown> =
   | { id: RpcId; ok: true; result: T }
-  | { id: RpcId; ok: false; error: string | ServiceProjectionFailure | GraphMutationError | GraphContextFailure | PortableImportSourceRefusal };
+  | { id: RpcId; ok: false; error: string | ServiceProjectionFailure | GraphMutationError | GraphContextFailure | PortableImportSourceRefusal | PortableExportNotStarted };
 
 export interface ServiceStartup extends StudioBootstrap {
   test_transport: "service-test-jsonl";
@@ -605,6 +617,7 @@ export class ScopedChangeService {
       if (response.ok ? !("result" in response)
         : !(typeof response.error === "string" || (pending && projectionFailure(pending.command, response.error))
           || (pending?.command === "semantic_graph_authoring_context" && decodeGraphContextFailure(response.error))
+          || (pending?.command === "export_project_bundle" && portableExportNotStarted(response.error))
           || (pending?.command === "import_project_bundle"
             && isPortableImportSourceRefusal(response.error, pending.portableImportFingerprint))
           || (pending?.command === "apply_change" && pending.graphMutation

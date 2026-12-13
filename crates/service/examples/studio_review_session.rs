@@ -524,6 +524,54 @@ impl Session {
             "semantic_graph_authoring_context" => self.graph_context(args),
             "semantic_graph_operation_recovery" => self.graph_operation_recovery(args),
             "apply_change" => self.apply_change(args),
+            "export_project_bundle" => {
+                let request: ExportBundleRequest = request(args)?;
+                let project =
+                    self.checked_project(request.project_id, request.generation, request.revision)?;
+                self.grants.consume(
+                    request.effect_grant,
+                    EffectKind::DeliverLocal,
+                    EffectScope::project(request.project_id, request.generation, request.revision),
+                    request.path.trim(),
+                )?;
+                let destination = absolute_bundle_path(&request.path)?;
+                // Mirror the desktop contract: a refusal before publication
+                // admission is a settled, not-started export.
+                let mut publication_admitted = false;
+                let manifest = self
+                    .service
+                    .export_project_bundle_at_checked(
+                        project.id,
+                        &project.stamp(),
+                        &destination,
+                        || {
+                            publication_admitted = true;
+                            Ok(())
+                        },
+                    )
+                    .map_err(|error| {
+                        if publication_admitted {
+                            return Value::String(error.to_string());
+                        }
+                        json!({
+                            "schema": "motionwright.portable-export-failure/1",
+                            "certainty": "not_started",
+                            "project_id": project.id,
+                            "generation": project.generation,
+                            "revision": project.revision,
+                            "path": request.path.trim(),
+                            "message": error.to_string(),
+                        })
+                    })?;
+                Ok(json!({
+                    "destination": destination.display().to_string(),
+                    "project_id": manifest.backup.project.id,
+                    "generation": manifest.backup.project.generation,
+                    "revision": manifest.backup.project.revision,
+                    "blob_count": manifest.blobs.len(),
+                    "total_blob_bytes": manifest.blobs.iter().map(|blob| blob.size_bytes).sum::<u64>().to_string(),
+                }))
+            }
             "import_project_bundle" => {
                 let request: ImportBundleRequest = request(args)?;
                 let subject = effect_grants::portable_import_subject(
@@ -940,30 +988,6 @@ impl Session {
                         )
                         .map_err(|error| error.to_string())?,
                 )
-            }
-            "export_project_bundle" => {
-                let request: ExportBundleRequest = request(args)?;
-                let project =
-                    self.checked_project(request.project_id, request.generation, request.revision)?;
-                self.grants.consume(
-                    request.effect_grant,
-                    EffectKind::DeliverLocal,
-                    EffectScope::project(request.project_id, request.generation, request.revision),
-                    request.path.trim(),
-                )?;
-                let destination = absolute_bundle_path(&request.path)?;
-                let manifest = self
-                    .service
-                    .export_project_bundle_at(project.id, &project.stamp(), &destination)
-                    .map_err(|error| error.to_string())?;
-                Ok(json!({
-                    "destination": destination.display().to_string(),
-                    "project_id": manifest.backup.project.id,
-                    "generation": manifest.backup.project.generation,
-                    "revision": manifest.backup.project.revision,
-                    "blob_count": manifest.blobs.len(),
-                    "total_blob_bytes": manifest.blobs.iter().map(|blob| blob.size_bytes).sum::<u64>().to_string(),
-                }))
             }
             "inspect_project_bundle" => {
                 let request: BundlePathRequest = request(args)?;
