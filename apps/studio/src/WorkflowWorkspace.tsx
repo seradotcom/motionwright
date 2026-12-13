@@ -170,6 +170,8 @@ type WorkflowWorkspaceProps = {
   project: Project;
   onOpenRuntime?: () => void;
   onRuntimeFocusRestored?: () => void;
+  /** Shown as a section of another workspace: the heading sits one level down and does not take focus on open. */
+  embedded?: boolean;
 };
 
 export default function WorkflowWorkspace(props: WorkflowWorkspaceProps) {
@@ -177,14 +179,14 @@ export default function WorkflowWorkspace(props: WorkflowWorkspaceProps) {
   currentProject.current = props.project;
   return <WorkflowOwner key={workflowScope(props.project)} {...props} currentProject={currentProject} />;
 }
-function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusRestored }: WorkflowWorkspaceProps & {
+function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusRestored, embedded }: WorkflowWorkspaceProps & {
   currentProject: { current: Project };
 }) {
   const session = workflowSession(project), mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const runtimeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    (onRuntimeFocusRestored ? runtimeButton.current : heading.current)?.focus();
+    (onRuntimeFocusRestored ? runtimeButton.current : embedded ? null : heading.current)?.focus();
     onRuntimeFocusRestored?.();
   }, []);
   const [, repaint] = useState(0);
@@ -402,7 +404,8 @@ function WorkflowOwner({ project, currentProject, onOpenRuntime, onRuntimeFocusR
     <div className="workspace-scroll workflow-workspace">
       <header className="workspace-heading workflow-heading">
         <div>
-          <h2 ref={heading} tabIndex={-1}>Workflow intelligence</h2>
+          {embedded ? <h4 ref={heading} tabIndex={-1}>Workflow intelligence</h4>
+            : <h2 ref={heading} tabIndex={-1}>Workflow intelligence</h2>}
         </div>
         <div className="workflow-heading-actions">
           <span className={"status-pill " + (available ? "status-current" : "status-unknown")}>

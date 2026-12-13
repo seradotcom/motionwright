@@ -1,7 +1,8 @@
-import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, ShieldCheck, Trash2 } from "./studioIcons";
+import { ArrowLeft, CircleCheck, CircleDashed, LockKeyhole, Package, Route, ShieldCheck, Trash2 } from "./studioIcons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CreativeRuntimeDoctorPanel from "./CreativeRuntimeDoctorPanel";
 import RuntimeProfilesPanel from "./RuntimeProfilesPanel";
+import WorkflowWorkspace from "./WorkflowWorkspace";
 import {sameValue} from "./creativeProduction";
 import {integrationScope,integrationEmptyInput,integrationExtension,integrationHandoff,
   integrationExtensionInput,integrationHandoffInput,integrationSnapshot} from "./integrationAuthoringDraft";
@@ -103,30 +104,53 @@ function SignedObserverPanel({project}: {project: Project}) {
 
 type IntegrationProps={
   project:Project;nativeSdk:Bootstrap["native_sdk"];commit:(change:Change)=>Promise<Project>;
-  onBackToWorkflows?: () => void;
   deliveryReturn?: { label: string; onReturn: () => void };
+  /** Opens the page at Workflow memory instead of its top. */
+  sectionRequest?: { section: "workflows" };
+  onSectionShown?: () => void;
 };
 export default function IntegrationsWorkspace(props:IntegrationProps) {
   const key=JSON.stringify([integrationScope(props.project),props.nativeSdk.mode,
     props.nativeSdk.pinned_revision,props.nativeSdk.version]);
   return <IntegrationWorkspaceEditor key={key} {...props}/>;
 }
-function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,deliveryReturn}:IntegrationProps) {
+function IntegrationWorkspaceEditor({project,nativeSdk,commit,deliveryReturn,sectionRequest,onSectionShown}:IntegrationProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const runtimeHeading = useRef<HTMLHeadingElement>(null);
   const runtimeSetupHeading = useRef<HTMLHeadingElement>(null);
   const handoffHeading = useRef<HTMLHeadingElement>(null);
   const rendererHeading = useRef<HTMLHeadingElement>(null);
+  const workflowHeading = useRef<HTMLHeadingElement>(null);
+  const workflowSection = useRef<HTMLElement>(null);
   const fromDelivery = Boolean(deliveryReturn);
-  const fromWorkflows = Boolean(onBackToWorkflows);
+  // Workflow memory opens runtime settings in this same page and can go back to where it was.
+  const [fromWorkflows, setFromWorkflows] = useState(false);
   useLayoutEffect(() => {
     if (fromDelivery && runtimeSetupHeading.current) {
       runtimeSetupHeading.current.scrollIntoView({ block: "start" });
       runtimeSetupHeading.current.focus({ preventScroll: true });
       return;
     }
-    (fromWorkflows ? runtimeHeading.current : heading.current)?.focus();
-  }, [fromDelivery, fromWorkflows]);
+    if (!sectionRequest) heading.current?.focus();
+  }, [fromDelivery]);
+  // A section request is taken once; clearing it afterwards moves nothing.
+  useLayoutEffect(() => {
+    if (!sectionRequest || fromDelivery) return;
+    workflowHeading.current?.scrollIntoView({ block: "start" });
+    workflowHeading.current?.focus({ preventScroll: true });
+    onSectionShown?.();
+  }, [sectionRequest]);
+  const openRuntimeFromWorkflows = () => {
+    setFromWorkflows(true);
+    runtimeHeading.current?.scrollIntoView({ block: "start" });
+    runtimeHeading.current?.focus({ preventScroll: true });
+  };
+  const backToWorkflows = () => {
+    setFromWorkflows(false);
+    const target = workflowSection.current?.querySelector<HTMLElement>(".workflow-runtime-link") ?? workflowHeading.current;
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
+  };
   const editor=useIntegrationAuthoringDraft(project,commit);
   const input=editor.draft.input;
   const draft:ExtensionProfile={
@@ -359,6 +383,7 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
           { id: "integration-runtime", label: "Runtime", target: runtimeHeading },
           { id: "integration-handoffs", label: "Handoffs", target: handoffHeading },
           { id: "integration-renderers", label: "Renderers", target: rendererHeading },
+          { id: "integration-workflows", label: "Workflow memory", target: workflowHeading },
         ].map(({ id, label, target }) => (
           <a href={"#" + id} key={id} onClick={event => {
             event.preventDefault();
@@ -373,9 +398,9 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             <h3 id="integration-runtime" ref={runtimeHeading} tabIndex={-1}>Runtime boundaries</h3>
             <span>Connections and available capabilities.</span>
           </div>
-          {onBackToWorkflows ? (
-            <Button size="compact" className="button compact" onClick={onBackToWorkflows}>
-              <ArrowLeft size={13} aria-hidden="true" /> Back to workflows
+          {fromWorkflows ? (
+            <Button size="compact" className="button compact" onClick={backToWorkflows}>
+              <ArrowLeft size={13} aria-hidden="true" /> Back to workflow memory
             </Button>
           ) : <ShieldCheck size={17} aria-hidden="true" />}
         </div>
@@ -744,6 +769,17 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,onBackToWorkflows,
             </article>
           ))}
         </div>
+      </section>
+
+      <section ref={workflowSection} className="integration-section integration-workflow-memory" aria-label="Workflow memory">
+        <div className="integration-section-heading">
+          <div>
+            <h3 id="integration-workflows" ref={workflowHeading} tabIndex={-1}>Workflow memory</h3>
+            <span>Recorded workflows and the candidates compiled from them.</span>
+          </div>
+          <Route size={17} aria-hidden="true" />
+        </div>
+        <WorkflowWorkspace embedded project={project} onOpenRuntime={openRuntimeFromWorkflows} />
       </section>
 
       <section className="integration-section compact-integration-note" aria-label="Future capability boundary">

@@ -27,6 +27,12 @@ let commits = 0;
 const runtime = window as unknown as Record<string, unknown>;
 runtime.__TAURI_INTERNALS__ = {
   invoke(command: string, args: { request?: Request }): Promise<unknown> {
+    // Workflow memory is a section of this page; its read is answered and kept out of the runtime schedule.
+    if (command === "workflow_overview" && projects.has(String(args.request?.project_id))) {
+      return Promise.resolve({ status: "unconfigured", reason: "Synthetic fixture has no workflow session.",
+        connection_identity: null, authority: null, traces: { traces: [] }, candidates: { candidates: [] },
+        patterns: { patterns: [] }, suggestions: { suggestions: [] }, proposals: { proposals: [] }, promotions: { promotions: [] } });
+    }
     if (!(["production_runtime_status", "choose_semwright_connection",
       "clear_saved_semwright_connection", "choose_brand_font_media_root", "review_signed_observer_evidence",
       "runtime_profile_inventory"] as string[]).includes(command) || !args.request) {

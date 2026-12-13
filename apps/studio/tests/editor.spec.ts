@@ -610,17 +610,20 @@ test("offline state is explicit while local editing remains available", async ({
 
 test("workflow intelligence never fabricates canonical evidence in browser demo", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Workflows", exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Integrations", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Integrations", exact: true })).toBeFocused();
 
-  await expect(page.getByRole("heading", { name: "Workflow intelligence", exact: true })).toBeFocused();
-  await expect(page.getByText("BROWSER DEMO", { exact: true })).toBeVisible();
+  const memory = page.getByRole("region", { name: "Workflow memory", exact: true });
+  const heading = memory.getByRole("heading", { name: "Workflow intelligence", exact: true });
+  await heading.focus();
+  await expect(memory.getByText("BROWSER DEMO", { exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeFocused();
-  await expect(page.getByText("Live workflows unavailable", { exact: true })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Workflow author recovery" })).toBeVisible();
+  await expect(memory.getByRole("button", { name: "Refresh", exact: true })).toBeFocused();
+  await expect(memory.getByText("Live workflows unavailable", { exact: true })).toBeVisible();
+  await expect(memory.getByRole("region", { name: "Workflow author recovery" })).toBeVisible();
   await expect(page.getByText("No proposal is currently ready from the connected evidence.", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /promote/i })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /replay/i })).toHaveCount(0);
+  await expect(memory.getByRole("button", { name: /promote/i })).toHaveCount(0);
+  await expect(memory.getByRole("button", { name: /replay/i })).toHaveCount(0);
 });
 
 test("model preflight exposes minimal context without dispatch or silent fallback", async ({ page }) => {

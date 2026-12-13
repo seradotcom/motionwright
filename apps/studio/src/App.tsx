@@ -230,7 +230,6 @@ const DependenciesWorkspace = lazy(() => import("./DependenciesWorkspace"));
 const IntegrationsWorkspace = lazy(() => import("./IntegrationsWorkspace"));
 const ProductionDesignWorkspace = lazy(() => import("./ProductionDesignWorkspace"));
 const ProductionJobsWorkspace = lazy(() => import("./ProductionJobs"));
-const WorkflowWorkspace = lazy(() => import("./WorkflowWorkspace"));
 
 type Workspace =
   | "Brief"
@@ -242,7 +241,6 @@ type Workspace =
   | "Production"
   | "Timeline"
   | "Jobs"
-  | "Workflows"
   | "Integrations"
   | "Alternatives"
   | "Changes"
@@ -328,7 +326,6 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Production", icon: Layers3 },
   { name: "Timeline", icon: Film },
   { name: "Jobs", icon: Activity },
-  { name: "Workflows", icon: Route },
   { name: "Integrations", icon: Plug },
   { name: "Alternatives", icon: GitCompareArrows },
   { name: "Changes", icon: GitBranch },
@@ -3042,9 +3039,10 @@ export default function App() {
     scope: string; revision: number; profileId: string;
     destination: "Audio"; takeId: string; position: SourceBoardOrigin; playhead: number;
   } | null>(null);
-  const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<({
-    scope: string; revision: number;
-  } & ({ workspace: "Workflows" } | { workspace: "Deliver"; profileId: string; section?: DeliveryRenderResume["section"] })) | null>(null);
+  const [integrationsSection, setIntegrationsSection] = useState<{ section: "workflows" } | null>(null);
+  const [runtimeSetupOrigin, setRuntimeSetupOrigin] = useState<{
+    scope: string; revision: number; workspace: "Deliver"; profileId: string; section?: DeliveryRenderResume["section"];
+  } | null>(null);
   const [dependencyReturn, setDependencyReturn] = useState<{
     scope: string; revision: number; sceneId: string; view: DependencyReferenceOrigin;
   } | null>(null);
@@ -3900,8 +3898,7 @@ export default function App() {
   const activeRuntimeSetupOrigin = project && runtimeSetupOrigin
     && runtimeSetupOrigin.scope === deliveryScope && runtimeSetupOrigin.revision === project.revision
     && (workspace === runtimeSetupOrigin.workspace || workspace === "Integrations")
-    && (runtimeSetupOrigin.workspace === "Workflows"
-      || project.deliverables.some(profile => profile.id === runtimeSetupOrigin.profileId))
+    && project.deliverables.some(profile => profile.id === runtimeSetupOrigin.profileId)
     ? runtimeSetupOrigin : null;
   useEffect(() => {
     if (runtimeSetupOrigin && !activeRuntimeSetupOrigin) setRuntimeSetupOrigin(null);
@@ -5348,18 +5345,11 @@ export default function App() {
             }}
           />
         );
-      case "Workflows":
-        return <WorkflowWorkspace project={project} onOpenRuntime={() => {
-          if (!sameProjectRevision(bootRef.current?.project ?? null, project)) return;
-          setRuntimeSetupOrigin({ workspace: "Workflows", scope: timelineSelectionScope(project), revision: project.revision });
-          setWorkspace("Integrations");
-        }} onRuntimeFocusRestored={activeRuntimeSetupOrigin?.workspace === "Workflows"
-          ? () => setRuntimeSetupOrigin(null) : undefined} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}
-          onBackToWorkflows={activeRuntimeSetupOrigin?.workspace === "Workflows"
-            ? () => setWorkspace("Workflows") : undefined}
-          deliveryReturn={activeRuntimeSetupOrigin?.workspace === "Deliver" ? {
+          sectionRequest={integrationsSection ?? undefined}
+          onSectionShown={() => setIntegrationsSection(null)}
+          deliveryReturn={activeRuntimeSetupOrigin ? {
             label: activeRuntimeSetupOrigin.section === "hybrid" ? "Back to hybrid master" : "Back to Render",
             onReturn: () => {
               if (sameProjectRevision(bootRef.current?.project ?? null, project)) {
@@ -5667,6 +5657,16 @@ export default function App() {
         chooseWorkspace(name);
       },
     })),
+    {
+      id: "open-workflow-memory", group: "Navigate", label: "Open Workflow memory",
+      description: "Recorded workflows and their candidates, in Integrations",
+      keywords: "workflows workflow intelligence semwright traces candidates replay",
+      icon: Route, movesFocus: true,
+      run: () => {
+        setIntegrationsSection({ section: "workflows" });
+        chooseWorkspace("Integrations");
+      },
+    },
     {
       id: "open-project-brand", group: "Navigate", label: "Open Brand & taste",
       description: "Edit this project's brand rules and creative preferences",

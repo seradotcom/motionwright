@@ -133,12 +133,13 @@ test("a not-observed receipt cannot clear UNKNOWN or manufacture a retry route",
   expect(original.copy.draft.pending.failure.receipt.state).toBe("not_observed");
 
   await page.goto("/");
-  await button(page, "Workflows").press("Enter");
+  await button(page, "Integrations").press("Enter");
+  await expect(page.getByRole("region", { name: "Workflow memory", exact: true })).toBeVisible();
   await expect(retained(page)).toContainText(sent.request.request_id);
   const runtime = button(page, "Open runtime settings");
   await runtime.press("Enter");
   await expect(page.getByRole("heading", { name: "Runtime boundaries", exact: true })).toBeFocused();
-  await button(page, "Back to workflows").press("Enter");
+  await button(page, "Back to workflow memory").press("Enter");
   await expect(runtime).toBeFocused();
   await expect(retained(page)).toContainText(sent.request.request_id);
   await expect(retained(page)).toContainText("UNKNOWN");

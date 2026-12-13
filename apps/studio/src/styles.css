@@ -10513,3 +10513,14 @@ select:focus {
   .preview-wrap .program-annotation-tools .icon-button
   ):is(:hover, :focus-visible, [aria-pressed="true"], [aria-expanded="true"], .active)::before { border: 1px solid Highlight; }
 }
+
+/* Workflow memory sits inside Integrations as one section, not as its own page. */
+.integration-workflow-memory .workspace-scroll.workflow-workspace {
+  height: auto;
+  overflow: visible;
+  padding: 14px 13px 16px;
+}
+.integration-workflow-memory .workflow-heading h4 {
+  margin: 0;
+  font-size: 13px;
+}
