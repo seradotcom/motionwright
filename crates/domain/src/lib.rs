@@ -3741,19 +3741,23 @@ mod tests {
             .unwrap();
         assert_eq!(project.scenes[0].name, "Opening");
         for name in ["   ", &"x".repeat(161)] {
-            assert!(project
-                .apply_change(&Change::RenameScene {
-                    scene_id: scene,
-                    name: name.into(),
-                })
-                .is_err());
+            assert!(
+                project
+                    .apply_change(&Change::RenameScene {
+                        scene_id: scene,
+                        name: name.into(),
+                    })
+                    .is_err()
+            );
         }
-        assert!(project
-            .apply_change(&Change::RenameScene {
-                scene_id: Uuid::now_v7(),
-                name: "Missing".into(),
-            })
-            .is_err());
+        assert!(
+            project
+                .apply_change(&Change::RenameScene {
+                    scene_id: Uuid::now_v7(),
+                    name: "Missing".into(),
+                })
+                .is_err()
+        );
         assert_eq!(project.scenes[0].name, "Opening");
     }
 
