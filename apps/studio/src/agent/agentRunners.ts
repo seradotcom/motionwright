@@ -8,6 +8,11 @@ export type AgentRunnerId = "request-file" | "chat-app";
 export type AgentRunner = {
   id: AgentRunnerId;
   label: string;
+  /** Where the request goes, as the composer chip says it. */
+  destination: string;
+  /** The row in the chip's menu: what happens, in one line. */
+  menuLabel: string;
+  menuDescription: string;
   description: string;
   /** Accessible name and tooltip of the send button. */
   sendLabel: string;
@@ -17,27 +22,27 @@ export type AgentRunner = {
 
 export const agentRunners: readonly AgentRunner[] = [
   {
-    id: "request-file", label: "Request file",
+    id: "request-file", label: "Request file", destination: "To your agent",
+    menuLabel: "Your agent, as a file",
+    menuDescription: "Saves a request file. Open it in the agent you already use, then import its changes.",
     description: "Saves a file you run in your own agent. Import the changes when it finishes.",
     sendLabel: "Prepare request",
     preparedNotice: index => "Request " + index + " prepared locally and ready to download.",
   },
   {
-    id: "chat-app", label: "Chat app",
+    id: "chat-app", label: "Chat app", destination: "To a chat app",
+    menuLabel: "A chat app, as text",
+    menuDescription: "Copies the request. Paste it into any chat assistant, then paste the answer back.",
     description: "Copies the request as text for any chat assistant.",
     sendLabel: "Copy request",
     preparedNotice: index => "Request " + index + " copied. Paste it into your chat app, then paste the answer in Change files.",
   },
 ];
 
-/** Runners that exist but are not built yet. Shown in Settings only. */
-export const plannedAgentRunners = [
-  { id: "local-agent", label: "Local agent", description: "Lets an agent on this computer read requests and return changes." },
-  { id: "api-key", label: "API key", description: "Use your own key with a model provider. Requests would leave this computer." },
-  { id: "local-model", label: "Local model", description: "Use a model running on this computer." },
-] as const;
+/** What is not in this version, said once instead of a row per missing feature. */
+export const agentNotYetAvailable = "Running requests through an agent on this computer, your own API key, a local model, connectors and dictation are not available yet.";
 
-export const agentRunnerFooter = "The Studio does not run a model. Nothing is sent until you send it yourself.";
+export const agentRunnerFooter = "Model: chosen in your agent. The Studio runs no model, and nothing is sent until you send it yourself.";
 
 const storageKey = "motionwright.agent.runner";
 const changeEvent = "motionwright:agent-runner";

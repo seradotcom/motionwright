@@ -1,9 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { agentRunnerFooter, agentRunners, chooseAgentRunner, plannedAgentRunners, useAgentRunner } from "../agent/agentRunners";
+import { agentNotYetAvailable, agentRunnerFooter, agentRunners, chooseAgentRunner, useAgentRunner } from "../agent/agentRunners";
 import ProjectSceneThumbnail, { canPreviewProjectScene } from "../ProjectSceneThumbnail";
 import { canvasBackground, inheritedTextInk } from "../canvasInheritedInk";
 import { AgentPermissionSettings } from "../settings/AgentSettings";
-import SettingsRow, { StatusDot } from "../settings/SettingsRow";
 import { ShortcutKeys } from "../shortcuts/ShortcutSheet";
 import { shortcutEntry } from "../shortcuts/registry";
 import SingleKeyShortcutsSwitch from "../shortcuts/SingleKeyShortcutsSwitch";
@@ -128,13 +127,11 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         <p className="setup-lede">You can change this at any time in Settings.</p>
         <div className="setup-choices" role="radiogroup" aria-label="Where requests run">
           {agentRunners.map(item => <ChoiceCard key={item.id} name={name + "-runner"} checked={runner.id === item.id}
-            title={item.label} description={item.description} status={<StatusDot state="ready" label="Ready" />}
+            title={item.label} description={item.description}
             onChoose={() => chooseAgentRunner(item.id)} />)}
         </div>
-        <ul className="setup-unavailable">
-          {plannedAgentRunners.map(item => <li key={item.id}><StatusDot state="unavailable" label={item.label + ": not available in this version"} /></li>)}
-        </ul>
         <p className="setup-footnote">{agentRunnerFooter}</p>
+        <p className="setup-footnote">{agentNotYetAvailable}</p>
       </>;
       case 3: return <>
         <h2 id={titleId} ref={heading} tabIndex={-1}>What the Agent may change</h2>
@@ -142,7 +139,7 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
         <AgentPermissionSettings name={name} />
       </>;
       case 4: return <>
-        <h2 id={titleId} ref={heading} tabIndex={-1}>Shortcuts and dictation</h2>
+        <h2 id={titleId} ref={heading} tabIndex={-1}>Shortcuts</h2>
         <p className="setup-lede">Work from the keyboard. Press ? at any time to see every shortcut.</p>
         <dl className="setup-shortcuts">
           {["palette", "play-pause", "step-frame", "add-marker"].map(id => {
@@ -151,8 +148,6 @@ export default function SetupDialog({ project, theme, onTheme, placement, onPlac
           })}
         </dl>
         <SingleKeyShortcutsSwitch />
-        <SettingsRow title="Dictation" consequence="Speak your request. Speech would be recognised on this computer and never uploaded."
-          status={<StatusDot state="unavailable" label="Not available in this version" />} />
       </>;
       default: return <>
         <h2 id={titleId} ref={heading} tabIndex={-1}>You're set</h2>

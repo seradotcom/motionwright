@@ -327,9 +327,6 @@ export default function StudioOptions({
             <div className="studio-settings-action">
               <div><h4>Agent requests</h4><p>Preparing a request gathers context from the open project. This step stays local.</p></div>
             </div>
-            <div className="studio-settings-action">
-              <div><h4>Computer use</h4><p>Desktop control for agents is unavailable in Studio.</p></div>
-            </div>
           </>}
           {activeSection.id === "storage" && <>
             <div className="studio-settings-action">

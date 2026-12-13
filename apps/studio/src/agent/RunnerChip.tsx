@@ -27,9 +27,9 @@ export default function RunnerChip({ runner, onManage, compact = false }: { runn
 
   return <>
     <Button size="compact" ref={trigger} className="button compact agent-runner-chip" popoverTarget={popupId}
-      aria-label={"Where this request runs: " + runner.label} data-studio-tooltip="Where this request runs"
+      aria-label={"Where this request runs: " + runner.label} data-studio-tooltip="Where this request goes when you send it."
       aria-controls={popupId} aria-expanded={open} data-compact={compact || undefined}>
-      <Icon size={15} aria-hidden="true" /><span>{runner.label}</span><ChevronDown size={12} aria-hidden="true" />
+      <Icon size={15} aria-hidden="true" /><span>{runner.destination}</span><ChevronDown size={12} aria-hidden="true" />
     </Button>
     <div id={popupId} ref={popup} popover="auto" className="agent-runner-popover" role="group" aria-label="Where this request runs"
       onToggle={event => setOpen(event.newState === "open")}
@@ -40,20 +40,19 @@ export default function RunnerChip({ runner, onManage, compact = false }: { runn
         popup.current?.hidePopover();
         trigger.current?.focus();
       }}>
-      <h4>Where this request runs</h4>
+      <h4>Where this request goes</h4>
       <div role="radiogroup" aria-label="Runner">
         {agentRunners.map(item => {
           return <MenuChoice key={item.id} rowClassName="agent-runner-row" indicator="check" icon={runnerIcons[item.id]}
             name={popupId + "-runner"} value={item.id} checked={item.id === runner.id}
-            label={item.label} description={item.description}
-            trailing={<span className="agent-runner-state"><i aria-hidden="true" />Ready</span>}
+            label={item.menuLabel} description={item.menuDescription}
             onChange={() => chooseAgentRunner(item.id)}
             onKeyDown={event => { if (event.key === "Enter") popup.current?.hidePopover(); }} />;
         })}
       </div>
-      {onManage && <Button size="compact" variant="ghost" className="button compact agent-runner-manage"
-        onClick={() => { popup.current?.hidePopover(); onManage(); }}>Manage runners</Button>}
       <p className="agent-runner-footer">{agentRunnerFooter}</p>
+      {onManage && <Button size="compact" variant="ghost" className="button compact agent-runner-manage"
+        onClick={() => { popup.current?.hidePopover(); onManage(); }}>Manage in Settings</Button>}
     </div>
   </>;
 }

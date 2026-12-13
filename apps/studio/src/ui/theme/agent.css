@@ -470,10 +470,37 @@
   box-shadow: var(--shadow-popover);
 }
 .agent-runner-popover > h4 { margin: 4px 8px 6px; color: var(--dim); font-size: var(--mw-font-size-3); font-weight: var(--mw-weight-medium); }
-.agent-runner-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--mw-font-size-3); white-space: nowrap; }
-.agent-runner-state > i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--success, var(--muted)); }
+
+
 :root .agent-runner-manage { margin: 4px 2px 0; }
 .agent-runner-footer { margin: 6px 2px 0; padding: 8px 8px 4px; border-block-start: 1px solid var(--hairline); color: var(--dim); font-size: var(--mw-font-size-3); }
 :root .agent-attachment-picker .button > span > bdi,
 :root .agent-attachment-target > label > bdi { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
 :root .agent-attachment-picker .button { font-weight: var(--mw-weight-medium); }
+
+/* The editing scope is a quiet pill in the composer row, next to "+". */
+:root .app-shell .assistant-composer-actions select.assistant-scope-select.assistant-scope-select {
+  inline-size: auto;
+  max-inline-size: 26ch;
+  min-block-size: 28px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  block-size: 28px;
+  padding-inline: 10px 26px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background-color: transparent;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: 540;
+}
+:root .app-shell .assistant-composer-actions select.assistant-scope-select.assistant-scope-select:is(:hover, :open):not(:disabled) {
+  background-color: var(--tonal-fill);
+  color: var(--text);
+}
+:root .app-shell .assistant-composer-actions select.assistant-scope-select.assistant-scope-select::picker(select) {
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block;
+}

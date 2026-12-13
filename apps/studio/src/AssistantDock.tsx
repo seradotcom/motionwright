@@ -21,7 +21,7 @@ import { useAgentConversations, type AgentConversationLink, type AgentConversati
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
-import { Button, Chip, IconButton, MenuRow } from "./ui";
+import { Button, Chip, Hint, IconButton, MenuRow } from "./ui";
 
 interface Props {
   project: Project;
@@ -798,12 +798,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           }} onSubmit={event => { event.preventDefault(); prepare(); }}>
           {referenceDrop && <span className="assistant-reference-drop-label" aria-hidden="true">Drop as reference</span>}
           <div className="assistant-chip-row">
-          {editableSceneScope && <Button size="compact" className="button compact assistant-scope-chip"
-            aria-label={"Editing " + scopeLabel + ". Change what this request edits"} data-studio-tooltip={scopeSource ? scopeSource + ", " + scopeLabel : scopeLabel}
-            disabled={!scene} onClick={() => attachmentPicker.current?.showPopover()}>
-            <AssistantAI size={14} aria-hidden="true" /><span>Editing</span><bdi>{scopeLabel}</bdi>
-          </Button>}
-          {!editableSceneScope && planningTarget && <strong className="assistant-static-scope">{scopeLabel}</strong>}
           {scene && !scopeAvailable && <p className="production-help assistant-request-help" role="status">
             {editableSceneScope ? "Choose an available editing scope to prepare a request." : "Add an object in Canvas to prepare a request."}
           </p>}
@@ -863,7 +857,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                   attached: references.some(reference => !reference.frameAnnotation && reference.sceneId === scene.id && reference.nodeId === node.id),
                   attach: () => { acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: node.id }, next)); },
                 }))}
-                target={editableSceneScope ? { value: scopeValue, options: scopeOptions, onChange: changeScope } : undefined}
                 disabled={conversations ? conversations.loading || !composerId || composerOwner !== composerId : false}
                 selection={scene ? { label: selectedObject?.name ?? scene.name, attach: () =>
                   acceptAttachment(next => addReference({ sceneId: scene.id, nodeId: selectedObject?.id ?? null }, next)),
@@ -876,6 +869,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 onAttach={asset => acceptAttachment(next =>
                   addMediaReference({ id: asset.id, sha256: asset.content_sha256, label: asset.name }, next))} />
               : null}
+            {editableSceneScope && <select className="assistant-scope-select" aria-label="Editing scope"
+              data-studio-tooltip="What this request is allowed to edit." disabled={!scene}
+              value={scopeValue} onChange={event => changeScope(event.target.value)}>
+              {scopeOptions.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+            </select>}
+            {!editableSceneScope && planningTarget && <strong className="assistant-static-scope">{scopeLabel}</strong>}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
             {savedBrand && <Button size="compact" className="button compact assistant-brand-toggle"
               aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}
@@ -900,10 +899,14 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
       onCancel={event => { event.preventDefault(); closeFiles(); }}>
       <header>
-        <h2 ref={filesHeading} id={filesTitleId} tabIndex={-1}>Change files</h2>
+        <div className="assistant-change-files-title">
+          <h2 ref={filesHeading} id={filesTitleId} tabIndex={-1}>Change files</h2>
+          <Hint subject="change files">Changes arrive as a file from your agent or a teammate. Open one here, review it, then apply it.</Hint>
+        </div>
         <Button size="compact" className="button compact" onClick={closeFiles}>Done</Button>
       </header>
       <div className="assistant-change-file-body">
+        <p className="assistant-change-files-purpose">Open a file of changes, review it, then apply it.</p>
         {scene || planningTarget ? <div className="assistant-change-scope">
           <strong>{scopeSource}</strong>
           <div>
@@ -913,9 +916,6 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
           </div>
         </div>
           : <p className="production-help">Select a scene to review its changes.</p>}
-        {!reviewingPlanning && scene && (scene.nodes.length > 0 || onUsePlanning) ? <details className="assistant-paste-exchange">
-          <summary>Change editing scope</summary>{scopePicker}
-        </details> : null}
         {planningReview && onUsePlanning && <AssistantPlanningReview
           project={project} proposal={planningReview} busy={busy} headingRef={planningHeading}
           onUse={proposal => { onUsePlanning(proposal); setReviewedPlan(null); }}
@@ -1002,6 +1002,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
                 onClick={event => review(event.currentTarget, "paste")}>Review pasted changes</Button>
             </div>
           </details>
+          {!reviewingPlanning && scene && (scene.nodes.length > 0 || onUsePlanning) ? <details className="assistant-paste-exchange">
+            <summary>Change editing scope</summary>{scopePicker}
+          </details> : null}
         </section>
       </div>
     </dialog>, document.body)}
