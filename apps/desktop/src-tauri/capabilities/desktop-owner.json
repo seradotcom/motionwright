@@ -145,6 +145,8 @@
     "allow-agent-bridge-record-review",
     "allow-agent-bridge-activity",
     "allow-agent-bridge-clear-activity",
-    "allow-agent-bridge-detect-agents"
+    "allow-agent-bridge-detect-agents",
+    "allow-planning-board-read",
+    "allow-planning-board-apply"
   ]
 }

@@ -935,6 +935,61 @@ async fn project_history(
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct PlanningBoardReadRequest {
+    project_id: Uuid,
+}
+
+/// A stale board revision keeps its "Board changed elsewhere" message so the
+/// board can reload; board validation reasons are fixed text and pass through.
+fn planning_board_error(error: motionwright_service::StorageError) -> String {
+    use motionwright_domain::DomainError;
+    use motionwright_service::StorageError;
+
+    match &error {
+        StorageError::BoardConflict { .. } => error.to_string(),
+        StorageError::Domain(DomainError::Invalid(reason))
+            if reason.starts_with("Planning board: ") =>
+        {
+            reason.clone()
+        }
+        _ => sanitized(error),
+    }
+}
+
+#[tauri::command]
+async fn planning_board_read(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: PlanningBoardReadRequest,
+) -> Result<motionwright_domain::PlanningBoard, String> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .planning_board(request.project_id)
+            .map_err(planning_board_error)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn planning_board_apply(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: motionwright_domain::PlanningBoardApplyRequest,
+) -> Result<motionwright_domain::PlanningBoard, String> {
+    let service = state.service.clone();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        service
+            .apply_planning_board(&request)
+            .map_err(planning_board_error)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct MarkerReceiptRequest {
     project_id: Uuid,
     generation: Uuid,
@@ -6113,7 +6168,9 @@ fn main() {
             generation_journal::native_paid_generation_journal,
             generation_journal::native_paid_generation_preflight,
             generation_journal::native_paid_generation_reserve_preflight,
-            apply_change
+            apply_change,
+            planning_board_read,
+            planning_board_apply
         ])
         .build(tauri::generate_context!())
         .expect("Motionwright desktop runtime failed")

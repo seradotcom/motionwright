@@ -141,6 +141,8 @@ fn main() {
             "agent_bridge_activity",
             "agent_bridge_clear_activity",
             "agent_bridge_detect_agents",
+            "planning_board_read",
+            "planning_board_apply",
         ]));
     tauri_build::try_build(attributes).expect("Motionwright command ACL generation failed");
 }
