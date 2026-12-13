@@ -75,8 +75,8 @@ describe("choosing and reversing a relation", () => {
     expect(arrowName(link("a", "b", "alternative"), "Arrival", "The door")).toBe("The door, alternative to Arrival");
     expect(relationLine(link("a", "b"), "a", titles)).toBe("Then The door");
     expect(relationLine(link("a", "b"), "b", titles)).toBeNull();
-    expect(relationLine(link("a", "b", "same_scene"), "a", titles)).toBe("Same scene as The door, this part first");
-    expect(relationLine(link("a", "b", "same_scene"), "b", titles)).toBe("Same scene as Arrival, this part second");
+    expect(relationLine(link("a", "b", "same_scene"), "a", titles)).toBe("First part of one scene with The door");
+    expect(relationLine(link("a", "b", "same_scene"), "b", titles)).toBe("Second part of one scene with Arrival");
     expect(relationLine(link("a", "b", "alternative", "Night"), "a", titles)).toBe("Alternative version: The door: Night");
     expect(relationLine(link("a", "b", "alternative"), "b", titles)).toBe("Alternative to Arrival");
   });

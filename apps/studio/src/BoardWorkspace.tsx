@@ -225,10 +225,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   }, [doc, kindLayout, layout, reorder]);
 
   // In Structured an arrow that would cross another frame is routed under the row.
+  // Lanes keep screen-size spacing when zoomed out: 28 px apart, 12 px between drops from one frame.
+  const routeZoom = Math.min(view.zoom, 1);
   const arrowRoute = useMemo(() => layout ? {
     obstacles: layout.frames.map(frame => ({ id: frame.id, rect: frame.rect })),
-    gap: layout.partGroups.length > 0 ? ROUTE_GAP_UNDER_PARTS : undefined,
-  } : undefined, [layout]);
+    gap: layout.partGroups.length > 0 ? Math.max(ROUTE_GAP_UNDER_PARTS, 48 / routeZoom) : undefined,
+    lane: 28 / routeZoom,
+    spread: 12 / routeZoom,
+  } : undefined, [layout, routeZoom]);
 
   const fitTo = useCallback((rect: BoardRect | null, maxZoom = 1) => {
     if (size.width === 0) return;
@@ -252,6 +256,16 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (!rect) { fitAll(); return; }
     setView(fitRow({ ...rect, y: rect.y - 48, h: rect.h + 48 }, size, STRUCTURED_MIN_FIT, 72));
   }, [fitAll, kindLayout, layout, placedItems, size]);
+  /** "By kind" and "All media" open readable: fitted to the width up to 100%, from the top. "Fit" still shows everything. */
+  const fitKindTop = useCallback(() => {
+    if (!kindLayout || size.width === 0) return;
+    const rect = unionRect([...placedItems.map(item => item.rect), ...kindLayout.bands.map(band => band.rect)]);
+    if (!rect) return;
+    const zoom = Math.min(1, Math.max(STRUCTURED_MIN_FIT, (size.width - 144) / rect.w));
+    // By kind: the first band's name 24 px under the top row; All media: the grid at 72 px, under the filters.
+    const top = kindLayout.bands.length > 0 ? 24 + 26 + 8 : 72;
+    setView({ zoom, x: size.width / 2 - (rect.x + rect.w / 2) * zoom, y: top - rect.y * zoom });
+  }, [kindLayout, placedItems, size]);
   const fitSelection = useCallback(() => {
     if (!doc) return;
     const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
@@ -290,10 +304,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (shownMode.current === null || !shownMode.current.startsWith(doc.project_id + ":")) { shownMode.current = mode; return; }
     if (shownMode.current === mode) return;
     shownMode.current = mode;
-    if (doc.layout_mode === "structured") fitStructured();
+    if (doc.layout_mode === "structured") { if (doc.structured_view === "by_scene") fitStructured(); else fitKindTop(); }
     else if (freeformView.current) setView(freeformView.current);
     else fitAll();
-  }, [doc, fitAll, fitStructured, mediaFilter, size.width]);
+  }, [doc, fitAll, fitKindTop, fitStructured, mediaFilter, size.width]);
 
   // Open each project's board showing everything on it.
   useEffect(() => {
@@ -1082,7 +1096,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           lifted={liftedCards}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
           labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} partGroups={layout?.partGroups ?? []}
-          bands={kindLayout?.bands ?? []} chips={chips ?? undefined} still={!!kindLayout} insertLine={reorder?.line ?? null} />
+          bands={kindLayout?.bands ?? []} chips={chips ?? undefined} still={!!kindLayout} insertLine={reorder?.line ?? null}
+          audioWells={structuredView === "all_media"} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
         {ask && (() => {

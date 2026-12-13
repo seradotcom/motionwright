@@ -25,8 +25,6 @@ export function boardOutline(doc: Pick<PlanningBoardDocument, "items">, scenes: 
   return groups;
 }
 
-const RELATION_WORDS: Record<BoardArrow["kind"], string> = { then: "Arrow", same_scene: "Same scene", alternative: "Alternative" };
-
 const KIND_ROWS: Record<Exclude<BoardItem["kind"], "scene_frame">, { word: string; icon: StudioIcon }> = {
   image: { word: "Image", icon: ImageGlyph }, video: { word: "Video", icon: Film }, audio: { word: "Audio", icon: Volume2 },
   note: { word: "Note", icon: NoteGlyph }, text: { word: "Text", icon: Type }, shape: { word: "Shape", icon: Square }, beat: { word: "Beat", icon: BeatGlyph },
@@ -68,18 +66,21 @@ export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
             return <li key={item.id}>
               <a href={"#board-" + item.id} aria-label={name} onClick={event => { event.preventDefault(); onShow(item.id); }}>
                 {Glyph && <Glyph size={14} aria-hidden="true" className="board-outline-icon" />}
-                <span className="board-outline-text">{row ? name.replace(/^(Image|Video|Audio|Note|Text|Beat|Ellipse|Rectangle): /, "") : name}</span>
+                <span className="board-outline-text">{item.kind === "beat"
+                  ? <>{item.text || "Untitled beat"}{item.detail && <span className="board-outline-note">{item.detail}</span>}</>
+                  : row ? name.replace(/^(Image|Video|Audio|Note|Text|Ellipse|Rectangle): /, "") : name}</span>
                 {row && <span className="board-outline-kind" aria-hidden="true">{item.kind === "shape" ? (item.shape === "ellipse" ? "Ellipse" : "Rectangle") : row.word}</span>}
               </a>
             </li>;
           })}
           {group.frame && doc.arrows.flatMap(arrow => {
-            const line = relationLine(arrow, group.frame!.id, titles);
-            return line === null ? [] : [<li key={arrow.id}>
-              <a href={"#board-" + arrow.id} onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>
+            const parts = relationParts(arrow, group.frame!.id, titles);
+            return parts === null ? [] : [<li key={arrow.id}>
+              <a href={"#board-" + arrow.id} aria-label={relationLine(arrow, group.frame!.id, titles)!}
+                onClick={event => { event.preventDefault(); onShowArrow?.(arrow.id); }}>
                 <MoveRight size={14} aria-hidden="true" className="board-outline-icon" />
-                <span className="board-outline-text">{line}</span>
-                <span className="board-outline-kind" aria-hidden="true">{RELATION_WORDS[arrow.kind]}</span>
+                <span className="board-outline-text">{parts.text}{parts.note && <span className="board-outline-note">{parts.note}</span>}</span>
+                <span className="board-outline-kind" aria-hidden="true">Arrow</span>
               </a>
             </li>];
           })}
@@ -90,13 +91,19 @@ export default function BoardOutline({ doc, project, onShow, onShowArrow }: {
 
 /** How an arrow reads under one of its frames, or null when it is not listed there. Then is listed under its origin only. */
 export function relationLine(arrow: BoardArrow, frameId: string | undefined, titles: ReadonlyMap<string, string>): string | null {
+  const parts = relationParts(arrow, frameId, titles);
+  return parts && parts.text + (parts.note ? ": " + parts.note : "");
+}
+
+/** The line and the arrow's own words, apart, so the outline can set the words quieter. */
+export function relationParts(arrow: BoardArrow, frameId: string | undefined, titles: ReadonlyMap<string, string>): { text: string; note: string } | null {
   if (!frameId || (arrow.from !== frameId && arrow.to !== frameId)) return null;
   const name = (id: string) => titles.get(id) ?? "a removed frame";
-  const note = arrow.label ? ": " + arrow.label : "";
   const origin = arrow.from === frameId;
-  if (arrow.kind === "then") return origin ? "Then " + name(arrow.to) + note : null;
+  const note = arrow.label;
+  if (arrow.kind === "then") return origin ? { text: "Then " + name(arrow.to), note } : null;
   if (arrow.kind === "same_scene") {
-    return (origin ? "Same scene as " + name(arrow.to) + ", this part first" : "Same scene as " + name(arrow.from) + ", this part second") + note;
+    return { text: origin ? "First part of one scene with " + name(arrow.to) : "Second part of one scene with " + name(arrow.from), note };
   }
-  return (origin ? "Alternative version: " + name(arrow.to) : "Alternative to " + name(arrow.from)) + note;
+  return { text: origin ? "Alternative version: " + name(arrow.to) : "Alternative to " + name(arrow.from), note };
 }

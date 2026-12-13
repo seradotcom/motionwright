@@ -404,7 +404,7 @@ export function layoutAllMedia(doc: Pick<PlanningBoardDocument, "items">, filter
   // Visual cards share rows; audio keeps its own shorter height.
   cards.forEach((item, index) => {
     const column = index % columns, row = Math.floor(index / columns);
-    rects.set(item.id, { x: column * (card + gap), y: row * (heights.video + gap), w: card, h: item.kind === "audio" ? heights.audio : heights.video });
+    rects.set(item.id, { x: column * (card + gap), y: row * (heights.video + gap), w: card, h: heights.video });
   });
   return { rects, bands: [], shown: new Set(rects.keys()) };
 }

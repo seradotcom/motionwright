@@ -1723,7 +1723,7 @@ textarea.board-inline-field {
   align-items: baseline;
   gap: 12px;
   transform-origin: 0 0;
-  translate: 2px -26px;
+  translate: 2px calc(-100% - 8px);
   white-space: nowrap;
 }
 
@@ -1885,7 +1885,7 @@ textarea.board-inline-field {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 4;
+  z-index: 1;
   width: calc(2px / var(--board-zoom));
   margin-left: calc(-1px / var(--board-zoom));
   border-radius: calc(1px / var(--board-zoom));
@@ -1896,3 +1896,19 @@ textarea.board-inline-field {
 @media (prefers-reduced-motion: reduce) {
   .board-world[data-reordering] .board-card:not([data-lifted]) { transition: none; }
 }
+
+/* Arrow bar: one capsule only. The relation track has no surface of its own inside the island. */
+.board-arrow-bar .mw-segmented { background: transparent; box-shadow: none; padding: 0; }
+/* Hover on a relation that is not chosen brightens the words only, so it never looks chosen. */
+:root .board-arrow-bar .mw-segmented > .mw-segment:hover:not([aria-checked="true"], [data-disabled]) { background: transparent; color: var(--text); }
+
+/* Cards without a well carry the scene as a quiet tonal chip. */
+.board-scene-chip[data-tonal] { background: var(--tonal-fill); color: var(--muted); }
+
+/* All media: audio's well matches video's. */
+.board-poster[data-audio] { background: var(--board-placeholder-fill); }
+.board-poster[data-audio] .board-poster-placeholder { color: var(--dim); }
+
+/* Reordering: the lifted card stays above its insertion line. */
+.board-world[data-reordering] .board-card[data-lifted] { z-index: 5; }
+.board-outline-note { margin-left: 12px; color: var(--dim); }

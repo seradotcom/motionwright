@@ -92,10 +92,19 @@ function BeatEditor({ item, onCommit, onCancel }: { item: BoardItem; onCommit: (
   </div>;
 }
 
-function MediaBody({ item, asset, project, desktop }: { item: BoardItem; asset: Asset | undefined; project: Project; desktop: boolean }) {
+function MediaBody({ item, asset, project, desktop, audioWell = false }: {
+  item: BoardItem; asset: Asset | undefined; project: Project; desktop: boolean; audioWell?: boolean;
+}) {
   const Glyph = !asset ? FileGlyph : item.kind === "video" ? Film : item.kind === "audio" ? Volume2 : ImageGlyph;
   // A description, when there is one, says more than the file name.
   const caption = item.text || asset?.name || "File not in this project";
+  if (item.kind === "audio" && audioWell) {
+    // Among video and images, audio takes the same anatomy: a well with its glyph, the name below.
+    return <>
+      <span className="board-poster" data-audio="" aria-hidden="true"><span className="board-poster-placeholder"><Glyph size={18} aria-hidden="true" /></span></span>
+      <span className="board-media-caption" data-missing={!asset || undefined}><span className="board-media-name">{caption}</span></span>
+    </>;
+  }
   if (item.kind === "audio") {
     const second = item.text && asset ? asset.name : null;
     return <div className="board-audio" data-missing={!asset || undefined}>
@@ -133,13 +142,15 @@ export type BoardCardProps = {
   ring?: boolean;
   /** Being dragged to another scene in Structured. */
   lifted?: boolean;
+  /** Audio drawn with a well, like video, in "All media". */
+  audioWell?: boolean;
   onCommitEdit: (id: string, patch: BoardEditPatch) => void;
   onCancelEdit: () => void;
 };
 
 /** One card on the board. Pointer gestures are handled by the canvas; the card only draws and edits. */
 export const BoardCard = memo(function BoardCard({
-  item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, lifted = false, onCommitEdit, onCancelEdit,
+  item, asset, project, desktop, selected, editing, block, frame, actions = false, ring = false, lifted = false, audioWell = false, onCommitEdit, onCancelEdit,
 }: BoardCardProps) {
   // Position through `translate`, so a lift's `scale` grows the card about its own centre.
   const style = { translate: item.rect.x + "px " + item.rect.y + "px", width: item.rect.w, height: item.rect.h };
@@ -192,7 +203,7 @@ export const BoardCard = memo(function BoardCard({
   }
 
   if (item.kind === "image" || item.kind === "video" || item.kind === "audio") {
-    return <div {...common} className="board-card board-media"><MediaBody item={item} asset={asset} project={project} desktop={desktop} /></div>;
+    return <div {...common} className="board-card board-media"><MediaBody item={item} asset={asset} project={project} desktop={desktop} audioWell={audioWell} /></div>;
   }
 
   if (item.kind === "beat") {

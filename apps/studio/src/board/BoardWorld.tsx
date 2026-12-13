@@ -55,6 +55,8 @@ export type BoardWorldProps = {
   chips?: ReadonlyMap<string, string>;
   /** Cards here can be selected but not moved. */
   still?: boolean;
+  /** "All media": audio cards take the same well as video, so mixed rows stay even. */
+  audioWells?: boolean;
   /** Reordering inside a frame: where the card would land, as a 2 px line at screen size. */
   insertLine?: { x: number; y: number; h: number } | null;
 };
@@ -68,7 +70,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
-  handles = true, areas = [], labels = [], partGroups = [], bands = [], chips, still = false, insertLine = null, dropTarget = null, lifted, arrowRoute,
+  handles = true, areas = [], labels = [], partGroups = [], bands = [], chips, still = false, insertLine = null, audioWells = false, dropTarget = null, lifted, arrowRoute,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -215,7 +217,7 @@ export const BoardWorld = memo(function BoardWorld({
     })}
     {shown.filter(item => item.kind !== "scene_frame").map(item =>
       <BoardCard key={item.id} item={item} asset={item.asset_id ? assets.get(item.asset_id) : undefined} project={project} desktop={desktop}
-        selected={selection.has(item.id)} editing={editingId === item.id} block={block} lifted={lifted?.has(item.id)}
+        selected={selection.has(item.id)} editing={editingId === item.id} block={block} lifted={lifted?.has(item.id)} audioWell={audioWells}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
     {chips && !block && shown.filter(item => chips.has(item.id)).map(item => {
       // On the image's corner; audio and text keep their words clear, so it sits at the right end or the bottom.
@@ -223,10 +225,12 @@ export const BoardWorld = memo(function BoardWorld({
         : item.kind === "note" || item.kind === "text" || item.kind === "beat"
           ? "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + item.rect.h - 8) + "px) translateY(-100%)"
           : "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + 8) + "px)";
-      return <span key={"chip-" + item.id} className="board-scene-chip num" aria-hidden="true" style={{ transform: at }}>{chips.get(item.id)}</span>;
+      const onWell = item.kind === "image" || item.kind === "video" || (item.kind === "audio" && audioWells);
+      return <span key={"chip-" + item.id} className="board-scene-chip num" data-tonal={onWell ? undefined : ""} aria-hidden="true"
+        style={{ transform: onWell ? "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + 8) + "px)" : at }}>{chips.get(item.id)}</span>;
     })}
     {insertLine && <span className="board-insert-line" aria-hidden="true"
-      style={{ transform: "translate(" + insertLine.x + "px, " + insertLine.y + "px)", height: insertLine.h }} />}
+      style={{ transform: "translate(" + insertLine.x + "px, " + (insertLine.y + 8 / view.zoom) + "px)", height: Math.max(0, insertLine.h - 16 / view.zoom) }} />}
     {selectionBox && <div className="board-selection-box" aria-hidden="true"
       style={{ transform: "translate(" + selectionBox.x + "px, " + selectionBox.y + "px)", width: selectionBox.w, height: selectionBox.h }} />}
     {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"

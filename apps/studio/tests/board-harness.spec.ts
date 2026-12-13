@@ -236,7 +236,7 @@ test("draws, describes, selects and deletes an arrow between scenes", async ({ p
   // The outline lists it under the frame it leaves.
   await page.getByRole("button", { name: "Outline" }).click();
   const outline = page.getByRole("navigation", { name: "Board outline" });
-  await expect(outline.getByRole("region", { name: "Draft scene: The reveal" })).toContainText("Then Opening: Whip pan back");
+  await expect(outline.getByRole("region", { name: "Draft scene: The reveal" }).getByRole("link", { name: "Then Opening: Whip pan back" })).toBeVisible();
   await outline.getByRole("link", { name: "Then Opening: Whip pan back" }).click();
   await expect(arrow).toHaveAttribute("aria-pressed", "true");
 

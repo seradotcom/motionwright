@@ -71,26 +71,37 @@ export const ROUTE_GAP_UNDER_PARTS = 112;
  * its frame, along its own lane, and up into the other frame.
  */
 export function arrowSegments(arrows: readonly BoardArrow[], byId: ReadonlyMap<string, BoardItem>,
-  route?: { obstacles: readonly { id: string; rect: BoardRect }[]; gap?: number }): ArrowSegment[] {
+  route?: { obstacles: readonly { id: string; rect: BoardRect }[]; gap?: number; lane?: number; spread?: number }): ArrowSegment[] {
   const pairs = new Set(arrows.filter(arrow => arrow.kind === "then").map(arrow => arrow.from + ">" + arrow.to));
   const floor = route && route.obstacles.length > 0 ? Math.max(...route.obstacles.map(item => item.rect.y + item.rect.h)) : 0;
-  let lane = 0;
-  return arrows.flatMap(arrow => {
+  const laneStep = route?.lane ?? ROUTE_LANE;
+  const spread = route?.spread ?? TWO_WAY_OFFSET * 2;
+  // First, which arrows go straight and which go under the row.
+  const plans = arrows.flatMap(arrow => {
     const from = byId.get(arrow.from), to = byId.get(arrow.to);
     if (!from || !to) return [];
     // Only two Then arrows can share a pair, one each way.
     const twoWay = arrow.kind === "then" && pairs.has(arrow.to + ">" + arrow.from);
     const straight = arrowGeometry(from.rect, to.rect, twoWay ? TWO_WAY_OFFSET : 0);
-    const blocked = route?.obstacles.some(item => item.id !== arrow.from && item.id !== arrow.to
+    const blocked = !!route?.obstacles.some(item => item.id !== arrow.from && item.id !== arrow.to
       && segmentCrossesRect(straight.start, straight.end, item.rect));
-    if (!blocked) return [{ arrow, ...straight, points: [straight.start, straight.end] }];
-    const y = floor + (route?.gap ?? ROUTE_GAP) + ROUTE_LANE * lane++;
-    // A two-way pair leaves and arrives 6 px apart, so the ends never overlap.
-    const shift = twoWay ? (from.rect.x < to.rect.x ? -TWO_WAY_OFFSET : TWO_WAY_OFFSET) : 0;
-    const start = { x: from.rect.x + from.rect.w / 2 + shift, y: from.rect.y + from.rect.h };
-    const end = { x: to.rect.x + to.rect.w / 2 + shift, y: to.rect.y + to.rect.h };
+    return [{ arrow, from, to, straight, blocked }];
+  });
+  // Routed arrows that leave or reach the same frame drop side by side, centred, so none hides another.
+  const drops = new Map<string, string[]>();
+  for (const plan of plans) if (plan.blocked) for (const id of [plan.arrow.from, plan.arrow.to]) drops.set(id, [...(drops.get(id) ?? []), plan.arrow.id]);
+  const dropX = (frame: BoardItem, arrowId: string) => {
+    const list = drops.get(frame.id) ?? [arrowId];
+    return frame.rect.x + frame.rect.w / 2 + (list.indexOf(arrowId) - (list.length - 1) / 2) * spread;
+  };
+  let lane = 0;
+  return plans.map(({ arrow, from, to, straight, blocked }) => {
+    if (!blocked) return { arrow, ...straight, points: [straight.start, straight.end] };
+    const y = floor + (route?.gap ?? ROUTE_GAP) + laneStep * lane++;
+    const start = { x: dropX(from, arrow.id), y: from.rect.y + from.rect.h };
+    const end = { x: dropX(to, arrow.id), y: to.rect.y + to.rect.h };
     const points = [start, { x: start.x, y }, { x: end.x, y }, end];
-    return [{ arrow, start, end, points, mid: { x: (start.x + end.x) / 2, y }, length: Math.abs(end.x - start.x) }];
+    return { arrow, start, end, points, mid: { x: (start.x + end.x) / 2, y }, length: Math.abs(end.x - start.x) };
   });
 }
 
