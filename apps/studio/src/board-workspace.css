@@ -82,6 +82,7 @@
 
 /* ---------- Canvas ---------- */
 .board-canvas {
+  --board-dot: color-mix(in srgb, var(--mw-white) 5%, transparent);
   position: relative;
   flex: 1;
   min-height: 0;
@@ -98,7 +99,8 @@
 
 /* A subtle 24px dot grid, only between 50% and 200% zoom. */
 .board-canvas[data-grid] {
-  background-image: radial-gradient(circle, var(--hairline-strong) 1px, transparent 1.5px);
+  /* Texture, not structure: the dots sit just above the canvas, and fade out as you zoom away. */
+  background-image: radial-gradient(circle, var(--board-dot) 0.9px, transparent 1.3px);
   background-size: var(--board-grid-size) var(--board-grid-size);
   background-position: calc(var(--board-grid-x) - var(--board-grid-size) / 2) calc(var(--board-grid-y) - var(--board-grid-size) / 2);
 }
@@ -1011,4 +1013,8 @@ textarea.board-inline-field {
 
 .board-canvas[data-layout="structured"] .board-beat-detail {
   -webkit-line-clamp: 1;
+}
+
+:root[data-theme="light"] .board-canvas {
+  --board-dot: color-mix(in srgb, var(--mw-ink) 7%, transparent);
 }
