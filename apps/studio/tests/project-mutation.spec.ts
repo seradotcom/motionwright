@@ -554,6 +554,8 @@ for (const action of ["New profile", "Derive selected"] as const) {
         }
         if (name === "issue_effect_grant") return { token: "synthetic-no-native-authority" };
         if (name === "production_runtime_status") throw new Error("Synthetic runtime not configured");
+        // Deliver reads retained OTIO attempts on open; none exist here.
+        if (name === "read_otio_bridge_status") return [];
         if (name === "apply_change") {
           state.attempts += 1;
           state.revisions.push(args?.request?.revision ?? -1);

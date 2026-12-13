@@ -50,6 +50,8 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
             trusted_anchor_matched: Boolean(request.trusted_sha256),
           };
         }
+        // Deliver reads retained OTIO attempts on open; none exist here.
+        if (command === "read_otio_bridge_status") return [];
         runtime.__MEDIA_CHECK__.otherOperations.push(command);
         throw new Error("Synthetic verification must not dispatch " + command);
       },
