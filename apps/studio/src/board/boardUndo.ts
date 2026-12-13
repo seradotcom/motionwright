@@ -108,5 +108,10 @@ export class BoardUndoStack {
     if (entry) this.past.push(entry);
     return entry;
   }
+  /** Drops one entry wherever it is, e.g. when the change it records was never saved. */
+  remove(entry: BoardUndoEntry) {
+    this.past = this.past.filter(candidate => candidate !== entry);
+    this.future = this.future.filter(candidate => candidate !== entry);
+  }
   clear() { this.past = []; this.future = []; }
 }

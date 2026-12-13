@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { applyBoardOps, BoardConflictError } from "./boardModel";
+import { BoardUndoStack, diffBoards, opsToRestore, type BoardUndoEntry } from "./boardUndo";
+import type { BoardOp, PlanningBoardDocument } from "./planningBoardContract";
+import type { PlanningBoardStore } from "./planningBoardStore";
+
+export const BOARD_CONFLICT_NOTICE = "Board changed elsewhere. Reloaded.";
+export const BOARD_SAVE_FAILED_NOTICE = "Couldn't save the last change, so it was undone.";
+
+type Pending = { ops: BoardOp[]; entry: BoardUndoEntry | null };
+
+export type BoardCommit = (ops: BoardOp[], label: string) => BoardUndoEntry | null | false;
+
+function fold(base: PlanningBoardDocument, pending: readonly Pending[]): { doc: PlanningBoardDocument; kept: Pending[] } {
+  let doc = base;
+  const kept: Pending[] = [];
+  for (const change of pending) {
+    try {
+      doc = applyBoardOps(doc, { project_id: doc.project_id, expected_board_revision: doc.board_revision, ops: change.ops });
+      kept.push(change);
+    } catch { /* a change that no longer fits is dropped with the failed one */ }
+  }
+  return { doc, kept };
+}
+
+/**
+ * The board as the person sees it: saved changes plus the ones still on
+ * their way. Each gesture is applied at once, saved as one batch in order,
+ * and rolled back if the store refuses it.
+ */
+export function useBoardDocument(store: PlanningBoardStore, projectId: string) {
+  const [doc, setDoc] = useState<PlanningBoardDocument | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const confirmed = useRef<PlanningBoardDocument | null>(null);
+  const display = useRef<PlanningBoardDocument | null>(null);
+  const pending = useRef<Pending[]>([]);
+  const inFlight = useRef(false);
+  const generation = useRef(0);
+  const history = useRef(new BoardUndoStack());
+
+  const show = useCallback((next: PlanningBoardDocument | null) => {
+    display.current = next;
+    setDoc(next);
+  }, []);
+  const touchHistory = useCallback(() => setHistoryVersion(version => version + 1), []);
+
+  const reload = useCallback(async () => {
+    const current = ++generation.current;
+    setLoadError(null);
+    try {
+      const loaded = await store.load(projectId);
+      if (current !== generation.current) return;
+      confirmed.current = loaded;
+      pending.current = [];
+      inFlight.current = false;
+      show(loaded);
+    } catch (error) {
+      if (current !== generation.current) return;
+      setLoadError(error instanceof Error ? error.message : String(error));
+    }
+  }, [projectId, show, store]);
+
+  useEffect(() => {
+    history.current.clear();
+    show(null);
+    void reload();
+    return () => { generation.current += 1; };
+  }, [reload, show]);
+
+  const pump = useCallback(async () => {
+    if (inFlight.current) return;
+    const current = generation.current;
+    while (pending.current.length > 0 && confirmed.current) {
+      inFlight.current = true;
+      const change = pending.current[0];
+      const base = confirmed.current;
+      try {
+        const saved = await store.apply({ project_id: base.project_id, expected_board_revision: base.board_revision, ops: change.ops });
+        if (current !== generation.current) return;
+        confirmed.current = saved;
+        pending.current = pending.current.slice(1);
+        const { doc: next, kept } = fold(saved, pending.current);
+        pending.current = kept;
+        show(next);
+      } catch (error) {
+        if (current !== generation.current) return;
+        inFlight.current = false;
+        if (error instanceof BoardConflictError) {
+          setNotice(BOARD_CONFLICT_NOTICE);
+          await reload();
+          return;
+        }
+        if (change.entry) history.current.remove(change.entry);
+        touchHistory();
+        const { doc: next, kept } = fold(base, pending.current.slice(1));
+        pending.current = kept;
+        show(next);
+        setNotice(BOARD_SAVE_FAILED_NOTICE);
+      }
+    }
+    inFlight.current = false;
+  }, [reload, show, store, touchHistory]);
+
+  /**
+   * Applies one gesture now and queues it for saving. Returns its undo entry
+   * (null when nothing changed), or false when the board refused it.
+   */
+  const applyChange = useCallback((ops: BoardOp[], label: string, record: boolean): BoardUndoEntry | null | false => {
+    const before = display.current;
+    if (!before || ops.length === 0) return null;
+    let next: PlanningBoardDocument;
+    try {
+      next = applyBoardOps(before, { project_id: before.project_id, expected_board_revision: before.board_revision, ops });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+    const entry = diffBoards(before, next, label);
+    if (!entry) return null;
+    if (record) { history.current.push(entry); touchHistory(); }
+    pending.current = [...pending.current, { ops, entry: record ? entry : null }];
+    show(next);
+    setNotice(null);
+    void pump();
+    return entry;
+  }, [pump, show, touchHistory]);
+
+  const commit: BoardCommit = useCallback((ops, label) => applyChange(ops, label, true), [applyChange]);
+
+  const undo = useCallback(() => {
+    const entry = history.current.peekUndo();
+    const current = display.current;
+    if (!entry || !current) return false;
+    const result = applyChange(opsToRestore(current, entry, "before"), "Undo " + entry.label, false);
+    if (result === false) { history.current.remove(entry); touchHistory(); return false; }
+    history.current.takeUndo();
+    touchHistory();
+    return true;
+  }, [applyChange, touchHistory]);
+
+  const redo = useCallback(() => {
+    const entry = history.current.peekRedo();
+    const current = display.current;
+    if (!entry || !current) return false;
+    const result = applyChange(opsToRestore(current, entry, "after"), "Redo " + entry.label, false);
+    if (result === false) { history.current.remove(entry); touchHistory(); return false; }
+    history.current.takeRedo();
+    touchHistory();
+    return true;
+  }, [applyChange, touchHistory]);
+
+  /** Undoes one specific entry (the toast's Undo), even if newer ones followed. */
+  const undoEntry = useCallback((entry: BoardUndoEntry) => {
+    if (history.current.peekUndo() === entry) return undo();
+    const current = display.current;
+    if (!current) return false;
+    history.current.remove(entry);
+    touchHistory();
+    return applyChange(opsToRestore(current, entry, "before"), "Undo " + entry.label, false) !== false;
+  }, [applyChange, touchHistory, undo]);
+
+  return {
+    doc, loadError, notice, setNotice, reload, commit, undo, redo, undoEntry,
+    canUndo: history.current.canUndo, canRedo: history.current.canRedo, historyVersion,
+  };
+}
