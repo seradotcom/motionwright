@@ -6735,6 +6735,11 @@ fn storage_error(error: motionwright_storage::StorageError) -> Error {
             ErrorCode::Conflict,
             "Production request id was reused with different input",
         ),
+        // Diagnostic only: validation reasons are fixed source literals and the
+        // e2e harness forwards just a one-way fingerprint of this text.
+        motionwright_storage::StorageError::Domain(motionwright_domain::DomainError::Invalid(
+            reason,
+        )) => backend(reason.chars().take(200).collect::<String>()),
         other => backend(format!(
             "Motionwright production receipt storage failed: {}",
             storage_error_tag(&other)
