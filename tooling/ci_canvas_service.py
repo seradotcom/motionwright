@@ -5835,6 +5835,12 @@ def branch_combination_environment(repo, before, binary, retained_binary, identi
     return {BRANCH_COMBINATION_ADMISSION_ENV: "1"}
 
 
+CURRENT_SPEC_GROWTH_LABELS = frozenset({
+    "camera", "recipe-authority", "inspector", "profile-metadata", "profile-authority",
+    "projection-navigation", "production-design", "creative-workbench",
+})
+
+
 def service_command(node, cli, output, selection, *, listing=False, scope=None):
     label, filename, _titles = selection
     require(type(listing) is bool, "service list flag must be boolean")
@@ -5867,8 +5873,15 @@ def service_command(node, cli, output, selection, *, listing=False, scope=None):
             "--output=" + str(output / (label + "-test-results"))]
     if label == "ink":
         argv += ["--grep", re.escape(INK_TITLE) + "$"]
-    if label == "branch-combination":
+    elif label == "branch-combination":
         require(selection in BRANCH_CLAIM_SELECTIONS, "unknown branch combination selection")
+        pattern = "^(?:" + "|".join(re.escape(" ".join(("chromium", filename, title)))
+                                      for title in _titles) + ")$"
+        argv += ["--grep", pattern]
+    elif label in CURRENT_SPEC_GROWTH_LABELS:
+        # These specs gained cases after this catalogue was frozen. Run exactly
+        # the catalogued cases; the full browser suite runs the newer ones.
+        require(selection in SELECTIONS, "unknown catalogued service selection")
         pattern = "^(?:" + "|".join(re.escape(" ".join(("chromium", filename, title)))
                                       for title in _titles) + ")$"
         argv += ["--grep", pattern]
