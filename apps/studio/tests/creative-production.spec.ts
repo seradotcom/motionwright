@@ -346,7 +346,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await expect(page.getByRole("button", { name: "Close agent", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect.poll(() => dock.evaluate(panel => panel.contains(document.activeElement))).toBe(true);
-  await expect(dock.locator(".assistant-scope-chip")).toContainText("ProductHeroReveal / body");
+  await expect(dock.getByRole("combobox", { name: "Editing scope", exact: true }).locator("option:checked")).toContainText("ProductHeroReveal / body");
   const instruction = dock.getByLabel("Editing instruction");
   const attachMenu = dock.getByRole("button", { name: "Attach references", exact: true });
   const attachObject = dock.getByRole("button", { name: "Attach selection", exact: true });
@@ -488,7 +488,7 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await review.getByRole("button", { name: "Back to Change files", exact: true }).click();
   await expect(requestReview).toBeFocused();
   await expect(paste).toHaveValue(rawProposal);
-  await expect(dock.locator(".assistant-scope-chip")).toContainText("ProductHeroReveal / body");
+  await expect(dock.getByRole("combobox", { name: "Editing scope", exact: true }).locator("option:checked")).toContainText("ProductHeroReveal / body");
   await expect(files.getByText("1.250 s", { exact: true })).toBeVisible();
   await requestReview.press("Enter");
   await expect(review.getByLabel("Patch rationale")).toHaveValue("Keep this recovered manual draft.");
@@ -551,15 +551,10 @@ test("assistant reviews only current scoped edits and keeps draft replacement ex
   await page.getByLabel("Motion playhead", { exact: true }).fill("1.5");
   const savedRevision = await page.locator(".command-bar .revision-chip").innerText();
   if (!await dock.isVisible()) await assistant.click();
-  const editingScope = dock.locator(".assistant-scope-chip");
-  const editingChoices = page.getByRole("group", { name: "Editing", exact: true });
-  await expect(editingChoices).toBeHidden();
-  await editingScope.press("Enter");
-  await expect(editingChoices).toBeVisible();
-  await editingChoices.locator('input[value="object:' + target.id + '"]').check();
-  await editingChoices.locator('input[value="object:' + target.id + '"]').press("Escape");
-  await expect(editingChoices).toBeHidden();
-  await expect(editingScope).toContainText("ProductHeroReveal / body");
+  const editingScope = dock.getByRole("combobox", { name: "Editing scope", exact: true });
+  await editingScope.selectOption("object:" + target.id);
+  await expect(editingScope).toHaveValue("object:" + target.id);
+  await expect(editingScope.locator("option:checked")).toContainText("ProductHeroReveal / body");
   await dock.getByRole("button", { name: "More Agent actions", exact: true }).click();
   await dock.getByRole("button", { name: "Scene comments", exact: true }).click();
   await expect(page.getByLabel("Review resource scope")).toHaveValue("object");

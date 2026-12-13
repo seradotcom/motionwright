@@ -383,7 +383,7 @@
   :root .app-shell .timeline-header #editor-timebase { max-inline-size: 120px; }
 }
 
-/* The timeline's own size controls live together in its top right corner, set off from transport. */
+/* The hide control sits in the timeline's top right corner, set off from transport by a hairline. */
 .timeline-corner-controls {
   display: inline-flex;
   align-items: center;
@@ -393,5 +393,3 @@
   border-inline-start: 1px solid var(--hairline);
 }
 .timeline-corner-controls:empty { display: none; }
-.timeline-corner-controls .mw-button:not(.timeline-folded *) { min-inline-size: 32px; padding-inline: 0; justify-content: center; background: transparent; }
-.timeline-corner-controls .mw-button:hover:not(:disabled) { background: var(--tonal-fill); }

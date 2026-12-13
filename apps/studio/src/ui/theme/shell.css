@@ -353,10 +353,6 @@ body {
 }
 
 .app-shell:not([data-editor-desk]) .editor-grid > .center-stack {
-  /* height:auto so the bottom gutter is inside the grid row instead of clipped by it. */
-  block-size: auto;
-  min-block-size: 0;
-  align-self: stretch;
   margin: 0 var(--shell-gutter) var(--shell-gutter);
   border-radius: var(--panel-radius);
   background: var(--surface-1);
@@ -615,3 +611,13 @@ kbd {
 @media (hover: none) { .project-asset-row .project-asset-actions { opacity: 1; } }
 :root .rail-media-title .rail-media-open { justify-content: flex-start; font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-strong); color: var(--text); }
 :root .rail-media-title .rail-media-toggle { min-inline-size: 26px; min-block-size: 26px; }
+
+/* Wide layouts: the workspace island fills its grid row less its bottom gutter, so the
+   gutter sits inside the row instead of being clipped by it. */
+@media (min-width: 900px) {
+  .app-shell:not([data-editor-desk]) .editor-grid > .center-stack {
+    block-size: auto;
+    min-block-size: 0;
+    align-self: stretch;
+  }
+}

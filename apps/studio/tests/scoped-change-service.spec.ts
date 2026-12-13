@@ -347,9 +347,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
       await button(page, "Open scoped changes").click();
     };
     await button(page, "Agent").click();
-    await page.locator(".assistant-scope-chip").press("Enter");
-    await page.getByRole("group", { name: "Editing", exact: true }).locator('input[value="object:' + target.id + '"]').check();
-    await page.keyboard.press("Escape");
+    await page.locator("select.assistant-scope-select").selectOption("object:" + target.id);
     const proposal = JSON.stringify({
       schema: "motionwright.assistant-proposal/1",
       source: {
@@ -497,9 +495,7 @@ test("assistant checks the original saved proposal after a lost reply and a late
     expect(await peer.project(initial.id)).toEqual(final);
     await button(page, "Return to editor").click();
     await button(page, "Agent").click();
-    await page.locator(".assistant-scope-chip").press("Enter");
-    await page.getByRole("group", { name: "Editing", exact: true }).locator('input[value="object:' + target.id + '"]').check();
-    await page.keyboard.press("Escape");
+    await page.locator("select.assistant-scope-select").selectOption("object:" + target.id);
     await button(page, "Review comments").click();
     await page.getByLabel("Review comment", { exact: true }).fill(body);
     const commentRevision = final.revision;

@@ -69,9 +69,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     await button(narrative, "Open storyboard").press("Enter");
     await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
-    await agent.locator(".assistant-scope-chip").press("Enter");
-    await page.getByRole("group", { name: "Editing", exact: true }).locator('input[value="new-scene"]').check();
-    await page.keyboard.press("Escape");
+    await agent.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("new-scene");
     await agent.getByLabel("Editing instruction").fill("Add room for the closing card.");
     await button(agent, "Prepare request").press("Enter");
     const [download] = await Promise.all([
@@ -116,9 +114,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     expect(expanded.scenes.at(-1)).toMatchObject({ name: "Closing card", objective: "", nodes: [] });
 
     await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
-    await agent.locator(".assistant-scope-chip").press("Enter");
-    await page.getByRole("group", { name: "Editing", exact: true }).locator('input[value="scene-order"]').check();
-    await page.keyboard.press("Escape");
+    await agent.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("scene-order");
     await agent.getByLabel("Editing instruction").fill("Open with the card.");
     await button(agent, "Prepare request").press("Enter");
     const [orderDownload] = await Promise.all([

@@ -238,7 +238,7 @@ dialog::backdrop {
 /* Change files: a title with its hint, one purpose line, the file path first, then two quiet disclosures. */
 .assistant-change-files { inline-size: min(480px, calc(100vw - 24px)); }
 .assistant-change-files-title { display: flex; align-items: center; gap: 6px; min-inline-size: 0; }
-.assistant-change-files > header .mw-button { min-block-size: 32px; }
+@media (min-width: 641px) and (pointer: fine) { .assistant-change-files > header .mw-button { min-block-size: 32px; } }
 .assistant-change-file-body { gap: 14px; padding: 16px 20px 20px; }
 .assistant-change-files-purpose { color: var(--muted); font-size: var(--mw-font-size-4); }
 .assistant-change-scope > div { font-size: var(--mw-font-size-4); gap: 4px 12px; }

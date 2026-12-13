@@ -614,7 +614,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     ...(onUseObjective ? [{ value: "objective", label: "Scene objective" }] : []),
     ...(onUsePlanning ? [{ value: "new-scene", label: "New blank scene" }] : []),
     ...(onUsePlanning && project.scenes.length > 1 ? [{ value: "scene-order", label: "Scene order" }] : []),
-    ...(scene.nodes.length > 0 ? [{ value: "selection", label: "Follow editor selection" }] : []),
+    ...(scene.nodes.length > 0 ? [{ value: "selection",
+      label: scopeValue === "selection" && nodeId ? "Selection: " + scopeLabel : "Follow editor selection" }] : []),
     ...(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)
       ? [{ value: "scene", label: "Whole scene", disabled: !scene.nodes.length }] : []),
     ...(typeof scope === "object" && scope.nodeId && !scopeAvailable

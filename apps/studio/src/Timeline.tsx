@@ -1298,6 +1298,13 @@ export default function Timeline({
               <span className="timeline-layout-full">{timelineCopyEn.fit}</span>
               <span className="timeline-layout-short" aria-hidden="true">{timelineCopyEn.fitShort}</span>
             </Button>
+            <Button size="compact" className="button compact timeline-icon-tool" aria-label={sizeLabel} aria-expanded={view.expanded}
+              data-studio-tooltip={sizeLabel} data-shortcut="toggle-timeline-size" onClick={() =>
+              setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
+              <PanelBottomClose size={15} aria-hidden="true" />
+              <span className="timeline-layout-full">{sizeLabel}</span>
+              <span className="timeline-layout-short" aria-hidden="true">{shortSizeLabel}</span>
+            </Button>
           </div>
           <div className="timeline-view-disclosure" onKeyDown={event => {
             if (!compact || !viewOptionsOpen || event.key !== "Escape") return;
@@ -1439,11 +1446,6 @@ export default function Timeline({
             outside={folded ? null : outsidePlayhead} onSeek={seekToAddress} onLocate={revealPlayhead}
             onOpenOutputFormat={onOpenOutputFormat ? () => onOpenOutputFormat(currentPosition()) : undefined} />
           <span className="timeline-corner-controls">
-          {!folded && <Button size="compact" className="button compact timeline-icon-tool timeline-size-toggle" aria-label={sizeLabel} aria-expanded={view.expanded}
-            data-studio-tooltip={sizeLabel} data-shortcut="toggle-timeline-size" onClick={() =>
-            setView(current => ({ ...current, expanded: !current.expanded, height: undefined }))}>
-            <PanelBottomClose size={15} aria-hidden="true" />
-          </Button>}
           {foldable && <Button size="compact" className="button compact timeline-fold-toggle"
             aria-controls={timelineBodyId} aria-expanded={!folded} onClick={toggleTracks}
             aria-label={foldLabel} data-studio-tooltip={foldLabel}>
