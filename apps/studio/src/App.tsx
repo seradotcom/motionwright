@@ -4156,7 +4156,7 @@ export default function App() {
       if (paletteOpen || event.altKey) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       if (isTypingTarget(target)) return;
-      const entry = matchShortcut(event, ["editor"]);
+      const entry = matchShortcut(event, ["editor", "workspaces"]);
       if (!entry || entry.id === "palette") return;
       const navigation = entry.combos.some(combo => combo.key.startsWith("Arrow") || combo.key === "Home" || combo.key === "End");
       if (navigation && ownsNavigationKeys(target)) return;

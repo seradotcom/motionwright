@@ -3,7 +3,11 @@
  * palette and the shortcut sheet all read from here, so a key changes in one
  * place.
  */
-export type ShortcutScope = "global" | "editor" | "timeline-surface" | "palette";
+/**
+ * "workspaces" holds the workspace switches, kept apart from the playback and
+ * timeline keys in "editor" so a workspace can turn those off and keep these.
+ */
+export type ShortcutScope = "global" | "editor" | "workspaces" | "timeline-surface" | "palette";
 export type ShortcutGroup = "General" | "Playback" | "Navigate" | "Timeline view" | "Workspaces" | "Command palette";
 export type ShortcutCombo = { key: string; mod?: boolean; shift?: boolean };
 export type ShortcutEntry = {
@@ -43,9 +47,9 @@ export const shortcutRegistry: readonly ShortcutEntry[] = [
   { id: "toggle-timeline-size", group: "Timeline view", label: "Expand or compact the timeline", scope: "editor", combos: [{ key: "t" }], singleKey: true },
   { id: "pan-timeline", group: "Timeline view", label: "Scroll the timeline half a window", scope: "timeline-surface", repeat: true,
     combos: [{ key: "PageUp" }, { key: "PageDown" }] },
-  { id: "workspace-narrative", group: "Workspaces", label: "Narrative", scope: "editor", combos: [{ key: "1" }], singleKey: true },
-  { id: "workspace-timeline", group: "Workspaces", label: "Timeline", scope: "editor", combos: [{ key: "2" }], singleKey: true },
-  { id: "workspace-review", group: "Workspaces", label: "Review", scope: "editor", combos: [{ key: "3" }], singleKey: true },
+  { id: "workspace-narrative", group: "Workspaces", label: "Narrative", scope: "workspaces", combos: [{ key: "1" }], singleKey: true },
+  { id: "workspace-timeline", group: "Workspaces", label: "Timeline", scope: "workspaces", combos: [{ key: "2" }], singleKey: true },
+  { id: "workspace-review", group: "Workspaces", label: "Review", scope: "workspaces", combos: [{ key: "3" }], singleKey: true },
   { id: "palette-move", group: "Command palette", label: "Move through available commands", scope: "palette", combos: [{ key: "ArrowUp" }, { key: "ArrowDown" }] },
   { id: "palette-run", group: "Command palette", label: "Run the selected command", scope: "palette", combos: [{ key: "Enter" }] },
   { id: "palette-close", group: "Command palette", label: "Close the command palette or a menu", scope: "palette", combos: [{ key: "Escape" }] },

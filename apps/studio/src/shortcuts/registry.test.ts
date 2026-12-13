@@ -13,6 +13,20 @@ describe("shortcut registry", () => {
       seen.set(id, entry.id);
     }
   });
+  it("keeps workspace keys apart from the editor keys they run beside", () => {
+    const editorKeys = new Set(shortcutRegistry.filter(entry => entry.scope === "editor")
+      .flatMap(entry => entry.combos.map(combo => [combo.mod, combo.shift, combo.key.toLowerCase()].join(":"))));
+    for (const entry of shortcutRegistry.filter(entry => entry.scope === "workspaces")) {
+      for (const combo of entry.combos) expect(editorKeys.has([combo.mod, combo.shift, combo.key.toLowerCase()].join(":")), entry.id).toBe(false);
+    }
+  });
+  it("switches workspaces with number keys, also where editor keys are off", () => {
+    expect(["1", "2", "3"].map(key => matchShortcut(press(key), ["workspaces"], true)?.id))
+      .toEqual(["workspace-narrative", "workspace-timeline", "workspace-review"]);
+    expect(matchShortcut(press("1"), ["editor"], true)).toBeNull();
+    expect(matchShortcut(press("m"), ["workspaces"], true)).toBeNull();
+    expect(matchShortcut(press(" "), ["workspaces"], true)).toBeNull();
+  });
   it("matches letters, shifted letters and symbols", () => {
     expect(matchShortcut(press("m"), ["editor"], true)?.id).toBe("add-marker");
     expect(matchShortcut(press("Z", { shiftKey: true }), ["editor"], true)?.id).toBe("fit-scene");
