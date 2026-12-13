@@ -300,5 +300,34 @@ class NativeAVFailureRedactionTests(unittest.TestCase):
         self.assertFalse(report["provider_generation_inactive_observed"])
 
 
+class MotionFailureClassDiagnosticTests(unittest.TestCase):
+    def classify(self, message):
+        from native_av_failure_guard import classify_native_command_failure
+        envelope = {"error": {"code": "BackendFailed", "message": message, "outcome_known": True}, "receipts": []}
+        return classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1,
+        )
+
+    def test_allowlisted_motion_category_is_reported(self):
+        report = self.classify("Motion Canvas segment 2 render failed (category: browser_launch)")
+        self.assertEqual(report["reported_motion_failure_class"], "browser_launch")
+
+    def test_unknown_category_is_never_echoed(self):
+        report = self.classify("Motion Canvas segment 1 render failed (category: secret_path_x)")
+        self.assertEqual(report["reported_motion_failure_class"], "unclassified")
+
+    def test_free_text_messages_add_no_motion_category(self):
+        report = self.classify("Motion Canvas segment 1 render failed (category: browser_launch) /home/x")
+        self.assertNotIn("reported_motion_failure_class", report)
+        self.assertNotIn("reported_motion_failure_class", self.classify("anything else"))
+
+    def test_failure_message_names_only_closed_values(self):
+        from native_av_failure_guard import NativeCommandFailure
+        report = self.classify("Motion Canvas segment 1 render failed (category: vite_build)")
+        text = str(NativeCommandFailure(report))
+        self.assertIn("motion_failure_class=vite_build", text)
+        self.assertIn("error_code=BackendFailed", text)
+
+
 if __name__ == "__main__":
     unittest.main()
