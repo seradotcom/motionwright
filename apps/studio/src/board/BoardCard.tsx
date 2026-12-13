@@ -1,0 +1,196 @@
+import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import MediaPoster from "../MediaPoster";
+import { Film, Image as ImageGlyph, Volume2 } from "../studioIcons";
+import type { Asset, Project } from "../types";
+import type { BoardItem } from "./planningBoardContract";
+import { BeatGlyph } from "./boardIcons";
+
+export type BoardFrameInfo = { number: number; count: number; sceneName: string | null; missingScene: boolean };
+
+export type BoardEditPatch = { text?: string; detail?: string };
+
+const KIND_NAMES: Record<BoardItem["kind"], string> = {
+  image: "Image", video: "Video", audio: "Audio", note: "Note", text: "Text", shape: "Shape", scene_frame: "Scene", beat: "Beat",
+};
+
+function plural(count: number, word: string) {
+  return count + " " + word + (count === 1 ? "" : "s");
+}
+
+/** What a screen reader hears for a card: its kind and its words. */
+export function boardItemName(item: BoardItem, asset: Asset | undefined, frame?: BoardFrameInfo): string {
+  if (item.kind === "scene_frame") {
+    const name = (frame ? "Scene " + frame.number + ": " : "Scene: ") + (item.text || "Untitled scene");
+    return name + ", " + plural(frame?.count ?? 0, "item") + (frame?.missingScene ? ", not in this branch" : "");
+  }
+  if (item.kind === "shape") return (item.shape === "ellipse" ? "Ellipse" : "Rectangle") + (item.text ? ": " + item.text : "");
+  if (item.kind === "image" || item.kind === "video" || item.kind === "audio") {
+    const label = item.text || asset?.name || "File not in this project";
+    return KIND_NAMES[item.kind] + ": " + label;
+  }
+  if (item.kind === "beat") return "Beat: " + (item.text || "Untitled beat") + (item.detail ? ", " + item.detail : "");
+  return KIND_NAMES[item.kind] + ": " + (item.text || "Empty");
+}
+
+function InlineText({ value, multiline, placeholder, label, onCommit, onCancel, className }: {
+  value: string; multiline: boolean; placeholder: string; label: string; className?: string;
+  onCommit: (value: string) => void; onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    element.select();
+  }, []);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) onCommit(draft); else onCancel();
+  };
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === "Escape") { event.preventDefault(); finish(false); }
+    if (event.key === "Enter" && (!multiline || !event.shiftKey)) { event.preventDefault(); finish(true); }
+  };
+  const common = {
+    ref: field, value: draft, placeholder, "aria-label": label, className: "board-inline-field " + (className ?? ""),
+    onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
+    onKeyDown, onBlur: () => finish(true), onPointerDown: (event: { stopPropagation(): void }) => event.stopPropagation(),
+  };
+  return multiline ? <textarea {...common} /> : <input {...common} />;
+}
+
+function BeatEditor({ item, onCommit, onCancel }: { item: BoardItem; onCommit: (patch: BoardEditPatch) => void; onCancel: () => void }) {
+  const [text, setText] = useState(item.text);
+  const [detail, setDetail] = useState(item.detail);
+  const form = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  useEffect(() => { form.current?.querySelector("input")?.focus({ preventScroll: true }); }, []);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) onCommit({ text, detail }); else onCancel();
+  };
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === "Escape") { event.preventDefault(); finish(false); }
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); finish(true); }
+  };
+  return <div ref={form} className="board-beat-editor" onKeyDown={onKeyDown} onPointerDown={event => event.stopPropagation()}
+    onBlur={event => { if (!form.current?.contains(event.relatedTarget as Node | null)) finish(true); }}>
+    <input className="board-inline-field board-beat-label" aria-label="Beat label" placeholder="Label" value={text} onChange={event => setText(event.target.value)} />
+    <textarea className="board-inline-field board-beat-objective" aria-label="Beat objective" placeholder="Objective" value={detail}
+      onChange={event => setDetail(event.target.value)} />
+  </div>;
+}
+
+function MediaBody({ item, asset, project, desktop }: { item: BoardItem; asset: Asset | undefined; project: Project; desktop: boolean }) {
+  const Glyph = item.kind === "video" ? Film : item.kind === "audio" ? Volume2 : ImageGlyph;
+  const caption = item.text || asset?.name || "File not in this project";
+  if (item.kind === "audio") {
+    return <div className="board-audio">
+      <Glyph size={18} aria-hidden="true" className="board-audio-glyph" />
+      <span className="board-audio-copy">
+        <span className="board-card-title">{asset?.name ?? "File not in this project"}</span>
+        {item.text && <span className="board-card-caption">{item.text}</span>}
+        <span className="board-card-meta">Length unknown</span>
+      </span>
+    </div>;
+  }
+  const placeholder = <span className="board-poster-placeholder"><Glyph size={22} aria-hidden="true" /></span>;
+  return <>
+    {asset
+      ? <MediaPoster className="board-poster" asset={asset} project={project} enabled={desktop}>{placeholder}</MediaPoster>
+      : <span className="board-poster" aria-hidden="true">{placeholder}</span>}
+    <span className="board-media-caption">
+      <span className="board-card-caption">{caption}</span>
+      {item.kind === "video" && <span className="board-card-meta">Length unknown</span>}
+    </span>
+  </>;
+}
+
+export type BoardCardProps = {
+  item: BoardItem;
+  asset: Asset | undefined;
+  project: Project;
+  desktop: boolean;
+  selected: boolean;
+  editing: boolean;
+  block: boolean;
+  frame?: BoardFrameInfo;
+  onCommitEdit: (id: string, patch: BoardEditPatch) => void;
+  onCancelEdit: () => void;
+};
+
+/** One card on the board. Pointer gestures are handled by the canvas; the card only draws and edits. */
+export const BoardCard = memo(function BoardCard({
+  item, asset, project, desktop, selected, editing, block, frame, onCommitEdit, onCancelEdit,
+}: BoardCardProps) {
+  const style = { transform: "translate(" + item.rect.x + "px, " + item.rect.y + "px)", width: item.rect.w, height: item.rect.h };
+  const common = {
+    "data-board-item": item.id,
+    "data-kind": item.kind,
+    "data-selected": selected || undefined,
+    "data-tone": item.kind === "note" ? item.tone : undefined,
+    "data-shape": item.shape ?? undefined,
+    role: "button",
+    "aria-pressed": selected,
+    "aria-label": boardItemName(item, asset, frame),
+    tabIndex: 0,
+    style,
+  };
+  if (block) return <div {...common} className="board-card" data-block="" />;
+  const commitText = (text: string) => onCommitEdit(item.id, { text });
+
+  if (item.kind === "scene_frame") {
+    return <div {...common} className="board-card board-frame" data-linked={item.scene_id !== null && !frame?.missingScene || undefined}>
+      <div className="board-frame-header" data-board-frame-header="">
+        <span className="board-frame-number num">{frame?.number}</span>
+        {editing
+          ? <InlineText value={item.text} multiline={false} placeholder="Scene name" label="Scene name" className="board-frame-name-field"
+            onCommit={commitText} onCancel={onCancelEdit} />
+          : <span className="board-frame-name" data-board-edit-name="">{item.text || "Untitled scene"}</span>}
+        {frame?.missingScene && <span className="board-frame-missing">Not in this branch</span>}
+        <span className="board-frame-count num" aria-hidden="true">{frame?.count ?? 0}</span>
+      </div>
+    </div>;
+  }
+
+  if (item.kind === "image" || item.kind === "video" || item.kind === "audio") {
+    return <div {...common} className="board-card board-media"><MediaBody item={item} asset={asset} project={project} desktop={desktop} /></div>;
+  }
+
+  if (item.kind === "beat") {
+    return <div {...common} className="board-card board-beat">
+      {editing ? <BeatEditor item={item} onCommit={patch => onCommitEdit(item.id, patch)} onCancel={onCancelEdit} /> : <>
+        <span className="board-beat-kicker"><BeatGlyph size={12} aria-hidden="true" />Beat</span>
+        <span className="board-card-title">{item.text || "Untitled beat"}</span>
+        {item.detail && <span className="board-beat-detail">{item.detail}</span>}
+      </>}
+    </div>;
+  }
+
+  if (item.kind === "shape") {
+    return <div {...common} className="board-card board-shape">
+      <svg className="board-shape-outline" aria-hidden="true" width="100%" height="100%">
+        {item.shape === "ellipse"
+          ? <ellipse cx="50%" cy="50%" rx={Math.max(0, item.rect.w / 2 - 1)} ry={Math.max(0, item.rect.h / 2 - 1)} />
+          : <rect x="0.5" y="0.5" width={Math.max(0, item.rect.w - 1)} height={Math.max(0, item.rect.h - 1)} rx="6" />}
+      </svg>
+      {editing
+        ? <InlineText value={item.text} multiline placeholder="Label" label="Shape label" onCommit={commitText} onCancel={onCancelEdit} />
+        : item.text && <span className="board-shape-label">{item.text}</span>}
+    </div>;
+  }
+
+  const kind = item.kind === "note" ? "board-note" : "board-text";
+  return <div {...common} className={"board-card " + kind}>
+    {editing
+      ? <InlineText value={item.text} multiline placeholder={item.kind === "note" ? "Write a note" : "Text"}
+        label={item.kind === "note" ? "Note text" : "Text"} onCommit={commitText} onCancel={onCancelEdit} />
+      : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || (item.kind === "note" ? "Empty note" : "Text")}</span>}
+  </div>;
+});
