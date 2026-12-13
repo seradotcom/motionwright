@@ -33,7 +33,7 @@ test("Canvas arranges complete animated frames under camera, preserves drafts, c
       expect(text!.x + text!.width).toBeLessThanOrEqual(row!.x + row!.width + 1);
     }
     for (const selector of [".canvas-arrangement", ".production-compare-grid"]) {
-      const content = page.locator(selector);
+      const content = page.locator(selector).first();
       const box = await content.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(bounds!.x);

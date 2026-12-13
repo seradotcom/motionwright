@@ -3,6 +3,13 @@ import { expect, test } from "@playwright/test";
 for (const autoKey of [false, true]) {
   test(`a pending ${autoKey ? "Auto-key" : "pose"} gesture keeps its original revision during another Canvas edit`, async ({ page }, info) => {
     await page.goto("/");
+    if (autoKey) {
+      // Auto-key needs scene timing authority; the fixture scene starts locked.
+      const chip = page.locator(".command-bar .revision-chip");
+      const before = Number((await chip.innerText()).slice(1));
+      await page.getByRole("button", { name: "Remove timing lock", exact: true }).click();
+      await expect(chip).toHaveText("r" + (before + 1));
+    }
     await page.getByRole("button", { name: "Canvas", exact: true }).click();
     if (autoKey) await page.getByRole("checkbox", { name: "Auto-key position" }).check();
     const actor = page.getByRole("button", { name: "Canvas object Reasoning headline", exact: true });
