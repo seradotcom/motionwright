@@ -28,6 +28,8 @@ const withAssets = params.get("assets") !== "0";
 const extras = params.get("extras") === "1";
 /** Adds parts of one scene (beside a linked scene and among Drafts) and an alternative version. */
 const relations = params.get("relations") === "1";
+/** Adds 14 media cards and notes across a linked scene, a Draft and no scene, for "By kind" and "All media". */
+const library = params.get("library") === "1";
 
 const project = {
   id: fixture.project_id,
@@ -77,6 +79,21 @@ function Harness() {
       const reveal = "a1000000-0000-4000-8000-000000000002";
       doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000001", from: reveal, to: ids[1], kind: "then", label: "" });
       doc.arrows.push({ id: "f7000000-0000-4000-8000-000000000002", from: reveal, to: ids[2], kind: "then", label: "Cut to black" });
+    }
+    if (library) {
+      const opening = "a1000000-0000-4000-8000-000000000001", reveal = "a1000000-0000-4000-8000-000000000002";
+      const assets = ["c3000000-0000-4000-8000-000000000001", "c3000000-0000-4000-8000-000000000002", "c3000000-0000-4000-8000-000000000003"];
+      const kinds = ["image", "video", "audio"] as const;
+      for (let index = 0; index < 14; index += 1) {
+        const kind = kinds[index % 3];
+        const parent = index % 4 === 0 ? null : index % 2 === 0 ? opening : reveal;
+        doc.items.push({ ...createBoardItem(kind, { id: "fa000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"), x: 2000 + index * 260, y: 1200,
+          seq: doc.next_seq++, asset_id: assets[index % 3], parent }), text: kind === "audio" ? "" : "Take " + (index + 1) });
+      }
+      for (const [index, text] of ["Keep the light low", "Music enters on the reveal", "Ask for the wide shot"].entries()) {
+        doc.items.push({ ...createBoardItem("note", { id: "fb000000-0000-4000-8000-" + String(index + 1).padStart(12, "0"), x: 2000 + index * 260, y: 1500,
+          seq: doc.next_seq++, parent: index === 1 ? reveal : null }), text });
+      }
     }
     if (relations) {
       const opening = "a1000000-0000-4000-8000-000000000001";

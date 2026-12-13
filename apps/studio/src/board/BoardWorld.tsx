@@ -49,6 +49,12 @@ export type BoardWorldProps = {
   labels?: readonly { text: string; x: number; y: number }[];
   /** Structured: frames that are parts of one scene, marked with a bar and words under them. */
   partGroups?: readonly { ids: readonly string[]; rect: { x: number; y: number; w: number; h: number } }[];
+  /** "By kind": surfaces that hold one kind of card, named with their count above. */
+  bands?: readonly { id: string; title: string; count: number; rect: { x: number; y: number; w: number; h: number } }[];
+  /** The scene each card belongs to, shown on the card in "By kind" and "All media". */
+  chips?: ReadonlyMap<string, string>;
+  /** Cards here can be selected but not moved. */
+  still?: boolean;
 };
 
 /**
@@ -60,7 +66,7 @@ export const BoardWorld = memo(function BoardWorld({
   items, arrows, view, size, selection, editingId, project, desktop, onCommitEdit, onCancelEdit, onOpenInEditor,
   hoveredFrame = null, creatingFrame = null, onCreateScene,
   selectedArrow = null, hoveredArrow = null, editingArrow = null, onCommitArrow, onCancelArrow, draftArrow = null,
-  handles = true, areas = [], labels = [], partGroups = [], dropTarget = null, lifted, arrowRoute,
+  handles = true, areas = [], labels = [], partGroups = [], bands = [], chips, still = false, dropTarget = null, lifted, arrowRoute,
 }: BoardWorldProps) {
   const block = view.zoom < BLOCK_ZOOM;
   const assets = useMemo(() => new Map(project.assets.map(asset => [asset.id, asset] as [string, Asset])), [project.assets]);
@@ -110,8 +116,15 @@ export const BoardWorld = memo(function BoardWorld({
   })() : null;
   const rings = new Set([draftArrow?.from, draftArrow?.target, dropTarget].filter((id): id is string => !!id));
 
-  return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined}
+  return <div className="board-world" data-block={block || undefined} data-multi={selection.size > 1 || undefined} data-still={still || undefined}
     style={{ transform: "translate(" + view.x + "px, " + view.y + "px) scale(" + view.zoom + ")", ["--board-zoom" as string]: view.zoom }}>
+    {bands.map(band => <div key={band.id} className="board-band" data-board-band={band.id}
+      style={{ transform: "translate(" + band.rect.x + "px, " + band.rect.y + "px)", width: band.rect.w, height: band.rect.h }}>
+      <span className="board-band-anchor" style={{ transform: "scale(" + 1 / view.zoom + ")" }}>
+        <span className="board-band-title">{band.title}</span>
+        <span className="board-band-count num">{band.count === 1 ? "1 item" : band.count + " items"}</span>
+      </span>
+    </div>)}
     {!block && partGroups.map(group => <span key={group.ids.join()} className="board-section-anchor board-parts" aria-hidden="true"
       style={{ transform: "translate(" + group.rect.x + "px, " + (group.rect.y + group.rect.h) + "px) scale(" + 1 / view.zoom + ")",
         ["--board-parts-w" as string]: group.rect.w * view.zoom + "px" }}>
@@ -202,6 +215,14 @@ export const BoardWorld = memo(function BoardWorld({
       <BoardCard key={item.id} item={item} asset={item.asset_id ? assets.get(item.asset_id) : undefined} project={project} desktop={desktop}
         selected={selection.has(item.id)} editing={editingId === item.id} block={block} lifted={lifted?.has(item.id)}
         onCommitEdit={onCommitEdit} onCancelEdit={onCancelEdit} />)}
+    {chips && !block && shown.filter(item => chips.has(item.id)).map(item => {
+      // On the image's corner; audio and text keep their words clear, so it sits at the right end or the bottom.
+      const at = item.kind === "audio" ? "translate(" + (item.rect.x + item.rect.w - 8) + "px, " + (item.rect.y + item.rect.h / 2) + "px) translate(-100%, -50%)"
+        : item.kind === "note" || item.kind === "text" || item.kind === "beat"
+          ? "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + item.rect.h - 8) + "px) translateY(-100%)"
+          : "translate(" + (item.rect.x + 8) + "px, " + (item.rect.y + 8) + "px)";
+      return <span key={"chip-" + item.id} className="board-scene-chip num" aria-hidden="true" style={{ transform: at }}>{chips.get(item.id)}</span>;
+    })}
     {selectionBox && <div className="board-selection-box" aria-hidden="true"
       style={{ transform: "translate(" + selectionBox.x + "px, " + selectionBox.y + "px)", width: selectionBox.w, height: selectionBox.h }} />}
     {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"

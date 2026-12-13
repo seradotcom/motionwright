@@ -24,6 +24,12 @@
 }
 
 /* ---------- Chrome row ---------- */
+.board-topbar-start {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .board-topbar {
   display: flex;
   flex: none;
@@ -1697,3 +1703,124 @@ textarea.board-inline-field {
 /* The arrow bar: the relation track and Reverse direction. */
 .board-arrow-bar .mw-segmented { flex: none; }
 .board-arrow-bar .mw-icon-button[data-disabled] { opacity: 0.4; cursor: default; }
+
+/* "By kind": each kind is a surface, not an outline like "Unsorted". Its name and count sit above it at screen size. */
+.board-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: var(--panel-radius);
+  background: var(--board-frame-fill);
+  pointer-events: none;
+}
+
+.board-band-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  transform-origin: 0 0;
+  translate: 2px -26px;
+  white-space: nowrap;
+}
+
+.board-band-title {
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-semibold, 620);
+}
+
+.board-band-count {
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+}
+
+/* The scene a card belongs to, on the card's corner. */
+.board-scene-chip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--mw-ink) 55%, transparent);
+  color: var(--mw-white);
+  font-size: var(--mw-font-size-3);
+  line-height: 22px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Views for looking: cards select, never move. */
+.board-world[data-still] .board-card { cursor: default; }
+
+/* Structured view: a quiet pill beside the layout switch. */
+:root .app-shell .board-topbar select.board-view-select.board-view-select {
+  flex: none;
+  inline-size: auto;
+  field-sizing: content;
+  block-size: 28px;
+  min-block-size: 28px;
+  margin-inline-start: 8px;
+  padding-inline: 10px 26px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background-color: transparent;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  font-weight: 540;
+}
+:root .app-shell .board-topbar select.board-view-select.board-view-select:is(:hover, :open) {
+  background-color: var(--tonal-fill);
+  color: var(--text);
+}
+
+/* "All media": kind filters float under the top row. */
+.board-filter-row {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--mw-radius-round);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  translate: -50% 0;
+}
+
+.board-filter-chip {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--mw-radius-round);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--mw-font-size-4);
+  font-weight: 540;
+  cursor: pointer;
+  transition: background-color 120ms var(--mw-ease-out), color 120ms var(--mw-ease-out);
+}
+.board-filter-chip:hover { background: var(--tonal-fill); color: var(--text); }
+.board-filter-chip[aria-pressed="true"] { background: var(--tonal-active, var(--tonal-fill)); color: var(--text); }
+.board-filter-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+.board-view-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-5);
+  translate: -50% -50%;
+  pointer-events: none;
+}

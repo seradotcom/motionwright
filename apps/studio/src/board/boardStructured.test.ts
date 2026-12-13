@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
 import { createBoardItem } from "./boardModel";
-import { draftOrder, layoutByScene, STRUCTURED, UNSORTED_ID } from "./boardStructured";
+import { draftOrder, layoutAllMedia, layoutByKind, layoutByScene, sceneChips, STRUCTURED, UNSORTED_ID } from "./boardStructured";
 import type { BoardArrow, BoardItem, PlanningBoardDocument } from "./planningBoardContract";
 
 const board = () => structuredClone(fixture) as PlanningBoardDocument;
@@ -64,5 +64,40 @@ describe("layoutByScene", () => {
     const items = [frame("f", 1)];
     expect(layoutByScene({ items, arrows: [] }, []).frames.map(item => item.id)).toEqual(["f"]);
     expect(layoutByScene({ items, arrows: [] }, [], { showEmptyUnsorted: true }).frames.map(item => item.id)).toEqual(["f", UNSORTED_ID]);
+  });
+});
+
+describe("By kind and All media", () => {
+  const scenes = [{ id: "s1", name: "Opening" }];
+  const items = [
+    frame("f", 1, "s1"), frame("d", 2),
+    createBoardItem("video", { id: "v-loose", x: 0, y: 0, seq: 3, asset_id: "a" }),
+    createBoardItem("video", { id: "v-draft", x: 0, y: 0, seq: 4, asset_id: "a", parent: "d" }),
+    createBoardItem("video", { id: "v-scene", x: 0, y: 0, seq: 5, asset_id: "a", parent: "f" }),
+    createBoardItem("audio", { id: "a1", x: 0, y: 0, seq: 6, asset_id: "a" }),
+    createBoardItem("note", { id: "n1", x: 0, y: 0, seq: 7, parent: "f" }),
+    createBoardItem("beat", { id: "b1", x: 0, y: 0, seq: 8, parent: "d" }),
+    createBoardItem("shape", { id: "s", x: 0, y: 0, seq: 9 }),
+  ];
+
+  it("stacks one band per kind, in scene order then arrival, leaving out empty bands, frames and shapes", () => {
+    const layout = layoutByKind({ items }, scenes);
+    expect(layout.bands.map(band => [band.title, band.count])).toEqual([["Video", 3], ["Audio", 1], ["Text", 2]]);
+    const x = (id: string) => layout.rects.get(id)!.x;
+    expect([x("v-scene"), x("v-draft"), x("v-loose")]).toEqual([16, 16 + 240 + 16, 16 + 2 * (240 + 16)]);
+    expect(layout.shown.has("f") || layout.shown.has("s")).toBe(false);
+    expect(layout.bands[1].rect.y).toBe(layout.bands[0].rect.y + layout.bands[0].rect.h + 112);
+  });
+
+  it("shows media newest first and filters by kind", () => {
+    expect([...layoutAllMedia({ items }).rects.keys()]).toEqual(["a1", "v-scene", "v-draft", "v-loose"]);
+    expect([...layoutAllMedia({ items }, "audio").rects.keys()]).toEqual(["a1"]);
+    expect(layoutAllMedia({ items }, "image").shown.size).toBe(0);
+  });
+
+  it("names each card's scene", () => {
+    const chips = sceneChips({ items }, scenes);
+    expect([chips.get("v-scene"), chips.get("v-draft"), chips.get("v-loose")]).toEqual(["Scene 1", "Draft", "No scene"]);
+    expect(chips.has("f")).toBe(false);
   });
 });

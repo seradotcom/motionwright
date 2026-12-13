@@ -4,7 +4,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import "./board-workspace.css";
-import { Button, IconButton } from "./ui";
+import { Button, IconButton, Select } from "./ui";
 import { List, Minus, Plus, TriangleAlert } from "./studioIcons";
 import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
 import type { AssistantBoardReference, AssistantBoardRelation, AssistantPrefillResult } from "./assistantExchange";
@@ -40,7 +40,8 @@ import BoardSeparateSceneDialog from "./board/BoardSeparateSceneDialog";
 import BoardArrowBar from "./board/BoardArrowBar";
 import { newBoardId } from "./board/boardModel";
 import { lassoHits, lassoPath, lassoSelection, type LassoMode } from "./board/boardLasso";
-import { layoutByScene, structuredInsertItem, structuredMoveOps, UNSORTED_ID } from "./board/boardStructured";
+import { layoutAllMedia, layoutByKind, layoutByScene, sceneChips, structuredInsertItem, structuredMoveOps, UNSORTED_ID,
+  type BoardMediaFilter } from "./board/boardStructured";
 import { SegmentedControl } from "./ui";
 
 export type BoardWorkspaceProps = {
@@ -81,6 +82,7 @@ const DRAG_THRESHOLD = 3;
 /** Below this, Structured frames are blocks without words, so "Fit" stops here. */
 const STRUCTURED_MIN_FIT = 0.4;
 const SHAPES_IN_FREEFORM = "Shapes are placed in Freeform";
+const NO_ARROWS: BoardArrow[] = [];
 const EDITABLE: ReadonlySet<BoardItemKind> = new Set(["note", "text", "shape", "scene_frame", "beat"]);
 const KIND_WORDS: Record<BoardItemKind, string> = {
   image: "image", video: "video", audio: "audio", note: "note", text: "text", shape: "shape", scene_frame: "scene", beat: "beat",
@@ -177,14 +179,22 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   }, [outline, doc === null]);
 
   const structured = doc?.layout_mode === "structured";
-  const layout = useMemo(() => doc && structured
+  const structuredView = structured ? doc!.structured_view : null;
+  const [mediaFilter, setMediaFilter] = useState<BoardMediaFilter>("all");
+  const layout = useMemo(() => doc && structuredView === "by_scene"
     ? layoutByScene(doc, project.scenes, { showEmptyUnsorted: gesture?.type === "move" && gesture.moved }) : null,
-  [doc, gesture, project.scenes, structured]);
+  [doc, gesture, project.scenes, structuredView]);
+  /** "By kind" and "All media": views for looking and selecting. Frames, shapes and arrows are not shown, and nothing moves. */
+  const kindLayout = useMemo(() => !doc || !structuredView || structuredView === "by_scene" ? null
+    : structuredView === "by_kind" ? layoutByKind(doc, project.scenes) : layoutAllMedia(doc, mediaFilter),
+  [doc, mediaFilter, project.scenes, structuredView]);
+  const chips = useMemo(() => kindLayout && doc ? sceneChips(doc, project.scenes) : null, [doc, kindLayout, project.scenes]);
   const placedItems = useMemo(() => {
     if (!doc) return [];
+    if (kindLayout) return doc.items.flatMap(item => { const rect = kindLayout.rects.get(item.id); return rect ? [{ ...item, rect }] : []; });
     if (!layout) return doc.items;
     return doc.items.map(item => { const rect = layout.rects.get(item.id); return rect ? { ...item, rect } : item; });
-  }, [doc, layout]);
+  }, [doc, kindLayout, layout]);
 
   // In Structured an arrow that would cross another frame is routed under the row.
   const arrowRoute = useMemo(() => layout ? {
@@ -204,11 +214,16 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   }, [arrowRoute, doc, fitTo, layout, placedItems]);
   // Structured stays readable: "Fit" shows the row from its start at 40% or more; Shift 1 still shows everything.
   const fitStructured = useCallback(() => {
+    if (kindLayout && size.width > 0) {
+      const rect = unionRect([...placedItems.map(item => item.rect), ...kindLayout.bands.map(band => band.rect)]);
+      if (rect) setView(fitRow({ ...rect, y: rect.y - 48, h: rect.h + 48 }, size, STRUCTURED_MIN_FIT, 72));
+      return;
+    }
     if (!layout || size.width === 0) { fitAll(); return; }
     const rect = unionRect([...placedItems.map(item => item.rect), ...layout.frames.map(frame => frame.rect)]);
     if (!rect) { fitAll(); return; }
     setView(fitRow({ ...rect, y: rect.y - 48, h: rect.h + 48 }, size, STRUCTURED_MIN_FIT, 72));
-  }, [fitAll, layout, placedItems, size]);
+  }, [fitAll, kindLayout, layout, placedItems, size]);
   const fitSelection = useCallback(() => {
     if (!doc) return;
     const rect = unionRect(placedItems.filter(item => selection.has(item.id)).map(item => item.rect));
@@ -218,7 +233,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const toggleLayout = useCallback((mode?: "freeform" | "structured") => {
     if (!doc) return;
     const next = mode ?? (doc.layout_mode === "structured" ? "freeform" : "structured");
-    if (next === doc.layout_mode && doc.structured_view === "by_scene") return;
+    if (next === doc.layout_mode) return;
     if (next === "structured") freeformView.current = viewRef.current;
     // Cards travel to their places in 180 ms, unless there are too many to animate well.
     const visibleCards = doc.items.filter(item => rectsIntersect(item.rect, {
@@ -228,21 +243,29 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     window.setTimeout(() => setLayoutMotion(false), 260);
     setEditingId(null);
     setEditingArrow(null);
-    commitQuiet([{ op: "set_layout", layout_mode: next, structured_view: "by_scene" }], "Layout");
+    commitQuiet([{ op: "set_layout", layout_mode: next, structured_view: doc.structured_view }], "Layout");
   }, [commitQuiet, doc, size.height, size.width]);
+
+  const chooseStructuredView = (next: "by_scene" | "by_kind" | "all_media") => {
+    if (!doc || doc.structured_view === next) return;
+    setEditingId(null);
+    setEditingArrow(null);
+    setSelectedArrow(null);
+    commitQuiet([{ op: "set_layout", layout_mode: "structured", structured_view: next }], "Layout");
+  };
 
   // Structured frames everything; Freeform returns to where you were.
   const shownMode = useRef<string | null>(null);
   useEffect(() => {
     if (!doc || size.width === 0) return;
-    const mode = doc.project_id + ":" + doc.layout_mode;
+    const mode = doc.project_id + ":" + doc.layout_mode + (doc.layout_mode === "structured" ? ":" + doc.structured_view + ":" + mediaFilter : "");
     if (shownMode.current === null || !shownMode.current.startsWith(doc.project_id + ":")) { shownMode.current = mode; return; }
     if (shownMode.current === mode) return;
     shownMode.current = mode;
     if (doc.layout_mode === "structured") fitStructured();
     else if (freeformView.current) setView(freeformView.current);
     else fitAll();
-  }, [doc, fitAll, fitStructured, size.width]);
+  }, [doc, fitAll, fitStructured, mediaFilter, size.width]);
 
   // Open each project's board showing everything on it.
   useEffect(() => {
@@ -365,6 +388,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const displayItems = useMemo(() => {
     if (!doc) return [];
+    if (kindLayout) return placedItems;
     if (layout) {
       if (gesture?.type === "move" && gesture.moved) {
         return placedItems.map(item => gesture.ids.has(item.id) && item.kind !== "scene_frame"
@@ -378,7 +402,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     }
     if (gesture?.type === "resize") return doc.items.map(item => item.id === gesture.id ? { ...item, rect: gesture.next } : item);
     return doc.items;
-  }, [doc, gesture, layout, placedItems]);
+  }, [doc, gesture, kindLayout, layout, placedItems]);
 
   const focusCanvas = () => canvas.current?.focus({ preventScroll: true });
 
@@ -620,6 +644,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       } else if (!selection.has(card)) next = new Set([card]);
       setSelection(next);
       const cards = new Set([...next].filter(id => doc.items.find(item => item.id === id)?.kind !== "scene_frame"));
+      // "By kind" and "All media" only show where cards are: dragging moves nothing.
+      if (kindLayout) return;
       if (cards.has(card)) updateGesture({ type: "move", start: world, ids: cards, moving: cards, clicked: card, dx: 0, dy: 0, moved: false, shift: event.shiftKey });
       return;
     }
@@ -961,11 +987,19 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   return <section className="board-workspace" aria-label="Board">
     <header className="board-topbar">
       <h2 className="sr-only">Board</h2>
+      <div className="board-topbar-start">
       <SegmentedControl label="Layout" value={doc.layout_mode} onChange={mode => { toggleLayout(mode); if (!outline) focusCanvas(); }}
         items={[
           { value: "freeform", label: "Freeform", tooltip: "You place everything (Shift A)" },
-          { value: "structured", label: "Structured", tooltip: "Placed by scene (Shift A)" },
+          { value: "structured", label: "Structured", tooltip: "Placed by rules (Shift A)" },
         ]} />
+      {structured && <Select className="board-view-select" aria-label="Structured view" value={doc.structured_view}
+        onChange={event => { chooseStructuredView(event.target.value as "by_scene" | "by_kind" | "all_media"); if (!outline) focusCanvas(); }}>
+        <option value="by_scene">By scene</option>
+        <option value="by_kind">By kind</option>
+        <option value="all_media">All media</option>
+      </Select>}
+      </div>
       <div className="board-topbar-end">
         {statusNotice && <p className="board-notice" role="status"><TriangleAlert size={14} aria-hidden="true" />{statusNotice}</p>}
         {structured && layout && !layout.orderClear && <BoardOrderNote onShowDrafts={() => {
@@ -991,7 +1025,17 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           if (event.target === event.currentTarget) setTabFocus(false);
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSpaceHeld(false);
         }}>
-        <BoardWorld items={displayItems} arrows={doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
+        {structuredView === "all_media" && <div className="board-filter-row" role="group" aria-label="Show"
+          onPointerDown={event => event.stopPropagation()}>
+          {(["all", "video", "image", "audio"] as const).map(value => <button key={value} type="button" className="board-filter-chip"
+            aria-pressed={mediaFilter === value} onClick={() => setMediaFilter(value)}>
+            {value === "all" ? "All" : value === "video" ? "Video" : value === "image" ? "Images" : "Audio"}
+          </button>)}
+        </div>}
+        {kindLayout && kindLayout.shown.size === 0 && <p className="board-view-empty">
+          {structuredView === "by_kind" ? "No media or notes on the board yet." : mediaFilter === "all" ? "No media on the board yet." : "Nothing of this kind on the board."}
+        </p>}
+        <BoardWorld items={displayItems} arrows={kindLayout ? NO_ARROWS : doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
           hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? requestCreateScene : undefined}
           selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
@@ -999,7 +1043,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           handles={!structured} dropTarget={structuredDrop ?? freeformDrop} arrowRoute={arrowRoute}
           lifted={liftedCards}
           areas={layout ? layout.frames.filter(frame => frame.id === UNSORTED_ID).map(frame => ({ id: frame.id, rect: frame.rect, title: "Unsorted" })) : []}
-          labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} partGroups={layout?.partGroups ?? []} />
+          labels={layout?.draftsLabel ? [{ text: "Drafts", ...layout.draftsLabel }] : []} partGroups={layout?.partGroups ?? []}
+          bands={kindLayout?.bands ?? []} chips={chips ?? undefined} still={!!kindLayout} />
         {marquee && <BoardSelectionMarquee rect={marquee} />}
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
         {ask && (() => {

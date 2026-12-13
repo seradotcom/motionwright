@@ -305,3 +305,98 @@ export function structuredInsertItem(doc: Pick<PlanningBoardDocument, "items">, 
   const occupied = doc.items.filter(candidate => candidate.parent === frame.id).map(candidate => candidate.rect);
   return { ...item, parent: frame.id, rect: freeformSpotInFrame(frame, item.rect, occupied), z: Math.max(item.z, frame.z + 1) };
 }
+
+// ---------- "By kind" and "All media" ----------
+// Views for looking and selecting: cards keep their scene, and dragging never moves them.
+
+/** A surface holding one kind of card, with its name and count above it. */
+export type StructuredBand = { id: string; title: string; count: number; rect: BoardRect };
+
+export type BoardMediaFilter = "all" | "video" | "image" | "audio";
+
+export const KIND_VIEW = {
+  columns: 4,
+  card: 240,
+  gap: 16,
+  padding: 16,
+  bandGap: 112,
+  heights: { video: 176, image: 176, audio: 72, text: 120 },
+} as const;
+
+const BANDS: readonly { id: "video" | "image" | "audio" | "text"; title: string; kinds: readonly BoardItem["kind"][] }[] = [
+  { id: "video", title: "Video", kinds: ["video"] },
+  { id: "image", title: "Images", kinds: ["image"] },
+  { id: "audio", title: "Audio", kinds: ["audio"] },
+  { id: "text", title: "Text", kinds: ["note", "text", "beat"] },
+];
+
+/** The scene a card belongs to, as a short chip: "Scene 3", "Draft" or "No scene". */
+export function sceneChips(doc: Pick<PlanningBoardDocument, "items">, scenes: readonly BoardScene[]): Map<string, string> {
+  const index = sceneIndex(scenes);
+  const byId = new Map(doc.items.map(item => [item.id, item]));
+  const chips = new Map<string, string>();
+  for (const item of doc.items) {
+    if (item.kind === "scene_frame") continue;
+    const frame = item.parent ? byId.get(item.parent) : undefined;
+    const state = frame ? frameState(frame, index) : null;
+    chips.set(item.id, state?.state === "linked" ? "Scene " + state.number : state?.state === "draft" ? "Draft" : "No scene");
+  }
+  return chips;
+}
+
+/** Scene order: linked scenes by number, then Drafts, then scenes not in this branch, then cards in no scene. */
+function sceneRank(doc: Pick<PlanningBoardDocument, "items">, scenes: readonly BoardScene[]) {
+  const index = sceneIndex(scenes);
+  const byId = new Map(doc.items.map(item => [item.id, item]));
+  return (item: BoardItem): number => {
+    const frame = item.parent ? byId.get(item.parent) : undefined;
+    if (!frame) return 3e6;
+    const state = frameState(frame, index);
+    return state.state === "linked" ? state.number : state.state === "draft" ? 1e6 + frame.seq : 2e6 + frame.seq;
+  };
+}
+
+function placeGrid(cards: readonly BoardItem[], x: number, y: number, height: number, rects: Map<string, BoardRect>): number {
+  const { columns, card, gap } = KIND_VIEW;
+  cards.forEach((item, index) => {
+    const column = index % columns, row = Math.floor(index / columns);
+    rects.set(item.id, { x: x + column * (card + gap), y: y + row * (height + gap), w: card, h: height });
+  });
+  const rows = Math.ceil(cards.length / columns);
+  return rows * height + Math.max(0, rows - 1) * gap;
+}
+
+const BAND_WIDTH = KIND_VIEW.columns * KIND_VIEW.card + (KIND_VIEW.columns - 1) * KIND_VIEW.gap + 2 * KIND_VIEW.padding;
+
+export type KindLayout = { rects: Map<string, BoardRect>; bands: StructuredBand[]; shown: Set<string> };
+
+/** "By kind": one band per kind, stacked, each a four-column grid in scene order then arrival. Empty bands are left out. */
+export function layoutByKind(doc: Pick<PlanningBoardDocument, "items">, scenes: readonly BoardScene[]): KindLayout {
+  const rank = sceneRank(doc, scenes);
+  const rects = new Map<string, BoardRect>();
+  const bands: StructuredBand[] = [];
+  let y = 0;
+  for (const band of BANDS) {
+    const cards = doc.items.filter(item => band.kinds.includes(item.kind)).sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
+    if (cards.length === 0) continue;
+    const height = placeGrid(cards, KIND_VIEW.padding, y + KIND_VIEW.padding, KIND_VIEW.heights[band.id], rects);
+    const rect = { x: 0, y, w: BAND_WIDTH, h: height + 2 * KIND_VIEW.padding };
+    bands.push({ id: band.id, title: band.title, count: cards.length, rect });
+    y += rect.h + KIND_VIEW.bandGap;
+  }
+  return { rects, bands, shown: new Set(rects.keys()) };
+}
+
+/** "All media": one grid of media cards, newest first, optionally one kind only. */
+export function layoutAllMedia(doc: Pick<PlanningBoardDocument, "items">, filter: BoardMediaFilter = "all"): KindLayout {
+  const rects = new Map<string, BoardRect>();
+  const cards = doc.items.filter(item => (item.kind === "video" || item.kind === "image" || item.kind === "audio")
+    && (filter === "all" || item.kind === filter)).sort((a, b) => b.seq - a.seq);
+  const { columns, card, gap, heights } = KIND_VIEW;
+  // Visual cards share rows; audio keeps its own shorter height.
+  cards.forEach((item, index) => {
+    const column = index % columns, row = Math.floor(index / columns);
+    rects.set(item.id, { x: column * (card + gap), y: row * (heights.video + gap), w: card, h: item.kind === "audio" ? heights.audio : heights.video });
+  });
+  return { rects, bands: [], shown: new Set(rects.keys()) };
+}

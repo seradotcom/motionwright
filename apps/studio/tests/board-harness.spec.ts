@@ -505,3 +505,40 @@ test("an arrow says what two scenes are to each other, and can be reversed", asy
   await expect(page.getByRole("radio", { name: "Same scene" })).toHaveAttribute("aria-description", "Remove the arrow going the other way first.");
   await expect(page.getByRole("button", { name: "Reverse direction" })).toHaveAttribute("aria-disabled", "true");
 });
+
+test("By kind and All media show cards by kind and scene, select them and never move them", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(HARNESS + "?library=1");
+  await expect(page.getByRole("application", { name: "Board" })).toBeVisible();
+  await expect(page.getByLabel("Structured view")).toHaveCount(0);
+  await page.getByRole("button", { name: "Structured" }).click();
+  const viewSelect = page.getByLabel("Structured view");
+  await expect(viewSelect).toHaveValue("by_scene");
+  await viewSelect.selectOption("by_kind");
+  await expect(page.locator(".board-band-title")).toHaveText(["Video", "Images", "Audio", "Text"]);
+  await expect(page.locator("[data-board-item][data-kind=scene_frame]")).toHaveCount(0);
+  await expect(page.locator(".board-arrows")).toHaveCount(0);
+
+  // Selecting works; dragging moves nothing.
+  const take = page.getByRole("button", { name: /^Video: Take 2/ });
+  const before = await take.boundingBox();
+  await take.click();
+  await expect(take).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(before!.x + 40, before!.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(before!.x + 300, before!.y + 200, { steps: 6 });
+  await page.mouse.up();
+  expect(await take.boundingBox()).toEqual(before);
+
+  await viewSelect.selectOption("all_media");
+  const filters = page.getByRole("group", { name: "Show" });
+  await expect(filters.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+  await filters.getByRole("button", { name: "Audio" }).click();
+  await expect(page.locator("[data-board-item]")).toHaveCount(5);
+  await expect(page.locator("[data-board-item]:not([data-kind=audio])")).toHaveCount(0);
+
+  // Leaving and coming back keeps the chosen view.
+  await page.getByRole("button", { name: "Freeform" }).click();
+  await page.getByRole("button", { name: "Structured" }).click();
+  await expect(viewSelect).toHaveValue("all_media");
+});
