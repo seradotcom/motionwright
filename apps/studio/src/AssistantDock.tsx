@@ -584,9 +584,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       if (runner.id === "chat-app") void navigator.clipboard?.writeText(chatAppRequestText(raw)).catch(() =>
         setPreparedNotice("The request could not be copied. Download it from the conversation instead."));
       const notice = runner.preparedNotice(requests.length + 1);
-      if (runner.kind === "agent") void agentBridge.shareRequest(project.id, raw, runner.connectionId).then(() => {
+      if (runner.kind === "agent") void agentBridge.shareRequest(project.id, raw, runner.connectionId).then(shared => {
         setSharedNotice(notice);
-        report?.({ state: "sent", message: "Sent to " + runner.label });
+        report?.({ state: "sent", message: "Sent to " + runner.label, requestId: shared?.request_id });
       }, reason => {
         const failed = "The request could not be shared with " + runner.label + ". " + (reason instanceof Error ? reason.message : String(reason))
           + " Download it from the conversation instead.";

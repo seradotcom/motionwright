@@ -3,14 +3,15 @@ import { Button } from "../ui";
 import { ArrowUp } from "../studioIcons";
 import type { AssistantPrefillResult } from "../assistantExchange";
 
-export type BoardAskStatus = AssistantPrefillResult | { state: "sending"; message: string };
+/** "done": the answer is on the board, so nothing is pending and no dot shows. */
+export type BoardAskStatus = AssistantPrefillResult | { state: "sending" | "done"; message: string };
 
 /**
  * The Agent in place: a paper pin where the question is about, and a 360 px
  * card beside it with the attached items, the text and Prepare request. It
  * keeps its size at any zoom and follows the pin.
  */
-export default function BoardAgentCard({ pin, bounds, chips, relations = 0, reads, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
+export default function BoardAgentCard({ pin, bounds, chips, relations = 0, reads, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel, asked, onShow, onRemovePin, side = "right" }: {
   /** The pin, in screen pixels inside the canvas. Null: about the whole board, so the card opens above the tool island with no pin. */
   pin: { x: number; y: number } | null;
   bounds: { width: number; height: number };
@@ -26,6 +27,14 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
   onCancel: () => void;
   onSend: () => void;
   onOpenPanel: () => void;
+  /** A pin opened again: what was asked. */
+  asked?: string;
+  /** The answer is on the board: Show selects and frames it. */
+  onShow?: (() => void) | null;
+  /** A pin opened again can be taken off the board. */
+  onRemovePin?: () => void;
+  /** Which side of the pin the card opens on, when it fits there. */
+  side?: "left" | "right";
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -40,7 +49,9 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
   }, [onCancel]);
   const width = 360;
   // Below and to the right of the pin, flipped to the other side when it would not fit.
-  const left = !pin ? bounds.width / 2 - width / 2 : pin.x + 18 + width > bounds.width - 8 ? pin.x - 18 - width : pin.x + 18;
+  const fitsRight = pin !== null && pin.x + 18 + width <= bounds.width - 8;
+  const fitsLeft = pin !== null && pin.x - 18 - width >= 8;
+  const left = !pin ? bounds.width / 2 - width / 2 : (side === "left" && fitsLeft) || !fitsRight ? pin.x - 18 - width : pin.x + 18;
   const below = pin !== null && pin.y + 8 + 200 < bounds.height - 72;
   // Above the tool island (72 px tall with its margin) when there is no pin.
   const bottom = !pin ? 80 : below ? undefined : bounds.height - pin.y + 8;
@@ -58,6 +69,7 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
         event.stopPropagation();
         if (event.key === "Escape") { event.preventDefault(); onCancel(); }
       }}>
+      {asked && <p className="board-agent-asked"><bdi>{asked}</bdi></p>}
       {chips.length > 0 && <ul className="board-agent-chips" aria-label="Attached board items">
         {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
       </ul>}
@@ -69,7 +81,7 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
       </p>}
       {done
         ? <div className="board-agent-status" role="status" data-state={status.state}>
-          <span className="board-agent-dot" aria-hidden="true" />
+          {status.state !== "done" && <span className="board-agent-dot" aria-hidden="true" />}
           <span className="board-agent-status-text">{status.message}</span>
         </div>
         : <textarea ref={field} className="board-agent-input" aria-label={placeholder} placeholder={placeholder} rows={1}
@@ -80,9 +92,13 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
       <div className="board-agent-row">
         {done
           ? <>
-            <Button variant="ghost" size="compact" onClick={onCancel}>Close</Button>
-            <Button ref={next} variant="ghost" size="compact" onClick={onOpenPanel}>
-              {status.state === "no-agent" ? "Connect an agent" : "Open in panel"}</Button>
+            {onRemovePin
+              ? <Button variant="ghost" size="compact" onClick={onRemovePin}>Remove pin</Button>
+              : <Button variant="ghost" size="compact" onClick={onCancel}>Close</Button>}
+            {onShow
+              ? <Button ref={next} variant="ghost" size="compact" onClick={onShow}>Show</Button>
+              : <Button ref={next} variant="ghost" size="compact" onClick={onOpenPanel}>
+                {status.state === "no-agent" ? "Connect an agent" : "Open in panel"}</Button>}
           </>
           : <>
             <Button variant="ghost" size="compact" onClick={onCancel}>Cancel</Button>

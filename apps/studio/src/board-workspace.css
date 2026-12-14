@@ -1820,7 +1820,7 @@ textarea.board-inline-field {
 
 .board-agent-status[data-state="prepared"] .board-agent-dot { background: var(--info); }
 .board-agent-status[data-state="sent"] .board-agent-dot { background: var(--safelight); }
-.board-agent-status[data-state="failed"] .board-agent-dot { background: var(--danger, var(--warning)); }
+.board-agent-status[data-state="failed"] .board-agent-dot { background: var(--danger); }
 .board-agent-status[data-state="no-agent"] .board-agent-dot { background: var(--warning); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2120,4 +2120,170 @@ textarea.board-inline-field {
   right: 14px;
   bottom: 10px;
   font-size: var(--mw-font-size-4);
+}
+
+/* ---------- Pins and Activity ---------- */
+
+/* A pin left by a read: it waits for the answer, then keeps the turn's line. */
+button.board-agent-pin {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Waiting: hollow. Answered: filled. Could not be placed: danger. */
+button.board-agent-pin[data-pin-state="waiting"] {
+  background: var(--board-canvas);
+  box-shadow: inset 0 0 0 2px var(--text), 0 0 0 2px var(--board-canvas), var(--shadow-popover);
+}
+
+button.board-agent-pin[data-pin-state="landed"] {
+  background: var(--text);
+}
+
+button.board-agent-pin[data-pin-state="failed"] {
+  background: var(--danger);
+}
+
+button.board-agent-pin:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--primary-fill));
+  outline-offset: 2px;
+}
+
+.board-agent-asked {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-5);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.board-activity {
+  position: absolute;
+  top: var(--mw-space-3);
+  right: var(--mw-space-3);
+  z-index: 4;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-width: calc(100% - 24px);
+  height: fit-content;
+  max-height: calc(100% - 84px);
+  border-radius: var(--popover-radius);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  cursor: default;
+}
+
+.board-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px 14px;
+}
+
+.board-activity-head h3 {
+  margin: 0;
+  font-size: var(--mw-font-size-5);
+  font-weight: var(--mw-weight-strong);
+}
+
+.board-activity-empty {
+  margin: 0;
+  padding: 4px 14px 14px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.45;
+}
+
+.board-activity-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow: auto;
+  list-style: none;
+}
+
+.board-activity-row {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px 10px;
+  border-radius: var(--control-radius);
+}
+
+.board-activity-row + .board-activity-row {
+  border-top: 1px solid var(--hairline, var(--border));
+  border-radius: 0;
+}
+
+.board-activity-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.board-activity-client {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-activity-time {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+}
+
+.board-activity-actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: -6px;
+}
+
+.board-activity-actions .mw-button {
+  height: 28px;
+}
+
+.board-activity-state {
+  flex: none;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-medium);
+}
+
+.board-activity-summary {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  line-height: 1.4;
+}
+
+.board-activity-rationale {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-activity-row:not([data-state="applied"]) :is(.board-activity-summary, .board-activity-client) {
+  color: var(--muted);
+}
+
+/* Activity and Outline show when they are open. */
+.board-topbar-end .mw-button[aria-pressed="true"] {
+  background: var(--tonal-active);
+  color: var(--text);
 }
