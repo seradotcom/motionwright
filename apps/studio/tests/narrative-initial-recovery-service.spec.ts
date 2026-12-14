@@ -9,7 +9,11 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
   "A source-built StudioService runner is required; there is no persistence fallback.");
 test.setTimeout(120_000);
 
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page, name: string) => /^Save (premise|objective)$/.test(name)
+  // The scene details panel has its own Save objective; the Narrative editor's is the one under test.
+  ? page.getByRole("region", { name: (name === "Save premise" ? "Narrative premise" : "Scene objective") + " editor", exact: true })
+    .getByRole("button", { name, exact: true })
+  : page.getByRole("button", { name, exact: true });
 const premise = (page: Page) => page.getByLabel("Narrative premise", { exact: true });
 const warning = (page: Page) => page.getByRole("alert", { name: "Narrative premise backup warning", exact: true });
 const unconfirmed = (page: Page) => page.getByRole("region", { name: "Unconfirmed premise submission", exact: true });
@@ -128,7 +132,7 @@ async function initialUnknown(page: Page, service: ScopedChangeService, initial:
   };
   try {
     await premise(page).fill("Submitted premise whose original reply is unavailable");
-    await button(page, "Commit premise").click();
+    await button(page, "Save premise").click();
     await expect(unconfirmed(page)).toContainText(diagnostic);
     const original = await copy(page, initial), saved = await service.project(initial.id);
     expect(JSON.parse(original.raw).draft.pending.outcome).toBe("UNKNOWN");
@@ -154,7 +158,7 @@ for (const later of ["  Later premise preserved through an unread original\n", "
       const grants = requests(service, "issue_effect_grant").length;
       await premise(page).fill(later);
       await expect(premise(page)).toHaveValue(later);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       await assertOriginal(page, original);
       await button(page, "Timeline").click(); await open(page);
       await expect(premise(page)).toHaveValue(later);
@@ -163,7 +167,7 @@ for (const later of ["  Later premise preserved through an unread original\n", "
       await expect(warning(page)).toHaveCount(0);
       await expect(unconfirmed(page)).toContainText(diagnostic);
       await expect(premise(page)).toHaveValue(later);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       const retained = await copy(page, initial);
       expect(retained.writer).not.toBe(original.writer);
       expect(JSON.parse(retained.raw).draft.pending).toEqual(JSON.parse(original.raw).draft.pending);
@@ -184,7 +188,7 @@ for (const later of ["  Later premise preserved through an unread original\n", "
       await expect(unconfirmed(page)).toHaveCount(0);
       await expect(premise(page)).toHaveValue(later);
       await button(page, "Keep my draft Narrative premise").click();
-      await button(page, "Commit premise").click();
+      await button(page, "Save premise").click();
       await expect(page.locator(".revision-chip").first()).toHaveText("r" + (saved.revision + 1));
       final = await service.project(initial.id);
       expect(final.narrative.premise).toBe(later);
@@ -231,7 +235,7 @@ test("a same-writer Narrative replacement cannot consume the first listed UNKNOW
     await button(page, "Retry premise backup").click();
     await expect(warning(page)).toContainText("earlier Narrative recovery bytes changed");
     await expect(premise(page)).toHaveValue(later);
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     expect(await page.evaluate(value => ({ raw: localStorage.getItem(value.key), pointer: sessionStorage.getItem(value.pointerKey) }), original))
       .toEqual({ raw: replacement, pointer: original.writer });
     await downloadOriginal(page, info, original);
@@ -264,7 +268,7 @@ test("corrupt Narrative source stays available for download and cannot authorize
     await premise(page).fill("Current text retained while the earlier source is corrupt");
     await button(page, "Retry premise backup").click();
     await expect(warning(page)).toBeVisible();
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     await assertOriginal(page, original);
     await downloadOriginal(page, info, original);
     await button(page, "Discard Narrative premise copy 1").click();
@@ -303,7 +307,7 @@ for (const baseKind of ["saved", "blank"] as const) {
       await premise(page).fill("Intermediate author typing before explicitly returning to the base");
       await premise(page).fill(later);
       await expect(premise(page)).toHaveValue(later);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       await assertOriginal(page, original);
       const mountedInput = await premise(page).elementHandle();
       if (!mountedInput) throw new Error("The mounted Narrative input is unavailable before the project read.");
@@ -330,7 +334,7 @@ for (const baseKind of ["saved", "blank"] as const) {
       }))).toEqual({ connected: true, current: true, value: later });
       await expect(warning(page)).toBeVisible();
       await expect(premise(page)).toHaveValue(later);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       await assertOriginal(page, original);
       expect(requests(service, "apply_change")).toHaveLength(1);
       expect(requests(service, "issue_effect_grant")).toHaveLength(grants);
@@ -339,7 +343,7 @@ for (const baseKind of ["saved", "blank"] as const) {
       await expect(warning(page)).toHaveCount(0);
       await expect(unconfirmed(page)).toContainText(diagnostic);
       await expect(premise(page)).toHaveValue(later);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       const retained = await copy(page, initial), retainedDraft = JSON.parse(retained.raw).draft;
       expect(retained.writer).not.toBe(original.writer);
       expect(retainedDraft.pending).toEqual(JSON.parse(original.raw).draft.pending);

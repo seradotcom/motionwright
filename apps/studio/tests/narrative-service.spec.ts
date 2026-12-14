@@ -9,8 +9,9 @@ test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,
   "A source-built StudioService runner is required; no simulated persistence fallback.");
 test.setTimeout(120_000);
 
-const button = (page: Page, name: string) => name === "Save objective"
-  ? page.getByRole("region", { name: "Scene objective editor", exact: true })
+const button = (page: Page, name: string) => /^Save (premise|objective)$/.test(name)
+  // The scene details panel has its own Save objective; the Narrative editor's is the one under test.
+  ? page.getByRole("region", { name: (name === "Save premise" ? "Narrative premise" : "Scene objective") + " editor", exact: true })
     .getByRole("button", { name, exact: true })
   : page.getByRole("button", { name, exact: true });
 const premise = (page: Page) => page.getByLabel("Narrative premise", { exact: true });
@@ -125,7 +126,7 @@ test("Narrative drafts survive actual workspace navigation/reload; separate prem
     await page.reload(); await openNarrative(page);
     await expect(premise(page)).toHaveValue(rawPremise); await expect(objective(page)).toHaveValue(rawObjective);
     expect(await service.project(initial.id)).toEqual(initial); expect(applies(service)).toHaveLength(0);
-    await button(page, "Commit premise").click(); await revision(page, initial.revision + 1);
+    await button(page, "Save premise").click(); await revision(page, initial.revision + 1);
     await expect(unconfirmed(page)).toHaveCount(0);
     await expect(objective(page)).toHaveValue(rawObjective);
     const premiseSaved = await service.project(initial.id);
@@ -164,7 +165,7 @@ for (const field of ["premise", "objective"] as const) {
       const originalRaw = await input.inputValue(), submitted = "Submitted original " + field;
       await input.fill(submitted);
       hold = holdReply(service, field === "premise" ? "set_narrative_premise" : "update_scene_objective");
-      await button(page, "Commit " + field).click();
+      await button(page, "Save " + field).click();
       await expect.poll(() => applies(service).length).toBe(1);
       const observed = await hold.observed;
       expect(observed.revision).toBe(initial.revision + 1);
@@ -178,8 +179,8 @@ for (const field of ["premise", "objective"] as const) {
       expect(applies(service)).toHaveLength(1);
       expect(await service.history(initial.id, initial.revision)).toHaveLength(1);
       await page.screenshot({ path: info.outputPath("narrative-later-input-after-original-reply.png"), fullPage: true });
-      await expect(button(page, "Commit " + field)).toBeEnabled();
-      await button(page, "Commit " + field).click(); await revision(page, initial.revision + 2);
+      await expect(button(page, "Save " + field)).toBeEnabled();
+      await button(page, "Save " + field).click(); await revision(page, initial.revision + 2);
       final = await service.project(initial.id);
       expect(field === "premise" ? final.narrative.premise : final.scenes[0].objective).toBe(field === "premise" ? later : later.trim());
       expect(outsideNarrative(final)).toEqual(outsideNarrative(initial));
@@ -216,7 +217,7 @@ for (const mode of ["unrelated", "committed"] as const) {
         throw new Error(diagnostic);
       };
       const submitted = "Submitted premise with unavailable original reply", later = "  Later author input\nPreserved through UNKNOWN\n";
-      await premise(page).fill(submitted); await button(page, "Commit premise").click();
+      await premise(page).fill(submitted); await button(page, "Save premise").click();
       await expect(unconfirmed(page)).toContainText(diagnostic);
       await premise(page).fill(later);
       const saved = await peer.project(initial.id), journal = await peer.history(initial.id, initial.revision);
@@ -228,7 +229,7 @@ for (const mode of ["unrelated", "committed"] as const) {
       await page.reload(); await openNarrative(page);
       await expect(premise(page)).toHaveValue(later);
       await expect(unconfirmed(page)).toContainText(diagnostic);
-      await expect(button(page, "Commit premise")).toBeDisabled();
+      await expect(button(page, "Save premise")).toBeDisabled();
       expect(applies(service)).toHaveLength(1);
       const historyReads = requests(service, "project_history").length;
       const readReview = button(page, "Read saved premise and history");
@@ -262,7 +263,7 @@ for (const mode of ["unrelated", "committed"] as const) {
         await button(page, "Keep my draft Narrative premise").press("Enter");
         await expect(premise(page)).toBeFocused();
       }
-      await button(page, "Commit premise").click(); await revision(page, saved.revision + 1);
+      await button(page, "Save premise").click(); await revision(page, saved.revision + 1);
       final = await service.project(initial.id);
       expect(final.narrative.premise).toBe(later); expect(final.title).toBe(saved.title);
       expect(final.scenes).toEqual(saved.scenes); expect(final.brief).toEqual(saved.brief);
@@ -291,14 +292,14 @@ test("a lost Narrative writer pointer blocks real grants and writes; explicit Re
     });
     await premise(page).fill(raw);
     await expect(page.getByRole("alert", { name: "Narrative premise backup warning", exact: true })).toContainText("pointer was not confirmed");
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     expect(applies(service)).toHaveLength(0); expect(requests(service, "issue_effect_grant")).toHaveLength(beforeGrants);
     expect(await service.project(initial.id)).toEqual(initial); expect(await service.history(initial.id, initial.revision)).toEqual([]);
     await page.reload(); await openNarrative(page); await expect(premise(page)).not.toHaveValue(raw);
     const recovery = page.getByRole("region", { name: "Narrative premise recovery", exact: true });
     await recovery.locator("summary").click(); await expect(recovery).toContainText(raw);
     await button(page, "Restore Narrative premise copy 1").click(); await expect(premise(page)).toHaveValue(raw);
-    await button(page, "Commit premise").click(); await revision(page, initial.revision + 1);
+    await button(page, "Save premise").click(); await revision(page, initial.revision + 1);
     final = await service.project(initial.id); expect(final.narrative.premise).toBe(raw);
     expect(outsideNarrative(final)).toEqual(outsideNarrative(initial));
     expect(applies(service)).toHaveLength(1); expect(await service.history(initial.id, initial.revision)).toHaveLength(1);
@@ -354,10 +355,10 @@ test("an independent service author's overlapping premise is reviewed without co
     await expect(premise(page)).toHaveValue("Local premise decision");
     await expect(objective(page)).toHaveValue("  Disjoint unsent scene objective  \n");
     const conflict = page.getByRole("region", { name: "Narrative premise conflict", exact: true });
-    await expect(conflict).toContainText("Independent saved premise"); await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(conflict).toContainText("Independent saved premise"); await expect(button(page, "Save premise")).toBeDisabled();
     await button(page, "Keep my draft Narrative premise").click();
     expect(await peer.project(initial.id)).toEqual(saved); expect(applies(service)).toHaveLength(0);
-    await button(page, "Commit premise").click(); await revision(page, saved.revision + 1);
+    await button(page, "Save premise").click(); await revision(page, saved.revision + 1);
     final = await service.project(initial.id);
     expect(final.narrative.premise).toBe("Local premise decision"); expect(final.title).toBe(saved.title);
     expect(final.scenes).toEqual(saved.scenes); await expect(objective(page)).toHaveValue("  Disjoint unsent scene objective  \n");

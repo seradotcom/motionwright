@@ -5,11 +5,15 @@ import type { NarrativeFixtureRequest } from "./fixtures/narrative-authority";
 // browser API replies are fixture scheduling, not service-persistence evidence.
 const premise = (page: Page) => page.getByLabel("Narrative premise", { exact: true });
 const objective = (page: Page) => page.getByLabel("Scene objective", { exact: true });
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page, name: string) => /^Save (premise|objective)$/.test(name)
+  // The scene details panel has its own Save objective; the Narrative editor's is the one under test.
+  ? page.getByRole("region", { name: (name === "Save premise" ? "Narrative premise" : "Scene objective") + " editor", exact: true })
+    .getByRole("button", { name, exact: true })
+  : page.getByRole("button", { name, exact: true });
 const requests = (page: Page) => page.evaluate(() => window.__NARRATIVE_AUTHORITY__.requests());
 async function commit(page: Page, field: "premise" | "objective"): Promise<NarrativeFixtureRequest> {
   const before = (await requests(page)).length;
-  await button(page, "Commit " + field).click();
+  await button(page, "Save " + field).click();
   await expect.poll(async () => (await requests(page)).length).toBe(before + 1);
   return (await requests(page))[before];
 }
@@ -77,14 +81,14 @@ for (const field of ["premise", "objective"] as const) {
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), first.id);
     await expect(input).toHaveValue(later);
     await expect(page.getByRole("region", { name: "Unconfirmed " + field + " submission", exact: true })).toHaveCount(0);
-    await expect(button(page, "Commit " + field)).toBeEnabled();
+    await expect(button(page, "Save " + field)).toBeEnabled();
     const second = await commit(page, field);
     expect(second.source.revision).toBe(first.source.revision + 1);
     expect(second.change).toEqual(field === "premise" ? { type: "set_narrative_premise", premise: later }
       : { type: "update_scene_objective", scene_id: first.source.scenes[0].id, objective: later.trim() });
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), second.id);
     await expect(input).toHaveValue(field === "premise" ? later : later.trim());
-    await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(button(page, "Save " + field)).toBeDisabled();
     expect(await requests(page)).toHaveLength(2);
   });
 
@@ -95,7 +99,7 @@ for (const field of ["premise", "objective"] as const) {
     await input.fill(original);
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), request.id);
     await expect(input).toHaveValue(original);
-    await expect(button(page, "Commit " + field)).toBeEnabled();
+    await expect(button(page, "Save " + field)).toBeEnabled();
     await page.reload();
     await expect(input).toHaveValue(original);
     expect(await requests(page)).toEqual([]);
@@ -108,11 +112,11 @@ test("an uncertain save retains submitted and later input across reload without 
   await premise(page).fill("  New author input after submission\n");
   await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.reject(id, "Original reply was lost"), request.id);
   await expect(page.getByRole("region", { name: "Unconfirmed premise submission", exact: true })).toContainText("Original reply was lost");
-  await expect(button(page, "Commit premise")).toBeDisabled();
+  await expect(button(page, "Save premise")).toBeDisabled();
   await page.reload();
   await expect(premise(page)).toHaveValue("  New author input after submission\n");
   await expect(page.getByRole("region", { name: "Unconfirmed premise submission", exact: true })).toContainText("Original reply was lost");
-  await expect(button(page, "Commit premise")).toBeDisabled();
+  await expect(button(page, "Save premise")).toBeDisabled();
   expect(await requests(page)).toEqual([]);
   const pending = await page.evaluate(() => {
     for (let index = 0; index < localStorage.length; index++) {
@@ -139,7 +143,7 @@ test("a silently failed writer pointer blocks dispatch; an explicit readable-cop
   });
   await premise(page).fill(raw);
   await expect(page.getByRole("alert", { name: "Narrative premise backup warning", exact: true })).toContainText("pointer was not confirmed");
-  await expect(button(page, "Commit premise")).toBeDisabled();
+  await expect(button(page, "Save premise")).toBeDisabled();
   expect(await requests(page)).toEqual([]);
   await page.reload();
   await expect(premise(page)).not.toHaveValue(raw);
@@ -148,11 +152,11 @@ test("a silently failed writer pointer blocks dispatch; an explicit readable-cop
   await expect(recovery).toContainText(raw);
   await button(page, "Restore Narrative premise copy 1").click();
   await expect(premise(page)).toHaveValue(raw);
-  await expect(button(page, "Commit premise")).toBeEnabled();
+  await expect(button(page, "Save premise")).toBeEnabled();
   const request = await commit(page, "premise");
   await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), request.id);
   await expect(premise(page)).toHaveValue(raw);
-  await expect(button(page, "Commit premise")).toBeDisabled();
+  await expect(button(page, "Save premise")).toBeDisabled();
   expect(await requests(page)).toHaveLength(1);
 });
 
@@ -161,7 +165,7 @@ for (const interleaving of ["pointer publication", "budget scan"] as const) {
     const raw = "  Author input retained despite a custody interleaving\n";
     const before = await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project());
     await premise(page).fill(raw);
-    await expect(button(page, "Commit premise")).toBeEnabled();
+    await expect(button(page, "Save premise")).toBeEnabled();
     const foreignRaw = "OTHER WRITER ORIGINAL BYTES";
     const ownKey = await page.evaluate(({ interleaving, foreignRaw }) => {
       const pointerPrefix = "motionwright.narrative-writer.v1:";
@@ -195,7 +199,7 @@ for (const interleaving of ["pointer publication", "budget scan"] as const) {
       }
       return ownKey;
     }, { interleaving, foreignRaw });
-    await button(page, "Commit premise").click();
+    await button(page, "Save premise").click();
     // These are calls from the real mounted editor, not a copied state model.
     // RED: the old helper returns success and the component dispatches once.
     expect(await requests(page)).toEqual([]);
@@ -203,14 +207,14 @@ for (const interleaving of ["pointer publication", "budget scan"] as const) {
     const warning = page.getByRole("alert", { name: "Narrative premise backup warning", exact: true });
     await expect(warning).toContainText(interleaving === "pointer publication"
       ? "copy changed while its writer pointer was published" : "copy changed in another window");
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     await expect(page.getByText("This premise preparation was not sent. Confirm its backup before a separate explicit save.", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project())).toEqual(before);
     expect(await page.evaluate(key => localStorage.getItem(key), ownKey)).toBe(foreignRaw);
     await button(page, "Retry premise backup").click();
     await expect(warning).toContainText("copy changed in another window");
     await expect(premise(page)).toHaveValue(raw);
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     expect(await requests(page)).toEqual([]);
     expect(await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project())).toEqual(before);
     expect(await page.evaluate(key => localStorage.getItem(key), ownKey)).toBe(foreignRaw);
@@ -225,7 +229,7 @@ for (const choice of ["saved", "draft"] as const) {
     const conflict = page.getByRole("region", { name: "Narrative premise conflict", exact: true });
     await expect(conflict).toContainText("Peer saved premise");
     await expect(premise(page)).toHaveValue("Local unsent premise");
-    await expect(button(page, "Commit premise")).toBeDisabled();
+    await expect(button(page, "Save premise")).toBeDisabled();
     await button(page, choice === "saved" ? "Keep saved Narrative premise" : "Keep my draft Narrative premise").click();
     await expect(premise(page)).toHaveValue(choice === "saved" ? "Peer saved premise" : "Local unsent premise");
     await expect(objective(page)).toHaveValue("Unrelated local objective stays available");
@@ -276,7 +280,7 @@ for (const field of ["premise", "objective"] as const) {
     await input.fill(a);
     const first = await commit(page, field);
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), first.id);
-    await expect(input).toHaveValue(a); await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(input).toHaveValue(a); await expect(button(page, "Save " + field)).toBeDisabled();
     // Read a checkpoint produced by the actual original ACK; do not construct
     // a helper state or inject a recovery record to manufacture the regression.
     const cleanA = await page.evaluate(({ field, a }) => {
@@ -292,7 +296,7 @@ for (const field of ["premise", "objective"] as const) {
     await input.fill(b);
     const second = await commit(page, field);
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), second.id);
-    await expect(input).toHaveValue(b); await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(input).toHaveValue(b); await expect(button(page, "Save " + field)).toBeDisabled();
     const savedB = await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project());
     const recovery = page.getByRole("region", { name: label + " recovery", exact: true });
     await recovery.locator("summary").first().click();
@@ -301,7 +305,7 @@ for (const field of ["premise", "objective"] as const) {
     await cleanGroup.getByRole("button", { name: new RegExp("^Restore " + label + " copy ") }).click();
     await expect(input).toHaveValue(a); // RED: old code silently replaces the selected A with saved B.
     await expect(page.getByRole("region", { name: label + " conflict", exact: true })).toBeVisible();
-    await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(button(page, "Save " + field)).toBeDisabled();
     expect(await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project())).toEqual(savedB);
     expect(await requests(page)).toHaveLength(2);
     expect(await page.evaluate(key => localStorage.getItem(key), cleanA.key)).toBe(cleanA.raw);
@@ -313,7 +317,7 @@ for (const field of ["premise", "objective"] as const) {
     expect(third.change).toEqual(field === "premise" ? { type: "set_narrative_premise", premise: a }
       : { type: "update_scene_objective", scene_id: first.source.scenes[0].id, objective: a });
     await page.evaluate(id => window.__NARRATIVE_AUTHORITY__.resolve(id), third.id);
-    await expect(input).toHaveValue(a); await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(input).toHaveValue(a); await expect(button(page, "Save " + field)).toBeDisabled();
     const savedA = await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project());
     const armedB = await page.evaluate(({ field, b }) => {
       for (const [key, raw] of Object.entries(localStorage)) {
@@ -329,7 +333,7 @@ for (const field of ["premise", "objective"] as const) {
     await unknownGroup.getByRole("button", { name: new RegExp("^Restore " + label + " copy ") }).click();
     await expect(input).toHaveValue(b);
     await expect(page.getByRole("region", { name: "Unconfirmed " + field + " submission", exact: true })).toBeVisible();
-    await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(button(page, "Save " + field)).toBeDisabled();
     expect(await requests(page)).toHaveLength(3);
     expect(await page.evaluate(() => window.__NARRATIVE_AUTHORITY__.project())).toEqual(savedA);
     expect(await page.evaluate(key => localStorage.getItem(key), armedB.key)).toBe(armedB.raw);

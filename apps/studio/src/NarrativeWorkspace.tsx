@@ -147,7 +147,7 @@ export function stageAssistantObjective(project: Project, proposal: AssistantObj
   }
   session.error = null;
   session.notice = hadWork ? "Proposal staged. Your earlier objective is available in recovery."
-    : "Proposal staged. Commit the objective to save it to the project.";
+    : "Proposal staged. Save the objective to add it to the project.";
   replace(session, editNarrativeDraft(createNarrativeDraft(project, target), proposal.objective));
 }
 
@@ -327,7 +327,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
       const next = resolveNarrativeDraft(session.draft, projectRef.current, choice);
       forkWriter(session); session.error = null;
       session.notice = choice === "saved" ? "Kept the saved " + short + ". Your earlier input remains in a recovery copy."
-        : "Kept your " + short + " draft against the current saved revision. Commit it explicitly when ready.";
+        : "Kept your " + short + " draft against the current saved revision. Save it when ready.";
       if (conflict) resumeEditor.current = true;
       replace(session, next); setReview(null);
     } catch (reason) { session.error = reason instanceof Error ? reason.message : String(reason); notify(session); }
@@ -457,7 +457,7 @@ function NarrativeEditor({ project, target, commit }: Omit<Props, "scene"> & { t
         replace(session, editNarrativeDraft(session.draft, event.target.value)); }} />
     <div className="sheet-actions"><span>{target.kind === "premise" ? project.narrative.beats.length + " narrative beats"
       : new TextEncoder().encode(proposedNarrativeValue(draft)).length + " / 4000 bytes"}</span>
-      <Button variant="primary" className="button button-primary" disabled={blocked} onClick={() => void save()}>Commit {short}</Button></div>
+      <Button variant="primary" className="button button-primary" disabled={blocked} onClick={() => void save()}>Save {short}</Button></div>
     {session.notice && <p className="production-notice" role="status">{session.notice}</p>}
     {session.error && <p className="production-error" role="alert">{session.error}</p>}
     <section className="narrative-file-tools" aria-label={label + " file recovery"}>

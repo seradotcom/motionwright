@@ -8,7 +8,11 @@ import type { NarrativeAuthorityHarness } from "./fixtures/narrative-authority";
 type Field = "premise" | "objective";
 const label = (field: Field) => field === "premise" ? "Narrative premise" : "Scene objective";
 const input = (page: Page, field: Field = "premise") => page.getByLabel(label(field), { exact: true });
-const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const button = (page: Page, name: string) => /^Save (premise|objective)$/.test(name)
+  // The scene details panel has its own Save objective; the Narrative editor's is the one under test.
+  ? page.getByRole("region", { name: (name === "Save premise" ? "Narrative premise" : "Scene objective") + " editor", exact: true })
+    .getByRole("button", { name, exact: true })
+  : page.getByRole("button", { name, exact: true });
 const picker = (page: Page, field: Field = "premise") => page.getByLabel("Import " + label(field) + " recovery file", { exact: true });
 const candidate = (page: Page, field: Field = "premise") => page.getByRole("region", { name: label(field) + " imported candidate", exact: true });
 const editor = (page: Page, field: Field = "premise") => page.getByRole("region", { name: label(field) + " editor", exact: true });
@@ -47,7 +51,7 @@ for (const field of ["premise", "objective"] as const) {
     const original = await input(page, field).inputValue(), authored = "  Portable " + field + "\n\nKeep Unicode: á 🎬 and spaces  \n";
     await input(page, field).fill(authored);
     await expect(editor(page, field).getByRole("alert")).toContainText("total local storage failure");
-    await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(button(page, "Save " + field)).toBeDisabled();
     const saved = await download(page, info, field, "author-file-before-reload");
     expect(saved.value.schema).toBe("motionwright.narrative-file/1");
     expect(saved.value.draft.raw).toBe(authored); expect(saved.value.draft.base).toBe(original);
@@ -64,7 +68,7 @@ for (const field of ["premise", "objective"] as const) {
     await button(page, "Use imported " + label(field) + " copy").click();
     await expect(input(page, field)).toHaveValue(authored);
     await expect(candidate(page, field)).toHaveCount(0);
-    await expect(button(page, "Commit " + field)).toBeDisabled();
+    await expect(button(page, "Save " + field)).toBeDisabled();
     const recovered = await download(page, info, field, "author-file-after-import");
     expect(recovered.value.draft.raw).toBe(saved.value.draft.raw);
     expect(recovered.value.draft.base).toBe(saved.value.draft.base);
@@ -152,7 +156,7 @@ for (const fault of ["corrupt JSON", "foreign project", "unknown schema", "injec
 test("an actual exported uncertain attempt imports as UNKNOWN and cannot acknowledge or resend its earlier operation", async ({ page, context }, info) => {
   await open(page);
   await input(page).fill("Submitted text whose original result is unknown");
-  await button(page, "Commit premise").click();
+  await button(page, "Save premise").click();
   await expect.poll(async () => (await requests(page)).length).toBe(1);
   const original = (await requests(page))[0];
   await input(page).fill("  Later author text retained with the UNKNOWN attempt\n");
@@ -171,14 +175,14 @@ test("an actual exported uncertain attempt imports as UNKNOWN and cannot acknowl
     await expect(input(separate)).toHaveValue(saved.value.draft.raw);
     await expect(page.getByRole("region", { name: "Unconfirmed premise submission", exact: true })).toBeVisible();
     await expect(separate.getByRole("region", { name: "Unconfirmed premise submission", exact: true })).toContainText("Original result unavailable");
-    await expect(button(separate, "Commit premise")).toBeDisabled();
+    await expect(button(separate, "Save premise")).toBeDisabled();
     const imported = await download(separate, info, "premise", "imported-uncertain-file");
     expect(imported.value.draft.pending).toEqual(saved.value.draft.pending);
     expect(imported.value.draft.sequence).toBe(saved.value.draft.sequence);
     expect(await requests(separate)).toEqual([]);
     expect(await separate.evaluate(() => window.__NARRATIVE_AUTHORITY__.project())).toEqual(initial);
     await separate.reload();
-    await expect(button(separate, "Commit premise")).toBeDisabled();
+    await expect(button(separate, "Save premise")).toBeDisabled();
     await expect(separate.getByRole("region", { name: "Unconfirmed premise submission", exact: true })).toContainText("Original result unavailable");
     expect(await requests(separate)).toEqual([]);
   } finally { await separate.close(); }
