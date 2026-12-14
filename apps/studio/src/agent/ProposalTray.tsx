@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { StatusDot, type StatusState } from "../settings/SettingsRow";
 import { ListChecks, Plug } from "../studioIcons";
 import type { Project, Scene } from "../types";
+import { boardActivity } from "../board/boardActivity";
 import { Button, IconButton } from "../ui";
 import { agentBridge, bridgeAvailable, relativeTime, useBridgeState, type InboxItem, type ProposalKind } from "./agentBridgeApi";
 
@@ -92,7 +93,11 @@ export default function ProposalTray({ project, scene, canReviewObjective, canRe
 
   const blocked = (item: InboxItem): string | null => {
     const sceneId = sourceOf(item).scene_id;
-    if (item.kind === "board") return boardOpen ? "Placing it on the Board." : "Open the Board to place it.";
+    if (item.kind === "board") {
+      const turn = boardActivity(project.id).find(entry => entry.proposalId === item.proposal_id);
+      if (turn?.review?.some(change => change.state === "pending")) return "Some changes wait for your review in the Board's Activity.";
+      return "Placing it on the Board.";
+    }
     if (item.kind === "objective" && !canReviewObjective) return "Open Narrative to review objective proposals.";
     if ((item.kind === "new-scene" || item.kind === "scene-order") && !canReviewPlanning) return "Open Narrative or Storyboard to review story proposals.";
     if ((item.kind === "objects" || item.kind === "objective") && sceneId !== scene?.id) {

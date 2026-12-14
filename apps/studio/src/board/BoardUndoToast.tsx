@@ -8,7 +8,7 @@ export const BOARD_TOAST_MS = 8000;
  * unless told otherwise. It lasts 8 s, pauses while hovered or focused, and
  * shows one at a time (a new message replaces the old one).
  */
-export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss, actionLabel = "Undo", onShow }: {
+export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss, actionLabel = "Undo", onShow, showLabel = "Show" }: {
   message: string;
   /** Changes for every new toast so the timer restarts. */
   toastKey: number;
@@ -18,6 +18,7 @@ export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss, a
   actionLabel?: string;
   /** Frames what the change made, when it is out of view. Comes before the action. */
   onShow?: (() => void) | null;
+  showLabel?: string;
 }) {
   const [paused, setPaused] = useState(false);
   const remaining = useRef(BOARD_TOAST_MS);
@@ -39,7 +40,7 @@ export default function BoardUndoToast({ message, toastKey, onUndo, onDismiss, a
     onPointerDown={event => event.stopPropagation()} onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}
     onFocus={() => setPaused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}>
     <span className="board-toast-message" title={message}>{message}</span>
-    {onShow && <Button variant="ghost" size="compact" onClick={onShow}>Show</Button>}
+    {onShow && <Button variant="ghost" size="compact" onClick={onShow}>{showLabel}</Button>}
     {onUndo && <Button variant="ghost" size="compact" onClick={onUndo}>{actionLabel}</Button>}
   </div>;
 }

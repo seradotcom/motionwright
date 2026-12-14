@@ -74,7 +74,7 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
         {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
       </ul>}
       {reads !== undefined && <p className="board-agent-relations">
-        {"The Agent reads " + reads + (reads === 1 ? " item" : " items") + " and can add draft scenes, notes and arrows. You can undo them."}
+        {"The Agent reads " + reads + (reads === 1 ? " item" : " items") + ". It can add draft scenes, notes and arrows, and change what is there. Removing and replacing your text wait for your review."}
       </p>}
       {relations > 0 && <p className="board-agent-relations">
         {"Includes " + relations + (relations === 1 ? " relation" : " relations") + " between these scenes."}

@@ -11,7 +11,7 @@ use crate::error::{BridgeError, ErrorCode, Result};
 use crate::store::{ProjectContext, ProjectSource};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -83,8 +83,8 @@ impl ProposalKind {
         matches!(self, Self::Objects | Self::Objective)
     }
 
-    /// Board proposals only add to the planning board, so a newer project
-    /// revision does not make them out of date.
+    /// Board proposals change only the planning board, which keeps its own
+    /// revision, so a newer project revision does not make them out of date.
     pub fn follows_project_revision(self) -> bool {
         self != Self::Board
     }
@@ -123,6 +123,11 @@ pub struct Target {
     pub board_other_ids: Vec<String>,
     /// Frame pairs the board's arrows already join, smaller id first.
     pub board_pairs: Vec<(String, String)>,
+    /// What each id the board request showed is: `frame`, `linked_frame`,
+    /// `arrow`, or a card kind such as `note` or `video`.
+    pub board_kinds: Vec<(String, String)>,
+    /// The frame pair each arrow the request showed joins, smaller id first.
+    pub board_arrow_pairs: Vec<(String, (String, String))>,
 }
 
 /// What the bridge learned about a valid proposal, for the inbox and the agent.
@@ -188,17 +193,50 @@ impl Target {
         for frame in frames.and_then(Value::as_array).into_iter().flatten() {
             board_other_ids.extend(string_list(frame.get("items")));
         }
-        let board_pairs = board
+        let board_arrow_pairs: Vec<(String, (String, String))> = board
             .and_then(|board| board.get("arrows"))
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
             .filter_map(|arrow| {
+                let id = arrow.get("id")?.as_str()?.to_owned();
                 let from = arrow.get("from")?.as_str()?.to_owned();
                 let to = arrow.get("to")?.as_str()?.to_owned();
-                Some(if from < to { (from, to) } else { (to, from) })
+                Some((id, if from < to { (from, to) } else { (to, from) }))
             })
             .collect();
+        let board_pairs = board_arrow_pairs
+            .iter()
+            .map(|(_, pair)| pair.clone())
+            .collect();
+        let mut board_kinds: Vec<(String, String)> = Vec::new();
+        let card_kinds = |list: Option<&Value>| -> Vec<(String, String)> {
+            list.and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_str()?.to_owned();
+                    let kind = item.get("kind").and_then(Value::as_str).unwrap_or("card");
+                    Some((id, kind.to_owned()))
+                })
+                .collect()
+        };
+        for frame in frames.and_then(Value::as_array).into_iter().flatten() {
+            if let Some(id) = frame.get("id").and_then(Value::as_str) {
+                let linked = frame.get("state").and_then(Value::as_str) == Some("linked");
+                board_kinds.push((
+                    id.to_owned(),
+                    if linked { "linked_frame" } else { "frame" }.to_owned(),
+                ));
+            }
+            board_kinds.extend(card_kinds(frame.get("items")));
+        }
+        board_kinds.extend(card_kinds(board.and_then(|board| board.get("loose"))));
+        board_kinds.extend(
+            board_arrow_pairs
+                .iter()
+                .map(|(id, _)| (id.clone(), "arrow".to_owned())),
+        );
         Ok(Self {
             kind,
             source,
@@ -208,6 +246,8 @@ impl Target {
             scene_ids: string_list(request.get("scenes")),
             board_frame_ids: string_list(frames),
             board_other_ids,
+            board_kinds,
+            board_arrow_pairs,
         })
     }
 
@@ -258,6 +298,8 @@ impl Target {
             board_frame_ids: Vec::new(),
             board_other_ids: Vec::new(),
             board_pairs: Vec::new(),
+            board_kinds: Vec::new(),
+            board_arrow_pairs: Vec::new(),
         })
     }
 }
@@ -478,13 +520,8 @@ pub const MAX_BOARD_OPS: usize = 64;
 const MAX_BOARD_REF_BYTES: usize = 64;
 const MAX_BOARD_TEXT_CHARS: usize = 4000;
 const MAX_BOARD_NAME_CHARS: usize = 160;
-const LATER_BOARD_OPS: [&str; 5] = [
-    "set_text",
-    "move_to_frame",
-    "set_arrow",
-    "remove_item",
-    "remove_arrow",
-];
+/// Ops a later version of the contract may allow: media and scenes of the film stay with the person.
+const LATER_BOARD_OPS: [&str; 4] = ["add_media", "link_frame", "add_scene", "set_position"];
 
 fn board_text(value: Option<&Value>, required: bool, message: &str) -> Result<()> {
     match value {
@@ -522,6 +559,15 @@ fn board_frame<'a>(
     Err(BridgeError::invalid(format!(
         "{label} names something that is not on the board you were given, and no earlier op adds it."
     )))
+}
+
+fn not_removed(name: &str, removed: &HashSet<&str>, label: &str) -> Result<()> {
+    if removed.contains(name) {
+        return Err(BridgeError::invalid(format!(
+            "{label} is removed by an earlier op."
+        )));
+    }
+    Ok(())
 }
 
 fn new_board_ref<'a>(op: &'a Map<String, Value>, known: &HashSet<&str>) -> Result<&'a str> {
@@ -564,11 +610,17 @@ fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
         .iter()
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect();
+    let kinds: HashMap<&str, &str> = target
+        .board_kinds
+        .iter()
+        .map(|(id, kind)| (id.as_str(), kind.as_str()))
+        .collect();
+    let mut removed: HashSet<&str> = HashSet::new();
     for op in ops {
         let name = op.get("op").and_then(Value::as_str).unwrap_or_default();
         if LATER_BOARD_OPS.contains(&name) {
             return Err(BridgeError::invalid("This connection cannot do that yet.")
-                .hint("Board proposals can add frames, notes, text, beats and arrows."));
+                .hint("Board proposals add, edit, move and remove frames, notes, text, beats and arrows."));
         }
         match name {
             "add_frame" => {
@@ -584,7 +636,9 @@ fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
                     )));
                 }
                 if op.contains_key("after") {
-                    board_frame(op.get("after"), target, &frame_refs, &item_refs, "after")?;
+                    let after =
+                        board_frame(op.get("after"), target, &frame_refs, &item_refs, "after")?;
+                    not_removed(after, &removed, "after")?;
                 }
                 if item_refs.contains(reference) || !frame_refs.insert(reference) {
                     return Err(BridgeError::invalid("Each ref may be used once."));
@@ -619,7 +673,9 @@ fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
                     )?;
                 }
                 if op.contains_key("parent") {
-                    board_frame(op.get("parent"), target, &frame_refs, &item_refs, "parent")?;
+                    let parent =
+                        board_frame(op.get("parent"), target, &frame_refs, &item_refs, "parent")?;
+                    not_removed(parent, &removed, "parent")?;
                 }
                 if frame_refs.contains(reference) || !item_refs.insert(reference) {
                     return Err(BridgeError::invalid("Each ref may be used once."));
@@ -632,6 +688,8 @@ fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
                 if from == to {
                     return Err(BridgeError::invalid("An arrow joins two different frames."));
                 }
+                not_removed(from, &removed, "from")?;
+                not_removed(to, &removed, "to")?;
                 if !matches!(
                     op.get("kind").and_then(Value::as_str),
                     Some("then" | "same_scene" | "alternative")
@@ -657,12 +715,160 @@ fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
                     ));
                 }
             }
+            "set_text" => {
+                let op = record(op, &["op", "id", "text", "detail"], "set_text")?;
+                let (_, kind) = existing(op, &kinds, &removed)?;
+                match kind {
+                    "frame" | "linked_frame" => {
+                        let title = op.get("text").and_then(Value::as_str).unwrap_or_default();
+                        if title.trim().is_empty()
+                            || title.chars().count() > MAX_BOARD_NAME_CHARS
+                            || title.contains(['\r', '\n'])
+                        {
+                            return Err(BridgeError::invalid(format!(
+                                "Give each frame a name of 1–{MAX_BOARD_NAME_CHARS} characters on one line."
+                            )));
+                        }
+                    }
+                    "note" | "text" | "beat" => board_text(
+                        op.get("text"),
+                        true,
+                        "Give each card text of 1–4000 characters.",
+                    )?,
+                    "arrow" => {
+                        return Err(BridgeError::invalid("Use set_arrow to change an arrow."));
+                    }
+                    _ => {
+                        return Err(BridgeError::invalid(
+                            "Media keeps the words the person gave it. Edit notes, text, beats and frame names.",
+                        ));
+                    }
+                }
+                if op.contains_key("detail") {
+                    if kind != "beat" {
+                        return Err(BridgeError::invalid("Only beats have detail."));
+                    }
+                    board_text(
+                        op.get("detail"),
+                        false,
+                        "Keep a beat's detail to 4000 characters.",
+                    )?;
+                }
+            }
+            "move_to_frame" => {
+                let op = record(op, &["op", "id", "frame"], "move_to_frame")?;
+                let (_, kind) = existing(op, &kinds, &removed)?;
+                if matches!(kind, "frame" | "linked_frame" | "arrow") {
+                    return Err(BridgeError::invalid(
+                        "move_to_frame moves a card. Frames and arrows stay where they are.",
+                    ));
+                }
+                match op.get("frame") {
+                    Some(Value::Null) => {}
+                    value => {
+                        let frame = board_frame(value, target, &frame_refs, &item_refs, "frame")?;
+                        if removed.contains(frame) {
+                            return Err(BridgeError::invalid("frame is removed by an earlier op."));
+                        }
+                    }
+                }
+            }
+            "set_arrow" => {
+                let op = record(op, &["op", "id", "kind", "label"], "set_arrow")?;
+                let (_, kind) = existing(op, &kinds, &removed)?;
+                if kind != "arrow" {
+                    return Err(BridgeError::invalid("set_arrow changes an arrow."));
+                }
+                if !op.contains_key("kind") && !op.contains_key("label") {
+                    return Err(BridgeError::invalid(
+                        "Give set_arrow a kind, a label or both.",
+                    ));
+                }
+                if op.contains_key("kind")
+                    && !matches!(
+                        op.get("kind").and_then(Value::as_str),
+                        Some("then" | "same_scene" | "alternative")
+                    )
+                {
+                    return Err(BridgeError::invalid(
+                        "An arrow's kind is then, same_scene or alternative.",
+                    ));
+                }
+                if op.contains_key("label") {
+                    arrow_label(op.get("label"))?;
+                }
+            }
+            "remove_item" => {
+                let op = record(op, &["op", "id"], "remove_item")?;
+                let (id, kind) = existing(op, &kinds, &removed)?;
+                match kind {
+                    "arrow" => {
+                        return Err(BridgeError::invalid("Use remove_arrow to remove an arrow."));
+                    }
+                    "linked_frame" => {
+                        return Err(BridgeError::invalid(
+                            "A frame linked to a scene of the film stays. Remove its cards, or suggest the change in your rationale.",
+                        ));
+                    }
+                    _ => {}
+                }
+                removed.insert(id);
+            }
+            "remove_arrow" => {
+                let op = record(op, &["op", "id"], "remove_arrow")?;
+                let (id, kind) = existing(op, &kinds, &removed)?;
+                if kind != "arrow" {
+                    return Err(BridgeError::invalid("remove_arrow removes an arrow."));
+                }
+                if let Some((_, (a, b))) = target
+                    .board_arrow_pairs
+                    .iter()
+                    .find(|(arrow, _)| arrow == id)
+                {
+                    pairs.remove(&(a.as_str(), b.as_str()));
+                }
+                removed.insert(id);
+            }
             _ => {
                 return Err(BridgeError::invalid(
-                    "Use add_frame, add_item or add_arrow in a board proposal.",
+                    "Use add_frame, add_item, add_arrow, set_text, move_to_frame, set_arrow, remove_item or remove_arrow in a board proposal.",
                 ));
             }
         }
     }
     Ok(ops.len())
+}
+
+/// An id from the request that an edit names, and what it is.
+fn existing<'a, 'k>(
+    op: &'a Map<String, Value>,
+    kinds: &'k HashMap<&'k str, &'k str>,
+    removed: &HashSet<&str>,
+) -> Result<(&'a str, &'k str)> {
+    let id = op
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| BridgeError::invalid("Give the id of what to change, from the request."))?;
+    let kind = kinds.get(id).copied().ok_or_else(|| {
+        BridgeError::invalid(
+            "id names something that is not on the board you were given. Edits name ids from the request, never refs.",
+        )
+    })?;
+    if removed.contains(id) {
+        return Err(BridgeError::invalid("id is removed by an earlier op."));
+    }
+    Ok((id, kind))
+}
+
+fn arrow_label(value: Option<&Value>) -> Result<()> {
+    match value {
+        Some(Value::String(label))
+            if label.chars().count() <= MAX_BOARD_NAME_CHARS && !label.contains(['\r', '\n']) =>
+        {
+            Ok(())
+        }
+        _ => Err(BridgeError::invalid(format!(
+            "Give each arrow a label of up to {MAX_BOARD_NAME_CHARS} characters on one line, or an empty one."
+        ))),
+    }
 }

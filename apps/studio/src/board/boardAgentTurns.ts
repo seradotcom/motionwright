@@ -8,7 +8,9 @@ import { AGENT_TURN_LABEL, agentTurnMessage, boardAgentTurn, liveBoardTarget, ty
 import { BoardConflictError } from "./boardModel";
 import type { BoardUndoEntry } from "./boardUndo";
 import type { BoardPoint } from "./boardViewport";
-import type { BoardOp, PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, BoardItem, BoardOp, PlanningBoardDocument } from "./planningBoardContract";
+import type { AssistantBoardEditOp } from "../assistantExchange";
+import { plural } from "./BoardCard";
 import type { PlanningBoardStore } from "./planningBoardStore";
 
 /**
@@ -33,9 +35,56 @@ export type MountedBoard = {
 };
 
 let mounted: MountedBoard | null = null;
-let undoneReporter: ((proposalId: string, note: string) => void) | null = null;
+let reporter: ((proposalId: string, state: "applied" | "declined", note: string) => void) | null = null;
 /** The person took a turn back: the agent hears "declined" with what happened. */
-export function reportTurnUndone(proposalId: string, note: string) { undoneReporter?.(proposalId, note); }
+export function reportTurnUndone(proposalId: string, note: string) { reporter?.(proposalId, "declined", note); }
+/** The person finished reviewing a turn's held-back edits: the agent hears how it went. */
+export function reportTurnReviewed(proposalId: string, state: "applied" | "declined", note: string) { reporter?.(proposalId, state, note); }
+
+/**
+ * What the board looked like when a request was sent, for the edits that come
+ * back: an edit to something the person changed since is not made. Kept on
+ * this computer for the last 30 requests.
+ */
+type ReadSnapshot = { projectId: string; prompt: string; ids: string[] | null; fields: Record<string, string> };
+const SNAPSHOT_LIMIT = 30;
+const snapshotKey = (requestId: string) => "motionwright.board-read.v1:" + requestId;
+const SNAPSHOT_INDEX = "motionwright.board-read.v1";
+const itemFields = (item: BoardItem) => JSON.stringify([item.text, item.detail, item.parent]);
+const arrowFields = (arrow: BoardArrow) => JSON.stringify([arrow.kind, arrow.label, arrow.from, arrow.to]);
+export function saveReadSnapshot(requestId: string, projectId: string, doc: Pick<PlanningBoardDocument, "items" | "arrows">, ids: string[] | null, prompt: string) {
+  const fields: Record<string, string> = {};
+  for (const item of doc.items) fields[item.id] = itemFields(item);
+  for (const arrow of doc.arrows) fields[arrow.id] = arrowFields(arrow);
+  try {
+    const index = (JSON.parse(localStorage.getItem(SNAPSHOT_INDEX) ?? "[]") as string[]).filter(id => id !== requestId);
+    index.push(requestId);
+    for (const old of index.splice(0, Math.max(0, index.length - SNAPSHOT_LIMIT))) localStorage.removeItem(snapshotKey(old));
+    localStorage.setItem(snapshotKey(requestId), JSON.stringify({ projectId, prompt, ids, fields } satisfies ReadSnapshot));
+    localStorage.setItem(SNAPSHOT_INDEX, JSON.stringify(index));
+  } catch { /* storage full or unavailable: edits are checked against nothing */ }
+}
+function readSnapshot(requestId: string | null): ReadSnapshot | null {
+  if (!requestId) return null;
+  try {
+    const snapshot = JSON.parse(localStorage.getItem(snapshotKey(requestId)) ?? "null");
+    return snapshot && typeof snapshot.fields === "object" ? snapshot as ReadSnapshot : null;
+  } catch { return null; }
+}
+/** Whether what an edit names changed after the agent read it. */
+export function changedSinceRead(snapshot: ReadSnapshot | null, doc: Pick<PlanningBoardDocument, "items" | "arrows">) {
+  if (!snapshot) return undefined;
+  const items = new Map(doc.items.map(item => [item.id, item]));
+  const arrows = new Map(doc.arrows.map(arrow => [arrow.id, arrow]));
+  return (op: AssistantBoardEditOp) => {
+    const was = snapshot.fields[op.id];
+    if (was === undefined) return false;
+    const item = items.get(op.id);
+    if (item) return itemFields(item) !== was;
+    const arrow = arrows.get(op.id);
+    return arrow ? arrowFields(arrow) !== was : false;
+  };
+}
 export function mountBoard(board: MountedBoard) {
   mounted = board;
   return () => { if (mounted === board) mounted = null; };
@@ -99,7 +148,7 @@ export function useBridgeBoardInbox(projectId: string | null, override?: BoardAg
   }, [items, override]);
 }
 
-type ProjectView = Pick<Project, "id" | "generation" | "active_branch" | "scenes">;
+type ProjectView = Pick<Project, "id" | "generation" | "active_branch" | "scenes"> & Partial<Pick<Project, "assets">>;
 
 /** Places every new board turn for the open project, one at a time. */
 export function useBoardAgentTurns(project: ProjectView | null, store: PlanningBoardStore, inbox: BoardAgentInbox) {
@@ -108,9 +157,9 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
   const placed = useRef<{ projectId: string; ids: Set<string> } | null>(null);
   const busy = useRef(false);
   useEffect(() => {
-    const report = (proposalId: string, note: string) => latest.current.inbox.record(proposalId, "declined", note);
-    undoneReporter = report;
-    return () => { if (undoneReporter === report) undoneReporter = null; };
+    const report = (proposalId: string, state: "applied" | "declined", note: string) => latest.current.inbox.record(proposalId, state, note);
+    reporter = report;
+    return () => { if (reporter === report) reporter = null; };
   }, []);
 
   useEffect(() => {
@@ -138,6 +187,7 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
     const { store: boards, inbox: box } = latest.current;
     const anchor = (item.request_id ? pins.get(item.request_id)?.anchor : null) ?? null;
     const board = mounted?.projectId === open.id ? mounted : null;
+    const snapshot = readSnapshot(item.request_id);
     const fail = (message: string) => {
       box.record(item.proposal_id, "declined", "Not placed on the board. " + message);
       board?.failed("Couldn't place " + item.client + "'s proposal. " + message);
@@ -147,18 +197,35 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
       const source = (item.proposal.source ?? {}) as Record<string, unknown>;
       const proposal = readAssistantBoardProposal(JSON.stringify(item.proposal),
         liveBoardTarget(doc, { ...source, project_id: open.id, generation: open.generation, branch_id: open.active_branch }));
-      const turn = boardAgentTurn(doc, proposal, open.scenes, anchor);
-      return { proposal, turn, message: agentTurnMessage(item.client, turn.counts, turn.outside) };
+      const turn = boardAgentTurn(doc, proposal, open.scenes, anchor,
+        { changedSince: changedSinceRead(snapshot, doc), assets: new Map((open.assets ?? []).map(asset => [asset.id, asset.name])) });
+      const notMade = turn.changedSince ? " The board changed, so " + plural(turn.changedSince, "edit")
+        + (turn.changedSince === 1 ? " was" : " were") + " not made." : "";
+      const said = agentTurnMessage(item.client, turn.counts, turn.outside, turn.review.length);
+      // The Activity row says what landed; its review list and its Board changed line say the rest.
+      const landed = agentTurnMessage(item.client, turn.counts, turn.outside);
+      const nothingLanded = landed === item.client + " added nothing new";
+      const summary = nothingLanded && turn.review.length ? "Suggested " + plural(turn.review.length, "change")
+        : nothingLanded && turn.changedSince ? "Made no changes" : landed.slice(item.client.length + 1);
+      const edits = plural(turn.changedSince, "edit") + (turn.changedSince === 1 ? " was" : " were") + " not made.";
+      const message = !notMade ? said
+        : nothingLanded && !turn.review.length ? "The board changed after " + item.client + " read it, so " + edits
+          : said.replace(/\.?$/, ".") + notMade;
+      return { proposal, turn, summary, message };
     };
     const finish = (before: PlanningBoardDocument, result: ReturnType<typeof compute>) => {
-      const summary = result.message.slice(item.client.length + 1);
-      // A turn that added nothing has nothing to show or undo.
-      if (result.turn.ops.length > 0) recordBoardTurn(open.id, turnRecord(before, result.turn.ops, {
+      const { turn, summary } = result;
+      // A turn that did nothing and asks nothing has nothing to show or undo.
+      if (turn.ops.length > 0 || turn.review.length > 0 || turn.changedSince > 0) recordBoardTurn(open.id, turnRecord(before, turn.ops, {
         proposalId: item.proposal_id, requestId: item.request_id, client: item.client, at: Date.now(),
         summary: summary.charAt(0).toUpperCase() + summary.slice(1), rationale: result.proposal.rationale,
+        review: turn.review, changedSince: turn.changedSince, ask: snapshot ? { prompt: snapshot.prompt, ids: snapshot.ids } : undefined,
       }));
       const skipped = result.proposal.skipped ? " " + result.proposal.skipped + (result.proposal.skipped === 1 ? " arrow" : " arrows") + " skipped: a frame was removed." : "";
-      box.record(item.proposal_id, "applied", result.message.replace(/\.?$/, ".") + skipped);
+      const gone = result.proposal.gone ? " " + plural(result.proposal.gone, "edit") + " skipped: what " + (result.proposal.gone === 1 ? "it names was" : "they name was") + " removed." : "";
+      const refused = turn.refused ? " " + plural(turn.refused, "edit") + " could not be made on the board." : "";
+      // Edits waiting for the person: the agent hears once they are reviewed.
+      if (turn.review.length === 0) box.record(item.proposal_id, "applied", result.message.replace(/\.?$/, ".") + skipped + gone + refused);
       settlePin(item.request_id, "landed", result.message, item.proposal_id);
     };
     try {
@@ -166,7 +233,12 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
         const before = board.current();
         if (!before) throw new Error("The board is still opening.");
         const result = compute(before);
-        if (result.turn.ops.length === 0) { finish(before, result); return; }
+        if (result.turn.ops.length === 0) {
+          finish(before, result);
+          if (result.turn.review.length || result.turn.changedSince)
+            board.landed({ proposalId: item.proposal_id, created: [], message: result.message, entry: null, turn: result.turn });
+          return;
+        }
         await new Promise<void>((resolve, reject) => {
           const entry = board.commitSaved(result.turn.ops, AGENT_TURN_LABEL, saved => {
             if (saved) { finish(before, result); resolve(); } else reject(new Error("The board could not save these changes."));

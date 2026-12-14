@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "./fixtures/planning-board-v1.json";
 import { readAssistantBoardProposal } from "../assistantExchange";
 import { agentTurnMessage, boardAgentTurn, liveBoardTarget } from "./boardAgentTurn";
-import { applyBoardOps } from "./boardModel";
+import { applyBoardOps, createBoardItem } from "./boardModel";
 import { rectsIntersect } from "./boardViewport";
 import type { PlanningBoardDocument } from "./planningBoardContract";
 
@@ -35,7 +35,7 @@ describe("an agent turn on the board", () => {
       { op: "add_arrow", from: REVEAL, to: "f1", kind: "then", label: "" },
       { op: "add_arrow", from: "f1", to: "f2", kind: "then", label: "turn" },
     ], board);
-    expect(result.counts).toEqual({ frames: 3, notes: 5, text: 0, beats: 0, arrows: 2 });
+    expect(result.counts).toEqual({ frames: 3, notes: 5, text: 0, beats: 0, arrows: 2, changed: 0, removed: 0 });
     expect(next.board_revision).toBe(board.board_revision + 1);
     const added = next.items.filter(item => result.created.includes(item.id));
     expect(added).toHaveLength(8);
@@ -96,5 +96,125 @@ describe("an agent turn on the board", () => {
     expect(agentTurnMessage("Codex", result.counts, result.outside)).toBe("Codex added 8 notes. " + (8 - inside.length) + " cards did not fit in The reveal.");
     for (const item of next.items.filter(item => result.created.includes(item.id)))
       for (const old of board.items) if (item.parent !== old.id) expect(rectsIntersect(item.rect, old.rect)).toBe(false);
+  });
+});
+
+describe("an agent's edits on the board", () => {
+  const ID = (n: string) => "a1000000-0000-4000-8000-000000000" + n;
+  const ARROW = fixture.arrows[0].id;
+  const BEAT = ID("005"), NOTE = ID("004"), SHAPE = ID("007"), VIDEO = ID("006");
+  const read = (ops: unknown[], board = doc()) => readAssistantBoardProposal(JSON.stringify({
+    schema: "motionwright.assistant-board-proposal/1", source: SOURCE, rationale: "Tidy the plan.", ops }), liveBoardTarget(board, SOURCE));
+
+  // The fixture's arrow leaves a linked frame and carries the person's words; these draft-only boards have neither.
+  const drafts = () => {
+    const board = doc();
+    board.items = board.items.map(item => item.id === OPENING ? { ...item, scene_id: null } : item);
+    board.arrows = board.arrows.map(arrow => ({ ...arrow, label: "" }));
+    return board;
+  };
+
+  it("makes safe edits in the same batch: the agent's own cards, arrows and moves between draft frames", () => {
+    const board = drafts();
+    const result = boardAgentTurn(board, read([
+      { op: "set_text", id: BEAT, text: "Reveal the logo, slowly" },
+      { op: "set_arrow", id: ARROW, label: "cut on the sound" },
+      { op: "move_to_frame", id: SHAPE, frame: REVEAL },
+    ], board), scenes, null);
+    expect(result.review).toEqual([]);
+    expect(result.counts).toMatchObject({ changed: 3, removed: 0 });
+    const next = applyBoardOps(board, { project_id: board.project_id, expected_board_revision: board.board_revision, ops: result.ops });
+    expect(next.items.find(item => item.id === BEAT)!.text).toBe("Reveal the logo, slowly");
+    expect(next.arrows[0].label).toBe("cut on the sound");
+    const shape = next.items.find(item => item.id === SHAPE)!;
+    expect(shape.parent).toBe(REVEAL);
+    const frame = next.items.find(item => item.id === REVEAL)!;
+    expect(shape.rect.y + shape.rect.h).toBeLessThanOrEqual(frame.rect.y + frame.rect.h);
+    expect(agentTurnMessage("Codex", result.counts)).toBe("Codex changed 3 items");
+  });
+
+  it("holds back removals, replaced text, linked frames and many frames for the person", () => {
+    const board = doc();
+    const result = boardAgentTurn(board, read([
+      { op: "add_item", ref: "n1", kind: "note", text: "New idea" },
+      { op: "remove_item", id: SHAPE },
+      { op: "set_text", id: NOTE, text: "Room tone only" },
+      { op: "set_text", id: OPENING, text: "The cold open" },
+      { op: "move_to_frame", id: VIDEO, frame: OPENING },
+      { op: "remove_arrow", id: ARROW },
+    ], board), scenes, null);
+    expect(result.review.map(change => [change.op.op, change.reason])).toEqual([
+      ["remove_item", "remove"], ["set_text", "replace"], ["set_text", "linked"], ["move_to_frame", "linked"], ["remove_arrow", "remove"],
+    ]);
+    expect(result.review[1]).toMatchObject({ what: "Note", before: "Slow push in, no music yet", after: "Room tone only" });
+    expect(result.review[0]).toMatchObject({ what: "Shape", before: "Maybe", after: "" });
+    // Creating never waits.
+    expect(result.counts.notes).toBe(1);
+    expect(result.ops.every(op => op.op === "put_item")).toBe(true);
+    expect(agentTurnMessage("Codex", result.counts, [], result.review.length)).toBe("Codex added 1 note. 5 changes wait for your review.");
+
+    // Approved later, the same edits are made.
+    const approved = boardAgentTurn(board, { source: {}, rationale: "", skipped: 0, gone: 0, ops: result.review.map(change => change.op) }, scenes, null, { reviewed: true });
+    const next = applyBoardOps(board, { project_id: board.project_id, expected_board_revision: board.board_revision, ops: approved.ops });
+    expect(next.items.some(item => item.id === SHAPE)).toBe(false);
+    expect(next.arrows).toHaveLength(0);
+    expect(next.items.find(item => item.id === OPENING)!.text).toBe("The cold open");
+  });
+
+  it("holds back arrow edits that replace the person's words or touch a linked frame", () => {
+    const linkedBoard = doc();
+    const linked = boardAgentTurn(linkedBoard, read([{ op: "set_arrow", id: ARROW, kind: "alternative" }], linkedBoard), scenes, null);
+    expect(linked.review.map(change => change.reason)).toEqual(["linked"]);
+    const board = drafts();
+    board.arrows = board.arrows.map(arrow => ({ ...arrow, label: "Match cut" }));
+    const replaced = boardAgentTurn(board, read([{ op: "set_arrow", id: ARROW, label: "Hard cut" }], board), scenes, null);
+    expect(replaced.review).toMatchObject([{ reason: "replace", before: "Then: Match cut", after: "Then: Hard cut" }]);
+    // The relation alone, words kept: safe.
+    const kind = boardAgentTurn(board, read([{ op: "set_arrow", id: ARROW, kind: "alternative" }], board), scenes, null);
+    expect(kind.review).toEqual([]);
+  });
+
+  it("names what a review row would remove: the file, an empty card, and what goes with a frame", () => {
+    const board = drafts();
+    board.items = board.items.map(item => item.id === NOTE ? { ...item, text: "" } : item);
+    const result = boardAgentTurn(board, read([
+      { op: "remove_item", id: VIDEO },
+      { op: "remove_item", id: NOTE },
+      { op: "remove_item", id: OPENING },
+    ], board), scenes, null, { assets: new Map([["c3000000-0000-4000-8000-000000000002", "turntable.mp4"]]) });
+    expect(result.review.map(change => change.before)).toEqual(["turntable.mp4", "Empty note", "Opening"]);
+    expect(result.review[2].note).toBe("Its 2 cards stay on the board. 1 arrow goes with it.");
+  });
+
+  it("holds back every frame edit once a turn changes more than 3 frames", () => {
+    let board = doc();
+    const frames = [1, 2, 3, 4].map(n => ({ ...createBoardItem("scene_frame", { x: n * 800, y: 800, seq: board.next_seq + n, text: "Draft " + n }), made_by: "agent" as const }));
+    board = applyBoardOps(board, { project_id: board.project_id, expected_board_revision: board.board_revision, ops: frames.map(item => ({ op: "put_item", item })) });
+    const result = boardAgentTurn(board, read(frames.map(frame => ({ op: "set_text", id: frame.id, text: frame.text + "!" })), board), scenes, null);
+    expect(result.review.map(change => change.reason)).toEqual(["many_frames", "many_frames", "many_frames", "many_frames"]);
+    const three = boardAgentTurn(board, read(frames.slice(0, 3).map(frame => ({ op: "set_text", id: frame.id, text: frame.text + "!" })), board), scenes, null);
+    expect(three.review).toEqual([]);
+  });
+
+  it("leaves out edits to what changed after the agent read it, and counts them", () => {
+    const board = drafts();
+    const result = boardAgentTurn(board, read([
+      { op: "set_text", id: BEAT, text: "Changed" },
+      { op: "set_arrow", id: ARROW, kind: "alternative" },
+    ], board), scenes, null, { changedSince: op => op.id === BEAT });
+    expect(result.changedSince).toBe(1);
+    expect(result.counts.changed).toBe(1);
+    expect(result.ops).toHaveLength(1);
+  });
+
+  it("refuses edits the bridge's rules forbid in the Studio too", () => {
+    const board = doc();
+    expect(() => read([{ op: "remove_item", id: OPENING }], board)).toThrow("A frame linked to a scene of the film stays.");
+    expect(() => read([{ op: "set_text", id: VIDEO, text: "A turntable" }], board)).toThrow("Media keeps the words");
+    expect(() => read([{ op: "remove_item", id: SHAPE }, { op: "set_text", id: SHAPE, text: "x" }], board)).toThrow("removed by an earlier op");
+    // Something removed since the read only drops that edit.
+    const proposal = read([{ op: "set_text", id: ID("0ff"), text: "gone" }, { op: "set_text", id: BEAT, text: "kept" }], board);
+    expect(proposal.gone).toBe(1);
+    expect(proposal.ops).toHaveLength(1);
   });
 });

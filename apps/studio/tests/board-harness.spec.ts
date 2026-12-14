@@ -757,7 +757,7 @@ test("Activity lists each turn, shows it, and undoes it later while keeping what
   await expect(row).toContainText("Added 2 notes");
   await expect(row).toContainText("Adds the middle of the film as drafts.");
   await expect(row.getByRole("button", { name: "Undo Codex's turn" })).toBeVisible();
-  await row.getByRole("button", { name: "Show what Codex added" }).click();
+  await row.getByRole("button", { name: "Show what Codex did" }).click();
   await expect(page.locator("[data-board-item][data-selected]")).not.toHaveCount(0);
 
   await row.getByRole("button", { name: "Undo Codex's turn" }).click();
@@ -826,4 +826,74 @@ test("a read of a selection leaves a pin that waits, then reopens the card with 
   await landed.click();
   await page.getByRole("dialog", { name: "Ask the Agent" }).getByRole("button", { name: "Remove pin" }).click();
   await expect(page.getByRole("button", { name: /The Agent's answer/ })).toHaveCount(0);
+});
+
+test("an agent's edits land when safe, and removals and replaced text wait in Activity until applied or discarded", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  const requestId = await page.evaluate(() => window.boardHarness!.lastRequestId!);
+  await page.evaluate(([proposal, id]) => window.boardHarness!.deliver!(proposal, "Codex", id as string), [boardProposal(read.boardRevision, [
+    { op: "set_text", id: "a1000000-0000-4000-8000-000000000005", text: "Reveal the logo slowly" },
+    { op: "set_text", id: "a1000000-0000-4000-8000-000000000004", text: "Room tone only" },
+    { op: "remove_item", id: "a1000000-0000-4000-8000-000000000007" },
+  ]), requestId] as const);
+  await expect(page.getByText("Codex changed 1 item. 2 changes wait for your review.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Beat: Reveal the logo slowly/ })).toBeAttached();
+  // Nothing the person wrote changed yet, and the agent has not been told.
+  await expect(page.getByRole("button", { name: /^Note: Slow push in, no music yet/ })).toBeAttached();
+  expect(await page.evaluate(() => window.boardHarness!.reviews)).toEqual([]);
+
+  await page.getByRole("status").getByRole("button", { name: "Review" }).click();
+  const row = page.getByRole("region", { name: "Activity" }).getByRole("listitem").first();
+  await expect(row).toContainText("Needs review (2)");
+  const list = row.getByRole("list", { name: "Changes from Codex to review" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.locator("del")).toContainText(["Slow push in, no music yet", "Maybe"]);
+  // Keep the shape: untick its removal, apply the text.
+  await list.getByRole("listitem").filter({ hasText: "Maybe" }).getByRole("checkbox").uncheck();
+  await row.getByRole("button", { name: "Apply 1" }).click();
+  await expect(page.getByRole("button", { name: /^Note: Room tone only/ })).toBeAttached();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  // Apply can be taken back from its toast: the text returns and the change waits again.
+  await expect(page.getByRole("status").getByText("Applied 1 change.")).toBeVisible();
+  await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: /^Note: Slow push in, no music yet/ })).toBeAttached();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await list.getByRole("listitem").filter({ hasText: "Maybe" }).getByRole("checkbox").uncheck();
+  await row.getByRole("button", { name: "Apply 1" }).click();
+  await expect(page.getByRole("button", { name: /^Note: Room tone only/ })).toBeAttached();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await row.getByRole("button", { name: "Discard 1" }).click();
+  await expect(row).not.toContainText("Needs review");
+  await expect(page.getByRole("button", { name: /^Shape: Maybe|Ellipse: Maybe/ })).toBeAttached();
+  const reviews = await page.evaluate(() => window.boardHarness!.reviews);
+  expect(reviews.map(review => review.state)).toEqual(["applied"]);
+  expect(reviews[0].note).toBe("The person applied 1 change and discarded 1.");
+
+  // Undo takes back the edit and the applied change together.
+  await row.getByRole("button", { name: "Undo Codex's turn" }).click();
+  await expect(page.getByRole("button", { name: /^Note: Slow push in, no music yet/ })).toBeAttached();
+  await expect(page.getByRole("button", { name: /^Beat: Reveal the logo,/ })).toBeAttached();
+});
+
+test("an edit to something the person changed after the read is not made, and Read again asks with the same words", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  const requestId = await page.evaluate(() => window.boardHarness!.lastRequestId!);
+  // The person rewrites the beat while the agent works.
+  await page.getByRole("button", { name: /^Beat: Reveal the logo/ }).dblclick();
+  const field = page.getByRole("textbox", { name: "Beat label" });
+  await field.fill("My reveal");
+  await page.keyboard.press("Enter");
+  await page.evaluate(([proposal, id]) => window.boardHarness!.deliver!(proposal, "Codex", id as string), [boardProposal(read.boardRevision, [
+    { op: "set_text", id: "a1000000-0000-4000-8000-000000000005", text: "Agent's reveal" },
+  ]), requestId] as const);
+  await expect(page.getByRole("status").getByText("The board changed after Codex read it, so 1 edit was not made.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Beat: My reveal/ })).toBeAttached();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  const row = page.getByRole("region", { name: "Activity" }).getByRole("listitem").first();
+  await expect(row).toContainText("Made no changes");
+  await expect(row).toContainText("The board changed after Codex read it. 1 edit was not made.");
+  await page.getByRole("region", { name: "Activity" }).getByRole("button", { name: "Read again" }).click();
+  await expect(page.getByRole("textbox", { name: "What should the Agent add to the board?" })).toHaveValue("Plan the middle of the film");
 });

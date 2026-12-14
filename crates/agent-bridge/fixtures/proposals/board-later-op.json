@@ -82,12 +82,12 @@
       "revision": 7,
       "board_revision": 4
     },
-    "rationale": "Adds the middle of the film as drafts.",
+    "rationale": "Tightens the opening and tidies the plan.",
     "ops": [
       {
-        "op": "set_text",
-        "id": "a1000000-0000-4000-8000-000000000004",
-        "text": "Faster"
+        "op": "add_media",
+        "ref": "m1",
+        "asset_id": "x"
       }
     ]
   },

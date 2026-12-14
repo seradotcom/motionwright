@@ -1,10 +1,11 @@
-import type { AssistantBoardProposal, AssistantBoardTarget } from "../assistantExchange";
+import { isBoardEdit, type AssistantBoardEditOp, type AssistantBoardProposal, type AssistantBoardTarget } from "../assistantExchange";
+import { relationBlock, RELATION_NAMES } from "./boardArrows";
 import { plural } from "./BoardCard";
-import { createBoardItem, DEFAULT_ITEM_SIZE, newBoardId } from "./boardModel";
+import { applyBoardOps, createBoardItem, DEFAULT_ITEM_SIZE, newBoardId } from "./boardModel";
 import { draftOrder } from "./boardStructured";
 import { sceneIndex, type BoardScene } from "./boardScenes";
 import { rectsIntersect, type BoardPoint } from "./boardViewport";
-import type { BoardItem, BoardOp, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
+import type { BoardArrow, BoardItem, BoardOp, BoardRect, PlanningBoardDocument } from "./planningBoardContract";
 
 /**
  * One agent turn on the board: a checked board proposal becomes one batch of
@@ -26,14 +27,40 @@ const MARK_ROOM = 20;
 type AddItem = Extract<AssistantBoardProposal["ops"][number], { op: "add_item" }>;
 const markedSize = (kind: AddItem["kind"]) => ({ w: DEFAULT_ITEM_SIZE[kind].w, h: DEFAULT_ITEM_SIZE[kind].h + MARK_ROOM });
 
+/** Why an agent's edit waits for the person instead of landing. */
+export type BoardReviewReason = "remove" | "replace" | "linked" | "many_frames";
+/** An edit held back for the person: what it changes, from what to what. */
+export type BoardReviewChange = {
+  key: string;
+  /** With every id resolved: refs to frames this turn made are their new ids. */
+  op: AssistantBoardEditOp;
+  /** "Note", "Frame", "Arrow"… */
+  what: string;
+  before: string;
+  /** Empty for a removal. */
+  after: string;
+  reason: BoardReviewReason;
+  state: "pending" | "applied" | "discarded";
+  /** What else goes with it, for a frame's removal: "Its 2 cards stay on the board. 1 arrow goes with it." */
+  note?: string;
+};
+
 export type BoardAgentTurn = {
   ops: BoardOp[];
-  /** Everything the turn created, to select after it lands. */
+  /** Everything the turn created or changed, to select after it lands. */
   created: string[];
-  counts: { frames: number; notes: number; text: number; beats: number; arrows: number };
+  counts: { frames: number; notes: number; text: number; beats: number; arrows: number; changed: number; removed: number };
+  /** Edits that wait for the person. */
+  review: BoardReviewChange[];
+  /** Edits not applied because what they name changed after the agent read it. */
+  changedSince: number;
+  /** Edits the board refused, such as a relation two linked scenes cannot have. */
+  refused: number;
   /** Frames that could not hold every card meant for them: those cards sit beside the frame instead. */
   outside: { frame: string; count: number }[];
 };
+
+const pairOf = (a: string, b: string) => a < b ? a + "\u0000" + b : b + "\u0000" + a;
 
 /** What the live board can be named by: its frames, its other items and arrows, and the frame pairs already joined. */
 export function liveBoardTarget(doc: Pick<PlanningBoardDocument, "items" | "arrows">, source: Record<string, unknown>): AssistantBoardTarget {
@@ -41,8 +68,13 @@ export function liveBoardTarget(doc: Pick<PlanningBoardDocument, "items" | "arro
     source,
     frameIds: new Set(doc.items.filter(item => item.kind === "scene_frame").map(item => item.id)),
     otherIds: new Set([...doc.items.filter(item => item.kind !== "scene_frame").map(item => item.id), ...doc.arrows.map(arrow => arrow.id)]),
-    pairs: new Set(doc.arrows.map(arrow => arrow.from < arrow.to ? arrow.from + "\u0000" + arrow.to : arrow.to + "\u0000" + arrow.from)),
+    pairs: new Set(doc.arrows.map(arrow => pairOf(arrow.from, arrow.to))),
     live: true,
+    kinds: new Map([
+      ...doc.items.map(item => [item.id, item.kind === "scene_frame" ? (item.scene_id ? "linked_frame" : "frame") : item.kind] as [string, string]),
+      ...doc.arrows.map(arrow => [arrow.id, "arrow"] as [string, string]),
+    ]),
+    arrowPairs: new Map(doc.arrows.map(arrow => [arrow.id, pairOf(arrow.from, arrow.to)])),
   };
 }
 
@@ -58,8 +90,17 @@ function lastFrame(doc: Pick<PlanningBoardDocument, "items" | "arrows">, scenes:
   return linked.at(-1) ?? [...frames].sort((a, b) => a.seq - b.seq).at(-1) ?? null;
 }
 
+export type BoardAgentTurnOptions = {
+  /** The person approved these edits: nothing is held back. */
+  reviewed?: boolean;
+  /** Whether what an edit names changed after the agent read it. */
+  changedSince?: (op: AssistantBoardEditOp) => boolean;
+  /** Asset names by id, so a review row names the file it would remove. */
+  assets?: ReadonlyMap<string, string>;
+};
+
 export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBoardProposal, scenes: readonly BoardScene[],
-  anchor: BoardPoint | null): BoardAgentTurn {
+  anchor: BoardPoint | null, options: BoardAgentTurnOptions = {}): BoardAgentTurn {
   const occupied: BoardRect[] = doc.items.map(item => item.rect);
   const free = (rect: BoardRect, ignore: readonly BoardRect[] = []) =>
     !occupied.some(other => !ignore.includes(other) && rectsIntersect(rect, other));
@@ -68,7 +109,7 @@ export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBo
   const frameOf = (name: string | null) => name === null ? null : refs.get(name) ?? byId.get(name) ?? null;
   let seq = doc.next_seq;
   const topZ = doc.items.reduce((top, item) => Math.max(top, item.z), 0);
-  const counts = { frames: 0, notes: 0, text: 0, beats: 0, arrows: 0 };
+  const counts = { frames: 0, notes: 0, text: 0, beats: 0, arrows: 0, changed: 0, removed: 0 };
   const created: string[] = [];
   const newFrames: BoardItem[] = [];
   const newCards: BoardItem[] = [];
@@ -201,11 +242,179 @@ export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBo
     ...newCards.map(item => ({ op: "put_item", item }) as BoardOp),
     ...arrows,
   ];
-  return { ops, created, counts, outside };
+
+  // Edits: the safe ones land in the same batch, after what the turn added; the rest wait for the person.
+  const edits = proposal.ops.filter(isBoardEdit).map(op => resolveRefs(op, refs));
+  const changedSince = options.changedSince ? edits.filter(options.changedSince).length : 0;
+  const current = options.changedSince ? edits.filter(op => !options.changedSince!(op)) : edits;
+  const review = options.reviewed ? [] : classify(doc, current, scenes, options.assets);
+  const held = new Set(review.map(change => change.op));
+  let working = ops.length ? applyBoardOps(doc, { project_id: doc.project_id, expected_board_revision: doc.board_revision, ops }) : doc;
+  let refused = 0;
+  for (const op of current) {
+    if (held.has(op)) continue;
+    const editOps = editToOps(working, op, scenes);
+    if (!editOps) { refused += 1; continue; }
+    try {
+      working = applyBoardOps(working, { project_id: working.project_id, expected_board_revision: working.board_revision, ops: editOps });
+    } catch { refused += 1; continue; }
+    ops.push(...editOps);
+    if (op.op === "remove_item" || op.op === "remove_arrow") counts.removed += 1;
+    else { counts.changed += 1; created.push(op.id); }
+  }
+  return { ops, created, counts, outside, review, changedSince, refused };
 }
 
-/** "Codex added 3 draft scenes and 5 notes". */
-export function agentTurnMessage(client: string, counts: BoardAgentTurn["counts"], outside: BoardAgentTurn["outside"] = []): string {
+/** An edit naming a frame this turn made by its ref names it by its new id. */
+function resolveRefs(op: AssistantBoardEditOp, refs: ReadonlyMap<string, BoardItem>): AssistantBoardEditOp {
+  if (op.op === "move_to_frame" && op.frame !== null && refs.has(op.frame)) return { ...op, frame: refs.get(op.frame)!.id };
+  return op;
+}
+
+const KIND_WORDS: Record<BoardItem["kind"], string> = {
+  scene_frame: "Frame", note: "Note", text: "Text", beat: "Beat", image: "Image", video: "Video", audio: "Audio", shape: "Shape",
+};
+const frameName = (frame: BoardItem | undefined, scenes: ReadonlyMap<string, { name: string }>) =>
+  !frame ? "Not in a scene" : (frame.scene_id ? scenes.get(frame.scene_id)?.name || frame.text : frame.text) || "Untitled scene";
+/** What a card is called in a review row: its words, a media file's name, or what it is when it has neither. */
+function itemName(item: BoardItem, assets: ReadonlyMap<string, string>): string {
+  if (item.kind === "image" || item.kind === "video" || item.kind === "audio")
+    return item.text || (item.asset_id ? assets.get(item.asset_id) : undefined) || "File not in this project";
+  if (item.text.trim()) return item.text;
+  return item.kind === "shape" ? "Shape with no text" : item.kind === "beat" ? "Untitled beat" : "Empty " + KIND_WORDS[item.kind].toLowerCase();
+}
+const arrowWords = (arrow: Pick<BoardArrow, "kind" | "label">) => RELATION_NAMES[arrow.kind] + (arrow.label ? ": " + arrow.label : "");
+
+/**
+ * Which edits wait for the person: removing anything, replacing text the
+ * person wrote, touching a frame linked to a scene of the film, and every
+ * frame edit once a turn changes more than 3 existing frames.
+ */
+export function classify(doc: Pick<PlanningBoardDocument, "items" | "arrows">, edits: readonly AssistantBoardEditOp[], scenes: readonly BoardScene[],
+  assets: ReadonlyMap<string, string> = new Map()): BoardReviewChange[] {
+  const items = new Map(doc.items.map(item => [item.id, item]));
+  const arrows = new Map(doc.arrows.map(arrow => [arrow.id, arrow]));
+  const sceneNames = new Map(scenes.map(scene => [scene.id, scene]));
+  const linked = (id: string | null | undefined) => !!id && !!items.get(id)?.scene_id;
+  const framesOf = (op: AssistantBoardEditOp): string[] => {
+    if (op.op === "set_text") return items.get(op.id)?.kind === "scene_frame" ? [op.id] : [];
+    if (op.op === "move_to_frame") return [items.get(op.id)?.parent ?? null, op.frame].filter((id): id is string => !!id && items.has(id));
+    return [];
+  };
+  const reasons = new Map<AssistantBoardEditOp, BoardReviewReason>();
+  for (const op of edits) {
+    if (op.op === "remove_item" || op.op === "remove_arrow") { reasons.set(op, "remove"); continue; }
+    if (framesOf(op).some(linked)) { reasons.set(op, "linked"); continue; }
+    if (op.op === "set_arrow") {
+      // Arrows carry no maker, so their words are the person's.
+      const arrow = arrows.get(op.id);
+      if (arrow && (linked(arrow.from) || linked(arrow.to))) reasons.set(op, "linked");
+      else if (arrow && op.label !== null && op.label !== undefined && arrow.label.trim() !== "" && op.label !== arrow.label) reasons.set(op, "replace");
+      continue;
+    }
+    if (op.op === "set_text") {
+      const item = items.get(op.id);
+      const replaces = (now: string, next: string | null) => next !== null && now.trim() !== "" && now !== next;
+      if (item && item.made_by !== "agent" && (replaces(item.text, op.text) || replaces(item.detail, op.detail))) reasons.set(op, "replace");
+    }
+  }
+  const touched = new Set(edits.filter(op => !reasons.has(op)).flatMap(framesOf));
+  if (touched.size > 3) for (const op of edits) if (!reasons.has(op) && framesOf(op).length) reasons.set(op, "many_frames");
+  return edits.flatMap((op, index) => {
+    const reason = reasons.get(op);
+    if (!reason) return [];
+    const base = { key: index + ":" + op.op + ":" + op.id, op, reason, state: "pending" as const };
+    if (op.op === "remove_arrow" || op.op === "set_arrow") {
+      const arrow = arrows.get(op.id);
+      const ends = arrow ? frameName(items.get(arrow.from), sceneNames) + " to " + frameName(items.get(arrow.to), sceneNames) : "Arrow";
+      if (op.op === "remove_arrow") return [{ ...base, what: "Arrow", before: ends + (arrow ? ", " + arrowWords(arrow) : ""), after: "" }];
+      return [{ ...base, what: "Arrow, " + ends, before: arrow ? arrowWords(arrow) : "",
+        after: arrowWords({ kind: op.kind ?? arrow?.kind ?? "then", label: op.label ?? arrow?.label ?? "" }) }];
+    }
+    const item = items.get(op.id);
+    const what = item ? KIND_WORDS[item.kind] : "Card";
+    const name = !item ? "" : item.kind === "scene_frame" ? frameName(item, sceneNames) : itemName(item, assets);
+    if (op.op === "remove_item") {
+      if (item?.kind !== "scene_frame") return [{ ...base, what, before: name, after: "" }];
+      const cards = doc.items.filter(other => other.parent === item.id).length;
+      const lines = doc.arrows.filter(arrow => arrow.from === item.id || arrow.to === item.id).length;
+      const note = [cards ? (cards === 1 ? "Its card stays on the board." : "Its " + cards + " cards stay on the board.") : "",
+        lines ? plural(lines, "arrow") + (lines === 1 ? " goes" : " go") + " with it." : ""].filter(Boolean).join(" ");
+      return [{ ...base, what, before: name, after: "", ...(note ? { note } : {}) }];
+    }
+    if (op.op === "move_to_frame") return [{ ...base, what: what + (name ? ", " + name : ""),
+      before: frameName(items.get(item?.parent ?? ""), sceneNames), after: frameName(items.get(op.frame ?? ""), sceneNames) }];
+    const detail = op.detail !== null && op.detail !== item?.detail;
+    return [{ ...base, what, before: name + (detail && item?.detail ? "\n" + item.detail : ""), after: op.text + (detail && op.detail ? "\n" + op.detail : "") }];
+  });
+}
+
+/** The board ops for one edit, on the board as it is now; null when it cannot be done. */
+function editToOps(doc: PlanningBoardDocument, op: AssistantBoardEditOp, scenes: readonly BoardScene[]): BoardOp[] | null {
+  void scenes;
+  const items = new Map(doc.items.map(item => [item.id, item]));
+  if (op.op === "remove_item") {
+    const item = items.get(op.id);
+    if (!item || (item.kind === "scene_frame" && item.scene_id)) return null;
+    return [{ op: "remove_item", id: op.id }];
+  }
+  if (op.op === "remove_arrow") return doc.arrows.some(arrow => arrow.id === op.id) ? [{ op: "remove_arrow", id: op.id }] : null;
+  if (op.op === "set_arrow") {
+    const arrow = doc.arrows.find(candidate => candidate.id === op.id);
+    if (!arrow) return null;
+    if (op.kind && relationBlock(doc, arrow.id, op.kind)) return null;
+    return [{ op: "put_arrow", arrow: { ...arrow, kind: op.kind ?? arrow.kind, label: op.label ?? arrow.label } }];
+  }
+  if (op.op === "set_text") {
+    const item = items.get(op.id);
+    if (!item) return null;
+    return [{ op: "put_item", item: { ...item, text: op.text, detail: op.detail ?? item.detail } }];
+  }
+  const card = items.get(op.id);
+  if (!card || card.kind === "scene_frame") return null;
+  if (op.frame === card.parent) return [];
+  const others = doc.items.filter(item => item.id !== card.id);
+  const free = (rect: BoardRect, ignore?: BoardRect) => !others.some(other => other.rect !== ignore && rectsIntersect(rect, other.rect));
+  const size = { w: card.rect.w, h: card.rect.h };
+  if (op.frame === null) {
+    // Out of its frame, to the nearest free spot beside it.
+    for (let ring = 1; ring < 40; ring += 1) for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1]]) {
+      const rect = { x: Math.round(card.rect.x + dx * ring * (size.w + CARD_GAP)), y: Math.round(card.rect.y + dy * ring * (size.h + CARD_GAP)), ...size };
+      if (free(rect)) return [{ op: "put_item", item: { ...card, parent: null, rect } }];
+    }
+    return null;
+  }
+  const frame = items.get(op.frame);
+  if (!frame || frame.kind !== "scene_frame") return null;
+  const columns = Math.max(1, Math.floor((frame.rect.w - PAD * 2 + CARD_GAP) / (COLUMN + CARD_GAP)));
+  for (let row = 0; row < 40; row += 1) for (let column = 0; column < columns; column += 1) {
+    const rect = { x: frame.rect.x + PAD + column * (COLUMN + CARD_GAP), y: frame.rect.y + HEADER + row * (size.h + CARD_GAP), ...size };
+    if (rect.y + rect.h > frame.rect.y + frame.rect.h - PAD) {
+      // No room left inside: the frame grows when the space below it is free.
+      const extension = { x: frame.rect.x, y: frame.rect.y + frame.rect.h, w: frame.rect.w, h: rect.y + rect.h + PAD - frame.rect.y - frame.rect.h };
+      if (!free(extension, frame.rect)) return null;
+      return [{ op: "put_item", item: { ...frame, rect: { ...frame.rect, h: frame.rect.h + extension.h } } },
+        { op: "put_item", item: { ...card, parent: frame.id, rect, z: Math.max(card.z, frame.z + 1) } }];
+    }
+    if (free(rect, frame.rect)) return [{ op: "put_item", item: { ...card, parent: frame.id, rect, z: Math.max(card.z, frame.z + 1) } }];
+  }
+  return null;
+}
+
+/** "Codex added 3 draft scenes and 5 notes", "Codex changed 2 items. 1 change waits for your review." */
+export function agentTurnMessage(client: string, counts: Partial<BoardAgentTurn["counts"]> & Pick<BoardAgentTurn["counts"], "frames" | "notes" | "text" | "beats" | "arrows">,
+  outside: BoardAgentTurn["outside"] = [], waiting = 0): string {
+  const added = agentAddedList(counts);
+  const edits = [counts.changed ? "changed " + plural(counts.changed, "item") : "", counts.removed ? "removed " + plural(counts.removed, "item") : ""].filter(Boolean);
+  const misfits = outside.map(entry => " " + plural(entry.count, "card") + " did" + " not fit in " + entry.frame + ".");
+  const review = waiting ? " " + plural(waiting, "change") + (waiting === 1 ? " waits" : " wait") + " for your review." : "";
+  if (!added && edits.length === 0) return client + (waiting ? " suggested " + plural(waiting, "change") + " for your review." : " added nothing new");
+  const actions = [added ? "added " + added : "", ...edits].filter(Boolean);
+  const said = client + " " + (actions.length === 1 ? actions[0] : actions.slice(0, -1).join(", ") + " and " + actions.at(-1));
+  return said + (misfits.length || review ? "." + misfits.join("") + review : "");
+}
+
+function agentAddedList(counts: Pick<BoardAgentTurn["counts"], "frames" | "notes" | "text" | "beats" | "arrows">): string {
   const parts = [
     counts.frames ? plural(counts.frames, "draft scene") : "",
     counts.notes ? plural(counts.notes, "note") : "",
@@ -213,8 +422,5 @@ export function agentTurnMessage(client: string, counts: BoardAgentTurn["counts"
     counts.beats ? plural(counts.beats, "beat") : "",
     counts.arrows ? plural(counts.arrows, "arrow") : "",
   ].filter(Boolean);
-  if (parts.length === 0) return client + " added nothing new";
-  const list = parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts.at(-1);
-  const misfits = outside.map(entry => " " + plural(entry.count, "card") + " did" + " not fit in " + entry.frame + ".");
-  return client + " added " + list + (misfits.length ? "." + misfits.join("") : "");
+  return parts.length === 0 ? "" : parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts.at(-1);
 }

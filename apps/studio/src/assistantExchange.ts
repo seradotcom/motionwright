@@ -382,7 +382,7 @@ export function readAssistantProposal(raw: string, project: Project, scene: Scen
   return draft;
 }
 
-/* Board requests and proposals: the agent adds draft frames, cards and arrows to the Board. */
+/* Board requests and proposals: the agent adds, edits, moves and removes draft frames, cards and arrows on the Board. */
 
 export const BOARD_REQUEST_SCHEMA = "motionwright.assistant-board-request/1";
 export const BOARD_PROPOSAL_SCHEMA = "motionwright.assistant-board-proposal/1";
@@ -390,7 +390,8 @@ export const MAX_BOARD_PROPOSAL_OPS = 64;
 const MAX_BOARD_REF_BYTES = 64;
 const MAX_BOARD_TEXT_CHARS = 4000;
 const MAX_BOARD_NAME_CHARS = 160;
-const LATER_BOARD_OPS = ["set_text", "move_to_frame", "set_arrow", "remove_item", "remove_arrow"];
+/** Ops a later version of the contract may allow: media and scenes of the film stay with the person. */
+const LATER_BOARD_OPS = ["add_media", "link_frame", "add_scene", "set_position"];
 
 /** What "Read board" and "Read selection" hand to the agent, built by `readBoard`. */
 export type AssistantBoardRead = { scope: "board" | "selection"; board: { frames: { id: string; items: { id: string }[] }[];
@@ -419,8 +420,21 @@ export function createAssistantBoardRequest(project: Project, boardRevision: num
 export type AssistantBoardOp =
   | { op: "add_frame"; ref: string; name: string; after: string | null }
   | { op: "add_item"; ref: string; kind: "note" | "text" | "beat"; text: string; detail: string; parent: string | null }
-  | { op: "add_arrow"; from: string; to: string; kind: "then" | "same_scene" | "alternative"; label: string };
-export type AssistantBoardProposal = { source: Record<string, unknown>; rationale: string; ops: AssistantBoardOp[]; skipped: number };
+  | { op: "add_arrow"; from: string; to: string; kind: "then" | "same_scene" | "alternative"; label: string }
+  | { op: "set_text"; id: string; text: string; detail: string | null }
+  | { op: "move_to_frame"; id: string; frame: string | null }
+  | { op: "set_arrow"; id: string; kind: "then" | "same_scene" | "alternative" | null; label: string | null }
+  | { op: "remove_item"; id: string }
+  | { op: "remove_arrow"; id: string };
+export type AssistantBoardEditOp = Extract<AssistantBoardOp, { op: "set_text" | "move_to_frame" | "set_arrow" | "remove_item" | "remove_arrow" }>;
+export const isBoardEdit = (op: AssistantBoardOp): op is AssistantBoardEditOp => !op.op.startsWith("add_");
+export type AssistantBoardProposal = {
+  source: Record<string, unknown>; rationale: string; ops: AssistantBoardOp[];
+  /** Arrows dropped on the live board because a frame they join was removed since. */
+  skipped: number;
+  /** Edits dropped on the live board because what they name was removed since. */
+  gone: number;
+};
 
 /**
  * What a board proposal may name. From a request, every id must be one it
@@ -430,6 +444,10 @@ export type AssistantBoardProposal = { source: Record<string, unknown>; rational
  */
 export type AssistantBoardTarget = {
   source: Record<string, unknown>; frameIds: ReadonlySet<string>; otherIds: ReadonlySet<string>; pairs: ReadonlySet<string>; live?: boolean;
+  /** What each id is: frame, linked_frame, arrow, or a card kind. */
+  kinds: ReadonlyMap<string, string>;
+  /** The frame pair each arrow joins. */
+  arrowPairs: ReadonlyMap<string, string>;
 };
 
 const pairKey = (a: string, b: string) => a < b ? a + "\u0000" + b : b + "\u0000" + a;
@@ -438,7 +456,21 @@ export function boardTargetFromRequest(request: Record<string, any>): AssistantB
   const board = request.board ?? {};
   const frames: any[] = Array.isArray(board.frames) ? board.frames : [];
   const ids = (list: unknown) => Array.isArray(list) ? list.map(entry => entry?.id).filter((id): id is string => typeof id === "string") : [];
+  const kinds = new Map<string, string>();
+  const cards = (list: unknown) => { if (Array.isArray(list)) for (const card of list) if (typeof card?.id === "string") kinds.set(card.id, typeof card.kind === "string" ? card.kind : "card"); };
+  for (const frame of frames) {
+    if (typeof frame?.id === "string") kinds.set(frame.id, frame.state === "linked" ? "linked_frame" : "frame");
+    cards(frame?.items);
+  }
+  cards(board.loose);
+  const arrowList: any[] = Array.isArray(board.arrows) ? board.arrows : [];
+  const arrowPairs = new Map<string, string>();
+  for (const arrow of arrowList) if (typeof arrow?.id === "string" && typeof arrow.from === "string" && typeof arrow.to === "string") {
+    kinds.set(arrow.id, "arrow");
+    arrowPairs.set(arrow.id, pairKey(arrow.from, arrow.to));
+  }
   return {
+    kinds, arrowPairs,
     source: request.source ?? {},
     frameIds: new Set(ids(frames)),
     otherIds: new Set([...ids(board.loose), ...ids(board.arrows), ...frames.flatMap(frame => ids(frame?.items))]),
@@ -477,6 +509,29 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
   const pairs = new Set(target.pairs);
   const read: AssistantBoardOp[] = [];
   let skipped = 0;
+  let gone = 0;
+  const removed = new Set<string>();
+  const notRemoved = (name: string | null, label: string) => { if (name !== null && removed.has(name)) throw new Error(label + " is removed by an earlier op."); };
+  /** An id from the request that an edit names; null on the live board when it has gone since. */
+  const existing = (op: Record<string, unknown>): { id: string; kind: string } | null => {
+    if (typeof op.id !== "string") throw new Error("Give the id of what to change, from the request.");
+    const kind = target.kinds.get(op.id);
+    if (kind === undefined) {
+      if (target.live && !frameRefs.has(op.id) && !itemRefs.has(op.id)) return null;
+      throw new Error("id names something that is not on the board you were given. Edits name ids from the request, never refs.");
+    }
+    if (removed.has(op.id)) throw new Error("id is removed by an earlier op.");
+    return { id: op.id, kind };
+  };
+  const arrowKind = (value: unknown) => {
+    if (value !== "then" && value !== "same_scene" && value !== "alternative") throw new Error("An arrow's kind is then, same_scene or alternative.");
+    return value;
+  };
+  const arrowLabel = (value: unknown) => {
+    if (typeof value !== "string" || chars(value) > MAX_BOARD_NAME_CHARS || /[\r\n]/.test(value))
+      throw new Error("Give each arrow a label of up to " + MAX_BOARD_NAME_CHARS + " characters on one line, or an empty one.");
+    return value;
+  };
   /** A frame id or ref; null on the live board when that frame has gone since. */
   const frame = (value: unknown, label: string): string | null => {
     if (typeof value !== "string") throw new Error("Give " + label + " as a frame id or ref.");
@@ -502,6 +557,7 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
       if (!title.trim() || chars(title) > MAX_BOARD_NAME_CHARS || /[\r\n]/.test(title))
         throw new Error("Give each frame a name of 1–" + MAX_BOARD_NAME_CHARS + " characters on one line.");
       const after = "after" in op ? frame(op.after, "after") : null;
+      notRemoved(after, "after");
       if (itemRefs.has(reference) || frameRefs.has(reference)) throw new Error("Each ref may be used once.");
       frameRefs.add(reference);
       read.push({ op: "add_frame", ref: reference, name: plainAgentText(title, true), after });
@@ -519,6 +575,7 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
         detail = plainAgentText(op.detail, false);
       }
       const parent = "parent" in op ? frame(op.parent, "parent") : null;
+      notRemoved(parent, "parent");
       if (frameRefs.has(reference) || itemRefs.has(reference)) throw new Error("Each ref may be used once.");
       itemRefs.add(reference);
       read.push({ op: "add_item", ref: reference, kind, text: plainAgentText(op.text, kind === "beat"), detail, parent });
@@ -527,10 +584,10 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
       const from = frame(op.from, "from");
       const to = frame(op.to, "to");
       if (from !== null && from === to) throw new Error("An arrow joins two different frames.");
-      const kind = op.kind;
-      if (kind !== "then" && kind !== "same_scene" && kind !== "alternative") throw new Error("An arrow's kind is then, same_scene or alternative.");
-      if (typeof op.label !== "string" || chars(op.label) > MAX_BOARD_NAME_CHARS || /[\r\n]/.test(op.label))
-        throw new Error("Give each arrow a label of up to " + MAX_BOARD_NAME_CHARS + " characters on one line, or an empty one.");
+      notRemoved(from, "from");
+      notRemoved(to, "to");
+      const kind = arrowKind(op.kind);
+      const label = arrowLabel(op.label);
       if (from === null || to === null) { skipped += 1; continue; }
       const key = pairKey(from, to);
       if (pairs.has(key)) {
@@ -538,10 +595,66 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
         throw new Error("Two frames are joined by one arrow at most.");
       }
       pairs.add(key);
-      read.push({ op: "add_arrow", from, to, kind, label: plainAgentText(op.label, true) });
+      read.push({ op: "add_arrow", from, to, kind, label: plainAgentText(label, true) });
+    } else if (name === "set_text") {
+      const op = record(entry, ["op", "id", "text", "detail"], "set_text");
+      const named = existing(op);
+      const kind = named?.kind;
+      const text = typeof op.text === "string" ? op.text : "";
+      if (kind === "frame" || kind === "linked_frame") {
+        if (!text.trim() || chars(text) > MAX_BOARD_NAME_CHARS || /[\r\n]/.test(text))
+          throw new Error("Give each frame a name of 1–" + MAX_BOARD_NAME_CHARS + " characters on one line.");
+      } else if (kind === "note" || kind === "text" || kind === "beat" || kind === undefined) {
+        if (!text.trim() || chars(text) > MAX_BOARD_TEXT_CHARS) throw new Error("Give each card text of 1–4000 characters.");
+      } else if (kind === "arrow") throw new Error("Use set_arrow to change an arrow.");
+      else throw new Error("Media keeps the words the person gave it. Edit notes, text, beats and frame names.");
+      let detail: string | null = null;
+      if ("detail" in op) {
+        if (kind !== "beat" && kind !== undefined) throw new Error("Only beats have detail.");
+        if (typeof op.detail !== "string" || chars(op.detail) > MAX_BOARD_TEXT_CHARS) throw new Error("Keep a beat's detail to 4000 characters.");
+        detail = plainAgentText(op.detail, false);
+      }
+      if (!named) { gone += 1; continue; }
+      read.push({ op: "set_text", id: named.id, text: plainAgentText(text, kind !== "note" && kind !== "text" && kind !== "beat" ? true : kind === "beat"), detail });
+    } else if (name === "move_to_frame") {
+      const op = record(entry, ["op", "id", "frame"], "move_to_frame");
+      if (!("frame" in op)) throw new Error("Give frame as a frame id or ref, or null.");
+      const named = existing(op);
+      if (named && (named.kind === "frame" || named.kind === "linked_frame" || named.kind === "arrow"))
+        throw new Error("move_to_frame moves a card. Frames and arrows stay where they are.");
+      const into = op.frame === null ? null : frame(op.frame, "frame");
+      if (into !== null && removed.has(into)) throw new Error("frame is removed by an earlier op.");
+      if (!named || (op.frame !== null && into === null)) { gone += 1; continue; }
+      read.push({ op: "move_to_frame", id: named.id, frame: into });
+    } else if (name === "set_arrow") {
+      const op = record(entry, ["op", "id", "kind", "label"], "set_arrow");
+      const named = existing(op);
+      if (named && named.kind !== "arrow") throw new Error("set_arrow changes an arrow.");
+      if (!("kind" in op) && !("label" in op)) throw new Error("Give set_arrow a kind, a label or both.");
+      const kind = "kind" in op ? arrowKind(op.kind) : null;
+      const label = "label" in op ? plainAgentText(arrowLabel(op.label), true) : null;
+      if (!named) { gone += 1; continue; }
+      read.push({ op: "set_arrow", id: named.id, kind, label });
+    } else if (name === "remove_item") {
+      const op = record(entry, ["op", "id"], "remove_item");
+      const named = existing(op);
+      if (named?.kind === "arrow") throw new Error("Use remove_arrow to remove an arrow.");
+      if (named?.kind === "linked_frame") throw new Error("A frame linked to a scene of the film stays. Remove its cards, or suggest the change in your rationale.");
+      if (!named) { gone += 1; continue; }
+      removed.add(named.id);
+      read.push({ op: "remove_item", id: named.id });
+    } else if (name === "remove_arrow") {
+      const op = record(entry, ["op", "id"], "remove_arrow");
+      const named = existing(op);
+      if (named && named.kind !== "arrow") throw new Error("remove_arrow removes an arrow.");
+      if (!named) { gone += 1; continue; }
+      const pair = target.arrowPairs.get(named.id);
+      if (pair) pairs.delete(pair);
+      removed.add(named.id);
+      read.push({ op: "remove_arrow", id: named.id });
     } else {
-      throw new Error("Use add_frame, add_item or add_arrow in a board proposal.");
+      throw new Error("Use add_frame, add_item, add_arrow, set_text, move_to_frame, set_arrow, remove_item or remove_arrow in a board proposal.");
     }
   }
-  return { source: source as Record<string, unknown>, rationale: rationale.trim(), ops: read, skipped };
+  return { source: source as Record<string, unknown>, rationale: rationale.trim(), ops: read, skipped, gone };
 }

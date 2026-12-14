@@ -90,6 +90,8 @@ pub fn contract(kind: ProposalKind) -> Value {
         ),
         ProposalKind::Board => {
             let frame_name = json!({ "type": "string", "description": "A frame id from the request, or the ref of a frame an earlier op adds" });
+            let existing =
+                json!({ "type": "string", "description": "An id from the request; never a ref" });
             (
                 json!({ "ops": {
                     "type": "array", "minItems": 1, "maxItems": crate::proposal::MAX_BOARD_OPS,
@@ -103,17 +105,34 @@ pub fn contract(kind: ProposalKind) -> Value {
                             "detail": { "type": "string", "maxLength": 4000, "description": "Beats only" }, "parent": frame_name } },
                         { "type": "object", "additionalProperties": false, "required": ["op", "from", "to", "kind", "label"],
                           "properties": { "op": { "const": "add_arrow" }, "from": frame_name, "to": frame_name,
-                            "kind": { "enum": ["then", "same_scene", "alternative"] }, "label": { "type": "string", "maxLength": 160 } } }
+                            "kind": { "enum": ["then", "same_scene", "alternative"] }, "label": { "type": "string", "maxLength": 160 } } },
+                        { "type": "object", "additionalProperties": false, "required": ["op", "id", "text"],
+                          "properties": { "op": { "const": "set_text" }, "id": existing,
+                            "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "A frame's name is one line of up to 160 characters" },
+                            "detail": { "type": "string", "maxLength": 4000, "description": "Beats only" } } },
+                        { "type": "object", "additionalProperties": false, "required": ["op", "id", "frame"],
+                          "properties": { "op": { "const": "move_to_frame" }, "id": existing,
+                            "frame": { "oneOf": [frame_name, { "type": "null" }], "description": "null takes the card out of its frame" } } },
+                        { "type": "object", "additionalProperties": false, "required": ["op", "id"],
+                          "properties": { "op": { "const": "set_arrow" }, "id": existing,
+                            "kind": { "enum": ["then", "same_scene", "alternative"] }, "label": { "type": "string", "maxLength": 160 } } },
+                        { "type": "object", "additionalProperties": false, "required": ["op", "id"],
+                          "properties": { "op": { "const": "remove_item" }, "id": existing } },
+                        { "type": "object", "additionalProperties": false, "required": ["op", "id"],
+                          "properties": { "op": { "const": "remove_arrow" }, "id": existing } }
                     ] } } }),
                 json!({ "ops": [
                     { "op": "add_frame", "ref": "f1", "name": "The problem", "after": "<a frame id from the request>" },
                     { "op": "add_item", "ref": "n1", "kind": "note", "text": "Open on the cluttered desk.", "parent": "f1" },
                     { "op": "add_item", "ref": "b1", "kind": "beat", "text": "Name the pain", "detail": "Three tools, one task.", "parent": "f1" },
-                    { "op": "add_arrow", "from": "<a frame id from the request>", "to": "f1", "kind": "then", "label": "" }
+                    { "op": "add_arrow", "from": "<a frame id from the request>", "to": "f1", "kind": "then", "label": "" },
+                    { "op": "set_text", "id": "<a note id from the request>", "text": "Slow push in, room tone only" },
+                    { "op": "move_to_frame", "id": "<a card id from the request>", "frame": "f1" }
                 ] }),
                 vec![
-                    "Board proposals add draft frames, notes, text, beats and arrows to the person's planning board. They answer a request sent from the Board: pass its request_id.",
-                    "Board proposals that only add are placed on the person's Board when it is open, and they can undo them. Nothing in the film's scenes changes.",
+                    "Board proposals add, edit, move and remove draft frames, notes, text, beats and arrows on the person's planning board. They answer a request sent from the Board: pass its request_id.",
+                    "They are placed on the person's Board and the person can undo them. Removing anything, replacing text the person wrote, touching a frame linked to a scene of the film, or changing more than 3 existing frames waits for the person's review. Nothing in the film's scenes changes.",
+                    "Edits name ids from the request. A frame linked to a scene cannot be removed, frames and arrows are not moved, and media keeps the words the person gave it.",
                     "Never choose ids or positions. Give each new frame or card a ref; Motionwright creates the ids and places everything.",
                     "Name only ids that came in the request, or refs that an earlier op adds. Arrows and parents name frames.",
                     "Two frames are joined by one arrow at most, counting the arrows already on the board.",
