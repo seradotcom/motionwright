@@ -621,37 +621,26 @@
   outline-color: var(--muted);
   opacity: 0.72;
 }
+/* Same surface and rows as every other menu (MenuRow). */
 .timeline-beat-menu {
   position: fixed;
   z-index: 60;
-  display: grid;
-  min-inline-size: 148px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 168px;
+  padding: 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
   background: var(--surface-2);
-  box-shadow: 0 8px 24px #0004;
+  box-shadow: 0 6px 24px #0004;
 }
-.timeline-beat-menu button {
-  min-block-size: 34px;
-  padding-inline: 10px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.timeline-beat-menu button:hover { background: var(--surface-3); }
-.timeline-beat-menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 @media (pointer: coarse) {
-  .timeline-beat-menu button { min-block-size: 44px; }
+  .timeline-beat-menu .mw-menu-row { min-block-size: 44px; }
 }
 @media (forced-colors: active) {
   .timeline-with-navigation button:is(.timeline-beat[data-beat-dragging],.timeline-transcript[data-clip-dragging],.timeline-range[data-clip-dragging]) { outline-color: Highlight; }
   .timeline-beat-menu { border-color: CanvasText; }
-  .timeline-beat-menu button:focus-visible { outline-color: Highlight; }
+  .timeline-beat-menu .mw-menu-row:focus-visible { outline-color: Highlight; }
 }
 
 /* One toolbar row, always. Zoomed-in panning lives in a slim strip under the tracks. */

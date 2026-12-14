@@ -864,7 +864,7 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
   color: var(--danger);
 }
 
-.error-banner .plain-icon {
+.error-banner .error-dismiss {
   margin-left: auto;
 }
 

@@ -5997,7 +5997,7 @@ export default function App() {
         <div className="error-banner" role="alert">
           <strong>Project change needs attention.</strong>
           <span>{error}</span>
-          <button type="button" className="plain-icon" aria-label="Dismiss error" onClick={() => setError(null)}><X size={15} /></button>
+          <SharedIconButton className="error-dismiss" icon={X} label="Dismiss error" size="sm" onClick={() => setError(null)} />
         </div>
       )}
 

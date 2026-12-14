@@ -1,5 +1,5 @@
 import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, StepBack, StepForward, type StudioIcon } from "./studioIcons";
-import { IconButton, Button } from "./ui";
+import { IconButton, Button, MenuRow } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
 import { createPortal } from "react-dom";
@@ -1796,12 +1796,12 @@ export default function Timeline({
             event.preventDefault();
             items[index]?.focus();
           }}>
-          <button type="button" role="menuitem" onClick={() => {
+          <MenuRow role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, "move");
-          }}>{clipMenu.identity.kind === "beat" ? "Move beat" : clipMenu.identity.kind === "sfx" ? "Move sound" : clipMenu.identity.kind === "object" ? "Move animation" : "Move caption"}</button>
-          {clipMenu.identity.kind !== "sfx" && <button type="button" role="menuitem" onClick={() => {
+          }} label={clipMenu.identity.kind === "beat" ? "Move beat" : clipMenu.identity.kind === "sfx" ? "Move sound" : clipMenu.identity.kind === "object" ? "Move animation" : "Move caption"} />
+          {clipMenu.identity.kind !== "sfx" && <MenuRow role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, clipMenu.identity.kind === "object" ? "fit" : "trim");
-          }}>{clipMenu.identity.kind === "beat" ? "Trim beat" : clipMenu.identity.kind === "object" ? "Fit animation" : "Trim caption"}</button>}
+          }} label={clipMenu.identity.kind === "beat" ? "Trim beat" : clipMenu.identity.kind === "object" ? "Fit animation" : "Trim caption"} />}
         </div>, document.body)}
     </section>
   );

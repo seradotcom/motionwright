@@ -27,7 +27,7 @@ import type {
   ProductionRuntimeCompatibility,
   RightsStatus,
 } from "./types";
-import { Button, DisclosureChevron } from "./ui";
+import { Button, DisclosureChevron, IconButton } from "./ui";
 
 const kindLabels: Record<ExtensionKind, string> = {
   "remotion-renderer": "Remotion renderer",
@@ -611,10 +611,8 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,deliveryReturn,sec
               <span className="mono">{binding.artifact_sha256 ? binding.artifact_sha256.slice(0, 12) + "…" : binding.local_resource}</span>
               <Button size="compact" className="button secondary compact" disabled={editor.blocked}
                 onClick={()=>editor.loadFields(integrationHandoffInput(binding))}>Edit binding {binding.external_id}</Button>
-              <button className="plain-icon" type="button" aria-label={"Remove handoff " + binding.external_id}
-                disabled={editor.blocked} onClick={() => void editor.send("remove_handoff",binding.id)}>
-                <Trash2 size={14} />
-              </button>
+              <IconButton icon={Trash2} size="sm" label={"Remove handoff " + binding.external_id}
+                disabled={editor.blocked} onClick={() => void editor.send("remove_handoff",binding.id)} />
             </div>
           ))}
         </div>
@@ -761,10 +759,8 @@ function IntegrationWorkspaceEditor({project,nativeSdk,commit,deliveryReturn,sec
                   {extension.enabled ? <LockKeyhole size={13} /> : <CircleCheck size={13} />}
                   {extension.enabled ? "Disable" : "Enable"}
                 </Button>
-                <button className="plain-icon" type="button" aria-label={"Remove extension " + extension.name} disabled={editor.blocked}
-                  onClick={() => void editor.send("remove_extension",extension.id)}>
-                  <Trash2 size={14} />
-                </button>
+                <IconButton icon={Trash2} size="sm" label={"Remove extension " + extension.name} disabled={editor.blocked}
+                  onClick={() => void editor.send("remove_extension",extension.id)} />
               </div>
             </article>
           ))}
