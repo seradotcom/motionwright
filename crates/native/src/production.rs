@@ -3211,6 +3211,10 @@ pub struct ProductionCoordinator {
     // Observation of the existing CI owner's project grant. This adds no
     // filesystem grant or arbitrary project path to ProductionConnection.
     hybrid_project_grant: Option<std::sync::Arc<hybrid_budget::HybridProjectGrant>>,
+    // Durable attempt number of a retried cross-app recovery stage, assigned
+    // by storage only after the previous attempt failed with a known,
+    // retryable outcome. A retry renders under its own accounting root.
+    recovery_budget_attempt: Option<u64>,
     #[cfg(test)]
     before_dispatch_admission: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     #[cfg(all(test, unix))]
@@ -3249,6 +3253,7 @@ impl ProductionCoordinator {
             resumed_motion_fonts: None,
             active_hybrid_budget: None,
             hybrid_project_grant: None,
+            recovery_budget_attempt: None,
             #[cfg(test)]
             before_dispatch_admission: None,
             #[cfg(all(test, unix))]
@@ -3533,10 +3538,16 @@ impl ProductionCoordinator {
         }
         // The operation key deliberately excludes per-stage and caller request
         // IDs: changing a retry label cannot mint a new root for this revision.
-        let operation_key = format!(
+        let mut operation_key = format!(
             "motion-canvas/{}/{}/{}/{}",
             project.id, project.generation, project.revision, deliverable_id
         );
+        // A recovery retry is not a caller label: its attempt number is
+        // assigned durably by storage after a known, retryable failure, and
+        // storage bounds the number of attempts.
+        if let Some(attempt) = self.recovery_budget_attempt.filter(|attempt| *attempt > 1) {
+            operation_key.push_str(&format!("/recovery-attempt-{attempt}"));
+        }
         // Do not vary the durable root key with input options: different
         // options must not mint fresh budget for the same project revision.
         let source_digest = request_digest("motion-canvas.original-film-options", &json!(options))?;

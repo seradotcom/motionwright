@@ -2156,3 +2156,55 @@ async fn productive_shared_custody_retains_only_original_store_and_connection() 
     assert_eq!(service.project(project.id).unwrap(), project);
     assert_eq!(custody.motion_budget_roots.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_recovery_retry_in_a_new_process_renders_under_its_own_root() {
+    let (service, initial, temp) = fixture_service();
+    let project = motion_canvas_fixture(&service, initial);
+    let options = original_options(&project);
+    let scene_id = project.scenes[0].id;
+    let deliverable_id = project.deliverables[0].id;
+    let connection = fake_render_connection(&temp, project.resource_key());
+    let first = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+    let first_root = first
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .unwrap()
+        .active_motion_budget
+        .unwrap()
+        .root_id;
+    let original = service.root_operation_budget(project.id, first_root).unwrap();
+    drop(first);
+
+    let reopened = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
+    let mut retry = ProductionCoordinator::new(reopened.clone(), connection.clone()).unwrap();
+    // A first attempt never gets a second root, even under a recovery scope.
+    retry.recovery_budget_attempt = Some(1);
+    let denied = retry
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .err()
+        .expect("the original root cannot be recreated");
+    assert_eq!(denied.code, ErrorCode::Conflict);
+    retry.recovery_budget_attempt = Some(2);
+    let retried = retry
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .unwrap();
+    let retry_root = retried.active_motion_budget.as_ref().unwrap().root_id;
+    assert_ne!(retry_root, first_root);
+    let budget = reopened.root_operation_budget(project.id, retry_root).unwrap();
+    assert_eq!(budget.limits, original.limits);
+    assert!(budget.operation_key.ends_with("/recovery-attempt-2"));
+    assert_eq!(
+        reopened.root_operation_budget(project.id, first_root).unwrap(),
+        original
+    );
+    // The same attempt cannot mint a further root.
+    drop(retried);
+    let again = ProductionCoordinator::new(reopened, connection).unwrap();
+    let mut again = again;
+    again.recovery_budget_attempt = Some(2);
+    assert!(
+        again
+            .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+            .is_err()
+    );
+}
