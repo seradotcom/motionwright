@@ -17,7 +17,7 @@ import re
 import stat
 import sys
 
-PIN = "1bf7f959c4a3a245356e0016ab92d7a59fd7dcc4"
+PIN = "74d29deae98c80d7f3bd47c27200908bf9d629bf"
 SCHEMA = "motionwright.runtime-profile-bundle/1"
 MANIFEST = "runtime-profile.json"
 MAX_FILE = 512 * 1024 * 1024

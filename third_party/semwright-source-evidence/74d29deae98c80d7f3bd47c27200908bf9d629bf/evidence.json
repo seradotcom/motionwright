@@ -24,7 +24,7 @@
   ],
   "license_expression": "MIT OR Apache-2.0",
   "repository": "https://github.com/seradotcom/semwright",
-  "revision": "1bf7f959c4a3a245356e0016ab92d7a59fd7dcc4",
+  "revision": "74d29deae98c80d7f3bd47c27200908bf9d629bf",
   "schema": "motionwright.source-evidence/1",
   "version": "1.0.0"
 }

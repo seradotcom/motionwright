@@ -905,7 +905,7 @@ class FixedTxtSourceKitPinTests(unittest.TestCase):
         }
         self.assertEqual(route.reviewed_pair(successor), successor_pair)
         self.assertEqual(overlay.observed_pair(successor), successor_pair)
-        point_cue_sdk = "1bf7f959c4a3a245356e0016ab92d7a59fd7dcc4"
+        point_cue_sdk = "74d29deae98c80d7f3bd47c27200908bf9d629bf"
         point_cue_pair = {
             "RED": "33f642a6548627d7dff0cbefd41dffe55a057ddd529951050bf0304405dbb023",
             "GREEN": "3873421e1e9adf3c3ab4f215e401f8ad04e0005ce3a28aaaab8d998b4e9361b0",
