@@ -2744,3 +2744,72 @@ fn recovery_stage_claim_does_not_block_the_root_its_stage_needs() {
         Err(StorageError::Domain(_))
     ));
 }
+#[test]
+fn a_retryable_recovery_stage_can_be_claimed_again_after_its_render_root() {
+    let (_tmp, path, mut store, project) = setup();
+    let claim = ProductionReceiptInput {
+        project_id: project.id,
+        generation: project.generation,
+        revision: project.revision,
+        request_id: "recovery/motion-canvas".into(),
+        request_sha256: "b".repeat(64),
+        command: "motionwright.recovery.motion-canvas".into(),
+        stage: "dispatching".into(),
+        payload: json!({"retryable": false}),
+    };
+    store.claim_recovery_stage(claim.clone()).unwrap();
+    let root = start_root(&mut store, &project, "stage-render", ceilings(2));
+    let mut render = dispatch(&project, root, "native-render", one());
+    store.admit_root_operation_dispatch(render.clone()).unwrap();
+    render.receipt.stage = "failed_known".into();
+    store.append_production_receipt(render.receipt).unwrap();
+    let mut failed = claim.clone();
+    failed.stage = "failed_known".into();
+    failed.payload = json!({"attempt": 1, "retryable": true});
+    store.append_production_receipt(failed).unwrap();
+    let retried = store.claim_recovery_stage(claim).unwrap();
+    assert_eq!(retried.payload["attempt"], json!(2));
+    // Reopening validates the schema and the debit linkage.
+    drop(store);
+    Store::open(path).unwrap();
+}
+#[test]
+fn opening_a_database_with_the_legacy_dispatch_gate_upgrades_it() {
+    let (_tmp, path, store, _project) = setup();
+    drop(store);
+    let trigger_sql = |path: &std::path::Path| -> String {
+        Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE name='production_operation_dispatch_gate'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let current = trigger_sql(&path);
+    assert!(current.contains("motionwright.recovery.motion-canvas"));
+    let legacy = current.replace(
+        " AND NEW.command NOT IN ('motionwright.recovery.blender','motionwright.recovery.motion-canvas')\n",
+        "",
+    );
+    assert_ne!(legacy, current);
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TRIGGER production_operation_dispatch_gate")
+            .unwrap();
+        conn.execute_batch(&legacy).unwrap();
+    }
+    assert_eq!(trigger_sql(&path), legacy);
+    Store::open(&path).unwrap();
+    assert_eq!(trigger_sql(&path), current);
+    // Any other change to the gate is still refused.
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("DROP TRIGGER production_operation_dispatch_gate")
+            .unwrap();
+        conn.execute_batch(&current.replace("budgeted dispatch", "relaxed dispatch"))
+            .unwrap();
+    }
+    assert!(Store::open(&path).is_err());
+}
