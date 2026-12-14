@@ -79,12 +79,19 @@ export function deleteOps(doc: PlanningBoardDocument, ids: ReadonlySet<string>):
   return doomed.map(item => ({ op: "remove_item", id: item.id }));
 }
 
+/** The item as the person leaves it after editing it: an agent's mark goes. */
+export function byPerson(item: BoardItem): BoardItem {
+  if (item.made_by === undefined) return item;
+  const { made_by: _made, ...rest } = item;
+  return rest;
+}
+
 export function updateItemOps(doc: PlanningBoardDocument, id: string, patch: Partial<Pick<BoardItem, "text" | "detail" | "tone">>): BoardOp[] {
   const item = doc.items.find(candidate => candidate.id === id);
   if (!item) return [];
-  const next = { ...item, ...patch };
-  if (JSON.stringify(next) === JSON.stringify(item)) return [];
-  return [{ op: "put_item", item: next }];
+  const changed = { ...item, ...patch };
+  if (JSON.stringify(changed) === JSON.stringify(item)) return [];
+  return [{ op: "put_item", item: byPerson(changed) }];
 }
 
 /**
@@ -124,7 +131,7 @@ export function duplicateOps(doc: PlanningBoardDocument, ids: ReadonlySet<string
     const id = mapping.get(item.id)!;
     const parent = item.parent ? mapping.get(item.parent) ?? item.parent : null;
     ops.push({ op: "put_item", item: {
-      ...item, id, seq: seq++, parent, scene_id: null,
+      ...byPerson(item), id, seq: seq++, parent, scene_id: null,
       rect: { ...item.rect, x: item.rect.x + offset, y: item.rect.y + offset },
     } });
     if (ids.has(item.id)) created.push(id);

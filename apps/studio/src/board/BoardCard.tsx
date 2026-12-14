@@ -164,7 +164,8 @@ export const BoardCard = memo(function BoardCard({
     "data-editing": editing || undefined,
     role: "button",
     "aria-pressed": selected,
-    "aria-label": boardItemName(item, asset, frame),
+    "aria-label": boardItemName(item, asset, frame) + (item.made_by === "agent" ? ", added by the Agent" : ""),
+    "data-made-by": item.made_by ?? undefined,
     tabIndex: 0,
     style,
   };
@@ -181,6 +182,8 @@ export const BoardCard = memo(function BoardCard({
     </div>;
   }
   const commitText = (text: string) => onCommitEdit(item.id, { text });
+  // The Agent's mark: a plain word, no colour or icon of its own, gone once the person edits the item.
+  const mark = item.made_by === "agent" && !editing ? <span className="board-made-by" aria-hidden="true">Agent</span> : null;
 
   if (item.kind === "scene_frame") {
     const count = frame?.count ?? 0;
@@ -200,6 +203,7 @@ export const BoardCard = memo(function BoardCard({
           : count > 0 && <span className="board-frame-count num" aria-hidden="true">{plural(count, "item")}</span>}
       </div>
       {count === 0 && frame?.state !== "missing" && !editing && <span className="board-frame-hint" aria-hidden="true">Drop media or notes here</span>}
+      {mark}
     </div>;
   }
 
@@ -214,6 +218,7 @@ export const BoardCard = memo(function BoardCard({
         <span className="board-card-title">{item.text || "Untitled beat"}</span>
         {item.detail && <span className="board-beat-detail">{item.detail}</span>}
       </>}
+      {mark}
     </div>;
   }
 
@@ -235,6 +240,7 @@ export const BoardCard = memo(function BoardCard({
       {editing
         ? <InlineText value={item.text} multiline placeholder="Write a note" label="Note text" onCommit={commitText} onCancel={onCancelEdit} />
         : <NoteBody text={item.text} size={item.text_size ?? null} width={item.rect.w} height={item.rect.h} />}
+      {mark}
     </div>;
   }
 
@@ -242,6 +248,7 @@ export const BoardCard = memo(function BoardCard({
     {editing
       ? <InlineText value={item.text} multiline placeholder="Text" label="Text" onCommit={commitText} onCancel={onCancelEdit} />
       : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || "Text"}</span>}
+    {mark}
   </div>;
 });
 

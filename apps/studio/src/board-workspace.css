@@ -98,6 +98,11 @@
   user-select: none;
 }
 
+/* Its ring is drawn inside, and only when focus arrived with Tab; never the browser's outline. */
+:root .board-canvas.board-canvas:is(:focus, :focus-visible) {
+  outline: none;
+}
+
 .board-canvas[data-tab-focus]:focus {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
@@ -1118,7 +1123,7 @@ textarea.board-inline-field {
   align-items: center;
   gap: 8px;
   height: 40px;
-  max-width: min(480px, calc(100% - 32px));
+  max-width: min(640px, calc(100% - 32px));
   padding: 0 6px 0 16px;
   border-radius: var(--mw-radius-round);
   background: var(--surface-2);
@@ -2080,3 +2085,39 @@ textarea.board-inline-field {
 /* Reordering: the lifted card stays above its insertion line. */
 .board-world[data-reordering] .board-card[data-lifted] { z-index: 5; }
 .board-outline-note { margin-left: 12px; color: var(--dim); }
+
+/* ---------- The Agent's mark ---------- */
+/* A plain dim word: no colour or icon of its own. At the foot of a sheet or a frame; under a text block. */
+.board-made-by {
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-regular, 400);
+  letter-spacing: 0;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.board-note[data-made-by],
+.board-beat[data-made-by] {
+  padding-bottom: 20px;
+}
+
+/* A text block keeps its mark inside its own box, at the foot, under the words. */
+.board-text[data-made-by] {
+  padding-bottom: 18px;
+}
+
+.board-text .board-made-by {
+  right: auto;
+  bottom: 2px;
+  left: 2px;
+}
+
+.board-frame > .board-made-by {
+  right: 14px;
+  bottom: 10px;
+  font-size: var(--mw-font-size-4);
+}

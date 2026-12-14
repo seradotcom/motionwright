@@ -178,6 +178,8 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
 
   return {
     current, doc, loadError, notice, setNotice, reload, commit, commitQuiet, undo, redo, undoEntry,
+    /** The entry the next undo takes back, or null. */
+    peekUndo: () => history.current.peekUndo(),
     canUndo: history.current.canUndo, canRedo: history.current.canRedo, historyVersion,
   };
 }

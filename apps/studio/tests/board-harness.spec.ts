@@ -635,3 +635,101 @@ test("a selected Draft offers Create scene in its selection bar", async ({ page 
   await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Create scene" }).click();
   await expect(page.getByRole("button", { name: /^Scene \d+: The reveal/ })).toBeVisible();
 });
+
+const BOARD_PROJECT = "6f1d2a8e-4b8c-4f6a-9d3e-0c1b2a3d4e5f";
+const REVEAL_FRAME = "a1000000-0000-4000-8000-000000000002";
+
+async function readBoardRequest(page: Page) {
+  await page.getByRole("button", { name: "Read board" }).click();
+  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await expect(page.getByText(/The Agent reads \d+ items/)).toBeVisible();
+  await field.fill("Plan the middle of the film");
+  await field.press("Enter");
+  await expect(page.getByText("Sent to Local agent")).toBeVisible();
+  await page.keyboard.press("Escape");
+  return page.evaluate(() => window.boardHarness!.boardRead as { read: { scope: string; board: { frames: { id: string }[] } }; boardRevision: number });
+}
+
+function boardProposal(boardRevision: number, ops: unknown[]) {
+  return {
+    schema: "motionwright.assistant-board-proposal/1",
+    source: { project_id: BOARD_PROJECT, generation: "harness", branch_id: "main", revision: 12, board_revision: boardRevision },
+    rationale: "Adds the middle of the film as drafts.",
+    ops,
+  };
+}
+
+test("Read board sends the board, and the agent's answer lands as one undoable turn marked Agent", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  expect(read.read.scope).toBe("board");
+  expect(read.read.board.frames.map(frame => frame.id)).toContain(REVEAL_FRAME);
+  const before = await page.locator("[data-board-item]").count();
+  await page.evaluate(([proposal]) => window.boardHarness!.deliver!(proposal), [boardProposal(read.boardRevision, [
+    { op: "add_frame", ref: "f1", name: "The problem", after: REVEAL_FRAME },
+    { op: "add_item", ref: "n1", kind: "note", text: "**Cluttered** <b>desk</b>", parent: "f1" },
+    { op: "add_item", ref: "n2", kind: "note", text: "Three tools for one task", parent: "f1" },
+    { op: "add_arrow", from: REVEAL_FRAME, to: "f1", kind: "then", label: "" },
+  ])]);
+  await expect(page.getByText("Codex added 1 draft scene, 2 notes and 1 arrow")).toBeVisible();
+  await expect(page.locator("[data-board-item]")).toHaveCount(before + 3);
+  await expect(page.getByRole("button", { name: /^Draft scene: The problem.*added by the Agent/ })).toBeVisible();
+  // Markdown and HTML arrive as the words they are.
+  await expect(page.getByRole("button", { name: /^Note: \*\*Cluttered\*\* <b>desk<\/b>, added by the Agent/ })).toBeAttached();
+  expect(await page.evaluate(() => window.boardHarness!.reviews.map(review => review.state))).toEqual(["applied"]);
+
+  // One undo removes the whole turn.
+  await page.getByRole("application", { name: "Board" }).focus();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator("[data-board-item]")).toHaveCount(before);
+  // The toast that offered to undo it goes with it.
+  await expect(page.getByText(/Codex added/)).toHaveCount(0);
+});
+
+test("an agent's note loses its mark once the person edits it", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  await page.evaluate(([proposal]) => window.boardHarness!.deliver!(proposal), [boardProposal(read.boardRevision, [
+    { op: "add_item", ref: "n1", kind: "note", text: "Agent idea" },
+  ])]);
+  const note = page.getByRole("button", { name: "Note: Agent idea, added by the Agent" });
+  await expect(note).toBeVisible();
+  await note.dblclick();
+  const field = page.getByRole("textbox", { name: "Note text" });
+  await field.fill("My idea now");
+  await field.press("Enter");
+  await expect(page.getByRole("button", { name: "Note: My idea now" })).toBeVisible();
+  await expect(page.locator("[data-board-item][data-made-by]").filter({ hasText: "My idea now" })).toHaveCount(0);
+});
+
+test("a turn still lands after the board moved on, and a removed frame only loses its anchor", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  // The person keeps working: a new note moves the board revision on.
+  await page.getByRole("toolbar", { name: "Board tools" }).getByRole("button", { name: "Note" }).click();
+  const box = (await page.getByRole("application", { name: "Board" }).boundingBox())!;
+  await page.mouse.click(box.x + box.width - 240, box.y + box.height - 240);
+  await page.getByRole("textbox", { name: "Note text" }).fill("Mine");
+  await page.keyboard.press("Enter");
+  await page.evaluate(([proposal]) => window.boardHarness!.deliver!(proposal), [boardProposal(read.boardRevision, [
+    { op: "add_frame", ref: "f1", name: "Later", after: "a1000000-0000-4000-8000-0000000000ff" },
+    { op: "add_item", ref: "n1", kind: "note", text: "Orphan", parent: "a1000000-0000-4000-8000-0000000000fe" },
+  ])]);
+  await expect(page.getByText("Codex added 1 draft scene and 1 note")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Note: Orphan, added by the Agent" })).toBeAttached();
+  await expect(page.getByRole("button", { name: "Note: Mine" })).toBeVisible();
+});
+
+test("Read selection reads only the selected part", async ({ page }) => {
+  await page.goto(HARNESS);
+  await page.getByRole("button", { name: /^Scene 1: Opening/ }).click({ position: { x: 300, y: 380 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Read selection" }).click();
+  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await field.fill("What is missing here?");
+  await field.press("Enter");
+  await expect(page.getByText("Sent to Local agent")).toBeVisible();
+  const read = await page.evaluate(() => window.boardHarness!.boardRead as { read: { scope: string; board: { frames: { id: string }[]; loose: unknown[] } } });
+  expect(read.read.scope).toBe("selection");
+  expect(read.read.board.frames).toHaveLength(1);
+  expect(read.read.board.loose).toHaveLength(0);
+});

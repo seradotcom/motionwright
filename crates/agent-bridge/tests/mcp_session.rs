@@ -559,3 +559,123 @@ fn the_model_an_agent_reports_is_kept_as_one_short_line_and_first_contact_is_rec
     session(&setup, None, &[call(1, "get_studio_info", json!({}))]);
     assert_eq!(setup.bridge.activity(10).unwrap().len(), 3);
 }
+
+fn publish_board_request(setup: &Setup) -> Uuid {
+    let request_id = Uuid::new_v4();
+    setup
+        .bridge
+        .publish_request(&SharedRequest {
+            request_id,
+            project_id: project_id(),
+            kind: ProposalKind::Board,
+            intention: "Plan the middle of the film".into(),
+            created_at_ms: 20,
+            state: RequestState::Open,
+            request: fixture("board-valid")["request"].clone(),
+            for_connection: None,
+        })
+        .unwrap();
+    request_id
+}
+
+#[test]
+fn a_board_proposal_answers_a_board_request_and_outlives_a_new_project_revision() {
+    let setup = setup(ReadScope::WholeProject);
+    let request_id = publish_board_request(&setup);
+    // The person edits a scene while the agent thinks: the board request stays open.
+    setup.bridge.publish_context(&context(8)).unwrap();
+    assert_eq!(
+        setup.bridge.close_requests_not_at(project_id(), 8).unwrap(),
+        1,
+        "only the objects request closes"
+    );
+    let proposal = fixture("board-valid")["proposal"].clone();
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(1, "get_request", json!({ "request_id": request_id })),
+            call(2, "get_proposal_contract", json!({ "kind": "board" })),
+            call(
+                3,
+                "submit_proposal",
+                json!({ "request_id": request_id, "proposal": proposal, "summary": "Middle of the film" }),
+            ),
+        ],
+    );
+    let untrusted = content(&replies[0])["untrusted_fields"].as_array().unwrap();
+    assert!(untrusted.contains(&json!("request.board")));
+    let contract = content(&replies[1]);
+    assert_eq!(
+        contract["schema"],
+        "motionwright.assistant-board-proposal/1"
+    );
+    assert_eq!(contract["limits"]["max_ops"], 64);
+    assert!(
+        contract["json_schema"]["properties"]["source"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("board_revision"))
+    );
+    let submitted = content(&replies[2]);
+    assert_eq!(submitted["state"], "waiting_for_review", "{submitted}");
+    assert_eq!(submitted["edits"], 10);
+    assert!(submitted["note"].as_str().unwrap().contains("Board"));
+    let inbox = setup.bridge.inbox(Some(project_id())).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].kind, ProposalKind::Board);
+
+    let status = session(
+        &setup,
+        Some(&setup.key),
+        &[call(
+            1,
+            "get_proposal_status",
+            json!({ "proposal_id": submitted["proposal_id"] }),
+        )],
+    );
+    assert_eq!(
+        content(&status[0])["state"],
+        "waiting_for_review",
+        "a newer project revision does not make a board turn out of date"
+    );
+}
+
+#[test]
+fn a_board_proposal_without_a_request_or_with_a_later_op_is_refused() {
+    let setup = setup(ReadScope::WholeProject);
+    let request_id = publish_board_request(&setup);
+    let mut later = fixture("board-later-op")["proposal"].clone();
+    later["source"]["revision"] = json!(7);
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            call(
+                1,
+                "submit_proposal",
+                json!({ "proposal": fixture("board-valid")["proposal"], "summary": "No request" }),
+            ),
+            call(
+                2,
+                "submit_proposal",
+                json!({ "request_id": request_id, "proposal": later, "summary": "Edit" }),
+            ),
+            call(
+                3,
+                "submit_proposal",
+                json!({ "request_id": request_id, "proposal": fixture("board-changed-source")["proposal"], "summary": "Moved" }),
+            ),
+        ],
+    );
+    assert_eq!(error_code(&replies[0]), "not_allowed");
+    assert!(
+        content(&replies[0])["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("request the person sent from the Board")
+    );
+    assert_eq!(error_code(&replies[1]), "invalid_proposal");
+    assert_eq!(error_code(&replies[2]), "source_mismatch");
+    assert!(setup.bridge.inbox(Some(project_id())).unwrap().is_empty());
+}

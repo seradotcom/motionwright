@@ -142,6 +142,9 @@ export function validateBoard(doc: PlanningBoardDocument): void {
       || item.order < 0 || item.order >= PLANNING_BOARD_LIMITS.maxItems)) fail("Item " + item.id + " has an order that is not a place among a frame's cards.");
     if (item.text_size !== undefined && item.text_size !== null
       && (item.kind !== "note" || !BOARD_TEXT_SIZES.includes(item.text_size))) fail("Item " + item.id + " cannot have that text size.");
+    if (item.made_by !== undefined && item.made_by !== null && (item.made_by !== "agent"
+      || !(item.kind === "note" || item.kind === "text" || item.kind === "beat" || (item.kind === "scene_frame" && item.scene_id === null))))
+      fail("Item " + item.id + " cannot be marked as placed by an agent.");
     if (seqs.has(item.seq)) fail("Creation order " + item.seq + " is used twice.");
     if (item.seq >= doc.next_seq) fail("Item " + item.id + " has a creation order past the board counter.");
     seqs.add(item.seq);

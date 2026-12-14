@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
  */
 export type ReadScope = "attached_items" | "whole_project";
 export type ReviewState = "waiting_for_review" | "applied" | "declined" | "stale" | "withdrawn";
-export type ProposalKind = "objects" | "objective" | "new-scene" | "scene-order";
+export type ProposalKind = "objects" | "objective" | "new-scene" | "scene-order" | "board";
 
 export type BridgeConnection = {
   id: string;

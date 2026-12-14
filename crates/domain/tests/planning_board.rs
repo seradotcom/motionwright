@@ -59,6 +59,7 @@ fn note(seq: u64) -> BoardItem {
         seq,
         order: None,
         text_size: None,
+        made_by: None,
     }
 }
 
@@ -664,4 +665,30 @@ fn an_arrow_bends_within_bounds_and_old_arrows_have_no_bend() {
     let plain = serde_json::to_value(fixture()).unwrap();
     assert!(plain["arrows"][0].get("bend").is_none());
     assert!(plain["items"][0].get("text_size").is_none());
+}
+
+#[test]
+fn agent_marks_stay_on_drafts_notes_text_and_beats() {
+    let board = fixture();
+    assert!(board.validate().is_ok());
+    let json = serde_json::to_value(&board).unwrap();
+    assert_eq!(json["items"][4]["made_by"], "agent");
+    assert!(json["items"][0].get("made_by").is_none());
+
+    let mut board = fixture();
+    item_mut(&mut board, NOTE).made_by = Some(BoardMadeBy::Agent);
+    item_mut(&mut board, FRAME_B).made_by = Some(BoardMadeBy::Agent);
+    assert!(board.validate().is_ok());
+
+    let mut board = fixture();
+    item_mut(&mut board, FRAME_A).made_by = Some(BoardMadeBy::Agent);
+    assert_invalid(&board, "placed by an agent");
+
+    let mut board = fixture();
+    item_mut(&mut board, IMAGE).made_by = Some(BoardMadeBy::Agent);
+    assert_invalid(&board, "placed by an agent");
+
+    let older = FIXTURE.replace(", \"made_by\": \"agent\"", "");
+    let older: PlanningBoard = serde_json::from_str(&older).unwrap();
+    assert!(older.items.iter().all(|item| item.made_by.is_none()));
 }

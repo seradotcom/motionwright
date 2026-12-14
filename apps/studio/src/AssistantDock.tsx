@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { NoteGlyph as BoardItemGlyph } from "./board/boardIcons";
 import { ArrowUp, Check, ChevronDown, Clock3, Download, FileDiff, FileUp, Film, Layers, Link2, Maximize, MessageSquare, Palette, Pencil, AssistantAI, PanelLeft, PanelRight, Plus, X } from "./studioIcons";
-import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantPlanningRequest,
+import { assistantObjectiveMatches, assistantPlanningMatches, assistantReferenceTransferType, createAssistantBoardRequest, createAssistantPlanningRequest,
   createAssistantRequest, MAX_ASSISTANT_PROPOSAL_BYTES, MAX_ASSISTANT_REFERENCES, readAssistantObjectiveProposal,
   readAssistantPlanningProposal, readAssistantProposal, readAssistantReferenceDrag, resolveAssistantAsset, resolveAssistantBrand, resolveAssistantReference, reviewAssistantObjectiveAgain,
   type AssistantAssetReference, type AssistantBoardReference, type AssistantBoardRelation, MAX_ASSISTANT_BOARD_RELATIONS, relationsFor, type AssistantComposerPrefill, type AssistantPrefillResult as PrefillResult, type AssistantObjectiveProposal, type AssistantPlanningProposal, type AssistantPlanningTarget, type AssistantReference } from "./assistantExchange";
@@ -44,6 +44,8 @@ interface Props {
    * `prepare` is set (the Board's anchored composer, where the person pressed Prepare request).
    */
   composerPrefill?: AssistantComposerPrefill;
+  /** Whether the Board is open, where agents' board proposals are placed. */
+  boardOpen?: boolean;
   onComposerPrefilled?: (prefill: AssistantComposerPrefill) => void;
   scene: Scene | null;
   selectedNodeId: string | null;
@@ -126,7 +128,7 @@ export default function AgentDock({ proposalScope, persistent, ...props }: Agent
 
 function AssistantDock({ project, open, panelRef, placementControl, sceneReferenceReceiver, frameAnnotationReceiver, scene,
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
-  projectMedia, mediaPickup, onMediaPicked, composerPrefill, onComposerPrefilled, changeFilesDraft, onChangeFilesDraft,
+  projectMedia, mediaPickup, onMediaPicked, composerPrefill, boardOpen = false, onComposerPrefilled, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
   onOpenConversation, resumeConversation, onConversationResumed, onManageRunners }: Props) {
   const runner = useAgentRunner();
@@ -504,7 +506,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     onComposerPrefilled?.(composerPrefill);
     const board = composerPrefill.board;
     if (composerPrefill.prepare) {
-      prepare({ intention: composerPrefill.prompt, board: board ?? [], relations: composerPrefill.relations, report: composerPrefill.report });
+      prepare({ intention: composerPrefill.prompt, board: board ?? [], relations: composerPrefill.relations, report: composerPrefill.report,
+        boardRead: composerPrefill.boardRead });
       return;
     }
     if (board) {
@@ -539,7 +542,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setReferenceNotice({ text: "Removed " + label + "." });
   };
   const prepare = (override?: { intention: string; board: readonly AssistantBoardReference[]; relations?: readonly AssistantBoardRelation[];
-    report?: (result: PrefillResult) => void; }) => {
+    report?: (result: PrefillResult) => void; boardRead?: AssistantComposerPrefill["boardRead"]; }) => {
+    const boardRead = override?.boardRead;
     const text = override ? override.intention : intention;
     const board = override ? override.board : boardReferences;
     const relations = relationsFor(override ? override.relations : boardRelations, board);
@@ -551,7 +555,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     };
     if (!override && !open) return;
     if (conversations?.loading || !text.trim()) return;
-    if (!scopeAvailable) {
+    if (!scopeAvailable && !boardRead) {
       keep();
       report?.({ state: "failed", message: "Choose a scene to work on in the Agent panel." });
       return;
@@ -566,10 +570,12 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setError(null);
     try {
       const attachments = { brand, assets: assetReferences, board, relations };
-      const raw = planningTarget ? createAssistantPlanningRequest(project, playhead, text, references, planningTarget, attachments)
+      const raw = boardRead ? createAssistantBoardRequest(project, boardRead.boardRevision, text, boardRead.read)
+        : planningTarget ? createAssistantPlanningRequest(project, playhead, text, references, planningTarget, attachments)
         : scene ? createAssistantRequest(project, scene, nodeId, playhead, text, references, objectiveEditing ? "objective" : "objects", attachments) : null;
       if (!raw) return;
-      const request = { text, raw, scene: planningTarget ? project.title : scene?.name ?? project.title, scope: scopeLabel, playhead,
+      const request = { text, raw, scene: boardRead || planningTarget ? project.title : scene?.name ?? project.title,
+        scope: boardRead ? (boardRead.read.scope === "board" ? "Board" : "Board selection") : scopeLabel, playhead,
         revision: project.revision, references: [...resolvedReferences.map(item => item.label),
           ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : []),
           ...board.map(item => item.label)] };
@@ -648,7 +654,9 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   };
   /** A proposal from the inbox enters the same review as an imported change file. */
   const reviewFromInbox = ({ kind, raw, name, proposalId }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
-    const scopeFor: Record<ProposalReviewTarget["kind"], EditingScope> = {
+    // Board proposals are placed by the Board itself, never reviewed here.
+    if (kind === "board") return;
+    const scopeFor: Record<Exclude<ProposalReviewTarget["kind"], "board">, EditingScope> = {
       objects: { nodeId: null }, objective: "objective", "new-scene": "new-scene", "scene-order": "scene-order",
     };
     setProposalFileError(null);
@@ -765,7 +773,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               updateComposer({ historyOpen: conversationPlanVisible || !historyOpen });
             }} />}
         {hasEditingContext && <ProposalTray project={project} scene={scene ?? null}
-          canReviewObjective={Boolean(onUseObjective)} canReviewPlanning={Boolean(onUsePlanning)}
+          canReviewObjective={Boolean(onUseObjective)} canReviewPlanning={Boolean(onUsePlanning)} boardOpen={boardOpen}
           onReview={reviewFromInbox} onImport={onOpenFiles} />}
         {hasEditingContext && <AgentActionsMenu actions={[
           ...((scene && (scene.nodes.length > 0 || onUseObjective)) || onUsePlanning ? [{

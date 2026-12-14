@@ -32,6 +32,7 @@ fn frame(seq: u64, x: f64) -> BoardItem {
         seq,
         order: None,
         text_size: None,
+        made_by: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn note_in(parent: &BoardItem, seq: u64) -> BoardItem {
         seq,
         order: None,
         text_size: None,
+        made_by: None,
     }
 }
 

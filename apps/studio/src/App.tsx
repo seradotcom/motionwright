@@ -4125,11 +4125,11 @@ export default function App() {
   // Asking the Agent from the board only drafts the request; the person still sends it.
   /** From the Board: open the panel with the text and items, or (with `report`) prepare the request with the panel closed. */
   const askAgentFromBoard = (prompt: string, board: AssistantBoardReference[] = [], report?: (result: AssistantPrefillResult) => void,
-    relations: AssistantBoardRelation[] = []) => {
+    relations: AssistantBoardRelation[] = [], boardRead?: AssistantComposerPrefill["boardRead"]) => {
     const current = bootRef.current?.project;
     if (!current) return;
     setAssistantPrefill({ scope: timelineSelectionScope(current),
-      prefill: report ? { prompt, board, relations, prepare: true, report } : { prompt, board, relations } });
+      prefill: report ? { prompt, board, relations, prepare: true, report, boardRead } : { prompt, board, relations } });
     if (!report) openAssistantPanel();
   };
   // Loop keeps playing the scene that held the playhead when it was switched on.
@@ -6225,6 +6225,7 @@ export default function App() {
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}
               onMediaPicked={reference => setAssistantMediaPickup(current => current?.reference === reference ? null : current)}
               composerPrefill={assistantPrefill?.scope === deliveryScope ? assistantPrefill.prefill : undefined}
+              boardOpen={workspace === "Board"}
               onComposerPrefilled={prefill => setAssistantPrefill(current => current?.prefill === prefill ? null : current)}
               selectedNodeId={selectedAssistantNodeId} playhead={playhead} busy={busy} reviewing={!!activeProposalReview}
               onOpenReview={openSourceReview}

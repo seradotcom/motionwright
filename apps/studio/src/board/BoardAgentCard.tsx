@@ -10,13 +10,15 @@ export type BoardAskStatus = AssistantPrefillResult | { state: "sending"; messag
  * card beside it with the attached items, the text and Prepare request. It
  * keeps its size at any zoom and follows the pin.
  */
-export default function BoardAgentCard({ pin, bounds, chips, relations = 0, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
-  /** The pin, in screen pixels inside the canvas. */
-  pin: { x: number; y: number };
+export default function BoardAgentCard({ pin, bounds, chips, relations = 0, reads, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel }: {
+  /** The pin, in screen pixels inside the canvas. Null: about the whole board, so the card opens above the tool island with no pin. */
+  pin: { x: number; y: number } | null;
   bounds: { width: number; height: number };
   chips: readonly string[];
   /** How many relations between scenes go with the request. */
   relations?: number;
+  /** "Read board" or "Read selection": how many frames and cards the agent reads. */
+  reads?: number;
   placeholder: string;
   draft: string;
   status: BoardAskStatus | null;
@@ -38,17 +40,19 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, plac
   }, [onCancel]);
   const width = 360;
   // Below and to the right of the pin, flipped to the other side when it would not fit.
-  const left = pin.x + 18 + width > bounds.width - 8 ? pin.x - 18 - width : pin.x + 18;
-  const below = pin.y + 8 + 200 < bounds.height - 72;
+  const left = !pin ? bounds.width / 2 - width / 2 : pin.x + 18 + width > bounds.width - 8 ? pin.x - 18 - width : pin.x + 18;
+  const below = pin !== null && pin.y + 8 + 200 < bounds.height - 72;
+  // Above the tool island (72 px tall with its margin) when there is no pin.
+  const bottom = !pin ? 80 : below ? undefined : bounds.height - pin.y + 8;
   const done = status && status.state !== "sending";
   const next = useRef<HTMLButtonElement>(null);
   // Once the request is out, focus moves to what comes next, so Escape and Enter keep working.
   useEffect(() => { if (done) next.current?.focus({ preventScroll: true }); }, [done]);
   const shown = chips.length > 6 ? [...chips.slice(0, 5), "+" + (chips.length - 5) + " more"] : chips;
   return <>
-    <span className="board-agent-pin" aria-hidden="true" style={{ transform: "translate(" + pin.x + "px, " + pin.y + "px)" }} />
+    {pin && <span className="board-agent-pin" aria-hidden="true" style={{ transform: "translate(" + pin.x + "px, " + pin.y + "px)" }} />}
     <div ref={card} className="board-agent-card" role="dialog" aria-label="Ask the Agent" data-below={below || undefined}
-      style={{ left: Math.max(8, left), top: below ? pin.y + 8 : undefined, bottom: below ? undefined : bounds.height - pin.y + 8 }}
+      style={{ left: Math.max(8, left), top: below && pin ? pin.y + 8 : undefined, bottom }}
       onPointerDown={event => event.stopPropagation()}
       onKeyDown={event => {
         event.stopPropagation();
@@ -57,6 +61,9 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, plac
       {chips.length > 0 && <ul className="board-agent-chips" aria-label="Attached board items">
         {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
       </ul>}
+      {reads !== undefined && <p className="board-agent-relations">
+        {"The Agent reads " + reads + (reads === 1 ? " item" : " items") + " and can add draft scenes, notes and arrows. You can undo them."}
+      </p>}
       {relations > 0 && <p className="board-agent-relations">
         {"Includes " + relations + (relations === 1 ? " relation" : " relations") + " between these scenes."}
       </p>}

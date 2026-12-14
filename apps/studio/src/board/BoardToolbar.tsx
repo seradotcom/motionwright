@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { IconButton } from "../ui";
+import { Button, IconButton } from "../ui";
 import { File as FileGlyph, MousePointer2, MoveRight, Plus, Square, Type, type StudioIcon } from "../studioIcons";
 import { BeatGlyph, EllipseGlyph, FrameGlyph, HandGlyph, LassoGlyph, NoteGlyph } from "./boardIcons";
 import { boardShortcutHint, type BoardShortcutId } from "./boardShortcuts";
@@ -20,7 +20,7 @@ const TOOLS: readonly { tool: BoardTool; label: string; icon: StudioIcon; shortc
 ];
 
 /** The floating tool island at the bottom of the board. */
-export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile, onQuickInsert, unavailable }: {
+export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile, onQuickInsert, unavailable, onReadBoard, readUnavailable = null }: {
   tool: BoardTool;
   /** Tools that cannot be used here, with the reason shown as their tooltip. */
   unavailable?: Partial<Record<BoardTool, string>>;
@@ -29,6 +29,10 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
   fileUnavailable: string | null;
   onAddFile: () => void;
   onQuickInsert: () => void;
+  /** The agent reads the whole board and may add to it. Omitted where no agent can be asked. */
+  onReadBoard?: () => void;
+  /** Why the whole board cannot be read now, or null. */
+  readUnavailable?: string | null;
 }) {
   return <div className="board-toolbar" role="toolbar" aria-label="Board tools" onPointerDown={event => event.stopPropagation()}>
     {TOOLS.map(({ tool: value, label, icon, shortcut, hint }, index) => {
@@ -44,5 +48,11 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
       onClick={() => { if (!fileUnavailable) onAddFile(); }} />
     <IconButton icon={Plus} label="Quick insert" data-studio-tooltip={"Quick insert (" + boardShortcutHint("board-quick-insert") + ")"}
       onClick={onQuickInsert} />
+    {onReadBoard && <>
+      <span className="board-toolbar-rule" aria-hidden="true" />
+      <Button variant="ghost" size="compact" className="board-toolbar-read" aria-disabled={readUnavailable ? true : undefined}
+        data-studio-tooltip={readUnavailable ?? "The Agent reads the board and adds to it"}
+        onClick={() => { if (!readUnavailable) onReadBoard(); }}>Read board</Button>
+    </>}
   </div>;
 }

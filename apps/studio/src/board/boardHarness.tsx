@@ -12,7 +12,8 @@ import "../ui/theme/overlays.css";
 import "../ui/theme/components.css";
 import "../ui/theme/forms.css";
 import "../ui/theme/setup.css";
-import BoardWorkspace from "../BoardWorkspace";
+import BoardWorkspace, { type BoardAgentInbox } from "../BoardWorkspace";
+import type { InboxItem } from "../agent/agentBridgeApi";
 import { installStudioTooltips } from "../studioControlTooltips";
 import type { Project } from "../types";
 import fixture from "./fixtures/planning-board-v1.json";
@@ -58,10 +59,16 @@ declare global {
       addScene?: (name: string) => void;
       /** The next "Create scene" fails with this message. */
       failCreate: string | null;
+      /** The board request the last "Read board" or "Read selection" prepared. */
+      boardRead?: unknown;
+      /** Delivers a board proposal as an agent would, answering the last request. */
+      deliver?: (proposal: unknown, client?: string) => string;
+      /** What the board told the bridge about each delivered proposal. */
+      reviews: { proposalId: string; state: string; note: string }[];
     };
   }
 }
-window.boardHarness = { asked: [], relations: [], opened: [], failNext: null, failCreate: null };
+window.boardHarness = { asked: [], relations: [], opened: [], failNext: null, failCreate: null, reviews: [] };
 
 function Harness() {
   const store = useMemo(() => memoryPlanningBoardStore(id => {
@@ -129,8 +136,24 @@ function Harness() {
     return id;
   };
   window.boardHarness!.addScene = name => { addScene(name); };
+  const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
+  const inbox = useMemo<BoardAgentInbox>(() => ({
+    items: inboxItems,
+    record: (proposalId, state, note) => {
+      window.boardHarness!.reviews.push({ proposalId, state, note });
+      setInboxItems(items => items.map(item => item.proposal_id === proposalId ? { ...item, state } : item));
+    },
+  }), [inboxItems]);
+  window.boardHarness!.deliver = (proposal, client = "Codex") => {
+    const proposalId = crypto.randomUUID();
+    setInboxItems(items => [...items, {
+      proposal_id: proposalId, project_id: project.id, request_id: crypto.randomUUID(), kind: "board", connection_id: "harness", client,
+      summary: "Board turn", created_at_ms: Date.now(), proposal: proposal as Record<string, unknown>, state: "waiting_for_review", reviewed_at_ms: null,
+    }]);
+    return proposalId;
+  };
   return <div style={{ position: "fixed", inset: 0, display: "flex" }}>
-    <BoardWorkspace project={current} store={flaky}
+    <BoardWorkspace project={current} store={flaky} agentInbox={inbox}
       onCreateScene={async name => {
         await new Promise(resolve => setTimeout(resolve, 150));
         const failure = window.boardHarness!.failCreate;
@@ -145,8 +168,9 @@ function Harness() {
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
       agentOpen={params.get("agent") === "open"}
       onOpenAgent={() => { window.boardHarness!.asked.push({ prompt: "", itemIds: [], prepared: false }); setTick(tick => tick + 1); }}
-      onAskAgent={(prompt, board, report, relations = []) => {
+      onAskAgent={(prompt, board, report, relations = [], boardRead) => {
         window.boardHarness!.asked.push({ prompt, itemIds: board.map(item => item.id), prepared: !!report });
+        if (boardRead) window.boardHarness!.boardRead = boardRead;
         window.boardHarness!.relations = relations.map(relation => relation.kind + " " + relation.from.id + ">" + relation.to.id);
         setTick(tick => tick + 1);
         // ?agent=none: nothing to send to; otherwise a connected agent takes it.

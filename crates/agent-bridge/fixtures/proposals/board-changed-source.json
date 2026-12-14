@@ -1,0 +1,156 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-board-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "board_revision": 4
+    },
+    "intention": "Plan the middle of the film",
+    "scope": "board",
+    "board": {
+      "frames": [
+        {
+          "id": "a1000000-0000-4000-8000-000000000001",
+          "state": "linked",
+          "scene_id": "scene-open",
+          "name": "Opening",
+          "items": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000004",
+              "kind": "note",
+              "text": "Slow push in, no music yet",
+              "detail": "",
+              "asset": null,
+              "described": true
+            }
+          ]
+        },
+        {
+          "id": "a1000000-0000-4000-8000-000000000002",
+          "state": "draft",
+          "scene_id": null,
+          "name": "The reveal",
+          "items": []
+        }
+      ],
+      "loose": [
+        {
+          "id": "a1000000-0000-4000-8000-000000000008",
+          "kind": "text",
+          "text": "Keep it under a minute",
+          "detail": "",
+          "asset": null,
+          "described": true
+        }
+      ],
+      "arrows": [
+        {
+          "id": "d4000000-0000-4000-8000-000000000001",
+          "kind": "then",
+          "label": "",
+          "from": "a1000000-0000-4000-8000-000000000001",
+          "to": "a1000000-0000-4000-8000-000000000002"
+        }
+      ],
+      "order": [
+        "a1000000-0000-4000-8000-000000000001",
+        "a1000000-0000-4000-8000-000000000002"
+      ]
+    },
+    "board_relation_meanings": {
+      "then": "Plays next",
+      "same_scene": "Parts of one scene",
+      "alternative": "Another version of the same moment"
+    },
+    "limits": {
+      "max_ops": 64,
+      "max_text_chars": 4000
+    },
+    "response_contract": {
+      "schema": "motionwright.assistant-board-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-board-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "board_revision": 5
+    },
+    "rationale": "Adds the middle of the film as drafts.",
+    "ops": [
+      {
+        "op": "add_frame",
+        "ref": "f-problem",
+        "name": "The problem",
+        "after": "a1000000-0000-4000-8000-000000000002"
+      },
+      {
+        "op": "add_frame",
+        "ref": "f-fix",
+        "name": "The fix",
+        "after": "f-problem"
+      },
+      {
+        "op": "add_frame",
+        "ref": "f-close",
+        "name": "Close"
+      },
+      {
+        "op": "add_item",
+        "ref": "n1",
+        "kind": "note",
+        "text": "Open on the cluttered desk.",
+        "parent": "f-problem"
+      },
+      {
+        "op": "add_item",
+        "ref": "b1",
+        "kind": "beat",
+        "text": "Name the pain",
+        "detail": "Three tools, one task.",
+        "parent": "f-problem"
+      },
+      {
+        "op": "add_item",
+        "ref": "n2",
+        "kind": "note",
+        "text": "One click does it all.",
+        "parent": "f-fix"
+      },
+      {
+        "op": "add_item",
+        "ref": "t1",
+        "kind": "text",
+        "text": "Question: do we show the price?"
+      },
+      {
+        "op": "add_item",
+        "ref": "n3",
+        "kind": "note",
+        "text": "End on the logo.",
+        "parent": "a1000000-0000-4000-8000-000000000002"
+      },
+      {
+        "op": "add_arrow",
+        "from": "a1000000-0000-4000-8000-000000000002",
+        "to": "f-problem",
+        "kind": "then",
+        "label": ""
+      },
+      {
+        "op": "add_arrow",
+        "from": "f-problem",
+        "to": "f-fix",
+        "kind": "then",
+        "label": "turn"
+      }
+    ]
+  },
+  "expect": "different project"
+}

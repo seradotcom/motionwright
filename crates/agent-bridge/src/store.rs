@@ -589,7 +589,10 @@ impl Bridge {
                 .get("source")
                 .and_then(|source| source.get("revision"))
                 .and_then(Value::as_u64);
-            if request.state == RequestState::Open && request_revision != Some(revision) {
+            if request.state == RequestState::Open
+                && request.kind.follows_project_revision()
+                && request_revision != Some(revision)
+            {
                 self.close_request(project_id, request.request_id)?;
                 closed += 1;
             }

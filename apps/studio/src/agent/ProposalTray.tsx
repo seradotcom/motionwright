@@ -37,8 +37,9 @@ const sourceOf = (item: InboxItem): Source => (item.proposal.source && typeof it
 /** Whether the proposal was made against the saved project the person has open now. */
 export function proposalCurrent(item: InboxItem, project: Pick<Project, "id" | "generation" | "active_branch" | "revision">) {
   const source = sourceOf(item);
+  // A board proposal only adds to the board, so a newer project revision leaves it current.
   return source.project_id === project.id && source.generation === project.generation
-    && source.branch_id === project.active_branch && source.revision === project.revision;
+    && source.branch_id === project.active_branch && (item.kind === "board" || source.revision === project.revision);
 }
 
 type RowState = { state: StatusState; label: string };
@@ -58,8 +59,10 @@ export type ProposalReviewTarget = { kind: ProposalKind; raw: string; name: stri
  * The inbox button in the Agent header. "Review" hands the proposal to the
  * same review flow as an imported change file; nothing is applied from here.
  */
-export default function ProposalTray({ project, scene, canReviewObjective, canReviewPlanning, onReview, onImport }: {
+export default function ProposalTray({ project, scene, canReviewObjective, canReviewPlanning, boardOpen = false, onReview, onImport }: {
   project: Project;
+  /** Whether the Board is open: it places board proposals itself. */
+  boardOpen?: boolean;
   scene: Scene | null;
   canReviewObjective: boolean;
   canReviewPlanning: boolean;
@@ -89,6 +92,7 @@ export default function ProposalTray({ project, scene, canReviewObjective, canRe
 
   const blocked = (item: InboxItem): string | null => {
     const sceneId = sourceOf(item).scene_id;
+    if (item.kind === "board") return boardOpen ? "Placing it on the Board." : "Open the Board to place it.";
     if (item.kind === "objective" && !canReviewObjective) return "Open Narrative to review objective proposals.";
     if ((item.kind === "new-scene" || item.kind === "scene-order") && !canReviewPlanning) return "Open Narrative or Storyboard to review story proposals.";
     if ((item.kind === "objects" || item.kind === "objective") && sceneId !== scene?.id) {

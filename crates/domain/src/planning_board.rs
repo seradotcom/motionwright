@@ -97,6 +97,17 @@ pub struct BoardItem {
     /// A note's text size. Absent means the text shrinks to fit the note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_size: Option<BoardTextSize>,
+    /// Who placed the item, when it was not the person. A person's edit
+    /// clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<BoardMadeBy>,
+}
+
+/// Marks an item a connected agent placed on the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardMadeBy {
+    Agent,
 }
 
 /// A note's chosen text size; absent fits the text to the note.
@@ -275,6 +286,16 @@ impl BoardItem {
         }
         if self.text_size.is_some() && self.kind != BoardItemKind::Note {
             return Err(invalid("only notes have a text size"));
+        }
+        if self.made_by.is_some()
+            && !(matches!(
+                self.kind,
+                BoardItemKind::Note | BoardItemKind::Text | BoardItemKind::Beat
+            ) || (self.kind == BoardItemKind::SceneFrame && self.scene_id.is_none()))
+        {
+            return Err(invalid(
+                "only notes, text, beats and draft frames can be marked as placed by an agent",
+            ));
         }
         Ok(())
     }

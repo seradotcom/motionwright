@@ -57,7 +57,11 @@ export interface BoardItem {
   order?: number | null;
   /** A note's text size; absent or null fits the text to the note. */
   text_size?: BoardTextSize | null;
+  /** "agent" when a connected agent placed it; absent when the person did. A person's edit removes it. */
+  made_by?: BoardMadeBy | null;
 }
+
+export type BoardMadeBy = "agent";
 
 export type BoardTextSize = "s" | "m" | "l" | "xl";
 export const BOARD_TEXT_SIZES: readonly BoardTextSize[] = ["s", "m", "l", "xl"];

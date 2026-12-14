@@ -7,10 +7,14 @@ import "./board-workspace.css";
 import { Button, IconButton, Select } from "./ui";
 import { List, Minus, Plus, TriangleAlert } from "./studioIcons";
 import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
-import type { AssistantBoardReference, AssistantBoardRelation, AssistantPrefillResult } from "./assistantExchange";
+import { readAssistantBoardProposal, type AssistantBoardReference, type AssistantBoardRelation, type AssistantPrefillResult } from "./assistantExchange";
+import { agentBridge, type InboxItem } from "./agent/agentBridgeApi";
+import { useProposalInbox } from "./agent/ProposalTray";
+import { AGENT_TURN_LABEL, agentTurnMessage, boardAgentTurn, liveBoardTarget } from "./board/boardAgentTurn";
+import { BOARD_READ_TOO_LARGE, readBoard, type BoardRead } from "./board/boardRead";
 import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
-import type { BoardEditPatch } from "./board/BoardCard";
+import { plural, type BoardEditPatch } from "./board/BoardCard";
 import BoardEmptyState from "./board/BoardEmptyState";
 import BoardSelectionBar, { NOTE_TONES } from "./board/BoardSelectionBar";
 import BoardOrderNote from "./board/BoardOrderNote";
@@ -22,7 +26,7 @@ import BoardSelectionMarquee from "./board/BoardSelectionMarquee";
 import BoardToolbar, { type BoardTool } from "./board/BoardToolbar";
 import BoardUndoToast from "./board/BoardUndoToast";
 import { BoardWorld } from "./board/BoardWorld";
-import { deleteOps, dropTarget, duplicateOps, groupAsSceneOps, insertOps, movingSet, moveOps, resizeOps, updateItemOps } from "./board/boardActions";
+import { byPerson, deleteOps, dropTarget, duplicateOps, groupAsSceneOps, insertOps, movingSet, moveOps, resizeOps, updateItemOps } from "./board/boardActions";
 import { createBoardItem, DEFAULT_ITEM_SIZE } from "./board/boardModel";
 import { matchBoardShortcut } from "./board/boardShortcuts";
 import type { BoardUndoEntry } from "./board/boardUndo";
@@ -54,7 +58,7 @@ export type BoardWorkspaceProps = {
    * with it the request is prepared while the panel stays closed, and `report` says what became of it.
    */
   onAskAgent: (prompt: string, board: AssistantBoardReference[], report?: (result: AssistantPrefillResult) => void,
-    relations?: AssistantBoardRelation[]) => void;
+    relations?: AssistantBoardRelation[], boardRead?: BoardReadRequest) => void;
   /** Whether the Agent panel is open: then "Ask the Agent" fills its composer instead of opening one on the board. */
   agentOpen?: boolean;
   /** Opens the Agent panel as it is (after a request from the board, or to connect an agent). */
@@ -65,7 +69,34 @@ export type BoardWorkspaceProps = {
   onCreateScene?: (name: string) => Promise<string>;
   /** Renames a scene of the project; the board shows the new name once it is saved. */
   onRenameScene?: (sceneId: string, name: string) => Promise<void>;
+  /** Board proposals from agents and how to tell the bridge what became of them. Defaults to the agent bridge. */
+  agentInbox?: BoardAgentInbox;
 };
+
+/** "Read board" or "Read selection": the board as the agent reads it, and the board revision it was read at. */
+export type BoardReadRequest = { read: BoardRead; boardRevision: number };
+export type BoardAgentInbox = {
+  items: readonly InboxItem[];
+  record: (proposalId: string, state: "applied" | "declined", note: string) => void;
+};
+
+const PLACED_LIMIT = 100;
+const placedKey = (projectId: string) => "motionwright.board-agent-placed.v1:" + projectId;
+function placedTurns(projectId: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(placedKey(projectId)) ?? "[]") as string[]); } catch { return new Set(); }
+}
+function rememberPlaced(projectId: string, ids: Set<string>) {
+  try { localStorage.setItem(placedKey(projectId), JSON.stringify([...ids].slice(-PLACED_LIMIT))); } catch { /* storage unavailable */ }
+}
+
+/** Proposals agents left through the bridge, for the open Board to place. */
+function useBridgeBoardInbox(projectId: string, override: BoardAgentInbox | undefined): BoardAgentInbox {
+  const { items } = useProposalInbox(override ? "" : projectId);
+  return useMemo(() => override ?? {
+    items,
+    record: (proposalId, state, note) => { void agentBridge.recordReview(proposalId, state, note).catch(() => { /* the tray still shows it */ }); },
+  }, [items, override]);
+}
 
 type Gesture =
   | { type: "pan"; start: BoardPoint; view: BoardView }
@@ -80,7 +111,13 @@ type Gesture =
 
 type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
 
-type Toast = { message: string; key: number; action: { label: string; run: () => void } | null };
+type Toast = {
+  message: string; key: number; action: { label: string; run: () => void } | null;
+  /** The undo entry the toast offers to take back: undoing it any other way closes the toast. */
+  entry?: BoardUndoEntry;
+  /** Frames what was made, offered when it is out of view. */
+  show?: () => void;
+};
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
 const DRAG_THRESHOLD = 3;
@@ -106,7 +143,8 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene, onRenameScene }: BoardWorkspaceProps): JSX.Element {
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene, onRenameScene,
+  agentInbox }: BoardWorkspaceProps): JSX.Element {
   const liveScenes = useMemo(() => new Set(project.scenes.map(scene => scene.id)), [project.scenes]);
   const scenesRef = useRef(liveScenes);
   scenesRef.current = liveScenes;
@@ -118,7 +156,9 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const [tool, setTool] = useState<BoardTool>("select");
   const [selection, setSelection] = useState<Set<string>>(() => new Set());
   // "Ask the Agent" with the panel closed: a pinned card on the board, and the draft kept between openings.
-  const [ask, setAsk] = useState<{ ids: string[]; anchor: BoardPoint; status: BoardAskStatus | null } | null>(null);
+  const [ask, setAsk] = useState<{ ids: string[]; anchor: BoardPoint; status: BoardAskStatus | null; read: BoardReadRequest | null } | null>(null);
+  /** Where the last request was asked from: loose cards from the agent land beside it. */
+  const agentAnchor = useRef<BoardPoint | null>(null);
   const [askDraft, setAskDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   /** A new note takes the colour last chosen on this board. */
@@ -159,7 +199,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const updateGesture = (next: Gesture | null) => { gestureRef.current = next; setGesture(next); };
   const undoToast = (message: string, entry: BoardUndoEntry) =>
-    setToast({ message, key: Date.now(), action: { label: "Undo", run: () => { board.undoEntry(entry); focusCanvas(); } } });
+    setToast({ message, key: Date.now(), entry, action: { label: "Undo", run: () => { board.undoEntry(entry); focusCanvas(); } } });
 
   // Every scene of the active branch has a linked frame. Not a gesture, so never undone.
   useEffect(() => {
@@ -563,7 +603,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       const relink: BoardOp[] = separate && current ? current.arrows
         .filter(arrow => arrow.kind === "same_scene" && (arrow.from === frameId || arrow.to === frameId))
         .map(arrow => ({ op: "put_arrow", arrow: { ...arrow, kind: "then" } })) : [];
-      const linked = { ...latest!, scene_id: sceneId, text: name };
+      const linked = { ...byPerson(latest!), scene_id: sceneId, text: name };
       const follow = latest && current ? followOnArrow({ items: current.items, arrows: current.arrows }, frameId, project.scenes.at(-1)?.id ?? null, newBoardId()) : null;
       if (latest) commitQuiet([...relink, { op: "put_item", item: linked }, ...(follow ? [{ op: "put_arrow" as const, arrow: follow }] : [])], "Create scene");
       const number = project.scenes.length + 1;
@@ -950,7 +990,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "board-delete":
         if (selectedArrow) deleteArrow(selectedArrow); else deleteSelection();
         return;
-      case "board-undo": board.undo(); return;
+      case "board-undo": {
+        const undone = board.peekUndo();
+        if (board.undo() && undone && toast?.entry === undone) setToast(null);
+        return;
+      }
       case "board-redo": board.redo(); return;
       case "board-select-all": setSelection(new Set(doc.items.map(item => item.id))); return;
       case "board-nudge": case "board-nudge-fine": {
@@ -1011,18 +1055,78 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (agentOpen) { onAskAgent("", askReferences(ids), undefined, askRelations(ids)); return; }
     const rect = unionRect(placedItems.filter(item => ids.includes(item.id)).map(item => item.rect));
     if (!rect) return;
-    setAsk({ ids: [...ids], anchor: { x: rect.x + rect.w, y: rect.y }, status: null });
+    setAsk({ ids: [...ids], anchor: { x: rect.x + rect.w, y: rect.y }, status: null, read: null });
+  };
+  /** "Read board" (nothing selected) or "Read selection": the agent reads that part and may add to the board. */
+  const openRead = (ids: readonly string[] | null) => {
+    if (!doc) return;
+    const read = readBoard(doc, ids ? new Set(ids) : null, project.scenes, project.assets);
+    if ("error" in read) { setToast({ message: read.error, key: Date.now(), action: null }); return; }
+    const rect = ids ? unionRect(placedItems.filter(item => ids.includes(item.id)).map(item => item.rect)) : null;
+    const anchor = rect ? { x: rect.x + rect.w, y: rect.y } : screenToWorld(view, { x: size.width / 2 - 180, y: Math.max(72, size.height / 3) });
+    setAsk({ ids: ids ? [...ids] : [], anchor, status: null, read: { read, boardRevision: doc.board_revision } });
   };
   const sendAsk = () => {
     if (!ask || !askDraft.trim() || ask.status?.state === "sending") return;
     const ids = ask.ids;
     setAsk({ ...ask, status: { state: "sending", message: "Preparing request" } });
-    onAskAgent(askDraft.trim(), askReferences(ids), result => {
+    agentAnchor.current = ask.read?.read.scope === "selection" ? ask.anchor : null;
+    const report = (result: AssistantPrefillResult) => {
       setAsk(current => current && current.ids === ids ? { ...current, status: result } : current);
       if (result.state === "sent" || result.state === "prepared") setAskDraft("");
-    }, askRelations(ids));
+    };
+    if (ask.read) onAskAgent(askDraft.trim(), [], report, [], ask.read);
+    else onAskAgent(askDraft.trim(), askReferences(ids), report, askRelations(ids));
   };
   const closeAsk = () => { setAsk(null); focusCanvas(); };
+  const wholeBoardUnreadable = useMemo(() => {
+    if (!doc) return null;
+    if (doc.items.length > 200) return BOARD_READ_TOO_LARGE;
+    const read = readBoard(doc, null, project.scenes, project.assets);
+    return "error" in read ? read.error : null;
+  }, [doc, project.assets, project.scenes]);
+
+  // An agent's answer to a request from this board is placed as soon as the board is open: one batch, one undo entry.
+  const inbox = useBridgeBoardInbox(project.id, agentInbox);
+  const placed = useRef<{ projectId: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!doc || doc.project_id !== project.id) return;
+    if (placed.current?.projectId !== project.id) placed.current = { projectId: project.id, ids: placedTurns(project.id) };
+    const done = placed.current.ids;
+    for (const item of inbox.items) {
+      if (item.kind !== "board" || item.state !== "waiting_for_review" || !item.request_id || done.has(item.proposal_id)) continue;
+      const source = (item.proposal.source ?? {}) as Record<string, unknown>;
+      // Another branch or generation: it waits in the tray for the board it was asked from.
+      if (source.project_id !== project.id || source.generation !== project.generation || source.branch_id !== project.active_branch) continue;
+      done.add(item.proposal_id);
+      rememberPlaced(project.id, done);
+      try {
+        const proposal = readAssistantBoardProposal(JSON.stringify(item.proposal),
+          liveBoardTarget(doc, { ...source, project_id: project.id, generation: project.generation, branch_id: project.active_branch }));
+        const turn = boardAgentTurn(doc, proposal, project.scenes, agentAnchor.current);
+        const message = agentTurnMessage(item.client, turn.counts, turn.outside);
+        const entry = turn.ops.length ? commit(turn.ops, AGENT_TURN_LABEL) : null;
+        if (turn.ops.length && !entry) throw new Error("The board could not take these changes.");
+        inbox.record(item.proposal_id, "applied", message.replace(/\.?$/, ".") + (proposal.skipped ? " " + plural(proposal.skipped, "arrow") + " skipped: a frame was removed." : ""));
+        if (entry) {
+          setSelection(new Set(turn.created));
+          // The camera stays; when what was made is out of view, the toast offers to show it.
+          const made = unionRect(turn.ops.flatMap(op => op.op === "put_item" && turn.created.includes(op.item.id) ? [op.item.rect] : []));
+          const visible = viewRef.current;
+          const seen = made && size.width > 0 && rectContains(
+            { ...screenToWorld(visible, { x: 0, y: 0 }), w: size.width / visible.zoom, h: size.height / visible.zoom }, made);
+          setToast({ message, key: Date.now(), entry, show: made && !seen ? () => fitTo(made) : undefined,
+            action: { label: "Undo", run: () => { board.undoEntry(entry); focusCanvas(); } } });
+        }
+        return;
+      } catch (reason) {
+        const detail = reason instanceof Error ? reason.message : String(reason);
+        inbox.record(item.proposal_id, "declined", "Not placed on the board. " + detail);
+        setToast({ message: "Couldn't place " + item.client + "'s proposal. " + detail, key: Date.now(), action: null });
+        return;
+      }
+    }
+  }, [doc, inbox]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- Render ----------
 
@@ -1045,7 +1149,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const setTextSize = (size: BoardTextSize | null) => {
     if (!doc) return;
     const ops: BoardOp[] = selectedItems.filter(item => item.kind === "note" && (item.text_size ?? null) !== size)
-      .map(item => ({ op: "put_item", item: { ...item, text_size: size } }));
+      .map(item => ({ op: "put_item", item: { ...byPerson(item), text_size: size } }));
     if (ops.length) commit(ops, "Text size");
   };
   const selectionName = (item: BoardItem): string => {
@@ -1058,7 +1162,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const rect = unionRect(chosen.map(item => item.rect));
     if (!rect) return null;
     const top = worldToScreen(view, { x: rect.x, y: rect.y }), bottom = worldToScreen(view, { x: rect.x + rect.w, y: rect.y + rect.h });
-    const x = Math.min(Math.max((top.x + bottom.x) / 2, 160), size.width - 160);
+    const x = Math.min(Math.max((top.x + bottom.x) / 2, 240), size.width - 240);
     // Never over a frame's header (its name, count and actions sit 32 px above it): a selected frame, or a card near its frame's top, clears it.
     const frameTops = chosen.flatMap(item => {
       const frame = item.kind === "scene_frame" ? item : placedItems.find(candidate => candidate.id === item.parent);
@@ -1193,9 +1297,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         {lasso && <svg className="board-lasso" aria-hidden="true"><path d={lasso} /></svg>}
         {ask && (() => {
           const refs = askReferences(ask.ids);
-          return <BoardAgentCard pin={worldToScreen(view, ask.anchor)} bounds={size} chips={refs.map(ref => ref.label)}
-            relations={askRelations(ask.ids).length}
-            placeholder={askPlaceholder(refs)} draft={askDraft} status={ask.status} onDraft={setAskDraft} onCancel={closeAsk} onSend={sendAsk}
+          const reading = ask.read;
+          const chips = reading ? (reading.read.scope === "board" ? ["Whole board"] : refs.map(ref => ref.label)) : refs.map(ref => ref.label);
+          return <BoardAgentCard pin={reading?.read.scope === "board" ? null : worldToScreen(view, ask.anchor)} bounds={size} chips={chips}
+            relations={reading ? 0 : askRelations(ask.ids).length}
+            reads={reading ? reading.read.count : undefined}
+            placeholder={reading ? "What should the Agent add to the board?" : askPlaceholder(refs)} draft={askDraft} status={ask.status}
+            onDraft={setAskDraft} onCancel={closeAsk} onSend={sendAsk}
             onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }} />;
         })()}
         {arrowBar && selectedArrow && <BoardArrowBar at={arrowBar.at} kind={arrowBar.kind} blocked={arrowBar.blocked}
@@ -1212,6 +1320,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             && !selectedItems[0].scene_id && !creatingFrame
             ? () => requestCreateScene(selectedItems[0].id) : null}
           onAsk={() => openAsk([...selection])}
+          onRead={() => openRead([...selection])}
           onGroup={structured || selectedItems.filter(item => item.kind !== "scene_frame").length < 2 ? null : () => {
             const { ops, frameId } = groupAsSceneOps(doc, selection);
             if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
@@ -1234,7 +1343,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           onClose={() => { setPopover(null); focusCanvas(); }} />}
         <BoardToolbar tool={tool} unavailable={structured ? { rect: SHAPES_IN_FREEFORM, ellipse: SHAPES_IN_FREEFORM } : undefined} onTool={next => { setTool(next); focusCanvas(); }} fileUnavailable={fileUnavailable}
           onAddFile={() => openFilePicker(toolbarAnchor(), viewCenterWorld())}
-          onQuickInsert={() => setPopover({ kind: "insert", screen: toolbarAnchor(), world: viewCenterWorld() })} />
+          onQuickInsert={() => setPopover({ kind: "insert", screen: toolbarAnchor(), world: viewCenterWorld() })}
+          onReadBoard={() => openRead(null)} readUnavailable={wholeBoardUnreadable} />
         <div className="board-zoom" role="group" aria-label="Zoom" onPointerDown={event => event.stopPropagation()}>
           <IconButton icon={Minus} label="Zoom out" size="sm" onClick={() => zoomBy(-1)} disabled={view.zoom <= 0.1 + 1e-6} />
           <Button variant="ghost" size="compact" className="board-zoom-readout num" aria-label={"Zoom " + zoomLabel(view.zoom) + ", reset to 100%"}
@@ -1245,6 +1355,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             onClick={structured ? fitStructured : fitAll}>Fit</Button>
         </div>
         {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
+          onShow={toast.show ? () => { toast.show!(); setToast(current => current && { ...current, show: undefined }); } : null}
           onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}
       </div>}
     {renameNote && (() => {

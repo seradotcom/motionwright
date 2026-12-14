@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readAssistantObjectiveProposal, readAssistantPlanningProposal, readAssistantProposal } from "../assistantExchange";
+import { boardTargetFromRequest, readAssistantBoardProposal, readAssistantObjectiveProposal, readAssistantPlanningProposal, readAssistantProposal } from "../assistantExchange";
 import { fixtureBootstrap } from "../fixture";
 import { activityText } from "../settings/AgentBridgeSettings";
 import type { Project } from "../types";
@@ -20,7 +20,7 @@ function projectFor(request: Record<string, any>): Project {
   Object.assign(project, { id: source.project_id, generation: source.generation, active_branch: source.branch_id, revision: source.revision });
   const [first, second] = project.scenes;
   const open = { ...structuredClone(first), id: "scene-open", name: "Opening", objective: "Hook the viewer" };
-  const scope: any[] = request.scope ?? [];
+  const scope: any[] = Array.isArray(request.scope) ? request.scope : [];
   if (scope.length) open.nodes = scope.map((item, index) => ({ ...structuredClone(first.nodes[index] ?? first.nodes[0]),
     id: item.id, name: item.name, kind: item.kind, text: item.text, ...item.transform }));
   project.scenes = [open, { ...structuredClone(second ?? first), id: "scene-close", name: "Close", objective: "Ask" }];
@@ -35,6 +35,7 @@ function readWithStudio(item: Case) {
     case "motionwright.assistant-request/1": return readAssistantProposal(raw, project, scene, null);
     case "motionwright.assistant-objective-request/1": return readAssistantObjectiveProposal(raw, project, scene);
     case "motionwright.assistant-new-scene-request/1": return readAssistantPlanningProposal(raw, project, "new-scene");
+    case "motionwright.assistant-board-request/1": return readAssistantBoardProposal(raw, boardTargetFromRequest(item.request));
     default: return readAssistantPlanningProposal(raw, project, "scene-order");
   }
 }
