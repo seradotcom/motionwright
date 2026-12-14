@@ -27,7 +27,7 @@ import { readSemanticGraphContext, readSemanticGraphOperationRecovery } from "./
 import ProgramDesignStudy, { hasEditableProgramDesign } from "./ProgramDesignStudy";
 import { readProgramGuides, rememberProgramGuides, ProgramFullscreen, ProgramGuideOptions, ProgramPictureGuides, ProgramScrub, type ProgramGuides } from "./ProgramViewTools";
 import ProjectSceneThumbnail, { canPreviewProjectScene, useVisibleSceneThumbnails } from "./ProjectSceneThumbnail";
-import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron, BrandMark, TimelinePanelGlyph } from "./ui";
+import { Button, IconButton as SharedIconButton, SegmentedControl, type SegmentedItem, DisclosureChevron, BrandMark, TimelinePanelGlyph, useSegmentThumb } from "./ui";
 import { SceneOrderLift, useProjectSceneOrder } from "./ProjectSceneOrder";
 import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
@@ -2940,6 +2940,9 @@ export default function App() {
     ? desktopPlanningBoardStore((command, args) => invoke(command, args))
     : localPlanningBoardStore(), [desktopBridge]);
   const agentAsWorkspace = desktopBridge && compactAgentWorkspace && assistantOpen && workspace !== "Timeline";
+  // The chosen workspace's pill slides between the editorial workspaces like a segmented control.
+  const primaryWorkspaceTrack = useSegmentThumb<HTMLElement>(agentAsWorkspace ? null : workspace,
+    ":scope > button[aria-current=\"page\"]");
   const movableAssistant = assistantOpen && !compactProgramAssistant && !agentAsWorkspace;
   const canFloatAssistant = !compactAgentWorkspace;
   const editorAssistantPosition = assistantPosition.placement === "floating" && !canFloatAssistant
@@ -5921,7 +5924,8 @@ export default function App() {
             <span className="quick-command-label">{desktopBridge ? "Search projects or actions" : "Search workspaces or actions"}</span>
             <span aria-hidden="true" className="quick-command-keys"><ShortcutKeys combo={shortcutEntry("palette")!.combos[0]} /></span>
           </button>
-          <nav className="primary-workspaces" aria-label="Editorial workspaces">
+          <nav ref={primaryWorkspaceTrack} className="primary-workspaces" aria-label="Editorial workspaces">
+            <span className="mw-segmented-thumb" aria-hidden="true" />
             {primaryWorkspaces.map(name => <button type="button" key={name} className={workspace === name && !agentAsWorkspace ? "active" : ""}
               aria-current={workspace === name && !agentAsWorkspace ? "page" : undefined} data-shortcut={"workspace-" + name.toLowerCase()}
               onClick={() => chooseWorkspace(name)}>

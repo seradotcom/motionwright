@@ -51,3 +51,26 @@ test("number keys switch the primary workspaces", async ({ page }) => {
   await page.keyboard.press("3");
   await expect(nav.getByRole("button", { name: "Review", exact: true })).toHaveAttribute("aria-current", "page");
 });
+
+test("the chosen workspace pill slides to the workspace you pick", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Editorial workspaces", exact: true });
+  const thumb = nav.locator(".mw-segmented-thumb");
+  const placedOver = async (name: string) => {
+    const button = await nav.getByRole("button", { name, exact: true }).boundingBox();
+    const pill = await thumb.boundingBox();
+    return !!button && !!pill && Math.abs(button.x - pill.x) < 1 && Math.abs(button.width - pill.width) < 1;
+  };
+  await nav.getByRole("button", { name: "Timeline", exact: true }).click();
+  await expect(nav).toHaveAttribute("data-thumb", "ready");
+  await expect.poll(() => placedOver("Timeline")).toBe(true);
+  await nav.getByRole("button", { name: "Review", exact: true }).click();
+  await expect.poll(() => placedOver("Review")).toBe(true);
+  // The pill is the only chosen surface: the active button draws none of its own.
+  await expect(nav.getByRole("button", { name: "Review", exact: true })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // Leaving the editorial workspaces hides the pill instead of leaving it on a stale choice.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("4");
+  await expect(nav).not.toHaveAttribute("data-thumb", /.+/);
+  await expect(thumb).toHaveCSS("opacity", "0");
+});

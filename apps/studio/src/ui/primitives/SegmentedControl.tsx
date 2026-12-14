@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import type { StudioIcon } from "../../studioIcons";
 import { classNames } from "./classNames";
 
@@ -12,18 +12,21 @@ export type SegmentedItem<T extends string> = {
   disabled?: boolean;
 };
 
+const CHOSEN_SEGMENT = ":scope > .mw-segment:is([aria-pressed=\"true\"], [aria-checked=\"true\"], :has(> input:checked))";
+
 /**
  * Slides one pill under the chosen segment, so a new choice visibly moves
  * there. The pill is measured from the chosen segment; it only animates after
  * it was placed once, and CSS drops the motion for reduced motion.
  */
-export function useSegmentThumb(value: unknown) {
-  const track = useRef<HTMLDivElement>(null);
+export function useSegmentThumb<T extends HTMLElement = HTMLDivElement>(value: unknown, chosenSelector = CHOSEN_SEGMENT) {
+  // A callback ref, so a track that mounts after the first render (an editor
+  // that opens once its project loads) is still measured.
+  const [element, track] = useState<T | null>(null);
   useLayoutEffect(() => {
-    const element = track.current;
     if (!element) return;
     const place = () => {
-      const chosen = element.querySelector<HTMLElement>(":scope > .mw-segment:is([aria-pressed=\"true\"], [aria-checked=\"true\"], :has(> input:checked))");
+      const chosen = element.querySelector<HTMLElement>(chosenSelector);
       if (!chosen) { element.removeAttribute("data-thumb"); return; }
       element.style.setProperty("--thumb-x", chosen.offsetLeft + "px");
       element.style.setProperty("--thumb-w", chosen.offsetWidth + "px");
@@ -37,7 +40,7 @@ export function useSegmentThumb(value: unknown) {
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     observer?.observe(element);
     return () => observer?.disconnect();
-  }, [value]);
+  }, [element, value, chosenSelector]);
   return track;
 }
 

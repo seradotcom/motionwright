@@ -17,7 +17,7 @@ export type { TextareaProps } from "./primitives/Textarea";
 export { MenuRow, MenuChoice, MenuFileRow } from "./primitives/MenuRow";
 export { OverflowMenu } from "./primitives/OverflowMenu";
 export type { MenuRowProps, MenuChoiceProps } from "./primitives/MenuRow";
-export { SegmentedControl, SegmentedChoice } from "./primitives/SegmentedControl";
+export { SegmentedControl, SegmentedChoice, useSegmentThumb } from "./primitives/SegmentedControl";
 export type { SegmentedItem } from "./primitives/SegmentedControl";
 export { Switch, Checkbox } from "./primitives/Switch";
 export { Chip } from "./primitives/Chip";

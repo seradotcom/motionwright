@@ -192,6 +192,35 @@ body {
 
 :root[data-theme="light"] .primary-workspaces button.active { background: var(--surface-1); }
 
+/* The active pill is the segmented thumb: it slides to the workspace you choose. */
+.primary-workspaces { position: relative; isolation: isolate; }
+.primary-workspaces > .mw-segmented-thumb {
+  position: absolute;
+  z-index: -1;
+  inset-block: 3px;
+  inset-inline-start: 0;
+  inline-size: var(--thumb-w, 0);
+  border-radius: var(--mw-radius-round);
+  background: var(--surface-4);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--mw-ink) 30%, transparent);
+  translate: var(--thumb-x, 0) 0;
+  opacity: 0;
+  pointer-events: none;
+}
+:root[data-theme="light"] .primary-workspaces > .mw-segmented-thumb { background: var(--surface-1); }
+.primary-workspaces[data-thumb] > .mw-segmented-thumb { opacity: 1; }
+.primary-workspaces[data-thumb="ready"] > .mw-segmented-thumb {
+  transition: translate 220ms var(--mw-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1)), inline-size 220ms var(--mw-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+:is(:root, :root[data-theme="light"]) .primary-workspaces[data-thumb] > button.active { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .primary-workspaces[data-thumb="ready"] > .mw-segmented-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .primary-workspaces > .mw-segmented-thumb { display: none; }
+  .primary-workspaces > button.active { outline: 1px solid Highlight; }
+}
+
 .command-bar .quick-command-trigger {
   min-height: 36px;
   border: 1px solid var(--hairline);
