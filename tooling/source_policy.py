@@ -276,7 +276,7 @@ for path in iter_source_files(ROOT):
             # Integration test: launches this crate's own motionwright-mcp test
             # binary (CARGO_BIN_EXE) over stdio, no shell or external executable.
             "crates/agent-bridge/tests/mcp_session.rs":
-                "08d1624920469f63d824a152b8eaf4a3d4dc30cf9dff8f762f9b060e6456d49f",
+                "312daaa9f5b63119411df74269a33a20eebb9e6decfd953da4c7574caaa02fea",
         }
         reviewed_process_fixture = (
             rel in reviewed_process_fixture_sources
