@@ -2109,7 +2109,7 @@ kbd {
 }
 @media (min-width: 861px) {
   [data-editor-desk]:not([data-assistant-placement]) > .timeline-panel {
-    margin-inline: var(--editor-gutter);
+    margin-inline: var(--tool-rail-width) var(--shell-gutter);
   }
 }
 @media (max-width: 860px) {

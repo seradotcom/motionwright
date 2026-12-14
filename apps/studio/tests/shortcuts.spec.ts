@@ -74,3 +74,25 @@ test("the chosen workspace pill slides to the workspace you pick", async ({ page
   await expect(nav).not.toHaveAttribute("data-thumb", /.+/);
   await expect(thumb).toHaveCSS("opacity", "0");
 });
+
+test("the timeline keeps its place when you switch between Narrative and Timeline", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Editorial workspaces", exact: true });
+  const panel = page.locator(".app-shell > .timeline-panel");
+  const rail = page.locator(".project-rail");
+  const edges = async () => {
+    const box = await panel.boundingBox();
+    return box ? [Math.round(box.x), Math.round(box.x + box.width)] : null;
+  };
+  await nav.getByRole("button", { name: "Narrative", exact: true }).click();
+  await expect(panel).toBeVisible();
+  const narrative = await edges();
+  const railBox = await rail.boundingBox();
+  // The timeline starts where the Project panel starts, past the tool rail.
+  expect(narrative?.[0]).toBe(Math.round(railBox!.x));
+  for (const name of ["Timeline", "Narrative"]) {
+    await nav.getByRole("button", { name, exact: true }).click();
+    await expect.poll(edges).toEqual(narrative);
+  }
+});
