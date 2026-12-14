@@ -305,11 +305,11 @@
   white-space: nowrap;
 }
 .timeline-seek-form {
-  position: absolute;
-  z-index: 8;
-  inset-inline-end: 0;
-  inset-block-end: calc(100% + 4px);
-  width: min(225px, 85vw);
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--text);
+  width: min(240px, 85vw);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -558,23 +558,24 @@
 }
 
 .delivery-framerate-return .button.compact { min-height: 44px; }
-.timeline-with-navigation .timeline-seek-form {
+.timeline-seek-form {
   padding: 10px;
-  border: 0;
-  background: var(--surface-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
   box-shadow: 0 8px 24px #0004;
 }
-.timeline-with-navigation .timeline-seek-form input,
-.timeline-with-navigation .timeline-seek-form .button { min-height: 44px; }
-.timeline-with-navigation .timeline-seek-form input:focus-visible {
+.timeline-seek-form input,
+.timeline-seek-form .button { min-height: 44px; }
+.timeline-seek-form input:focus-visible {
   border-color: transparent;
   outline: 2px solid var(--focus);
   outline-offset: -2px;
   box-shadow: none;
 }
 @media (forced-colors: active) {
-  .timeline-with-navigation .timeline-seek-form { border: 1px solid CanvasText; }
-  .timeline-with-navigation .timeline-seek-form input:focus-visible { outline-color: Highlight; }
+  .timeline-seek-form { border: 1px solid CanvasText; }
+  .timeline-seek-form input:focus-visible { outline-color: Highlight; }
 }
 .timeline-seek-form .timeline-output-format {
   grid-column: 1 / -1;

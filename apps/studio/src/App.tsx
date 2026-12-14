@@ -97,6 +97,7 @@ import {
   Repeat,
   StepBack,
   StepForward,
+  TimelineTracks,
 } from "./studioIcons";
 import { invoke } from "@tauri-apps/api/core";
 import { desktopPlanningBoardStore, localPlanningBoardStore } from "./board/planningBoardStore";
@@ -331,7 +332,7 @@ const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [
   { name: "Media", icon: Image },
   { name: "Canvas", icon: Box },
   { name: "Production", icon: Layers3 },
-  { name: "Timeline", icon: Film },
+  { name: "Timeline", icon: TimelineTracks },
   { name: "Jobs", icon: Activity },
   { name: "Integrations", icon: Plug },
   { name: "Alternatives", icon: GitCompareArrows },

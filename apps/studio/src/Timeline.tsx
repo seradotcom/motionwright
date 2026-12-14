@@ -1,4 +1,4 @@
-import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, StepBack, StepForward, type StudioIcon } from "./studioIcons";
+import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SquarePen, StepBack, StepForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button, MenuRow } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -140,6 +140,23 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
     if (!outside && locateFocused.current) trigger.current?.focus({ preventScroll: true });
   }, [outside]);
 
+  // The form lives in the top layer, so no panel edge or neighbouring island can clip or cover it.
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const panel = form.current, button = trigger.current;
+    if (!open || !panel || !button) return;
+    if (typeof panel.showPopover === "function" && !panel.matches(":popover-open")) panel.showPopover();
+    const place = () => {
+      const anchor = button.getBoundingClientRect(), { width, height } = panel.getBoundingClientRect(), margin = 8;
+      panel.style.left = Math.max(margin, Math.min(anchor.right - width, window.innerWidth - width - margin)) + "px";
+      const above = anchor.top - 6 - height;
+      panel.style.top = (above >= margin ? above : Math.min(anchor.bottom + 6, window.innerHeight - height - margin)) + "px";
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open, error]);
+
   useEffect(() => {
     if (open) {
       field.current?.focus();
@@ -173,7 +190,7 @@ function TimelineSeekField({ playhead, exactPlayhead, duration, endTime, rate, m
       }}>
       {outside === "left" ? <ArrowLeft size={16} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}
     </button>
-    {open && <form id={id} className="timeline-seek-form" aria-label="Seek timeline" onSubmit={event => {
+    {open && <form id={id} ref={form} popover="manual" className="timeline-seek-form" aria-label="Seek timeline" onSubmit={event => {
       event.preventDefault();
       try {
         const target = parseEditorSeekTime(draft, rate, mode);
@@ -559,6 +576,8 @@ export default function Timeline({
   const [usefulPanelHeight, setUsefulPanelHeight] = useState(MIN_TIMELINE_HEIGHT);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   const [availableHeight, setAvailableHeight] = useState(MAX_TIMELINE_HEIGHT);
+  // The height at which every lane shows with no empty band under the last one.
+  const [contentHeight, setContentHeight] = useState(MAX_TIMELINE_HEIGHT);
   const [scrollShell, setScrollShell] = useState(false);
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -586,6 +605,8 @@ export default function Timeline({
       setUsefulPanelHeight(minimumUsefulHeight);
       setScrollShell(needsShellScroll);
       setAvailableHeight(needsShellScroll ? Math.floor(shellViewport) : room);
+      const lanes = area.current, strip = tracks.querySelector<HTMLElement>(":scope > .timeline-pan-strip");
+      if (lanes) setContentHeight(Math.ceil(panel.offsetHeight - tracks.clientHeight + lanes.offsetHeight + (strip?.offsetHeight ?? 0) + 8));
       setPanelHeight(panel.offsetHeight);
       const focusedClip = focusedSavedClip.current;
       if (focusedClip && document.activeElement !== focusedClip) focusedSavedClip.current = null;
@@ -596,6 +617,7 @@ export default function Timeline({
       observer.disconnect();
       observer.observe(shell);
       observer.observe(tracks);
+      if (area.current) observer.observe(area.current);
       if (ruler) observer.observe(ruler);
       if (sceneLane) observer.observe(sceneLane);
       for (const child of shell.children) observer.observe(child);
@@ -616,8 +638,31 @@ export default function Timeline({
     };
   }, [folded]);
   const compact = viewportWidth <= compactTimelineWidth;
+  // A crowded header (inline transport, a selection, a docked Agent) folds the view tools into
+  // "View options" instead of wrapping. The width the full row needed is kept, so the row only
+  // unfolds once it fits again and never flickers between the two.
+  const [crowded, setCrowded] = useState(false);
+  const fullRowWidth = useRef(0);
+  useLayoutEffect(() => {
+    const panel = panelRef.current, header = panel?.querySelector<HTMLElement>(":scope > .timeline-header");
+    if (!panel || !header || compact) { setCrowded(false); return; }
+    const check = () => {
+      const room = panel.clientWidth;
+      if (!crowded) {
+        // Wider than the panel, or already wrapped onto a second row.
+        if (header.scrollWidth > room + 1) { fullRowWidth.current = header.scrollWidth; setCrowded(true); }
+        else if (header.offsetHeight > 56) { fullRowWidth.current = room + 200; setCrowded(true); }
+      } else if (room >= fullRowWidth.current) setCrowded(false);
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(panel);
+    observer.observe(header);
+    check();
+    return () => observer.disconnect();
+  });
+  const foldViewTools = compact || crowded;
   const narrowEditToolbar = viewportWidth <= 374;
-  const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight));
+  const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight, Math.max(usefulPanelHeight, contentHeight)));
   const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
   const boundHeight = (next: number) => Math.max(minPanelHeight, Math.min(maxPanelHeight, Math.round(next)));
   const measuredHeight = previewHeight ?? view.height;
@@ -1252,7 +1297,7 @@ export default function Timeline({
     <section id="studio-timeline" hidden={hidden} ref={panelRef} className={"timeline-panel timeline-with-navigation"
       + (folded ? " timeline-folded" : view.expanded ? " timeline-expanded" : "")
       + (!folded && scrollShell ? " timeline-shell-scroll" : "")}
-      aria-label="Timeline" data-scrubbing={scrubbing || undefined}
+      aria-label="Timeline" data-scrubbing={scrubbing || undefined} data-crowded={crowded || undefined}
       data-playhead-outside={folded ? undefined : outsidePlayhead ?? undefined}
       style={folded ? undefined : { minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
       <span className="sr-only timeline-scrub-status" role="status">{scrubbing ? timelineCopyEn.previewing : ""}</span>
@@ -1312,20 +1357,20 @@ export default function Timeline({
             </Button>
           </div>
           <div className="timeline-view-disclosure" onKeyDown={event => {
-            if (!compact || !viewOptionsOpen || event.key !== "Escape") return;
+            if (!foldViewTools || !viewOptionsOpen || event.key !== "Escape") return;
             event.preventDefault();
             setViewOptionsOpen(false);
             viewOptionsToggle.current?.focus();
           }} onBlur={event => {
-            if (compact && !event.currentTarget.contains(event.relatedTarget)) setViewOptionsOpen(false);
+            if (foldViewTools && !event.currentTarget.contains(event.relatedTarget)) setViewOptionsOpen(false);
           }}>
-            {compact && <Button size="compact" ref={viewOptionsToggle} className="button compact timeline-view-toggle"
+            {foldViewTools && <Button size="compact" ref={viewOptionsToggle} className="button compact timeline-view-toggle"
               aria-label="View options" aria-expanded={viewOptionsOpen} aria-controls={viewOptionsId}
               onClick={() => { setEditToolsOpen(false); setPointsOpen(false); setViewOptionsOpen(current => !current); }}>
               <span className="timeline-view-full">View options</span><span className="timeline-view-short">View</span>
               <ChevronDown size={14} aria-hidden="true" />
             </Button>}
-            <div id={viewOptionsId} className="timeline-view-options" hidden={compact && !viewOptionsOpen}>
+            <div id={viewOptionsId} className="timeline-view-options" hidden={foldViewTools && !viewOptionsOpen}>
               <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
                 <span className="timeline-zoom-stepper">
                 <Button size="compact" className="button compact" aria-label="Zoom out timeline" data-studio-tooltip="Zoom out" data-shortcut="zoom" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
@@ -1411,11 +1456,14 @@ export default function Timeline({
                 }}><Scissors size={16} aria-hidden="true" /></Button>}
               <div id={editToolsId} className="timeline-edit-tools" role="group" aria-label="Edit selection"
                 hidden={narrowEditToolbar && !editToolsOpen}>
-                {selectedEditTarget && (
-                  <Button size="compact" className="button compact" onClick={() => inspectSelection()}>
-                    {selectedEditTarget.kind === "object" ? "Edit animation" : selectedEditTarget.kind === "camera" ? "Edit camera" : selectedEditTarget.kind === "review" ? "Open review" : selectedEditTarget.kind === "beat" ? "Edit scene beats" : "Open audio editor"}
-                  </Button>
-                )}
+                {selectedEditTarget && (() => {
+                  // One square icon, so a selection never widens the toolbar into a second row.
+                  const label = selectedEditTarget.kind === "object" ? "Edit animation" : selectedEditTarget.kind === "camera" ? "Edit camera" : selectedEditTarget.kind === "review" ? "Open review" : selectedEditTarget.kind === "beat" ? "Edit scene beats" : "Open audio editor";
+                  return <Button size="compact" className="button compact timeline-icon-tool timeline-open-editor" aria-label={label}
+                    data-studio-tooltip={label} onClick={() => inspectSelection()}>
+                    <SquarePen size={15} aria-hidden="true" />
+                  </Button>;
+                })()}
                 <TimelineMarkerEditor marker={selectedMarker} project={project} rate={rate} mode={mode}
                   commit={commitMarker} refresh={refreshMarkerProject} />
                 {desktopMode && <TimelineSceneTiming project={project} sceneId={selectedSceneId} playhead={playhead} rate={rate} mode={mode}

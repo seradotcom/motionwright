@@ -391,3 +391,45 @@
   border-inline-start: 1px solid var(--hairline);
 }
 .timeline-corner-controls:empty { display: none; }
+
+/* Groups inside the header never wrap on their own: a selection or the inline
+   transport must not split the toolbar into two rows. */
+@container timeline (min-width: 860px) {
+  :root .timeline-header :is(.timeline-tool-group, .timeline-edit-tools, .timeline-view-options:not([hidden]), .timeline-edit-disclosure) {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+}
+/* The output format's caption goes first when room runs short; the select says what it is. */
+@container timeline (max-width: 1499px) {
+  :root .timeline-header .timeline-timebase > label { display: none; }
+}
+/* The zoom value sits centred between minus and plus, at the buttons' height. */
+:root .app-shell .timeline-header .timeline-zoom-stepper select,
+:root .app-shell .timeline-zoom-stepper select {
+  block-size: 28px;
+  min-block-size: 28px;
+  justify-content: center;
+  padding-inline: 0;
+}
+:root .app-shell .timeline-zoom-stepper select::picker-icon { display: none; }
+:root .timeline-zoom-stepper > label { display: inline-flex; align-items: center; }
+/* Folded view tools open as a small panel above the toolbar, like on narrow screens. */
+:root .timeline-panel[data-crowded] .timeline-navigation { position: relative; }
+:root .timeline-panel[data-crowded] .timeline-view-options:not([hidden]) {
+  position: absolute;
+  inset-block-end: calc(100% + 10px);
+  inset-inline-start: 0;
+  z-index: 5;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  inline-size: max-content;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--control-radius);
+  background: var(--surface-2);
+  box-shadow: 0 8px 24px #0004;
+}
+:root .timeline-panel[data-crowded] .timeline-view-options .timeline-tool-group + .timeline-tool-group { padding-inline-start: 0; border-inline-start: 0; }
+:root .timeline-panel[data-crowded] .timeline-view-toggle[aria-expanded="true"] { background: var(--tonal-fill); }

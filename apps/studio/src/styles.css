@@ -877,6 +877,10 @@ button:focus-visible > .panel-disclosure-hit::before { outline: 2px solid var(--
   grid-template-columns: var(--tool-rail-width) var(--project-rail-width) minmax(0, 1fr) var(--inspector-width);
   overflow: hidden;
 }
+/* On desktop the Program keeps its title, a usable picture, the scrub bar and the transport. */
+@media (min-width: 671px) and (min-height: 720px) {
+  .editor-grid { min-height: 320px; }
+}
 
 .editor-grid.rail-collapsed { --project-rail-width: 44px; }
 

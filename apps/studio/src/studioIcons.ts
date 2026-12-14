@@ -626,6 +626,22 @@ export const Pencil = /* @__PURE__ */ icon("pencil", [
   ["path",{"d":"M13.5 6.5l4 4"}],
 ]);
 
+export const SquarePen = /* @__PURE__ */ icon("edit", [
+  ["path",{"d":"M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1"}],
+  ["path",{"d":"M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415z"}],
+  ["path",{"d":"M16 5l3 3"}],
+]);
+
+/** Studio-drawn on the same grid: clips on three tracks and the playhead with its head. */
+export const TimelineTracks = /* @__PURE__ */ icon("timeline-tracks", [
+  ["path",{"d":"M4 7h7"}],
+  ["path",{"d":"M8 12h4"}],
+  ["path",{"d":"M19 12h1"}],
+  ["path",{"d":"M4 17h8"}],
+  ["path",{"d":"M15.5 6v15"}],
+  ["path",{"d":"M13.5 3h4v1.5l-2 1.5l-2 -1.5z"}],
+]);
+
 export const Play = /* @__PURE__ */ icon("player-play", [
   ["path",{"d":"M6 4v16a1 1 0 0 0 1.524 .852l13 -8a1 1 0 0 0 0 -1.704l-13 -8a1 1 0 0 0 -1.524 .852z"}],
 ], true);

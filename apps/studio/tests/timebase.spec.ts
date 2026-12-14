@@ -257,9 +257,12 @@ test("the timeline and canvas use the selected delivery profile's frame duration
     await page.screenshot({ path: info.outputPath("manual-timeline-" + width + ".png") });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(resize).toHaveAttribute("aria-valuemax", "520");
+  // The timeline grows only as far as its lanes: no empty band under the last one.
+  await expect.poll(async () => Number(await resize.getAttribute("aria-valuemax"))).toBeLessThanOrEqual(520);
   await resize.press("End");
-  await expect(resize).toHaveAttribute("aria-valuenow", "520");
+  await expect(resize).toHaveAttribute("aria-valuenow", (await resize.getAttribute("aria-valuemax"))!);
+  await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom
+    - node.querySelector(".track-area")!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(24);
   await expect.poll(() => timeline.evaluate(node => node.getBoundingClientRect().bottom - window.innerHeight))
     .toBeLessThanOrEqual(1);
   await timeline.getByRole("button", { name: "Compact timeline", exact: true }).press("Enter");
