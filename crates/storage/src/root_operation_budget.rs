@@ -60,6 +60,7 @@ CREATE TABLE production_operation_debits(
 CREATE TRIGGER production_operation_dispatch_gate
 BEFORE INSERT ON production_receipts
 WHEN EXISTS(SELECT 1 FROM production_operation_roots WHERE project_id=NEW.project_id)
+ AND NEW.command NOT IN ('motionwright.recovery.blender','motionwright.recovery.motion-canvas')
  AND (NEW.stage='dispatching'
       OR NOT EXISTS(
         SELECT 1 FROM production_receipts AS prior
@@ -143,6 +144,30 @@ BEGIN
 END"#,
     ),
 ];
+
+// Schema-six databases created before recovery claims were exempt carry this
+// stricter gate. It refused every retry claim of a recovery stage once the
+// project had an accounting root. Writers replace it in place on open; until
+// then validators accept it, since it only refuses more inserts.
+const LEGACY_DISPATCH_GATE: &str = r#"
+CREATE TRIGGER production_operation_dispatch_gate
+BEFORE INSERT ON production_receipts
+WHEN EXISTS(SELECT 1 FROM production_operation_roots WHERE project_id=NEW.project_id)
+ AND (NEW.stage='dispatching'
+      OR NOT EXISTS(
+        SELECT 1 FROM production_receipts AS prior
+        WHERE prior.project_id=NEW.project_id AND prior.request_id=NEW.request_id
+      ))
+BEGIN
+ SELECT RAISE(ABORT,'budgeted dispatch requires matching retained debit')
+ WHERE NOT EXISTS(
+  SELECT 1 FROM production_operation_debits AS d
+  WHERE d.project_id=NEW.project_id AND d.request_id=NEW.request_id
+   AND d.receipt_id=NEW.receipt_id AND d.generation=NEW.generation
+   AND d.revision=NEW.revision AND d.command=NEW.command
+   AND d.request_sha256=NEW.request_sha256
+ );
+END"#;
 
 // Test-only source-equivalent reconstruction: a predecessor database never
 // contained the schema-six owner-writer fences or operation-budget schema.
@@ -412,6 +437,11 @@ pub(crate) fn validate_schema(conn: &Connection, version: u32) -> Result<()> {
                     && observed_kind == kind
                     && crate::normalized_schema_sql(sql)
                         == crate::normalized_schema_sql(canonical) => {}
+            [(observed_kind, Some(sql))]
+                if version >= 6
+                    && name == "production_operation_dispatch_gate"
+                    && observed_kind == kind
+                    && is_legacy_dispatch_gate(sql) => {}
             _ => {
                 return Err(StorageError::InvalidBackup(
                     "operation budget schema is absent, incompatible or reserved".into(),
@@ -462,8 +492,36 @@ pub(crate) fn migrate_schema(conn: &Connection, version: u32) -> Result<()> {
                 conn.execute_batch(&writer_fence_ddl(table, event))?;
             }
         }
+    } else {
+        upgrade_legacy_dispatch_gate(conn)?;
     }
     validate_schema(conn, 6)
+}
+
+fn is_legacy_dispatch_gate(sql: &str) -> bool {
+    crate::normalized_schema_sql(sql) == crate::normalized_schema_sql(LEGACY_DISPATCH_GATE)
+}
+
+/// Replace only the exact legacy gate; any other text is left for the
+/// validator to reject.
+fn upgrade_legacy_dispatch_gate(conn: &Connection) -> Result<()> {
+    let installed: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master
+             WHERE name='production_operation_dispatch_gate' AND type='trigger'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if installed.as_deref().is_some_and(is_legacy_dispatch_gate) {
+        let (_, _, canonical) = SCHEMA
+            .iter()
+            .find(|(name, _, _)| *name == "production_operation_dispatch_gate")
+            .ok_or_else(|| invalid("operation dispatch gate is not in the schema"))?;
+        conn.execute_batch("DROP TRIGGER production_operation_dispatch_gate")?;
+        conn.execute_batch(canonical)?;
+    }
+    Ok(())
 }
 
 fn root(conn: &Connection, project_id: Uuid, root_id: Uuid) -> Result<RootOperationBudget> {
