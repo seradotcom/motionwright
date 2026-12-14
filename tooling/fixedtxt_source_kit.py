@@ -25,7 +25,7 @@ import ci_storage_apply_recovery as custody
 
 ROOT = Path(__file__).resolve().parents[1]
 MARKER = "managed-project-source-kit"
-SDK = "b1dcac385e973d3a45a175df9caf0460cd4f72eb"
+SDK = "1bf7f959c4a3a245356e0016ab92d7a59fd7dcc4"
 SDK_SOURCE = "git+https://github.com/seradotcom/semwright?rev=" + SDK + "#" + SDK
 FACTORY = "tooling/fixedtxt/prepare_fixedtxt_managed_project.rs"
 FACTORY_SHA = "33e08688a5b7e9890ed3522dcd2cc5bd8899b954b1dd7691cedf0c0e7fc86f4f"

@@ -35,7 +35,7 @@ JOB = "native-manim-resume"
 RESUME_SCENARIO = "editable-source-resume"
 RECOVERY_SCENARIO = "recovery-runtime-cycle"
 ORIGIN_SDK = "acc0a089e2f0e3e9936632fb2a4aa0c2fab56199"
-SDK = "b1dcac385e973d3a45a175df9caf0460cd4f72eb"
+SDK = "1bf7f959c4a3a245356e0016ab92d7a59fd7dcc4"
 ORIGIN = {"source_sha": "b3eaccd0695e91aefb504e3bd23e0e74fdaedfcb",
           "semwright_sha": ORIGIN_SDK, "run_id": "42340139012", "run_attempt": "1"}
 SOURCE_RECOVERY = {
