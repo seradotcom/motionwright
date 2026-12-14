@@ -32,9 +32,13 @@ declare global {
 }
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole("button", { name, exact: true });
-/** Sound recovery lives in a closed "Recovery" disclosure; open it before using its buttons. */
+/**
+ * Sound recovery lives in a closed "Recovery" disclosure; open it before using its buttons.
+ * A retained edit whose sound is gone shows its copies directly, with no disclosure.
+ */
 async function openRecovery(scope: Locator) {
   const recovery = scope.locator("details.sfx-recovery");
+  if (await recovery.count() === 0) return;
   if (!(await recovery.evaluate(element => (element as HTMLDetailsElement).open))) await recovery.locator("summary").click();
 }
 const field = (scope: Page | Locator, name: string) => scope.getByLabel(name, { exact: true });

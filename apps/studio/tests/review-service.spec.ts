@@ -183,7 +183,7 @@ test("review raw range survives actual App navigation and reload before one exac
 
     const rangedReview = added[0];
     await button(page.locator(".command-bar"), "Show timeline").press("Enter");
-    await button(page, "review: open \u00b7 " + rangedReview.body).press("Enter");
+    await button(page, "review: open: " + rangedReview.body).press("Enter");
     const rangeFrame = await clock.innerText();
     await button(page, "Open review").press("Enter");
     const rangedNote = page.locator(`[data-review-id="${rangedReview.id}"]`);
@@ -194,7 +194,7 @@ test("review raw range survives actual App navigation and reload before one exac
     await expect(clock).toHaveText(rangeFrame);
     await button(page, "Step forward one frame").click();
     await button(page, "Back to selected item").press("Enter");
-    const reviewItem = button(page, "review: open \u00b7 " + rangedReview.body);
+    const reviewItem = button(page, "review: open: " + rangedReview.body);
     await expect(reviewItem).toBeFocused();
     await expect(clock).toHaveText(rangeFrame);
     expect(await observe("round trip the exact saved timeline review without an edit")).toEqual(saved);

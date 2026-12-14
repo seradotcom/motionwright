@@ -3,6 +3,18 @@ import {expect,test,type Page,type Locator} from "@playwright/test";
 import type {Change} from "../src/types";
 import {ScopedChangeService} from "./support/scopedChangeService";
 
+/** With no agent connected the send button asks where to go first; these flows send the request as a file. */
+async function sendAsFile(page: Page, agent: Locator) {
+  const chip = agent.getByRole("button", { name: "Where this request runs: no agent connected", exact: true });
+  if (await chip.count() === 0) return;
+  await chip.click();
+  const asFile = page.getByRole("radio", { name: /^As a file/ });
+  await asFile.focus();
+  await page.keyboard.press("Space");
+  if (await asFile.isVisible()) await page.keyboard.press("Escape");
+  await expect(agent.getByRole("button", { name: "Where this request runs: Request file", exact: true })).toBeVisible();
+}
+
 test("a populated Script and Storyboard share real blank scene authoring", async ({page},info)=>{
   test.skip(!process.env.MOTIONWRIGHT_SERVICE_TEST_BIN,"A source-built StudioService is required.");
   test.setTimeout(90000);
@@ -71,6 +83,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
     await agent.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("new-scene");
     await agent.getByLabel("Editing instruction").fill("Add room for the closing card.");
+    await sendAsFile(page, agent);
     await button(agent, "Prepare request").press("Enter");
     const [download] = await Promise.all([
       page.waitForEvent("download"),
@@ -116,6 +129,7 @@ test("a populated Script and Storyboard share real blank scene authoring", async
     await button(page.getByRole("navigation", { name: "Workspace tools", exact: true }), "Agent").press("Enter");
     await agent.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("scene-order");
     await agent.getByLabel("Editing instruction").fill("Open with the card.");
+    await sendAsFile(page, agent);
     await button(agent, "Prepare request").press("Enter");
     const [orderDownload] = await Promise.all([
       page.waitForEvent("download"),
@@ -210,6 +224,7 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await expect(agent).toBeHidden();
     await openAgent();
     await expect(composer).toHaveValue(instruction);
+    await sendAsFile(page, agent);
     await button(agent, "Prepare request").click();
 
     const [download] = await Promise.all([

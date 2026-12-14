@@ -344,7 +344,8 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await page.goto("/");
     const openAssistantReview = async () => {
       await button(page, "Agent").click();
-      await button(page, "Open scoped changes").click();
+      await button(page, "More Agent actions").click();
+      await button(page, "Compare with saved version").click();
     };
     await button(page, "Agent").click();
     await page.locator("select.assistant-scope-select").selectOption("object:" + target.id);
@@ -358,7 +359,8 @@ test("assistant checks the original saved proposal after a lost reply and a late
       edits: [{ kind: "text", node_id: target.id, text }],
     });
     const dock = page.getByRole("complementary", { name: "Agent", exact: true });
-    await button(dock, "Change files").press("Enter");
+    await button(dock, "More Agent actions").press("Enter");
+    await button(dock, "Import or export changes").press("Enter");
     const changeFiles = page.getByRole("dialog", { name: "Change files", exact: true });
     const pasted = changeFiles.getByRole("textbox", { name: "Change file contents", exact: true });
     await expect(pasted).toBeHidden();
@@ -496,7 +498,8 @@ test("assistant checks the original saved proposal after a lost reply and a late
     await button(page, "Return to editor").click();
     await button(page, "Agent").click();
     await page.locator("select.assistant-scope-select").selectOption("object:" + target.id);
-    await button(page, "Review comments").click();
+    await button(page, "More Agent actions").click();
+    await button(page, "Scene comments").click();
     await page.getByLabel("Review comment", { exact: true }).fill(body);
     const commentRevision = final.revision;
     await button(page, "Add anchored review").click();
