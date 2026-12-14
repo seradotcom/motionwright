@@ -35,7 +35,11 @@ export function relationsFor(relations: readonly AssistantBoardRelation[] | unde
   return (relations ?? []).filter(relation => relation.anchors.some(id => ids.has(id)));
 }
 /** What became of a request prepared from the Board's anchored composer. */
-export type AssistantPrefillResult = { state: "prepared" | "sent" | "failed" | "no-agent"; message: string };
+export type AssistantPrefillResult = {
+  state: "prepared" | "sent" | "failed" | "no-agent"; message: string;
+  /** Sent: the id the bridge gave the request, which its answer carries. */
+  requestId?: string;
+};
 export type AssistantComposerPrefill = {
   prompt: string; board?: AssistantBoardReference[]; relations?: AssistantBoardRelation[]; prepare?: boolean; report?: (result: AssistantPrefillResult) => void;
   /** "Read board" or "Read selection": a board request, prepared with the panel closed. */

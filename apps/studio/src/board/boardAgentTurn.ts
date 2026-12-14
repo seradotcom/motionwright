@@ -108,6 +108,16 @@ export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBo
     }
     return { x: Math.round(start.x), y: Math.round(start.y), ...size };
   };
+  /** The free spot nearest to `start`, on any side: answers to a pinned question land by the pin. */
+  const closest = (start: BoardPoint, size: { w: number; h: number }) => {
+    let best: BoardRect | null = null, bestDistance = Infinity;
+    for (let row = -12; row <= 40; row += 1) for (let column = -8; column <= 12; column += 1) {
+      const rect = { x: Math.round(start.x + column * (COLUMN + CARD_GAP)), y: Math.round(start.y + row * (size.h + CARD_GAP)), ...size };
+      const distance = Math.hypot(rect.x + rect.w / 2 - start.x, rect.y + rect.h / 2 - start.y);
+      if (distance < bestDistance && free(rect)) { best = rect; bestDistance = distance; }
+    }
+    return best ?? nearby(start, size);
+  };
   const place = (op: AddItem, rect: BoardRect, parent: BoardItem | null) => {
     const card: BoardItem = {
       ...createBoardItem(op.kind, { ...rect, seq: seq++, text: op.text, detail: op.detail, parent: parent?.id ?? null, z: parent ? parent.z + 1 : topZ + 1 }),
@@ -168,7 +178,8 @@ export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBo
     for (const op of loose as AddItem[]) {
       const size = markedSize(op.kind);
       let rect = { x, y, ...size };
-      for (let tries = 0; tries < 200 && !free(rect); tries += 1) rect = { ...rect, x: rect.x + COLUMN + CARD_GAP };
+      if (anchor) rect = closest({ x, y }, size);
+      else for (let tries = 0; tries < 200 && !free(rect); tries += 1) rect = { ...rect, x: rect.x + COLUMN + CARD_GAP };
       place(op, rect, null);
       x = rect.x;
       y = rect.y + rect.h + CARD_GAP;

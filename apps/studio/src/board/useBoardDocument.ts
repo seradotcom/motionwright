@@ -7,7 +7,7 @@ import type { PlanningBoardStore } from "./planningBoardStore";
 export const BOARD_CONFLICT_NOTICE = "Board changed elsewhere. Reloaded.";
 export const BOARD_SAVE_FAILED_NOTICE = "Couldn't save the last change, so it was undone.";
 
-type Pending = { ops: BoardOp[]; entry: BoardUndoEntry | null };
+type Pending = { ops: BoardOp[]; entry: BoardUndoEntry | null; onSaved?: (saved: boolean) => void };
 
 export type BoardCommit = (ops: BoardOp[], label: string) => BoardUndoEntry | null | false;
 
@@ -74,7 +74,12 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
     history.current.clear();
     show(null);
     void reload();
-    return () => { generation.current += 1; };
+    return () => {
+      generation.current += 1;
+      // Changes not yet sent are dropped with the board; whoever waits on them hears so.
+      const unsent = pending.current.slice(inFlight.current ? 1 : 0);
+      for (const lost of unsent) { lost.onSaved?.(false); lost.onSaved = undefined; }
+    };
   }, [reload, show]);
 
   const pump = useCallback(async () => {
@@ -86,6 +91,8 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
       const base = confirmed.current;
       try {
         const saved = await store.apply({ project_id: base.project_id, expected_board_revision: base.board_revision, ops: change.ops });
+        // Told even when the board closed meanwhile: the store has it.
+        change.onSaved?.(true);
         if (current !== generation.current) return;
         confirmed.current = saved;
         pending.current = pending.current.slice(1);
@@ -93,13 +100,15 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
         pending.current = kept;
         show(next);
       } catch (error) {
-        if (current !== generation.current) return;
+        if (current !== generation.current) { change.onSaved?.(false); return; }
         inFlight.current = false;
         if (error instanceof BoardConflictError) {
+          for (const lost of pending.current) lost.onSaved?.(false);
           setNotice(BOARD_CONFLICT_NOTICE);
           await reload();
           return;
         }
+        change.onSaved?.(false);
         if (change.entry) history.current.remove(change.entry);
         touchHistory();
         const { doc: next, kept } = fold(base, pending.current.slice(1));
@@ -115,7 +124,7 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
    * Applies one gesture now and queues it for saving. Returns its undo entry
    * (null when nothing changed), or false when the board refused it.
    */
-  const applyChange = useCallback((ops: BoardOp[], label: string, record: boolean): BoardUndoEntry | null | false => {
+  const applyChange = useCallback((ops: BoardOp[], label: string, record: boolean, onSaved?: (saved: boolean) => void): BoardUndoEntry | null | false => {
     const before = display.current;
     if (!before || ops.length === 0) return null;
     let next: PlanningBoardDocument;
@@ -130,7 +139,7 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
     const layoutChanged = before.layout_mode !== next.layout_mode || before.structured_view !== next.structured_view;
     if (!entry && !layoutChanged) return null;
     if (record && entry) { history.current.push(entry); touchHistory(); }
-    pending.current = [...pending.current, { ops, entry: record ? entry : null }];
+    pending.current = [...pending.current, { ops, entry: record ? entry : null, onSaved }];
     show(next);
     setNotice(null);
     void pump();
@@ -138,6 +147,8 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
   }, [pump, show, touchHistory]);
 
   const commit: BoardCommit = useCallback((ops, label) => applyChange(ops, label, true), [applyChange]);
+  /** Like `commit`, and tells `onSaved` whether the store kept it. */
+  const commitSaved = useCallback((ops: BoardOp[], label: string, onSaved: (saved: boolean) => void) => applyChange(ops, label, true, onSaved), [applyChange]);
   /** A change the person did not make by hand (scene sync, linking): saved, never undone. */
   const commitQuiet = useCallback((ops: BoardOp[], label: string) => applyChange(ops, label, false), [applyChange]);
 
@@ -177,7 +188,7 @@ export function useBoardDocument(store: PlanningBoardStore, projectId: string, g
   const current = useCallback(() => display.current, []);
 
   return {
-    current, doc, loadError, notice, setNotice, reload, commit, commitQuiet, undo, redo, undoEntry,
+    current, doc, loadError, notice, setNotice, reload, commit, commitSaved, commitQuiet, undo, redo, undoEntry,
     /** The entry the next undo takes back, or null. */
     peekUndo: () => history.current.peekUndo(),
     canUndo: history.current.canUndo, canRedo: history.current.canRedo, historyVersion,

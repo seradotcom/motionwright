@@ -100,6 +100,7 @@ import {
 } from "./studioIcons";
 import { invoke } from "@tauri-apps/api/core";
 import { desktopPlanningBoardStore, localPlanningBoardStore } from "./board/planningBoardStore";
+import { useBoardAgentTurns, useBridgeBoardInbox } from "./board/boardAgentTurns";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ProjectMutationGate, ProjectReadSupersededError, sameProjectRevision } from "./projectMutation";
@@ -3498,6 +3499,9 @@ export default function App() {
   }, []);
 
   const project = boot?.project ?? null;
+  // Agents' board turns are placed wherever the person is: on the open Board, or into the board store.
+  const boardAgentInbox = useBridgeBoardInbox(project?.id ?? null);
+  useBoardAgentTurns(project, planningBoardStore, boardAgentInbox);
   useEffect(() => {
     if (libraryOpen || !assistantOpen || !project || !pendingLibraryAgentFocus.current) return;
     const focusScope = pendingLibraryAgentFocus.current;

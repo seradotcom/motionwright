@@ -298,6 +298,8 @@ test("Structured places cards by scene and moves them between scenes", async ({ 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Draft scene: The reveal, 3 items/ })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Note text" })).toHaveCount(0);
+  // Focus returns to the board in the next frame; a key sent before that has nowhere to go.
+  await expect(page.locator(".board-canvas:focus, .board-canvas :focus")).toHaveCount(1);
 
   // Back to Freeform: the note sits inside the frame it joined.
   await page.keyboard.press("Shift+A");
@@ -732,4 +734,96 @@ test("Read selection reads only the selected part", async ({ page }) => {
   expect(read.read.scope).toBe("selection");
   expect(read.read.board.frames).toHaveLength(1);
   expect(read.read.board.loose).toHaveLength(0);
+});
+
+test("Activity lists each turn, shows it, and undoes it later while keeping what the person edited", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  await page.evaluate(([proposal]) => window.boardHarness!.deliver!(proposal), [boardProposal(read.boardRevision, [
+    { op: "add_item", ref: "n1", kind: "note", text: "First idea" },
+    { op: "add_item", ref: "n2", kind: "note", text: "Second idea" },
+  ])]);
+  await expect(page.getByText("Codex added 2 notes")).toBeVisible();
+  // The person works on: edits one of the agent's notes and adds one of their own.
+  const note = page.getByRole("button", { name: "Note: First idea, added by the Agent" });
+  await note.dblclick();
+  await page.getByRole("textbox", { name: "Note text" }).fill("First idea, mine now");
+  await page.keyboard.press("Enter");
+
+  await page.getByRole("button", { name: "Activity" }).click();
+  const panel = page.getByRole("region", { name: "Activity" });
+  const row = panel.getByRole("listitem").first();
+  await expect(row).toContainText("Codex");
+  await expect(row).toContainText("Added 2 notes");
+  await expect(row).toContainText("Adds the middle of the film as drafts.");
+  await expect(row.getByRole("button", { name: "Undo Codex's turn" })).toBeVisible();
+  await row.getByRole("button", { name: "Show what Codex added" }).click();
+  await expect(page.locator("[data-board-item][data-selected]")).not.toHaveCount(0);
+
+  await row.getByRole("button", { name: "Undo Codex's turn" }).click();
+  await expect(page.getByText("Undid Codex's turn. 1 item was edited since and stays.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Note: First idea, mine now" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Note: Second idea/ })).toHaveCount(0);
+  await expect(row).toContainText("Undone");
+  await expect(row.getByRole("button", { name: "Undo Codex's turn" })).toHaveCount(0);
+  const reviews = await page.evaluate(() => window.boardHarness!.reviews);
+  expect(reviews.map(review => review.state)).toEqual(["applied", "declined"]);
+  expect(reviews[1].note).toContain("1 item was edited since and stays.");
+
+  // The record stays on this computer.
+  await page.reload();
+  await page.getByRole("button", { name: "Activity" }).click();
+  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first()).toContainText("Undone");
+});
+
+test("a turn that arrives while the Board is closed is there when it opens, with no conflict notice", async ({ page }) => {
+  await page.goto(HARNESS);
+  const read = await readBoardRequest(page);
+  await page.evaluate(() => window.boardHarness!.showBoard!(false));
+  await expect(page.getByRole("application", { name: "Board" })).toHaveCount(0);
+  await page.evaluate(([proposal]) => window.boardHarness!.deliver!(proposal), [boardProposal(read.boardRevision, [
+    { op: "add_frame", ref: "f1", name: "Placed while away", after: REVEAL_FRAME },
+    { op: "add_item", ref: "n1", kind: "note", text: "Away note", parent: "f1" },
+  ])]);
+  await expect.poll(() => page.evaluate(() => window.boardHarness!.reviews.map(review => review.state))).toEqual(["applied"]);
+  await page.evaluate(() => window.boardHarness!.showBoard!(true));
+  await expect(page.getByRole("button", { name: /^Draft scene: Placed while away.*added by the Agent/ })).toBeVisible();
+  await expect(page.getByText("Board changed elsewhere. Reloaded.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Activity" }).click();
+  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first()).toContainText("Added 1 draft scene and 1 note");
+});
+
+test("a read of a selection leaves a pin that waits, then reopens the card with what the turn did", async ({ page }) => {
+  await page.goto(HARNESS);
+  await page.getByRole("button", { name: /^Scene 1: Opening/ }).click({ position: { x: 300, y: 380 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Read selection" }).click();
+  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await field.fill("What is missing here?");
+  await field.press("Enter");
+  await expect(page.getByText("Sent to Local agent")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const pin = page.getByRole("button", { name: "Waiting for the Agent: What is missing here?" });
+  await expect(pin).toBeVisible();
+
+  const read = await page.evaluate(() => window.boardHarness!.boardRead as { boardRevision: number });
+  const requestId = await page.evaluate(() => window.boardHarness!.lastRequestId!);
+  await page.evaluate(([proposal, id]) => window.boardHarness!.deliver!(proposal, "Codex", id as string),
+    [boardProposal(read.boardRevision, [{ op: "add_item", ref: "n1", kind: "note", text: "A closing beat" }]), requestId] as const);
+  const landed = page.getByRole("button", { name: "The Agent's answer: What is missing here?" });
+  await expect(landed).toBeVisible();
+  await expect(page.getByRole("button", { name: "Note: A closing beat, added by the Agent" })).toBeAttached();
+
+  await page.keyboard.press("Escape");
+  await landed.click();
+  const card = page.getByRole("dialog", { name: "Ask the Agent" });
+  await expect(card).toContainText("What is missing here?");
+  await expect(card).toContainText("Codex added 1 note");
+  await card.getByRole("button", { name: "Show" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator("[data-board-item][data-selected]")).toHaveAttribute("aria-label", "Note: A closing beat, added by the Agent");
+  await page.getByRole("application", { name: "Board" }).focus();
+  await page.keyboard.press("Shift+1");
+  await landed.click();
+  await page.getByRole("dialog", { name: "Ask the Agent" }).getByRole("button", { name: "Remove pin" }).click();
+  await expect(page.getByRole("button", { name: /The Agent's answer/ })).toHaveCount(0);
 });

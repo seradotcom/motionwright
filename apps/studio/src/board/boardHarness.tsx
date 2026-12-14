@@ -12,7 +12,8 @@ import "../ui/theme/overlays.css";
 import "../ui/theme/components.css";
 import "../ui/theme/forms.css";
 import "../ui/theme/setup.css";
-import BoardWorkspace, { type BoardAgentInbox } from "../BoardWorkspace";
+import BoardWorkspace from "../BoardWorkspace";
+import { useBoardAgentTurns, type BoardAgentInbox } from "./boardAgentTurns";
 import type { InboxItem } from "../agent/agentBridgeApi";
 import { installStudioTooltips } from "../studioControlTooltips";
 import type { Project } from "../types";
@@ -62,7 +63,11 @@ declare global {
       /** The board request the last "Read board" or "Read selection" prepared. */
       boardRead?: unknown;
       /** Delivers a board proposal as an agent would, answering the last request. */
-      deliver?: (proposal: unknown, client?: string) => string;
+      deliver?: (proposal: unknown, client?: string, requestId?: string) => string;
+      /** The id the last sent request got, as the bridge would give it. */
+      lastRequestId?: string | null;
+      /** Closes or reopens the Board, as leaving for another workspace does. */
+      showBoard?: (shown: boolean) => void;
       /** What the board told the bridge about each delivered proposal. */
       reviews: { proposalId: string; state: string; note: string }[];
     };
@@ -144,16 +149,19 @@ function Harness() {
       setInboxItems(items => items.map(item => item.proposal_id === proposalId ? { ...item, state } : item));
     },
   }), [inboxItems]);
-  window.boardHarness!.deliver = (proposal, client = "Codex") => {
+  useBoardAgentTurns(current, flaky, inbox);
+  const [boardShown, setBoardShown] = useState(true);
+  window.boardHarness!.showBoard = setBoardShown;
+  window.boardHarness!.deliver = (proposal, client = "Codex", requestId) => {
     const proposalId = crypto.randomUUID();
     setInboxItems(items => [...items, {
-      proposal_id: proposalId, project_id: project.id, request_id: crypto.randomUUID(), kind: "board", connection_id: "harness", client,
+      proposal_id: proposalId, project_id: project.id, request_id: requestId ?? crypto.randomUUID(), kind: "board", connection_id: "harness", client,
       summary: "Board turn", created_at_ms: Date.now(), proposal: proposal as Record<string, unknown>, state: "waiting_for_review", reviewed_at_ms: null,
     }]);
     return proposalId;
   };
   return <div style={{ position: "fixed", inset: 0, display: "flex" }}>
-    <BoardWorkspace project={current} store={flaky} agentInbox={inbox}
+    {boardShown && <BoardWorkspace project={current} store={flaky}
       onCreateScene={async name => {
         await new Promise(resolve => setTimeout(resolve, 150));
         const failure = window.boardHarness!.failCreate;
@@ -176,8 +184,8 @@ function Harness() {
         // ?agent=none: nothing to send to; otherwise a connected agent takes it.
         if (report) setTimeout(() => report(params.get("agent") === "none"
           ? { state: "no-agent", message: "No agent connected. Your request stays in the Agent until one is." }
-          : { state: "sent", message: "Sent to Local agent" }), 200);
-      }} />
+          : { state: "sent", message: "Sent to Local agent", requestId: window.boardHarness!.lastRequestId = crypto.randomUUID() }), 200);
+      }} />}
   </div>;
 }
 
