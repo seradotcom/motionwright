@@ -2137,31 +2137,82 @@ fn retryable_motion_status_error(error: &Error) -> bool {
 pub fn preserve_motion_terminal_outcome(error: Error, data: &Value) -> Error {
     // A terminal state alone does not establish the Host's original certainty.
     // Legacy, malformed and contradictory diagnostics stay unknown.
-    let outcome_known = data.get("state").and_then(Value::as_str) == Some("failed")
-        && data.get("artifact").is_some_and(Value::is_null)
-        && data.get("failure_class").is_none_or(Value::is_null)
+    let failed_without_artifact = data.get("state").and_then(Value::as_str) == Some("failed")
+        && data.get("artifact").is_some_and(Value::is_null);
+    // The driver reports a renderer failure class only after the renderer
+    // process ran to completion and its own output was read, so that failure
+    // is observed, not inferred. It never comes with Host failure metadata;
+    // both together, or an unlisted class, stay unknown.
+    let classified_renderer_failure = failed_without_artifact
+        && data.get("host_failure").is_none_or(Value::is_null)
         && data
-            .get("host_failure")
-            .and_then(Value::as_object)
-            .is_some_and(|failure| {
-                failure.len() == 2
-                    && matches!(
-                        failure.get("kind").and_then(Value::as_str),
-                        Some(
-                            "timeout"
-                                | "resource_exhausted"
-                                | "access_denied"
-                                | "unavailable"
-                                | "protocol_failure"
-                                | "other"
+            .get("failure_class")
+            .and_then(Value::as_str)
+            .is_some_and(|class| class != "unclassified" && motion_failure_class(data) == class);
+    let outcome_known = classified_renderer_failure
+        || (failed_without_artifact
+            && data.get("failure_class").is_none_or(Value::is_null)
+            && data
+                .get("host_failure")
+                .and_then(Value::as_object)
+                .is_some_and(|failure| {
+                    failure.len() == 2
+                        && matches!(
+                            failure.get("kind").and_then(Value::as_str),
+                            Some(
+                                "timeout"
+                                    | "resource_exhausted"
+                                    | "access_denied"
+                                    | "unavailable"
+                                    | "protocol_failure"
+                                    | "other"
+                            )
                         )
-                    )
-                    && failure.get("outcome_known").and_then(Value::as_bool) == Some(true)
-            });
+                        && failure.get("outcome_known").and_then(Value::as_bool) == Some(true)
+                }));
     if outcome_known {
         error
     } else {
         error.uncertain()
+    }
+}
+
+#[cfg(test)]
+mod motion_terminal_outcome_tests {
+    use super::*;
+
+    fn failed(data: Value) -> bool {
+        preserve_motion_terminal_outcome(backend("render failed"), &data).outcome_known
+    }
+
+    #[test]
+    fn a_classified_renderer_failure_is_a_known_outcome() {
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":"font_evidence"
+        })));
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":"font_evidence","host_failure":null
+        })));
+    }
+
+    #[test]
+    fn unlisted_or_contradictory_classes_stay_unknown() {
+        let host = json!({"kind":"timeout","outcome_known":true});
+        for data in [
+            json!({"state":"failed","artifact":null,"failure_class":"invented"}),
+            json!({"state":"failed","artifact":null,"failure_class":"unclassified"}),
+            json!({"state":"failed","artifact":null,"failure_class":7}),
+            json!({"state":"failed","artifact":null,"failure_class":"font_evidence","host_failure":host}),
+            json!({"state":"failed","failure_class":"font_evidence"}),
+            json!({"state":"failed","artifact":{"frame_count":1},"failure_class":"font_evidence"}),
+            json!({"state":"cancelled","artifact":null,"failure_class":"font_evidence"}),
+            json!({"state":"failed","artifact":null,"failure_class":null}),
+        ] {
+            assert!(!failed(data.clone()), "{data}");
+        }
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":null,"host_failure":host
+        })));
     }
 }
 
