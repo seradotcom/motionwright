@@ -412,7 +412,9 @@ header.blender-source-evidence h5 { font-size: 17px; }
 @media (max-width: 800px) {
   .production-workspace { overflow-y: auto; }
   .production-workspace-header { flex-wrap: wrap; gap: 12px; }
-  .production-tools-layout { flex: none; }
+  /* The workspace scrolls here, so the open tool takes its full height instead of a 0px scroll box. */
+  .production-tools-layout { flex: none; grid-template-rows: none; }
+  .production-tool-content { overflow: visible; }
   .production-split { overflow: visible; flex: none; }
   .production-inspector { overflow: visible; }
   .production-viewer { min-height: 440px; }

@@ -2612,6 +2612,8 @@ function ProjectRail({
         {addingAsset && (
           <ProjectAssetImportForm key={railScope} ingestAsset={ingestAsset} onImported={(asset, formActive) => {
             if (formActive) importFocus.current = { scope: railScope, assetId: asset?.assetId ?? null };
+            // Show the list the new asset lands in, so focus can move to its row.
+            if (asset) setMediaListOpen(true);
             setAssetImport(current => current === assetImport ? null : current);
           }} />
         )}

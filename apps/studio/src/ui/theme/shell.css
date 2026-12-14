@@ -503,6 +503,9 @@ kbd {
 .app-shell[data-assistant-placement="left"] > .editor-grid.assistant-layout > .project-rail {
   margin-inline-start: var(--shell-gutter);
 }
+.app-shell[data-assistant-placement="left"] > .editor-grid.assistant-layout {
+  grid-template-columns: var(--tool-rail-width) var(--assistant-width) calc(var(--project-rail-width) + var(--shell-gutter)) minmax(0, 1fr);
+}
 .app-shell[data-assistant-placement="left"] > :is(.timeline-panel, .audio-review-transport) {
   margin-inline-start: calc(var(--tool-rail-width) + var(--assistant-width) + var(--shell-gutter));
 }

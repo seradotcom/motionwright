@@ -76,6 +76,8 @@
   opacity: 1;
 }
 .font-copy-fields textarea { resize: none; }
+/* The shared field look applies; only the 44px touch target is kept for this form. */
+:root :is(.app-shell, dialog, [popover]) .font-copy-editor .font-copy-fields :is(input, select):not(.timeline-header *, .board-inline-field) { min-block-size: 44px; }
 
 .font-copy-submit,
 .font-copy-records,
