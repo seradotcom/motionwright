@@ -1,0 +1,101 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-board-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "board_revision": 4
+    },
+    "intention": "Plan the middle of the film",
+    "scope": "board",
+    "board": {
+      "frames": [
+        {
+          "id": "a1000000-0000-4000-8000-000000000001",
+          "state": "linked",
+          "scene_id": "scene-open",
+          "name": "Opening",
+          "items": [
+            {
+              "id": "a1000000-0000-4000-8000-000000000004",
+              "kind": "note",
+              "text": "Slow push in, no music yet",
+              "detail": "",
+              "asset": null,
+              "described": true
+            }
+          ]
+        },
+        {
+          "id": "a1000000-0000-4000-8000-000000000002",
+          "state": "draft",
+          "scene_id": null,
+          "name": "The reveal",
+          "items": []
+        }
+      ],
+      "loose": [
+        {
+          "id": "a1000000-0000-4000-8000-000000000008",
+          "kind": "text",
+          "text": "Keep it under a minute",
+          "detail": "",
+          "asset": null,
+          "described": true
+        }
+      ],
+      "arrows": [
+        {
+          "id": "d4000000-0000-4000-8000-000000000001",
+          "kind": "then",
+          "label": "",
+          "from": "a1000000-0000-4000-8000-000000000001",
+          "to": "a1000000-0000-4000-8000-000000000002"
+        }
+      ],
+      "order": [
+        "a1000000-0000-4000-8000-000000000001",
+        "a1000000-0000-4000-8000-000000000002"
+      ]
+    },
+    "board_relation_meanings": {
+      "then": "Plays next",
+      "same_scene": "Parts of one scene",
+      "alternative": "Another version of the same moment"
+    },
+    "limits": {
+      "max_ops": 64,
+      "max_text_chars": 4000
+    },
+    "response_contract": {
+      "schema": "motionwright.assistant-board-proposal/1"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-board-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7,
+      "board_revision": 4
+    },
+    "rationale": "Tightens the opening and tidies the plan.",
+    "ops": [
+      {
+        "op": "add_item",
+        "ref": "n1",
+        "kind": "note",
+        "text": "New"
+      },
+      {
+        "op": "set_text",
+        "id": "n1",
+        "text": "Newer"
+      }
+    ]
+  },
+  "expect": "Edits name ids from the request, never refs."
+}

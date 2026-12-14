@@ -8,9 +8,11 @@ import { Button, IconButton, Select } from "./ui";
 import { Activity as ActivityGlyph, List, Minus, Plus, TriangleAlert } from "./studioIcons";
 import { isTypingTarget, singleKeyShortcutsEnabled } from "./shortcuts/registry";
 import { type AssistantBoardReference, type AssistantBoardRelation, type AssistantPrefillResult } from "./assistantExchange";
-import { markBoardTurnUndone, keptMessage, turnPresent, undoTurnOps, type BoardActivityTurn } from "./board/boardActivity";
+import { boardActivity, markBoardTurnUndone, recordBoardTurn, keptMessage, mergeTurn, setReviewStates, turnPresent, undoTurnOps, type BoardActivityTurn } from "./board/boardActivity";
+import { boardAgentTurn, type BoardReviewChange } from "./board/boardAgentTurn";
+import BoardNeedsReview from "./board/BoardNeedsReview";
 import BoardActivityPanel, { useBoardActivity } from "./board/BoardActivityPanel";
-import { addBoardPin, mountBoard, removeBoardPin, removeTurnPin, reportTurnUndone, useBoardPins } from "./board/boardAgentTurns";
+import { addBoardPin, mountBoard, removeBoardPin, removeTurnPin, reportTurnReviewed, reportTurnUndone, saveReadSnapshot, useBoardPins } from "./board/boardAgentTurns";
 import { BOARD_READ_TOO_LARGE, readBoard, type BoardRead } from "./board/boardRead";
 import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
@@ -96,6 +98,7 @@ type Toast = {
   entry?: BoardUndoEntry;
   /** Frames what was made, offered when it is out of view. */
   show?: () => void;
+  showLabel?: string;
 };
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
@@ -1066,6 +1069,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       setAsk(current => current && current.ids === ids ? { ...current, status: result, requestId: result.requestId ?? null } : current);
       if (result.state === "sent" || result.state === "prepared") setAskDraft("");
       // A read that went out waits under a pin where it was asked; its answer's loose cards go there.
+      if (read && result.state === "sent" && result.requestId && doc)
+        saveReadSnapshot(result.requestId, project.id, doc, read.read.scope === "selection" ? ids : null, prompt);
       if (read && result.state === "sent" && result.requestId) addBoardPin({ requestId: result.requestId, projectId: project.id,
         anchor: read.read.scope === "selection" ? anchor : null, prompt, at: Date.now(), line: result.message + ". Waiting for the answer." });
     };
@@ -1120,27 +1125,92 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (!doc) return;
     const { ops, kept } = undoTurnOps(doc, turn);
     const keptLine = kept ? " " + keptMessage(kept) : "";
-    if (ops.length === 0) { setToast({ message: "Nothing left to undo." + keptLine, key: Date.now(), action: null }); return; }
+    if (ops.length === 0) {
+      const pending = new Set((turn.review ?? []).filter(change => change.state === "pending").map(change => change.key));
+      if (pending.size) { discardReview(turn, pending); return; }
+      setToast({ message: "Nothing left to undo." + keptLine, key: Date.now(), action: null });
+      return;
+    }
     const entry = commit(ops, "Undo " + turn.client + "'s turn");
     if (entry === false) return;
     if (entry) activityUndos.current.set(entry, turn.proposalId);
+    const pending = new Set((turn.review ?? []).filter(change => change.state === "pending").map(change => change.key));
+    if (pending.size) setReviewStates(project.id, turn.proposalId, pending, "discarded");
     setSelection(current => { const gone = new Set(ops.flatMap(op => op.op === "remove_item" ? [op.id] : [])); return new Set([...current].filter(id => !gone.has(id))); });
     undoTurn(turn.proposalId, kept);
     setToast({ message: "Undid " + turn.client + "'s turn." + keptLine, key: Date.now(), entry: entry ?? undefined,
       action: entry ? { label: "Put back", run: () => { if (board.undoEntry(entry)) markBoardTurnUndone(project.id, turn.proposalId, false); focusCanvas(); } } : null });
   };
+  /** After the last held-back edit is decided, the agent hears how its turn went. */
+  const reviewDone = (turn: BoardActivityTurn) => {
+    const after = boardActivity(project.id).find(candidate => candidate.proposalId === turn.proposalId);
+    const review = after?.review ?? [];
+    if (review.some(change => change.state === "pending")) return;
+    const applied = review.filter(change => change.state === "applied").length;
+    const discarded = review.length - applied;
+    const landedFirst = turn.items.length + turn.arrows.length + turn.grown.length > 0;
+    if (applied === 0) reportTurnReviewed(turn.proposalId, "declined", "The person discarded " + plural(discarded, "change") + "."
+      + (landedFirst ? " The rest of the turn is on the board." : ""));
+    else reportTurnReviewed(turn.proposalId, "applied", "The person applied " + plural(applied, "change") + (discarded ? " and discarded " + discarded : "") + ".");
+  };
+  /** Applies the chosen held-back edits as one change, part of the turn for Undo. */
+  const applyReview = (turn: BoardActivityTurn, keys: Set<string>) => {
+    if (!doc) return;
+    setReviewFocus(null);
+    const chosen = (turn.review ?? []).filter(change => change.state === "pending" && keys.has(change.key));
+    const result = boardAgentTurn(doc, { source: {}, rationale: turn.rationale, ops: chosen.map(change => change.op), skipped: 0, gone: 0 },
+      project.scenes, null, { reviewed: true });
+    let entry: ReturnType<typeof commit> = false;
+    if (result.ops.length) {
+      entry = commit(result.ops, "Apply " + turn.client + "'s changes");
+      if (entry === false) return;
+    }
+    const before = doc;
+    // Undo puts the board back and the changes back in the list, as they were before Apply.
+    const record = boardActivity(project.id).find(entry => entry.proposalId === turn.proposalId);
+    setReviewStates(project.id, turn.proposalId, keys, "applied", next => mergeTurn(next, before, result.ops));
+    const refused = result.refused ? " " + plural(result.refused, "change") + " could not be made: the board has changed." : "";
+    const applied = entry;
+    setToast({ message: "Applied " + plural(chosen.length - result.refused, "change") + "." + refused, key: Date.now(),
+      action: applied && record ? { label: "Undo", run: () => { if (board.undoEntry(applied)) recordBoardTurn(project.id, record); focusCanvas(); } } : null });
+    reviewDone(turn);
+  };
+  const discardReview = (turn: BoardActivityTurn, keys: Set<string>) => {
+    setReviewFocus(null);
+    setReviewStates(project.id, turn.proposalId, keys, "discarded");
+    setToast({ message: "Discarded " + plural(keys.size, "change") + ".", key: Date.now(), action: null });
+    reviewDone(turn);
+  };
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  /** The review row the person is on, ringed on the canvas; the camera stays. */
+  const [reviewFocus, setReviewFocus] = useState<{ items: Set<string>; arrow: string | null } | null>(null);
+  const focusReview = (change: BoardReviewChange | null) => {
+    if (!change) { setReviewFocus(null); return; }
+    const op = change.op;
+    if (op.op === "set_arrow" || op.op === "remove_arrow") { setReviewFocus({ items: new Set(), arrow: op.id }); return; }
+    setReviewFocus({ items: new Set(op.op === "move_to_frame" && op.frame ? [op.id, op.frame] : [op.id]), arrow: null });
+  };
+  /** Read again: the same part of the board and the same words, ready to send. */
+  const readAgain = (turn: BoardActivityTurn) => {
+    if (!doc || !turn.ask) return;
+    const ids = turn.ask.ids?.filter(id => doc.items.some(item => item.id === id)) ?? null;
+    setAskDraft(turn.ask.prompt);
+    openRead(ids && ids.length ? ids : null);
+  };
   const landedRef = useRef<Parameters<typeof mountBoard>[0]["landed"]>(() => undefined);
   landedRef.current = ({ proposalId, created, message, entry, turn }) => {
-    if (!entry) return;
-    turnEntries.current.set(entry, proposalId);
-    setSelection(new Set(created));
+    if (entry) turnEntries.current.set(entry, proposalId);
+    if (created.length) setSelection(new Set(created));
     // The camera stays; when what was made is out of view, the toast offers to show it.
     const made = unionRect(turn.ops.flatMap(op => op.op === "put_item" && created.includes(op.item.id) ? [op.item.rect] : []));
     const visible = viewRef.current;
     const seen = made && size.width > 0 && rectContains(
       { ...screenToWorld(visible, { x: 0, y: 0 }), w: size.width / visible.zoom, h: size.height / visible.zoom }, made);
-    setToast({ message, key: Date.now(), entry, show: made && !seen ? () => fitTo(made) : undefined,
-      action: { label: "Undo", run: () => { if (board.undoEntry(entry)) undoTurn(proposalId); focusCanvas(); } } });
+    // Edits waiting for the person: the toast's first action opens them in Activity.
+    const waiting = turn.review.length > 0;
+    setToast({ message, key: Date.now(), entry: entry ?? undefined,
+      show: waiting ? () => { setOutline(false); setActivity(true); } : made && !seen ? () => fitTo(made) : undefined, showLabel: waiting ? "Review" : undefined,
+      action: entry ? { label: "Undo", run: () => { if (board.undoEntry(entry)) undoTurn(proposalId); focusCanvas(); } } : null });
   };
   const boardRef = useRef(board);
   boardRef.current = board;
@@ -1312,10 +1382,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         {kindLayout && kindLayout.shown.size === 0 && <p className="board-view-empty">
           {structuredView === "by_kind" ? "No media or notes on the board yet." : mediaFilter === "all" ? "No media on the board yet." : "Nothing of this kind on the board."}
         </p>}
-        <BoardWorld items={displayItems} arrows={kindLayout ? NO_ARROWS : doc.arrows} view={view} size={size} selection={selection} editingId={editingId}
+        <BoardWorld items={displayItems} arrows={kindLayout ? NO_ARROWS : doc.arrows} view={view} size={size} selection={reviewFocus?.items ?? selection} editingId={editingId}
           project={project} desktop={desktop} onCommitEdit={commitEdit} onCancelEdit={cancelEdit} onOpenInEditor={onOpenInEditor}
           hoveredFrame={hoveredFrame} creatingFrame={creatingFrame} onCreateScene={onCreateScene ? requestCreateScene : undefined}
-          selectedArrow={selectedArrow} hoveredArrow={hoveredArrow} editingArrow={editingArrow}
+          selectedArrow={selectedArrow} hoveredArrow={reviewFocus?.arrow ?? hoveredArrow} editingArrow={editingArrow}
           onCommitArrow={commitArrowLabel} onCancelArrow={cancelArrowLabel} draftArrow={draftArrow}
           handles={!structured} dropTarget={structuredDrop ?? freeformDrop} arrowRoute={arrowRoute}
           lifted={liftedCards}
@@ -1411,9 +1481,17 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             onClick={structured ? fitStructured : fitAll}>Fit</Button>
         </div>
         {activity && <BoardActivityPanel projectId={project.id} doc={doc} onShow={showTurn} onUndo={undoFromActivity}
-          onClose={() => { setActivity(false); focusCanvas(); }} />}
+          onApply={applyReview} onDiscard={discardReview} onOpenReview={turn => setReviewing(turn.proposalId)} onReadAgain={readAgain}
+          onFocusChange={focusReview}
+          onClose={() => { setActivity(false); setReviewFocus(null); focusCanvas(); }} />}
+        {reviewing && (() => {
+          const turn = activityTurns.find(candidate => candidate.proposalId === reviewing);
+          if (!turn?.review) return null;
+          return <BoardNeedsReview doc={doc} scenes={project.scenes} changes={turn.review} client={turn.client} rationale={turn.rationale}
+            onApply={keys => applyReview(turn, keys)} onDiscard={keys => discardReview(turn, keys)} onClose={() => setReviewing(null)} />;
+        })()}
         {toast && <BoardUndoToast message={toast.message} toastKey={toast.key} actionLabel={toast.action?.label}
-          onShow={toast.show ? () => { toast.show!(); setToast(current => current && { ...current, show: undefined }); } : null}
+          onShow={toast.show ? () => { toast.show!(); setToast(current => current && { ...current, show: undefined }); } : null} showLabel={toast.showLabel}
           onUndo={toast.action ? () => { toast.action!.run(); setToast(null); } : null} onDismiss={() => setToast(null)} />}
       </div>}
     {renameNote && (() => {

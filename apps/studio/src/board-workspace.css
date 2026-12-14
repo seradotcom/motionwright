@@ -2278,6 +2278,18 @@ button.board-agent-pin:focus-visible {
   text-overflow: ellipsis;
 }
 
+.board-activity-rationale[data-full] {
+  display: -webkit-box;
+  line-height: 1.45;
+  white-space: normal;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.board-activity-review[data-screen] {
+  justify-items: start;
+}
+
 .board-activity-row:not([data-state="applied"]) :is(.board-activity-summary, .board-activity-client) {
   color: var(--muted);
 }
@@ -2286,4 +2298,229 @@ button.board-agent-pin:focus-visible {
 .board-topbar-end .mw-button[aria-pressed="true"] {
   background: var(--tonal-active);
   color: var(--text);
+}
+
+/* ---------- Needs review ---------- */
+
+.board-activity-changed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.board-activity-changed p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.4;
+}
+
+.board-activity-review {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.board-activity-review > .mw-button {
+  justify-self: start;
+}
+
+.board-activity-review-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+
+.board-review {
+  display: grid;
+  gap: 8px;
+}
+
+.board-review-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-review-change label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 6px 6px 2px;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+}
+
+.board-review-change label:hover {
+  background: var(--tonal-fill);
+}
+
+.board-review-change .mw-checkbox {
+  flex: none;
+  margin-top: 2px;
+}
+
+.board-review-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.board-review-what {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: var(--mw-font-size-4);
+  font-weight: var(--mw-weight-medium);
+}
+
+.board-review-what bdi {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.board-review-reason {
+  flex: none;
+  color: var(--dim);
+  font-size: var(--mw-font-size-3);
+  font-weight: var(--mw-weight-regular, 400);
+}
+
+.board-review-before,
+.board-review-after {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--mw-font-size-4);
+  line-height: 1.4;
+  text-decoration-thickness: 1px;
+  white-space: pre-line;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.board-review-before {
+  color: var(--dim);
+  text-decoration-line: line-through;
+}
+
+.board-review-after {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.board-review-note {
+  color: var(--muted);
+  font-size: var(--mw-font-size-3);
+  line-height: 1.4;
+}
+
+.board-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.board-review-actions .mw-button {
+  height: 28px;
+}
+
+/* More than 10 changes: the list beside the board in miniature. */
+.board-review-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--board-canvas);
+}
+
+.board-review-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 12px;
+  border-right: 1px solid var(--hairline);
+  background: var(--surface-1);
+}
+
+.board-review-side .board-review {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 0 12px;
+}
+
+.board-review-side .board-review-list {
+  align-content: start;
+  overflow: auto;
+}
+
+.board-review-rationale {
+  margin: 0;
+  padding: 0 14px 10px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  line-height: 1.45;
+}
+
+.board-review-map {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 32px;
+}
+
+.board-review-map svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.board-review-map rect {
+  fill: var(--surface-2);
+  stroke: var(--hairline-strong, var(--hairline));
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.board-review-map rect[data-frame] {
+  fill: var(--surface-1);
+}
+
+.board-review-map rect[data-tone="1"] { fill: var(--board-note-1); }
+.board-review-map rect[data-tone="2"] { fill: var(--board-note-2); }
+.board-review-map rect[data-tone="3"] { fill: var(--board-note-3); }
+.board-review-map rect[data-tone="4"] { fill: var(--board-note-4); }
+.board-review-map rect[data-tone="5"] { fill: var(--board-note-5); }
+.board-review-map rect[data-tone="6"] { fill: var(--board-note-6); }
+
+.board-review-map rect[data-marked] {
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.board-review-map rect[data-focused] {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.board-review-map rect[data-focused]:not([data-tone]) {
+  fill: var(--tonal-active);
+}
+
+.board-review-map text {
+  fill: var(--muted);
+  font-family: inherit;
+  font-weight: var(--mw-weight-medium);
 }

@@ -92,4 +92,31 @@ describe("board activity", () => {
     expect(activity.boardActivity("project")).toHaveLength(activity.BOARD_ACTIVITY_LIMIT);
     expect(activity.boardActivity("other")).toEqual([]);
   });
+
+  it("takes back edits and reviewed removals, and keeps an edit the person changed again", async () => {
+    const activity = await load();
+    const before = doc();
+    const BEAT = "a1000000-0000-4000-8000-000000000005", SHAPE = "a1000000-0000-4000-8000-000000000007";
+    const beat = before.items.find(item => item.id === BEAT)!;
+    const edit: BoardOp[] = [{ op: "put_item", item: { ...beat, text: "Reveal it slowly" } }, { op: "put_arrow", arrow: { ...before.arrows[0], label: "cut" } }];
+    let record = activity.turnRecord(before, edit, { proposalId: "p3", requestId: null, client: "Codex", at: 1, summary: "Changed 2 items", rationale: "" });
+    const edited = apply(before, edit);
+    // The person approves a removal later; it joins the same turn.
+    const removal: BoardOp[] = [{ op: "remove_item", id: SHAPE }];
+    record = activity.mergeTurn(record, edited, removal);
+    const after = apply(edited, removal);
+    expect(activity.turnState(after, record)).toBe("applied");
+    const { ops, kept } = activity.undoTurnOps(after, record);
+    expect(kept).toBe(0);
+    const undone = apply(after, ops);
+    expect(undone.items.find(item => item.id === BEAT)!.text).toBe("Reveal the logo");
+    expect(undone.arrows[0].label).toBe(before.arrows[0].label);
+    expect({ ...undone.items.find(item => item.id === SHAPE), seq: 0 }).toEqual({ ...before.items.find(item => item.id === SHAPE), seq: 0 });
+
+    // Edited again by the person: that edit stays, and is counted.
+    const mine = apply(after, [{ op: "put_item", item: { ...after.items.find(item => item.id === BEAT)!, text: "My words", made_by: null } }]);
+    const again = activity.undoTurnOps(mine, record);
+    expect(again.kept).toBe(1);
+    expect(apply(mine, again.ops).items.find(item => item.id === BEAT)!.text).toBe("My words");
+  });
 });

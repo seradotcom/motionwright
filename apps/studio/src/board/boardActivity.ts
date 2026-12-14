@@ -1,4 +1,6 @@
 import { plural } from "./BoardCard";
+import { applyBoardOps } from "./boardModel";
+import type { BoardReviewChange } from "./boardAgentTurn";
 import type { BoardArrow, BoardItem, BoardOp, PlanningBoardDocument } from "./planningBoardContract";
 
 /**
@@ -22,13 +24,24 @@ export type BoardActivityTurn = {
   /** What the turn put on the board, as it was placed. */
   items: BoardItem[];
   arrows: BoardArrow[];
-  /** Frames that already existed and grew to hold the new cards. */
-  grown: { before: BoardItem; after: BoardItem }[];
+  /** Items that existed and changed: frames grown to hold cards, edited text, moved cards. */
+  grown: Change<BoardItem>[];
   /** Taken back by the person; what was edited since may still be there. */
   undone: boolean;
+  /** Items and arrows the turn removed, with what they were. */
+  removed?: BoardItem[];
+  removedArrows?: BoardArrow[];
+  arrowChanges?: Change<BoardArrow>[];
+  /** Edits that wait for the person, and what became of them. */
+  review?: BoardReviewChange[];
+  /** Edits not applied because the board changed after the agent read it. */
+  changedSince?: number;
+  /** What was asked and about which part, for "Read again". */
+  ask?: { prompt: string; ids: string[] | null };
 };
+type Change<T> = { before: T; after: T };
 
-export type BoardActivityState = "applied" | "undone" | "out_of_date";
+export type BoardActivityState = "applied" | "needs_review" | "undone" | "out_of_date";
 
 const listeners = new Set<() => void>();
 const cache = new Map<string, BoardActivityTurn[]>();
@@ -68,42 +81,70 @@ export function subscribeBoardActivity(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+/** What `ops` did to `before`: added, changed and removed items and arrows. */
+function diff(before: PlanningBoardDocument, ops: readonly BoardOp[]) {
+  const after = applyBoardOps(before, { project_id: before.project_id, expected_board_revision: before.board_revision, ops: [...ops] });
+  const old = new Map(before.items.map(item => [item.id, item]));
+  const next = new Map(after.items.map(item => [item.id, item]));
+  const oldArrows = new Map(before.arrows.map(arrow => [arrow.id, arrow]));
+  const nextArrows = new Map(after.arrows.map(arrow => [arrow.id, arrow]));
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    items: after.items.filter(item => !old.has(item.id)),
+    grown: after.items.flatMap(item => old.has(item.id) && !same(old.get(item.id), item) ? [{ before: old.get(item.id)!, after: item }] : []),
+    removed: before.items.filter(item => !next.has(item.id)),
+    arrows: after.arrows.filter(arrow => !oldArrows.has(arrow.id)),
+    arrowChanges: after.arrows.flatMap(arrow => oldArrows.has(arrow.id) && !same(oldArrows.get(arrow.id), arrow) ? [{ before: oldArrows.get(arrow.id)!, after: arrow }] : []),
+    removedArrows: before.arrows.filter(arrow => !nextArrows.has(arrow.id)),
+  };
+}
+
 /** Builds the record of a turn from the ops that placed it on `before`. */
-export function turnRecord(before: PlanningBoardDocument, ops: readonly BoardOp[], details: Omit<BoardActivityTurn, "items" | "arrows" | "grown" | "undone">): BoardActivityTurn {
-  const existing = new Map(before.items.map(item => [item.id, item]));
-  const items: BoardItem[] = [];
-  const grown: BoardActivityTurn["grown"] = [];
-  const arrows: BoardArrow[] = [];
-  for (const op of ops) {
-    if (op.op === "put_item") {
-      const old = existing.get(op.item.id);
-      if (old) grown.push({ before: old, after: op.item }); else items.push(op.item);
-    } else if (op.op === "put_arrow") arrows.push(op.arrow);
-  }
-  return { ...details, items, arrows, grown, undone: false };
+export function turnRecord(before: PlanningBoardDocument, ops: readonly BoardOp[],
+  details: Omit<BoardActivityTurn, "items" | "arrows" | "grown" | "undone" | "removed" | "removedArrows" | "arrowChanges">): BoardActivityTurn {
+  return { ...details, ...(ops.length ? diff(before, ops) : { items: [], grown: [], removed: [], arrows: [], arrowChanges: [], removedArrows: [] }), undone: false };
+}
+
+/** Adds what reviewed edits did to the turn's record, so Undo takes them back too. */
+export function mergeTurn(turn: BoardActivityTurn, before: PlanningBoardDocument, ops: readonly BoardOp[]): BoardActivityTurn {
+  if (ops.length === 0) return turn;
+  const more = diff(before, ops);
+  return { ...turn, items: [...turn.items, ...more.items], arrows: [...turn.arrows, ...more.arrows], grown: [...turn.grown, ...more.grown],
+    removed: [...(turn.removed ?? []), ...more.removed], removedArrows: [...(turn.removedArrows ?? []), ...more.removedArrows],
+    arrowChanges: [...(turn.arrowChanges ?? []), ...more.arrowChanges] };
 }
 
 /** An item the turn made that nobody has changed since: it still carries the agent's mark. */
 const untouched = (item: BoardItem | undefined) => item?.made_by === "agent" && item.scene_id === null;
 const sameArrow = (a: BoardArrow | undefined, b: BoardArrow) => !!a && a.from === b.from && a.to === b.to && a.kind === b.kind && a.label === b.label;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** What the turn made that is still on the board. */
+/** What the turn made or changed that is still as it left it on the board. */
 export function turnPresent(doc: Pick<PlanningBoardDocument, "items" | "arrows">, turn: BoardActivityTurn): string[] {
-  const items = new Set(doc.items.map(item => item.id));
-  const arrows = new Set(doc.arrows.map(arrow => arrow.id));
-  return [...turn.items.filter(item => items.has(item.id)).map(item => item.id), ...turn.arrows.filter(arrow => arrows.has(arrow.id)).map(arrow => arrow.id)];
+  const items = new Map(doc.items.map(item => [item.id, item]));
+  const arrows = new Map(doc.arrows.map(arrow => [arrow.id, arrow]));
+  return [
+    ...turn.items.filter(item => items.has(item.id)).map(item => item.id),
+    ...turn.grown.filter(change => change.after.kind !== "scene_frame" || change.before.text !== change.after.text)
+      .filter(change => items.has(change.after.id)).map(change => change.after.id),
+    ...turn.arrows.filter(arrow => arrows.has(arrow.id)).map(arrow => arrow.id),
+    ...(turn.arrowChanges ?? []).filter(change => arrows.has(change.after.id)).map(change => change.after.id),
+  ];
 }
 
 /** Undone once the person took it back, even when what they edited since stays; out of date when its work is gone some other way. */
 export function turnState(doc: Pick<PlanningBoardDocument, "items" | "arrows">, turn: BoardActivityTurn): BoardActivityState {
   if (turn.undone) return "undone";
-  return turnPresent(doc, turn).length > 0 ? "applied" : "out_of_date";
+  if (turn.review?.some(change => change.state === "pending")) return "needs_review";
+  const removedSomething = (turn.removed?.length ?? 0) + (turn.removedArrows?.length ?? 0) > 0;
+  return turnPresent(doc, turn).length > 0 || removedSomething ? "applied" : "out_of_date";
 }
 
 /**
  * Takes a turn back on the board as it is now: removes what it made and
- * nobody changed since, and gives grown frames their old height back if
- * nobody resized them. What was edited since stays, and is counted.
+ * nobody changed since, puts back what it changed or removed where nobody
+ * touched it since, and gives grown frames their old height back if nobody
+ * resized them. What was edited since stays, and is counted.
  */
 export function undoTurnOps(doc: PlanningBoardDocument, turn: BoardActivityTurn): { ops: BoardOp[]; kept: number } {
   const items = new Map(doc.items.map(item => [item.id, item]));
@@ -126,11 +167,49 @@ export function undoTurnOps(doc: PlanningBoardDocument, turn: BoardActivityTurn)
     // A frame kept only for the cards in it is not counted: the cards are.
     else if (now && !untouched(now)) kept += 1;
   }
+  // What it removed comes back, frames first so their cards can rejoin them.
+  // An item that comes back takes a new place in the board's creation order, as anything added does.
+  const back = new Set<string>();
+  let seq = doc.next_seq;
+  const removed = [...(turn.removed ?? [])].sort((a, b) => Number(b.kind === "scene_frame") - Number(a.kind === "scene_frame"));
+  for (const item of removed) {
+    if (items.has(item.id)) continue;
+    const parent = item.parent && (items.has(item.parent) || back.has(item.parent)) ? item.parent : null;
+    ops.push({ op: "put_item", item: { ...item, parent, seq: seq++ } });
+    back.add(item.id);
+  }
   for (const { before, after } of turn.grown) {
     const now = items.get(after.id);
-    if (now && now.rect.h === after.rect.h && now.rect.w === after.rect.w) ops.push({ op: "put_item", item: { ...now, rect: { ...now.rect, h: before.rect.h } } });
+    if (!now) continue;
+    const parent = before.parent && (items.has(before.parent) || back.has(before.parent)) ? before.parent : null;
+    if (same(now, after)) ops.push({ op: "put_item", item: { ...before, parent } });
+    else if (now.rect.h === after.rect.h && now.rect.w === after.rect.w && before.rect.h !== after.rect.h && before.text === after.text)
+      ops.push({ op: "put_item", item: { ...now, rect: { ...now.rect, h: before.rect.h } } });
+    else if (before.text !== after.text || before.parent !== after.parent) kept += 1;
+  }
+  for (const { before, after } of turn.arrowChanges ?? []) {
+    const now = arrows.get(after.id);
+    if (same(now, after)) ops.push({ op: "put_arrow", arrow: before });
+    else if (now) kept += 1;
+  }
+  const ends = new Set([...doc.items.map(item => item.id), ...back]);
+  for (const arrow of turn.removedArrows ?? []) {
+    if (arrows.has(arrow.id) || !ends.has(arrow.from) || !ends.has(arrow.to)) continue;
+    if (doc.arrows.some(other => (other.from === arrow.from && other.to === arrow.to) || (other.from === arrow.to && other.to === arrow.from))) continue;
+    ops.push({ op: "put_arrow", arrow });
   }
   return { ops, kept };
+}
+
+/** Records what became of held-back edits. */
+export function setReviewStates(projectId: string, proposalId: string, keys: ReadonlySet<string>, state: "applied" | "discarded",
+  update?: (turn: BoardActivityTurn) => BoardActivityTurn) {
+  const turns = boardActivity(projectId);
+  save(projectId, turns.map(turn => {
+    if (turn.proposalId !== proposalId) return turn;
+    const next = { ...turn, review: turn.review?.map(change => keys.has(change.key) ? { ...change, state } : change) };
+    return update ? update(next) : next;
+  }));
 }
 
 /** "2 items were edited since and stay." */
