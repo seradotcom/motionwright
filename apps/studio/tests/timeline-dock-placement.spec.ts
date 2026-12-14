@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // The timeline dock sits in the same place in every editorial workspace, so
 // switching between Narrative and Timeline never moves or resizes it.
-for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 900 }]) {
+for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 900 }, { width: 375, height: 812 }]) {
   test(`the timeline dock keeps its box between Narrative and Timeline at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto("/");
@@ -22,9 +22,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 820, height: 900 
     expect(narrative).toEqual(timeline);
     expect(await box("Timeline")).toEqual(timeline);
 
-    // The dock starts where the workspace islands start, after the tool rail.
-    const railWidth = await page.locator(".app-shell").evaluate(node =>
-      parseFloat(getComputedStyle(node).getPropertyValue("--tool-rail-width")));
-    expect(timeline.x).toBeGreaterThanOrEqual(Math.round(railWidth));
+    const shell = page.locator(".app-shell");
+    const inset = (name: string) => shell.evaluate((node, prop) =>
+      parseFloat(getComputedStyle(node).getPropertyValue(prop)), name);
+    if (viewport.width > 620) {
+      // The dock starts where the workspace islands start, after the tool rail.
+      expect(timeline.x).toBeGreaterThanOrEqual(Math.round(await inset("--tool-rail-width")));
+    } else {
+      // On phones the tool rail is a top bar, so the dock keeps only the edge gutter.
+      expect(timeline.x).toBe(Math.round(await inset("--shell-gutter")));
+    }
   });
 }

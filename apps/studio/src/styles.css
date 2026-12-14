@@ -2110,6 +2110,12 @@ kbd {
 [data-editor-desk]:not([data-assistant-placement]) > .timeline-panel {
   margin-inline: var(--tool-rail-width) var(--shell-gutter);
 }
+/* Below 620px the tool rail is a top bar, so the dock has no column to clear. */
+@media (max-width: 620px) {
+  .app-shell:not([data-assistant-placement="left"]) > .timeline-panel {
+    margin-inline: var(--shell-gutter);
+  }
+}
 @media (max-width: 860px) {
   .app-shell[data-editor-desk] { --editor-gutter: 4px; }
   [data-editor-desk] .preview-stage { margin-inline: 0; }
