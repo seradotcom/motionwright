@@ -577,7 +577,9 @@ impl ProductionCoordinator {
         )?;
         let attempt = self.claim(project, &key)?;
         let driver_request = format!("rc-{}-m{attempt}", &key.digest[..22]);
-        let result = self
+        let mut attempt_scope = self.clone();
+        attempt_scope.recovery_budget_attempt = Some(attempt);
+        let result = attempt_scope
             .render_motion_canvas_segments(
                 project.id,
                 expected,
