@@ -88,7 +88,7 @@
       "status": "OPEN_SOURCE_REMOVED_RUNTIME_UNVERIFIED",
       "direct_dependency": false,
       "registry_checksum": "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31",
-      "reviewed_motion_canvas_lock_source": "git+https://github.com/seradotcom/semwright?rev=d0544270fc31fddc570e6f2ae25e14c49e87f02f#d0544270fc31fddc570e6f2ae25e14c49e87f02f",
+      "reviewed_motion_canvas_lock_source": "git+https://github.com/seradotcom/semwright?rev=b1dcac385e973d3a45a175df9caf0460cd4f72eb#b1dcac385e973d3a45a175df9caf0460cd4f72eb",
       "required_lock_context": {
         "motionwright-manim-profile": "0.1.0",
         "semwright-driver-motion-canvas": "1.0.0",

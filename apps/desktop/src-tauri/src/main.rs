@@ -114,7 +114,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use workflow_native::{WorkflowActionFailure, WorkflowActionRequest, WorkflowActionResponse};
 
-const SEMWRIGHT_REVISION: &str = "d0544270fc31fddc570e6f2ae25e14c49e87f02f";
+const SEMWRIGHT_REVISION: &str = "b1dcac385e973d3a45a175df9caf0460cd4f72eb";
 const SEMWRIGHT_VERSION: &str = "1.0.0";
 
 #[derive(Clone)]

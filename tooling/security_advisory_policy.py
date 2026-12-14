@@ -225,8 +225,8 @@ def verify_ttf_parser_review(lock: dict[str, Any], advisory: dict[str, Any]) -> 
         fail("Fontations exact registry source, version or checksum changed; review required")
     driver = [p for p in lock["package"] if p.get("name") == "semwright-driver-motion-canvas"]
     reviewed_sdk = (
-        "git+https://github.com/seradotcom/semwright?rev=d0544270fc31fddc570e6f2ae25e14c49e87f02f"
-        "#d0544270fc31fddc570e6f2ae25e14c49e87f02f"
+        "git+https://github.com/seradotcom/semwright?rev=b1dcac385e973d3a45a175df9caf0460cd4f72eb"
+        "#b1dcac385e973d3a45a175df9caf0460cd4f72eb"
     )
     if (len(driver) != 1
             or driver[0].get("version") != "1.0.0"

@@ -301,7 +301,7 @@ export const fixtureBootstrap: Bootstrap = {
   project: structuredClone(fixtureProject),
   native_sdk: {
     application: "motionwright",
-    pinned_revision: "d0544270fc31fddc570e6f2ae25e14c49e87f02f",
+    pinned_revision: "b1dcac385e973d3a45a175df9caf0460cd4f72eb",
     version: "1.0.0",
     mode: "browser-demo"
   }
