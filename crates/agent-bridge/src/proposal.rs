@@ -591,10 +591,11 @@ fn new_board_ref<'a>(op: &'a Map<String, Value>, known: &HashSet<&str>) -> Resul
 fn validate_board_ops(ops: Option<&Value>, target: &Target) -> Result<usize> {
     let ops = ops
         .and_then(Value::as_array)
-        .filter(|ops| !ops.is_empty() && ops.len() <= MAX_BOARD_OPS)
+        // No ops is an answer: the rationale says it, and the board stays as it is.
+        .filter(|ops| ops.len() <= MAX_BOARD_OPS)
         .ok_or_else(|| {
             BridgeError::invalid(format!(
-                "A board proposal must contain 1–{MAX_BOARD_OPS} ops."
+                "A board proposal must contain 0–{MAX_BOARD_OPS} ops."
             ))
         })?;
     let known: HashSet<&str> = target

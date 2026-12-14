@@ -60,7 +60,7 @@ declare global {
       addScene?: (name: string) => void;
       /** The next "Create scene" fails with this message. */
       failCreate: string | null;
-      /** The board request the last "Read board" or "Read selection" prepared. */
+      /** The board request the last "Ask the Agent" prepared. */
       boardRead?: unknown;
       /** Delivers a board proposal as an agent would, answering the last request. */
       deliver?: (proposal: unknown, client?: string, requestId?: string) => string;
@@ -175,6 +175,14 @@ function Harness() {
       }}
       onOpenInEditor={sceneId => { window.boardHarness!.opened.push(sceneId); setTick(tick => tick + 1); }}
       agentOpen={params.get("agent") === "open"}
+      // ?files=1: a desktop with a file picker that always picks a new image.
+      onImportFile={params.get("files") === "1" ? async () => {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        const asset = { id: "c3000000-0000-4000-8000-0000000000" + String(40 + current.assets.length), name: "picked-from-disk.png",
+          media_type: "image/png", content_sha256: null, source_revision: null };
+        setCurrent(before => ({ ...before, assets: [...before.assets, asset] } as unknown as Project));
+        return asset;
+      } : undefined}
       onOpenAgent={() => { window.boardHarness!.asked.push({ prompt: "", itemIds: [], prepared: false }); setTick(tick => tick + 1); }}
       onAskAgent={(prompt, board, report, relations = [], boardRead) => {
         window.boardHarness!.asked.push({ prompt, itemIds: board.map(item => item.id), prepared: !!report });

@@ -58,6 +58,8 @@ export type BoardAgentTurn = {
   refused: number;
   /** Frames that could not hold every card meant for them: those cards sit beside the frame instead. */
   outside: { frame: string; count: number }[];
+  /** A turn with no ops answers in words: the agent's rationale is its answer. Null when the turn changes the board. */
+  answer: string | null;
 };
 
 const pairOf = (a: string, b: string) => a < b ? a + "\u0000" + b : b + "\u0000" + a;
@@ -262,7 +264,8 @@ export function boardAgentTurn(doc: PlanningBoardDocument, proposal: AssistantBo
     if (op.op === "remove_item" || op.op === "remove_arrow") counts.removed += 1;
     else { counts.changed += 1; created.push(op.id); }
   }
-  return { ops, created, counts, outside, review, changedSince, refused };
+  const answer = proposal.ops.length === 0 && !proposal.gone && !proposal.skipped ? proposal.rationale : null;
+  return { ops, created, counts, outside, review, changedSince, refused, answer };
 }
 
 /** An edit naming a frame this turn made by its ref names it by its new id. */

@@ -48,7 +48,7 @@ export const boardShortcuts: readonly BoardShortcutEntry[] = [
   entry("board-file", "Add file", [{ key: "i" }], { singleKey: true }),
   entry("board-quick-insert", "Quick insert", [{ key: "/" }], { singleKey: true }),
   entry("board-group", "Group as scene", [{ key: "g", mod: true }]),
-  entry("board-ask", "Ask the Agent about the selection", [{ key: "Enter", mod: true }]),
+  entry("board-ask", "Ask the Agent about the selection or the board", [{ key: "Enter", mod: true }]),
   entry("board-duplicate", "Duplicate", [{ key: "d", mod: true }]),
   entry("board-delete", "Delete", [{ key: "Delete" }, { key: "Backspace" }]),
   entry("board-undo", "Undo", [{ key: "z", mod: true }], { repeat: true }),

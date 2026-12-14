@@ -94,7 +94,7 @@ pub fn contract(kind: ProposalKind) -> Value {
                 json!({ "type": "string", "description": "An id from the request; never a ref" });
             (
                 json!({ "ops": {
-                    "type": "array", "minItems": 1, "maxItems": crate::proposal::MAX_BOARD_OPS,
+                    "type": "array", "minItems": 0, "maxItems": crate::proposal::MAX_BOARD_OPS,
                     "items": { "oneOf": [
                         { "type": "object", "additionalProperties": false, "required": ["op", "ref", "name"],
                           "properties": { "op": { "const": "add_frame" }, "ref": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -131,6 +131,7 @@ pub fn contract(kind: ProposalKind) -> Value {
                 ] }),
                 vec![
                     "Board proposals add, edit, move and remove draft frames, notes, text, beats and arrows on the person's planning board. They answer a request sent from the Board: pass its request_id.",
+                    "If the person only asked a question, or nothing on the board should change, return no ops and put your answer in rationale, as plain text. You cannot change the film's scenes from here. If they ask for that, say so in your answer.",
                     "They are placed on the person's Board and the person can undo them. Removing anything, replacing text the person wrote, touching a frame linked to a scene of the film, or changing more than 3 existing frames waits for the person's review. Nothing in the film's scenes changes.",
                     "Edits name ids from the request. A frame linked to a scene cannot be removed, frames and arrows are not moved, and media keeps the words the person gave it.",
                     "Never choose ids or positions. Give each new frame or card a ref; Motionwright creates the ids and places everything.",

@@ -38,10 +38,12 @@ export type BoardActivityTurn = {
   changedSince?: number;
   /** What was asked and about which part, for "Read again". */
   ask?: { prompt: string; ids: string[] | null };
+  /** The agent's answer, when the turn changed nothing on the board. */
+  answer?: string;
 };
 type Change<T> = { before: T; after: T };
 
-export type BoardActivityState = "applied" | "needs_review" | "undone" | "out_of_date";
+export type BoardActivityState = "applied" | "needs_review" | "undone" | "out_of_date" | "answered";
 
 const listeners = new Set<() => void>();
 const cache = new Map<string, BoardActivityTurn[]>();
@@ -134,6 +136,7 @@ export function turnPresent(doc: Pick<PlanningBoardDocument, "items" | "arrows">
 
 /** Undone once the person took it back, even when what they edited since stays; out of date when its work is gone some other way. */
 export function turnState(doc: Pick<PlanningBoardDocument, "items" | "arrows">, turn: BoardActivityTurn): BoardActivityState {
+  if (turn.answer !== undefined) return "answered";
   if (turn.undone) return "undone";
   if (turn.review?.some(change => change.state === "pending")) return "needs_review";
   const removedSomething = (turn.removed?.length ?? 0) + (turn.removedArrows?.length ?? 0) > 0;

@@ -17,14 +17,13 @@ export function noteToneName(tone: BoardNoteTone): string {
  * A small island over a selection: how many, and what to do with them. Notes
  * also get their colours here. It keeps its size at any zoom and hides while dragging.
  */
-export default function BoardSelectionBar({ at, count, name, onAsk, onRead, onGroup, tone, onTone, textSize, onTextSize, onCreateScene }: {
+export default function BoardSelectionBar({ at, count, name, onAsk, onGroup, tone, onTone, textSize, onTextSize, onCreateScene }: {
   at: { x: number; y: number };
   count: number;
   /** One item: its name instead of a count. */
   name?: string;
+  /** The Agent reads the selection, then answers or changes the board. */
   onAsk: () => void;
-  /** The agent reads the selection and may add to the board. */
-  onRead?: () => void;
   /** Null hides "Group as scene" (Structured places cards itself). */
   onGroup: (() => void) | null;
   /** Only notes selected: their shared colour, or null when they differ. Undefined hides the colours. */
@@ -70,8 +69,7 @@ export default function BoardSelectionBar({ at, count, name, onAsk, onRead, onGr
       <span className="board-toolbar-rule" aria-hidden="true" />
     </>}
     {onCreateScene && <Button variant="ghost" size="compact" data-studio-tooltip="Add this Draft to the film's scenes" onClick={onCreateScene}>Create scene</Button>}
-    <Button variant="ghost" size="compact" data-studio-tooltip="Ask the Agent about this (Ctrl Enter)" onClick={onAsk}>Ask the Agent</Button>
-    {onRead && <Button variant="ghost" size="compact" data-studio-tooltip="The Agent reads the selection and adds to the board" onClick={onRead}>Read selection</Button>}
+    <Button variant="ghost" size="compact" data-studio-tooltip="Ask about the selection, or ask for changes to it (Ctrl Enter)" onClick={onAsk}>Ask the Agent</Button>
     {onGroup && <Button variant="ghost" size="compact" data-studio-tooltip="Group as scene (Ctrl G)" onClick={onGroup}>Group as scene</Button>}
   </div>;
 }

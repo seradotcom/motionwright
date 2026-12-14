@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MenuRow } from "../ui";
-import { Film, Image as ImageGlyph, Volume2 } from "../studioIcons";
+import { Film, FolderOpen, Image as ImageGlyph, Volume2 } from "../studioIcons";
 import type { Asset } from "../types";
 
 export type BoardMediaKind = "image" | "video" | "audio";
@@ -21,8 +21,10 @@ export function boardAssets(assets: readonly Asset[]): Asset[] {
 const GLYPH = { image: ImageGlyph, video: Film, audio: Volume2 } as const;
 
 /** A small list of the project's media; picking one places it on the board. */
-export default function BoardAssetPicker({ assets, at, onPick, onClose }: {
+export default function BoardAssetPicker({ assets, at, onPick, onClose, onFromComputer }: {
   assets: readonly Asset[];
+  /** Opens the computer's file picker. Omitted where files cannot be imported. */
+  onFromComputer?: () => void;
   at: { x: number; y: number };
   onPick: (asset: Asset) => void;
   onClose: () => void;
@@ -52,5 +54,8 @@ export default function BoardAssetPicker({ assets, at, onPick, onClose }: {
       })}
       {shown.length === 0 && <p className="board-quick-empty">No files match.</p>}
     </div>
+    {onFromComputer && <div className="board-quick-list board-asset-picker-more">
+      <MenuRow icon={FolderOpen} label="From your computer…" onClick={onFromComputer} />
+    </div>}
   </div>;
 }

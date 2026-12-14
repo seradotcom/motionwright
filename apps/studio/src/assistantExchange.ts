@@ -42,7 +42,7 @@ export type AssistantPrefillResult = {
 };
 export type AssistantComposerPrefill = {
   prompt: string; board?: AssistantBoardReference[]; relations?: AssistantBoardRelation[]; prepare?: boolean; report?: (result: AssistantPrefillResult) => void;
-  /** "Read board" or "Read selection": a board request, prepared with the panel closed. */
+  /** "Ask the Agent": a board request, prepared with the panel closed. */
   boardRead?: { read: AssistantBoardRead; boardRevision: number };
 };
 type AssistantRequestContext = {
@@ -393,7 +393,7 @@ const MAX_BOARD_NAME_CHARS = 160;
 /** Ops a later version of the contract may allow: media and scenes of the film stay with the person. */
 const LATER_BOARD_OPS = ["add_media", "link_frame", "add_scene", "set_position"];
 
-/** What "Read board" and "Read selection" hand to the agent, built by `readBoard`. */
+/** What "Ask the Agent" hands to the agent, built by `readBoard`. */
 export type AssistantBoardRead = { scope: "board" | "selection"; board: { frames: { id: string; items: { id: string }[] }[];
   loose: { id: string }[]; arrows: { id: string; from: string; to: string }[]; order: string[] | "unclear" } };
 
@@ -409,9 +409,13 @@ export function createAssistantBoardRequest(project: Project, boardRevision: num
     response_contract: {
       schema: BOARD_PROPOSAL_SCHEMA,
       source: "Copy the source object exactly.",
-      rationale: "Say in plain words what you add and why, 1–4000 UTF-8 bytes.",
-      ops: "1–64 of add_frame { ref, name, after? }, add_item { ref, kind: note | text | beat, text, detail? (beats only), parent? } "
-        + "and add_arrow { from, to, kind: then | same_scene | alternative, label }. Use refs for what you add and ids from this request for what exists. "
+      rationale: "Say in plain words what you change and why, or answer the question. 1–4000 UTF-8 bytes.",
+      ops: "0–64 of add_frame { ref, name, after? }, add_item { ref, kind: note | text | beat, text, detail? (beats only), parent? }, "
+        + "add_arrow { from, to, kind: then | same_scene | alternative, label }, set_text { id, text, detail? }, move_to_frame { id, frame }, "
+        + "set_arrow { id, kind?, label? }, remove_item { id } and remove_arrow { id }. "
+        + "If the person only asked a question, or nothing on the board should change, send no ops and put your answer in rationale. "
+        + "You cannot change the film's scenes from here; if they ask for that, say so in your answer. "
+        + "Use refs for what you add and ids from this request for what exists. "
         + "Never send ids, positions or sizes of your own. Arrows and parents name frames. Media with described: false has no description: do not infer it from the file name.",
     },
   }, null, 2);
@@ -501,8 +505,9 @@ export function readAssistantBoardProposal(raw: string, target: AssistantBoardTa
   if (typeof rationale !== "string" || !rationale.trim() || byteLength(rationale) > 4000)
     throw new Error("Enter a proposal reason of 1–4000 UTF-8 bytes.");
   const ops = proposal.ops;
-  if (!Array.isArray(ops) || ops.length === 0 || ops.length > MAX_BOARD_PROPOSAL_OPS)
-    throw new Error("A board proposal must contain 1–" + MAX_BOARD_PROPOSAL_OPS + " ops.");
+  // No ops is an answer: the rationale says it, and the board stays as it is.
+  if (!Array.isArray(ops) || ops.length > MAX_BOARD_PROPOSAL_OPS)
+    throw new Error("A board proposal must contain 0–" + MAX_BOARD_PROPOSAL_OPS + " ops.");
   const known = new Set([...target.frameIds, ...target.otherIds]);
   const frameRefs = new Set<string>();
   const itemRefs = new Set<string>();

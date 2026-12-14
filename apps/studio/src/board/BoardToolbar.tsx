@@ -29,7 +29,7 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
   fileUnavailable: string | null;
   onAddFile: () => void;
   onQuickInsert: () => void;
-  /** The agent reads the whole board and may add to it. Omitted where no agent can be asked. */
+  /** Ask the Agent about the whole board: it answers or changes the board. Omitted where no agent can be asked. */
   onReadBoard?: () => void;
   /** Why the whole board cannot be read now, or null. */
   readUnavailable?: string | null;
@@ -51,8 +51,8 @@ export default function BoardToolbar({ tool, onTool, fileUnavailable, onAddFile,
     {onReadBoard && <>
       <span className="board-toolbar-rule" aria-hidden="true" />
       <Button variant="ghost" size="compact" className="board-toolbar-read" aria-disabled={readUnavailable ? true : undefined}
-        data-studio-tooltip={readUnavailable ?? "The Agent reads the board and adds to it"}
-        onClick={() => { if (!readUnavailable) onReadBoard(); }}>Read board</Button>
+        data-studio-tooltip={readUnavailable ?? "Ask about the board, or ask for changes to it (Ctrl Enter)"}
+        onClick={() => { if (!readUnavailable) onReadBoard(); }}>Ask the Agent</Button>
     </>}
   </div>;
 }
