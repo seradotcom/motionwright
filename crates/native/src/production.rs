@@ -3325,6 +3325,26 @@ impl ProductionCoordinator {
         )
     }
 
+    /// Durable key of the Motion Canvas accounting root for this revision.
+    /// It deliberately excludes per-stage and caller request IDs. A recovery
+    /// retry is not a caller label: its attempt number is assigned durably by
+    /// storage after a known, retryable failure, and storage bounds the number
+    /// of attempts, so a retried stage renders under its own root.
+    fn motion_operation_key(
+        &self,
+        project: &motionwright_domain::Project,
+        deliverable_id: Uuid,
+    ) -> String {
+        let mut key = format!(
+            "motion-canvas/{}/{}/{}/{}",
+            project.id, project.generation, project.revision, deliverable_id
+        );
+        if let Some(attempt) = self.recovery_budget_attempt.filter(|attempt| *attempt > 1) {
+            key.push_str(&format!("/recovery-attempt-{attempt}"));
+        }
+        key
+    }
+
     fn with_motion_scene_boundary_scope(
         &self,
         project: &motionwright_domain::Project,
@@ -3558,16 +3578,7 @@ impl ProductionCoordinator {
         }
         // The operation key deliberately excludes per-stage and caller request
         // IDs: changing a retry label cannot mint a new root for this revision.
-        let mut operation_key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
-        // A recovery retry is not a caller label: its attempt number is
-        // assigned durably by storage after a known, retryable failure, and
-        // storage bounds the number of attempts.
-        if let Some(attempt) = self.recovery_budget_attempt.filter(|attempt| *attempt > 1) {
-            operation_key.push_str(&format!("/recovery-attempt-{attempt}"));
-        }
+        let operation_key = self.motion_operation_key(project, deliverable_id);
         // Do not vary the durable root key with input options: different
         // options must not mint fresh budget for the same project revision.
         let source_digest = request_digest("motion-canvas.original-film-options", &json!(options))?;
@@ -3704,10 +3715,7 @@ impl ProductionCoordinator {
         if let Some(hybrid) = &self.active_hybrid_budget {
             return hybrid.verify_motion_output(self, project, deliverable_id, rendered);
         }
-        let key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
+        let key = self.motion_operation_key(project, deliverable_id);
         let digest = request_digest("motion-canvas.original-render", &json!(rendered))?;
         let mut cache = self
             .motion_budget_roots
@@ -3749,10 +3757,7 @@ impl ProductionCoordinator {
                 "MLT continuation does not identify the original native project",
             ));
         }
-        let key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
+        let key = self.motion_operation_key(project, deliverable_id);
         let digest = request_digest("motion-canvas.original-render", &json!(rendered))?;
         let cache = self
             .motion_budget_roots
@@ -4763,10 +4768,7 @@ impl ProductionCoordinator {
         // boundary only from the same original root whose rendered evidence
         // was checked above; do not reconstruct authority from client JSON.
         let original_scene_scope = {
-            let key = format!(
-                "motion-canvas/{}/{}/{}/{}",
-                project.id, project.generation, project.revision, deliverable_id
-            );
+            let key = self.motion_operation_key(&project, deliverable_id);
             let cache = self
                 .motion_budget_roots
                 .lock()

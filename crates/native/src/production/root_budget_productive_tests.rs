@@ -1377,7 +1377,9 @@ async fn a_recovery_retry_in_a_new_process_renders_under_its_own_root() {
         .active_motion_budget
         .unwrap()
         .root_id;
-    let original = service.root_operation_budget(project.id, first_root).unwrap();
+    let original = service
+        .root_operation_budget(project.id, first_root)
+        .unwrap();
     drop(first);
 
     let reopened = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
@@ -1395,11 +1397,25 @@ async fn a_recovery_retry_in_a_new_process_renders_under_its_own_root() {
         .unwrap();
     let retry_root = retried.active_motion_budget.as_ref().unwrap().root_id;
     assert_ne!(retry_root, first_root);
-    let budget = reopened.root_operation_budget(project.id, retry_root).unwrap();
+    // Every later lookup of the retained root (render output, continuation)
+    // uses the same attempt-scoped key.
+    let key = retried.motion_operation_key(&project, deliverable_id);
+    assert!(key.ends_with("/recovery-attempt-2"));
+    assert_eq!(
+        retried.motion_budget_roots.lock().unwrap()[&key]
+            .root
+            .root_id,
+        retry_root
+    );
+    let budget = reopened
+        .root_operation_budget(project.id, retry_root)
+        .unwrap();
     assert_eq!(budget.limits, original.limits);
     assert!(budget.operation_key.ends_with("/recovery-attempt-2"));
     assert_eq!(
-        reopened.root_operation_budget(project.id, first_root).unwrap(),
+        reopened
+            .root_operation_budget(project.id, first_root)
+            .unwrap(),
         original
     );
     // The same attempt cannot mint a further root.
