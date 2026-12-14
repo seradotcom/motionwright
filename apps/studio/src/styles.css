@@ -2107,10 +2107,8 @@ kbd {
   border-end-start-radius: var(--panel-radius);
   border-end-end-radius: var(--panel-radius);
 }
-@media (min-width: 861px) {
-  [data-editor-desk]:not([data-assistant-placement]) > .timeline-panel {
-    margin-inline: var(--tool-rail-width) var(--shell-gutter);
-  }
+[data-editor-desk]:not([data-assistant-placement]) > .timeline-panel {
+  margin-inline: var(--tool-rail-width) var(--shell-gutter);
 }
 @media (max-width: 860px) {
   .app-shell[data-editor-desk] { --editor-gutter: 4px; }
