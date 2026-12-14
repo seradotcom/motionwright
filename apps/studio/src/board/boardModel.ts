@@ -1,6 +1,8 @@
 import {
   BOARD_ARROW_KINDS,
   BOARD_MEDIA_KINDS,
+  BOARD_TEXT_SIZES,
+  MAX_ARROW_BEND,
   PLANNING_BOARD_LIMITS,
   PLANNING_BOARD_SCHEMA,
   type BoardArrow,
@@ -138,6 +140,8 @@ export function validateBoard(doc: PlanningBoardDocument): void {
     kinds.set(item.id, item.kind);
     if (item.order !== undefined && item.order !== null && (item.kind === "scene_frame" || !Number.isInteger(item.order)
       || item.order < 0 || item.order >= PLANNING_BOARD_LIMITS.maxItems)) fail("Item " + item.id + " has an order that is not a place among a frame's cards.");
+    if (item.text_size !== undefined && item.text_size !== null
+      && (item.kind !== "note" || !BOARD_TEXT_SIZES.includes(item.text_size))) fail("Item " + item.id + " cannot have that text size.");
     if (seqs.has(item.seq)) fail("Creation order " + item.seq + " is used twice.");
     if (item.seq >= doc.next_seq) fail("Item " + item.id + " has a creation order past the board counter.");
     seqs.add(item.seq);
@@ -162,6 +166,8 @@ export function validateBoard(doc: PlanningBoardDocument): void {
       fail("Arrow " + arrow.id + " must join two existing scene frames.");
     }
     if (!BOARD_ARROW_KINDS.includes(arrow.kind)) fail("Arrow " + arrow.id + " has an unknown relation.");
+    if (arrow.bend !== undefined && arrow.bend !== null && ![arrow.bend.x, arrow.bend.y]
+      .every(value => Number.isInteger(value) && Math.abs(value) <= MAX_ARROW_BEND)) fail("Arrow " + arrow.id + " bends too far.");
     const pair = arrow.from + "\u0000" + arrow.to;
     if (pairs.has(pair)) fail("Arrow " + arrow.id + " repeats a pair of scene frames.");
     pairs.add(pair);

@@ -229,12 +229,31 @@
 .board-note {
   --note-fill: var(--board-note-0);
   --note-ink: var(--board-note-ink);
-  padding: 14px 16px;
+  padding: 10px 12px;
   background: var(--note-fill);
   color: var(--note-ink);
   font-size: var(--mw-font-size-6);
   font-weight: var(--mw-weight-regular);
   line-height: 1.45;
+}
+
+/* Text size: chosen sizes are fixed; "fit" starts at the regular size and shrinks in the card (see NoteBody). */
+.board-note[data-text-size="s"] { font-size: var(--mw-font-size-4); }
+.board-note[data-text-size="m"] { font-size: var(--mw-font-size-6); }
+.board-note[data-text-size="l"] { font-size: var(--mw-font-size-7); line-height: 1.35; }
+.board-note[data-text-size="xl"] { font-size: var(--mw-font-size-8); line-height: 1.3; letter-spacing: -0.01em; }
+
+.board-note-body {
+  min-height: 0;
+  flex: 1;
+}
+
+/* Words that still do not fit scroll inside the note, with a thin bar only while they do. */
+.board-note-body[data-overflow] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--note-ink) 30%, transparent) transparent;
 }
 
 .board-note[data-tone="1"] { --note-fill: var(--board-note-1); }
@@ -301,6 +320,15 @@
 
 .board-shape[data-shape="ellipse"] {
   border-radius: 50%;
+}
+
+/* A selected shape shows one line: the ring lies on its own outline instead of a second contour 3px out. */
+.board-card.board-shape[data-selected] {
+  outline-offset: calc(-0.75px / var(--board-zoom));
+}
+
+.board-shape[data-selected] .board-shape-outline :is(rect, ellipse) {
+  stroke: transparent;
 }
 
 .board-shape-outline {
@@ -887,14 +915,29 @@ textarea.board-inline-field {
   pointer-events: none;
 }
 
-/* 10px handles with a 20px grip, centred on the corners. */
+/*
+ * 7px handles with a 20px grip, sitting on the selection ring itself: out by the ring's offset,
+ * and pulled in along the diagonal where the ring's corner is rounded, so each one touches the line.
+ */
+.board-handles {
+  --ring-out: calc(3px / var(--board-zoom));
+  --ring-radius: calc(var(--card-radius) + var(--ring-out));
+}
+
+.board-handles[data-kind="scene_frame"] { --ring-out: 0px; --ring-radius: var(--panel-radius); }
+.board-handles[data-kind="shape"] { --ring-out: 0px; --ring-radius: var(--mw-radius-2); }
+/* On an ellipse the handles sit on the curve itself, at 45 degrees. */
+.board-handles[data-shape="ellipse"] .board-handle { --handle-at: 14.64%; }
+.board-handles[data-kind="text"] { --ring-radius: calc(var(--mw-radius-2) + var(--ring-out)); }
+
 .board-handle {
+  --handle-at: calc(0.293 * var(--ring-radius) - var(--ring-out));
   position: absolute;
   box-sizing: border-box;
-  width: calc(10px / var(--board-zoom));
-  height: calc(10px / var(--board-zoom));
-  border: calc(1.5px / var(--board-zoom)) solid var(--text);
-  border-radius: calc(3px / var(--board-zoom));
+  width: calc(7px / var(--board-zoom));
+  height: calc(7px / var(--board-zoom));
+  border: calc(1px / var(--board-zoom)) solid var(--text);
+  border-radius: calc(1.5px / var(--board-zoom));
   background: var(--board-canvas);
   pointer-events: auto;
   translate: -50% -50%;
@@ -903,13 +946,13 @@ textarea.board-inline-field {
 .board-handle::before {
   content: "";
   position: absolute;
-  inset: calc(-5px / var(--board-zoom));
+  inset: calc(-6.5px / var(--board-zoom));
 }
 
-.board-handle[data-board-handle="nw"] { top: 0; left: 0; cursor: nwse-resize; }
-.board-handle[data-board-handle="ne"] { top: 0; left: 100%; cursor: nesw-resize; }
-.board-handle[data-board-handle="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
-.board-handle[data-board-handle="se"] { top: 100%; left: 100%; cursor: nwse-resize; }
+.board-handle[data-board-handle="nw"] { top: var(--handle-at); left: var(--handle-at); cursor: nwse-resize; }
+.board-handle[data-board-handle="ne"] { top: var(--handle-at); left: calc(100% - var(--handle-at)); cursor: nesw-resize; }
+.board-handle[data-board-handle="sw"] { top: calc(100% - var(--handle-at)); left: var(--handle-at); cursor: nesw-resize; }
+.board-handle[data-board-handle="se"] { top: calc(100% - var(--handle-at)); left: calc(100% - var(--handle-at)); cursor: nwse-resize; }
 
 .board-selection-box {
   position: absolute;
@@ -1881,6 +1924,27 @@ textarea.board-inline-field {
   font-size: var(--mw-font-size-4);
   font-weight: 540;
 }
+:root .app-shell .board-selection-bar select.board-text-size-select.board-text-size-select {
+  flex: none;
+  inline-size: auto;
+  field-sizing: content;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding-inline: 10px 26px;
+  border: 0;
+  border-radius: var(--mw-radius-3);
+  background-color: transparent;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+}
+
+:root .app-shell .board-selection-bar select.board-text-size-select.board-text-size-select:is(:hover, :open) {
+  background-color: var(--tonal-fill);
+  color: var(--text);
+}
+
 :root .app-shell .board-topbar select.board-view-select.board-view-select:is(:hover, :open) {
   background-color: var(--tonal-fill);
   color: var(--text);

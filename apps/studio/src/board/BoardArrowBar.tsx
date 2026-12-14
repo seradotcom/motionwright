@@ -3,6 +3,7 @@ import { ArrowRightLeft } from "../studioIcons";
 import { IconButton } from "../ui";
 import { useSegmentThumb } from "../ui/primitives/SegmentedControl";
 import { RELATION_NAMES } from "./boardArrows";
+import { StraightenGlyph } from "./boardIcons";
 import { BOARD_ARROW_KINDS, type BoardArrowKind } from "./planningBoardContract";
 
 /**
@@ -10,7 +11,7 @@ import { BOARD_ARROW_KINDS, type BoardArrowKind } from "./planningBoardContract"
  * and which way the arrow goes. It keeps its size at any zoom. A relation the
  * board would refuse stays focusable and says why, instead of disappearing.
  */
-export default function BoardArrowBar({ at, kind, blocked, reverseBlocked, onKind, onReverse }: {
+export default function BoardArrowBar({ at, kind, blocked, reverseBlocked, onKind, onReverse, onStraighten }: {
   at: { x: number; y: number };
   kind: BoardArrowKind;
   /** Why each relation is not available, or null. */
@@ -18,6 +19,8 @@ export default function BoardArrowBar({ at, kind, blocked, reverseBlocked, onKin
   reverseBlocked: string | null;
   onKind: (kind: BoardArrowKind) => void;
   onReverse: () => void;
+  /** Only for a bent arrow: lets it find its own way again. */
+  onStraighten?: (() => void) | null;
 }) {
   const track = useSegmentThumb(kind);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
@@ -56,5 +59,6 @@ export default function BoardArrowBar({ at, kind, blocked, reverseBlocked, onKin
     <IconButton icon={ArrowRightLeft} label={swap} size="sm" aria-disabled={reverseBlocked ? true : undefined}
       data-disabled={reverseBlocked ? "" : undefined}
       data-studio-tooltip={reverseBlocked ?? swap + " (Shift R)"} onClick={() => { if (!reverseBlocked) onReverse(); }} />
+    {onStraighten && <IconButton icon={StraightenGlyph} label="Straighten" size="sm" data-studio-tooltip="Straighten" onClick={onStraighten} />}
   </div>;
 }

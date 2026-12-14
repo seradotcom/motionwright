@@ -3,7 +3,7 @@ import { Button, IconButton } from "../ui";
 import { ExternalLink } from "../studioIcons";
 import type { Asset, Project } from "../types";
 import { BoardCard, frameTitle, InlineText, type BoardEditPatch, type BoardFrameInfo } from "./BoardCard";
-import { ARROW_LABEL_MAX, arrowName, RELATION_FIELD_LABELS, RELATION_PLACEHOLDERS, arrowPath, arrowSegments, capsuleLayout, edgePoint, trimEnds, type BoardPointLike } from "./boardArrows";
+import { ARROW_LABEL_MAX, arrowName, RELATION_FIELD_LABELS, RELATION_PLACEHOLDERS, arrowPath, bentPath, arrowSegments, capsuleLayout, edgePoint, trimEnds, type BoardPointLike } from "./boardArrows";
 import { paintOrder } from "./boardModel";
 import { frameState, sceneIndex } from "./boardScenes";
 import type { BoardArrow, BoardItem, BoardRect } from "./planningBoardContract";
@@ -157,7 +157,8 @@ export const BoardWorld = memo(function BoardWorld({
       const control = info?.state === "linked"
         ? <IconButton icon={ExternalLink} label="Open in editor" size="sm" shape="round"
           onPointerDown={event => event.stopPropagation()} onClick={() => onOpenInEditor(item.scene_id!)} />
-        : info?.state === "draft" && onCreateScene && visible
+        // A selected Draft offers Create scene in its selection bar; the name row offers it on hover.
+        : info?.state === "draft" && onCreateScene && (creatingFrame === item.id || (hoveredFrame === item.id && !selection.has(item.id)))
           ? <Button variant="ghost" size="compact" aria-busy={creatingFrame === item.id || undefined} disabled={creatingFrame !== null}
             data-studio-tooltip="Add this scene to the project"
             onPointerDown={event => event.stopPropagation()} onClick={() => onCreateScene(item.id)}>{creatingFrame === item.id ? "Creating scene" : "Create scene"}</Button>
@@ -183,13 +184,14 @@ export const BoardWorld = memo(function BoardWorld({
           </marker>
         </g>)}
       </defs>
-      {arrowShapes.map(({ arrow, points }) => {
+      {arrowShapes.map(({ arrow, points, start, end: last, control }) => {
         const strong = arrow.id === selectedArrow || arrow.id === editingArrow;
         const tone = strong ? "strong" : arrow.id === hoveredArrow ? "hover" : "rest";
         // Both ends keep 6 px of air from the frames.
         // Same scene joins two dots; the others end in a head.
         const end = arrow.kind === "same_scene" ? "tail" : "head";
-        return <path key={arrow.id} d={arrowPath(trimEnds(points, 6 / view.zoom))} vectorEffect="non-scaling-stroke" data-tone={tone}
+        const d = control ? bentPath({ start, end: last, control }, 6 / view.zoom) : arrowPath(trimEnds(points, 6 / view.zoom));
+        return <path key={arrow.id} d={d} vectorEffect="non-scaling-stroke" data-tone={tone}
           data-kind={arrow.kind} markerStart={"url(#board-arrow-tail-" + tone + ")"} markerEnd={"url(#board-arrow-" + end + "-" + tone + ")"} />;
       })}
       {draftLine && <line className="board-arrow-draft" x1={draftLine.start.x} y1={draftLine.start.y} x2={draftLine.end.x} y2={draftLine.end.y}
@@ -233,7 +235,7 @@ export const BoardWorld = memo(function BoardWorld({
       style={{ transform: "translate(" + insertLine.x + "px, " + (insertLine.y + 8 / view.zoom) + "px)", height: Math.max(0, insertLine.h - 16 / view.zoom) }} />}
     {selectionBox && <div className="board-selection-box" aria-hidden="true"
       style={{ transform: "translate(" + selectionBox.x + "px, " + selectionBox.y + "px)", width: selectionBox.w, height: selectionBox.h }} />}
-    {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true"
+    {handles && single && editingId !== single.id && <div className="board-handles" aria-hidden="true" data-kind={single.kind} data-shape={single.shape ?? undefined}
       style={{ transform: "translate(" + single.rect.x + "px, " + single.rect.y + "px)", width: single.rect.w, height: single.rect.h }}>
       {HANDLES.map(handle => <span key={handle} className="board-handle" data-board-handle={handle} />)}
     </div>}

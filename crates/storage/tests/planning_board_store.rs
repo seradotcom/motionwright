@@ -31,6 +31,7 @@ fn frame(seq: u64, x: f64) -> BoardItem {
         tone: 0,
         seq,
         order: None,
+        text_size: None,
     }
 }
 
@@ -54,6 +55,7 @@ fn note_in(parent: &BoardItem, seq: u64) -> BoardItem {
         tone: 2,
         seq,
         order: None,
+        text_size: None,
     }
 }
 
@@ -77,6 +79,7 @@ fn sketch(store: &mut Store, project: &Project) -> PlanningBoard {
         to: b.id,
         kind: BoardArrowKind::Then,
         label: "Match cut".into(),
+        bend: None,
     };
     store
         .apply_planning_board(&request(

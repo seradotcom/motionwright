@@ -14,6 +14,8 @@ pub const PLANNING_BOARD_MIN_SIZE: f64 = 8.0;
 pub const PLANNING_BOARD_MAX_SIZE: f64 = 20_000.0;
 pub const PLANNING_BOARD_MAX_OPS_PER_APPLY: usize = 500;
 pub const PLANNING_BOARD_MAX_TONE: u8 = 6;
+/// How far, in board units, an arrow's middle may be dragged from the straight line.
+pub const PLANNING_BOARD_MAX_BEND: u32 = 20_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,6 +94,28 @@ pub struct BoardItem {
     /// reordering. Absent means creation order, after the ordered ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u32>,
+    /// A note's text size. Absent means the text shrinks to fit the note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_size: Option<BoardTextSize>,
+}
+
+/// A note's chosen text size; absent fits the text to the note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardTextSize {
+    S,
+    M,
+    L,
+    Xl,
+}
+
+/// Where a bent arrow passes: the offset, in board units, of its middle from
+/// the straight line between the two frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardBend {
+    pub x: i32,
+    pub y: i32,
 }
 
 /// What an arrow says about two scene frames.
@@ -118,6 +142,9 @@ pub struct BoardArrow {
     #[serde(default)]
     pub kind: BoardArrowKind,
     pub label: String,
+    /// Absent: the arrow finds its own way. Set when it is dragged into a curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend: Option<BoardBend>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,6 +273,9 @@ impl BoardItem {
                 "an order is a place among the cards of a scene frame",
             ));
         }
+        if self.text_size.is_some() && self.kind != BoardItemKind::Note {
+            return Err(invalid("only notes have a text size"));
+        }
         Ok(())
     }
 }
@@ -313,6 +343,12 @@ impl PlanningBoard {
             }
             if !text_fits(&arrow.label) {
                 return Err(invalid("arrow label is too long"));
+            }
+            if let Some(bend) = arrow.bend
+                && (bend.x.unsigned_abs() > PLANNING_BOARD_MAX_BEND
+                    || bend.y.unsigned_abs() > PLANNING_BOARD_MAX_BEND)
+            {
+                return Err(invalid("an arrow bends too far"));
             }
             if arrow.from == arrow.to
                 || !frames.contains_key(&arrow.from)

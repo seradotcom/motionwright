@@ -49,3 +49,10 @@ export const LassoGlyph = boardIcon("lasso-free", [
   "M9 17.7a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0",
   "M10.6 19.3c0 .8 .3 1.6 .9 2.2",
 ]);
+
+/** Straighten a bent arrow: a straight line between two end points. */
+export const StraightenGlyph = boardIcon("line-straight", [
+  "M7.5 12h9",
+  "M3 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  "M17 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+]);

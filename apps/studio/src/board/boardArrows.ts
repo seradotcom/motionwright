@@ -6,6 +6,8 @@ export type BoardPointLike = { x: number; y: number };
 /** `points` is the drawn path: two points for a straight arrow, four for one routed under the row. */
 export type ArrowSegment = {
   arrow: BoardArrow; start: BoardPointLike; end: BoardPointLike; mid: BoardPointLike; length: number; points: BoardPointLike[];
+  /** A bent arrow is one quadratic curve through `mid`; `points` then samples it for hits. */
+  control?: BoardPointLike;
 };
 
 /** Two arrows between the same frames sit this far either side of the centre line. */
@@ -59,6 +61,48 @@ export function segmentCrossesRect(a: BoardPointLike, b: BoardPointLike, rect: B
   return t1 - t0 > 1e-6;
 }
 
+/** The middle of the straight line between two frames' centres: where an arrow's bend is measured from. */
+export function bendOrigin(from: BoardRect, to: BoardRect): BoardPointLike {
+  const a = center(from), b = center(to);
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+/** The point on a quadratic curve at t. */
+function quadAt(a: BoardPointLike, c: BoardPointLike, b: BoardPointLike, t: number): BoardPointLike {
+  const u = 1 - t;
+  return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+}
+
+/**
+ * A bent arrow: one smooth curve that leaves and reaches the frames' edges and
+ * passes through its dragged middle, `bendOrigin + bend`.
+ */
+export function bentGeometry(from: BoardRect, to: BoardRect, bend: BoardPointLike) {
+  const origin = bendOrigin(from, to);
+  const through = { x: origin.x + bend.x, y: origin.y + bend.y };
+  // The ends face the dragged point, so the arrow leaves and arrives head-on, never along an edge.
+  const start = edgePoint(from, through), end = edgePoint(to, through);
+  // Through the middle at t = 0.5: the control mirrors the chord's middle about it.
+  const control = { x: 2 * through.x - (start.x + end.x) / 2, y: 2 * through.y - (start.y + end.y) / 2 };
+  const points = Array.from({ length: 17 }, (_, index) => quadAt(start, control, end, index / 16));
+  let length = 0;
+  for (let index = 1; index < points.length; index += 1) length += Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
+  return { start, end, mid: through, control, points, length };
+}
+
+/** An SVG path for a bent arrow, with both ends pulled in by `gap` along the curve's own direction. */
+export function bentPath(segment: Pick<ArrowSegment, "start" | "end" | "control">, gap: number): string {
+  const { start, end, control } = segment;
+  if (!control) return "M" + start.x + " " + start.y + "L" + end.x + " " + end.y;
+  const pull = (from: BoardPointLike, toward: BoardPointLike) => {
+    const length = Math.hypot(toward.x - from.x, toward.y - from.y);
+    const step = Math.min(gap, length / 2);
+    return length === 0 ? from : { x: from.x + (toward.x - from.x) * step / length, y: from.y + (toward.y - from.y) * step / length };
+  };
+  const a = pull(start, control), b = pull(end, control);
+  return "M" + a.x + " " + a.y + "Q" + control.x + " " + control.y + " " + b.x + " " + b.y;
+}
+
 /** Spacing of routed arrows: the first lane sits 32 below the tallest frame, each next one 16 lower. */
 export const ROUTE_GAP = 32;
 export const ROUTE_LANE = 16;
@@ -80,6 +124,7 @@ export function arrowSegments(arrows: readonly BoardArrow[], byId: ReadonlyMap<s
   const plans = arrows.flatMap(arrow => {
     const from = byId.get(arrow.from), to = byId.get(arrow.to);
     if (!from || !to) return [];
+    if (arrow.bend) return [{ arrow, from, to, straight: arrowGeometry(from.rect, to.rect), blocked: false }];
     // Only two Then arrows can share a pair, one each way.
     const twoWay = arrow.kind === "then" && pairs.has(arrow.to + ">" + arrow.from);
     const straight = arrowGeometry(from.rect, to.rect, twoWay ? TWO_WAY_OFFSET : 0);
@@ -96,6 +141,7 @@ export function arrowSegments(arrows: readonly BoardArrow[], byId: ReadonlyMap<s
   };
   let lane = 0;
   return plans.map(({ arrow, from, to, straight, blocked }) => {
+    if (arrow.bend) return { arrow, ...bentGeometry(from.rect, to.rect, arrow.bend) };
     if (!blocked) return { arrow, ...straight, points: [straight.start, straight.end] };
     const y = floor + (route?.gap ?? ROUTE_GAP) + laneStep * lane++;
     const start = { x: dropX(from, arrow.id), y: from.rect.y + from.rect.h };

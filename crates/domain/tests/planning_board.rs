@@ -58,6 +58,7 @@ fn note(seq: u64) -> BoardItem {
         tone: 1,
         seq,
         order: None,
+        text_size: None,
     }
 }
 
@@ -572,6 +573,7 @@ fn a_failing_operation_rolls_back_the_whole_apply() {
                         to: id(FRAME_B),
                         kind: BoardArrowKind::Then,
                         label: String::new(),
+                        bend: None,
                     },
                 },
             ],
@@ -634,4 +636,32 @@ fn arrows_can_be_replaced_and_removed() {
         .unwrap();
     assert!(next.arrows.is_empty());
     assert_eq!(next.board_revision, board.board_revision + 2);
+}
+
+#[test]
+fn only_notes_have_a_text_size() {
+    let mut board = fixture();
+    item_mut(&mut board, NOTE).text_size = Some(BoardTextSize::Xl);
+    assert!(board.validate().is_ok());
+
+    let mut board = fixture();
+    item_mut(&mut board, BEAT).text_size = Some(BoardTextSize::S);
+    assert_invalid(&board, "text size");
+}
+
+#[test]
+fn an_arrow_bends_within_bounds_and_old_arrows_have_no_bend() {
+    let mut board = fixture();
+    board.arrows[0].bend = Some(BoardBend { x: -320, y: 180 });
+    assert!(board.validate().is_ok());
+    let json = serde_json::to_value(&board).unwrap();
+    assert_eq!(json["arrows"][0]["bend"]["x"], -320);
+
+    let mut board = fixture();
+    board.arrows[0].bend = Some(BoardBend { x: 0, y: 20_001 });
+    assert_invalid(&board, "bends too far");
+
+    let plain = serde_json::to_value(fixture()).unwrap();
+    assert!(plain["arrows"][0].get("bend").is_none());
+    assert!(plain["items"][0].get("text_size").is_none());
 }

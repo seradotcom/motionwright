@@ -595,3 +595,43 @@ test("dragging a card inside its frame in Structured reorders it, in one undo st
   await page.keyboard.press("Control+z");
   await expect.poll(xs).toEqual([x2, x8, x14]);
 });
+
+test("dragging an arrow bends it around what is in the way, and Straighten undoes the curve", async ({ page }) => {
+  await page.goto(HARNESS + "?extras=1");
+  const capsule = page.locator("[data-board-arrow]").filter({ hasText: "Cut to black" });
+  await expect(capsule).toBeVisible();
+  const id = await capsule.getAttribute("data-board-arrow");
+  const path = page.locator(".board-arrows path[data-kind]").nth(await page.locator("[data-board-arrow]").evaluateAll(
+    (nodes, wanted) => nodes.findIndex(node => node.getAttribute("data-board-arrow") === wanted), id));
+  expect(await path.getAttribute("d")).not.toContain("Q");
+  const box = (await capsule.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 90, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await path.getAttribute("d")) ?? "").toContain("Q");
+  const straighten = page.getByRole("toolbar", { name: "Arrow" }).getByRole("button", { name: "Straighten" });
+  await straighten.click();
+  await expect.poll(async () => (await path.getAttribute("d")) ?? "").not.toContain("Q");
+  await expect(straighten).toHaveCount(0);
+});
+
+test("a note's text fits by default, takes a chosen size, and scrolls when it still does not fit", async ({ page }) => {
+  await page.goto(HARNESS);
+  const note = page.locator("[data-board-item][data-kind=note]").first();
+  await note.click({ position: { x: 20, y: 10 } });
+  await expect(note).toHaveAttribute("data-text-size", "fit");
+  const size = page.getByRole("toolbar", { name: "Selection" }).getByRole("combobox", { name: "Text size" });
+  await size.selectOption("xl");
+  await expect(note).toHaveAttribute("data-text-size", "xl");
+  await page.keyboard.press("Control+z");
+  await expect(note).toHaveAttribute("data-text-size", "fit");
+});
+
+test("a selected Draft offers Create scene in its selection bar", async ({ page }) => {
+  await page.goto(HARNESS);
+  const draft = page.getByRole("button", { name: /^Draft scene: The reveal/ });
+  await draft.click({ position: { x: 200, y: 14 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Create scene" }).click();
+  await expect(page.getByRole("button", { name: /^Scene \d+: The reveal/ })).toBeVisible();
+});

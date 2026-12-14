@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import MediaPoster from "../MediaPoster";
 import { File as FileGlyph, Film, GitBranch, Image as ImageGlyph, Volume2 } from "../studioIcons";
 import type { Asset, Project } from "../types";
@@ -230,11 +230,51 @@ export const BoardCard = memo(function BoardCard({
     </div>;
   }
 
-  const kind = item.kind === "note" ? "board-note" : "board-text";
-  return <div {...common} className={"board-card " + kind}>
+  if (item.kind === "note") {
+    return <div {...common} className="board-card board-note" data-text-size={item.text_size ?? "fit"}>
+      {editing
+        ? <InlineText value={item.text} multiline placeholder="Write a note" label="Note text" onCommit={commitText} onCancel={onCancelEdit} />
+        : <NoteBody text={item.text} size={item.text_size ?? null} width={item.rect.w} height={item.rect.h} />}
+    </div>;
+  }
+
+  return <div {...common} className="board-card board-text">
     {editing
-      ? <InlineText value={item.text} multiline placeholder={item.kind === "note" ? "Write a note" : "Text"}
-        label={item.kind === "note" ? "Note text" : "Text"} onCommit={commitText} onCancel={onCancelEdit} />
-      : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || (item.kind === "note" ? "Write a note" : "Text")}</span>}
+      ? <InlineText value={item.text} multiline placeholder="Text" label="Text" onCommit={commitText} onCancel={onCancelEdit} />
+      : <span className={item.text ? "board-card-body" : "board-card-body board-card-empty"}>{item.text || "Text"}</span>}
   </div>;
 });
+
+/** Fitted note text shrinks from the regular size down to this, then scrolls. Board units. */
+export const NOTE_FIT_SIZES = [14, 13, 12, 11, 10, 9] as const;
+
+/**
+ * A note's words. With no chosen size they shrink step by step until they fit;
+ * whatever still does not fit scrolls inside the note.
+ */
+function NoteBody({ text, size, width, height }: { text: string; size: string | null; width: number; height: number }) {
+  const body = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<number | null>(null);
+  const [overflow, setOverflow] = useState(false);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    const fits = () => element.scrollHeight <= element.clientHeight + 1;
+    if (size === null && text) {
+      let chosen: number = NOTE_FIT_SIZES[NOTE_FIT_SIZES.length - 1];
+      for (const step of NOTE_FIT_SIZES) {
+        element.style.fontSize = step + "px";
+        if (fits()) { chosen = step; break; }
+      }
+      element.style.fontSize = "";
+      setFit(chosen);
+      element.style.fontSize = chosen + "px";
+    } else {
+      element.style.fontSize = "";
+      setFit(null);
+    }
+    setOverflow(!fits());
+  }, [text, size, width, height]);
+  return <span ref={body} className={text ? "board-card-body board-note-body" : "board-card-body board-note-body board-card-empty"}
+    data-overflow={overflow || undefined} style={fit ? { fontSize: fit } : undefined}>{text || "Write a note"}</span>;
+}

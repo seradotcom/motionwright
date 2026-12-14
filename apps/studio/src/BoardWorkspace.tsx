@@ -30,12 +30,12 @@ import {
   fitRect, fitRow, gridFade, gridStyle, gridVisible, normalizeRect, panBy, rectContains, rectsIntersect, resizeRect, screenToWorld, stepZoom,
   unionRect, wheelZoomFactor, worldToScreen, zoomAt, zoomLabel, type BoardPoint, type BoardView, type ResizeHandle,
 } from "./board/boardViewport";
-import type { BoardArrow, BoardArrowKind, BoardItem, BoardItemKind, BoardNoteTone, BoardOp, BoardRect } from "./board/planningBoardContract";
+import { MAX_ARROW_BEND, type BoardArrow, type BoardArrowKind, type BoardBend, type BoardItem, type BoardItemKind, type BoardNoteTone, type BoardOp, type BoardRect, type BoardTextSize } from "./board/planningBoardContract";
 import type { PlanningBoardStore } from "./board/planningBoardStore";
 import { useBoardDocument } from "./board/useBoardDocument";
 import BoardFrameDialog from "./board/BoardFrameDialog";
 import { followOnArrow, isLiveLinkedFrame, protectLinkedFrames, sceneIndex, sceneNameForDraft, syncSceneFrames } from "./board/boardScenes";
-import { ARROW_HIT_PX, arrowEnd, arrowSegments, canConnect, frameAtPoint, hitArrow, RELATION_NAMES, relationBlock, reverseBlock, ROUTE_GAP_UNDER_PARTS, sameSceneGroups } from "./board/boardArrows";
+import { ARROW_HIT_PX, arrowEnd, arrowSegments, bendOrigin, canConnect, frameAtPoint, hitArrow, RELATION_NAMES, relationBlock, reverseBlock, ROUTE_GAP_UNDER_PARTS, sameSceneGroups } from "./board/boardArrows";
 import BoardSeparateSceneDialog from "./board/BoardSeparateSceneDialog";
 import BoardRenameNote from "./board/BoardRenameNote";
 import BoardArrowBar from "./board/BoardArrowBar";
@@ -74,7 +74,9 @@ type Gesture =
   | { type: "marquee"; origin: BoardPoint; current: BoardPoint; base: Set<string> }
   | { type: "lasso"; points: BoardPoint[]; base: Set<string>; mode: LassoMode }
   | { type: "create"; tool: BoardTool; origin: BoardPoint; current: BoardPoint }
-  | { type: "arrow"; from: string; current: BoardPoint; moved: boolean };
+  | { type: "arrow"; from: string; current: BoardPoint; moved: boolean }
+  /** Dragging an arrow's line or words bends it: its middle follows the pointer. */
+  | { type: "bend"; arrowId: string; start: BoardPoint; mid: BoardPoint; origin: BoardPoint; bend: BoardBend | null; moved: boolean };
 
 type Popover = { kind: "insert" | "file"; screen: BoardPoint; world: BoardPoint };
 
@@ -353,8 +355,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     setEditingArrow(null);
   }, [tool]);
 
-  const segments = useMemo(() => doc ? arrowSegments(doc.arrows, new Map(placedItems.map(item => [item.id, item])), arrowRoute) : [],
-    [arrowRoute, doc, placedItems]);
+  const bending = gesture?.type === "bend" && gesture.moved ? gesture : null;
+  const shownArrows = useMemo(() => !doc ? NO_ARROWS : bending
+    ? doc.arrows.map(arrow => arrow.id === bending.arrowId ? { ...arrow, bend: bending.bend } : arrow) : doc.arrows, [bending, doc]);
+  const segments = useMemo(() => doc ? arrowSegments(shownArrows, new Map(placedItems.map(item => [item.id, item])), arrowRoute) : [],
+    [arrowRoute, doc, placedItems, shownArrows]);
   const placedDoc = useMemo(() => doc ? { ...doc, items: placedItems } : null, [doc, placedItems]);
   const arrowUnder = (world: BoardPoint) => hitArrow(segments, world, ARROW_HIT_PX / viewRef.current.zoom);
 
@@ -418,6 +423,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       if ((event.target as Element | null)?.closest(".board-popover, .board-inline-field, .board-beat-editor")) return;
+      // A selected note whose words do not fit scrolls them first; at its top or bottom the board pans again.
+      const words = (event.target as Element | null)?.closest<HTMLElement>(".board-note[data-selected] .board-note-body[data-overflow]");
+      if (words && !event.ctrlKey && !event.metaKey && event.deltaY !== 0
+        && (event.deltaY < 0 ? words.scrollTop > 0 : words.scrollTop + words.clientHeight < words.scrollHeight - 1)) return;
       event.preventDefault();
       const point = localPoint(event);
       if (event.ctrlKey || event.metaKey) {
@@ -697,6 +706,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       if (editingArrow && editingArrow !== arrowId) setEditingArrow(null);
       // Focus follows the pointer here, so it draws no keyboard ring: the selection ring is the only one.
       canvas.current?.querySelector<HTMLElement>("[data-board-arrow=\"" + CSS.escape(arrowId) + "\"]")?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+      const segment = segments.find(candidate => candidate.arrow.id === arrowId);
+      const ends = segment && [segment.arrow.from, segment.arrow.to].map(id => placedItems.find(item => item.id === id));
+      if (segment && ends && ends[0] && ends[1] && !editingArrow) {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        updateGesture({ type: "bend", arrowId, start: world, mid: segment.mid, origin: bendOrigin(ends[0].rect, ends[1].rect), bend: segment.arrow.bend ?? null, moved: false });
+      }
       return;
     }
     setSelectedArrow(null);
@@ -789,6 +804,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "arrow":
         updateGesture({ ...current, current: world, moved: current.moved || frameAtPoint(placedDoc!, world) !== current.from });
         return;
+      case "bend": {
+        const dx = world.x - current.start.x, dy = world.y - current.start.y;
+        const moved = current.moved || Math.hypot(dx, dy) * viewRef.current.zoom > DRAG_THRESHOLD;
+        if (!moved) return;
+        const clamp = (value: number) => Math.max(-MAX_ARROW_BEND, Math.min(MAX_ARROW_BEND, Math.round(value)));
+        updateGesture({ ...current, moved, bend: { x: clamp(current.mid.x + dx - current.origin.x), y: clamp(current.mid.y + dy - current.origin.y) } });
+        return;
+      }
     }
   };
 
@@ -841,6 +864,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
       case "create":
         finishCreate(current);
         return;
+      case "bend": {
+        const arrow = doc.arrows.find(candidate => candidate.id === current.arrowId);
+        if (current.moved && arrow && current.bend) commit([{ op: "put_arrow", arrow: { ...arrow, bend: current.bend } }], "Bend arrow");
+        return;
+      }
       case "arrow": {
         const end = frameAtPoint(placedDoc!, current.current);
         if (end && end !== current.from) { if (canConnect(doc, current.from, end)) createArrow(current.from, end); return; }
@@ -1012,6 +1040,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     const ops = selectedItems.filter(item => item.kind === "note").flatMap(item => updateItemOps(doc, item.id, { tone }));
     if (ops.length) commit(ops, "Note colour");
   };
+  const selectedTextSize: BoardTextSize | "fit" | null | undefined = selectedNoteTone === undefined ? undefined
+    : selectedItems.every(item => (item.text_size ?? "fit") === (selectedItems[0].text_size ?? "fit")) ? selectedItems[0].text_size ?? "fit" : null;
+  const setTextSize = (size: BoardTextSize | null) => {
+    if (!doc) return;
+    const ops: BoardOp[] = selectedItems.filter(item => item.kind === "note" && (item.text_size ?? null) !== size)
+      .map(item => ({ op: "put_item", item: { ...item, text_size: size } }));
+    if (ops.length) commit(ops, "Text size");
+  };
   const selectionName = (item: BoardItem): string => {
     if (item.kind !== "scene_frame") return "1 " + KIND_WORDS[item.kind];
     const number = item.scene_id ? sceneIndex(project.scenes).get(item.scene_id)?.number : undefined;
@@ -1163,11 +1199,18 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
             onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }} />;
         })()}
         {arrowBar && selectedArrow && <BoardArrowBar at={arrowBar.at} kind={arrowBar.kind} blocked={arrowBar.blocked}
-          reverseBlocked={arrowBar.reverse} onKind={kind => setArrowKind(selectedArrow, kind)} onReverse={() => reverseArrow(selectedArrow)} />}
+          reverseBlocked={arrowBar.reverse} onKind={kind => setArrowKind(selectedArrow, kind)} onReverse={() => reverseArrow(selectedArrow)}
+          onStraighten={doc?.arrows.find(arrow => arrow.id === selectedArrow)?.bend ? () => {
+            const arrow = doc.arrows.find(candidate => candidate.id === selectedArrow);
+            if (arrow) commit([{ op: "put_arrow", arrow: { ...arrow, bend: null } }], "Straighten arrow");
+          } : null} />}
         <p className="sr-only" role="status">{spoken}</p>
         {selectionBar && <BoardSelectionBar at={selectionBar} count={selection.size}
           name={selectedItems.length === 1 ? selectionName(selectedItems[0]) : undefined}
-          tone={selectedNoteTone} onTone={setNoteTone}
+          tone={selectedNoteTone} onTone={setNoteTone} textSize={selectedTextSize} onTextSize={setTextSize}
+          onCreateScene={onCreateScene && selectedItems.length === 1 && selectedItems[0].kind === "scene_frame"
+            && !selectedItems[0].scene_id && !creatingFrame
+            ? () => requestCreateScene(selectedItems[0].id) : null}
           onAsk={() => openAsk([...selection])}
           onGroup={structured || selectedItems.filter(item => item.kind !== "scene_frame").length < 2 ? null : () => {
             const { ops, frameId } = groupAsSceneOps(doc, selection);

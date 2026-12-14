@@ -64,11 +64,12 @@ describe("BoardWorld", () => {
     expect(html).not.toContain("board-frame-count");
   });
 
-  it("offers Create scene on a selected or hovered Draft only", () => {
+  it("offers Create scene in the name row of a hovered Draft only", () => {
     const frame = createBoardItem("scene_frame", { id: "f", x: 0, y: 0, seq: 1, text: "Idea" });
     expect(render([frame], { onCreateScene: () => {} })).not.toContain("Create scene");
     expect(render([frame], { onCreateScene: () => {}, hoveredFrame: "f" })).toContain("Create scene");
-    expect(render([frame], { onCreateScene: () => {}, selection: new Set(["f"]) })).toContain("Create scene");
+    // Selected, the Draft offers it in its selection bar instead of its name row.
+    expect(render([frame], { onCreateScene: () => {}, selection: new Set(["f"]) })).not.toContain("Create scene");
     expect(render([frame], { onCreateScene: () => {}, creatingFrame: "f" })).toContain("Creating scene");
   });
 

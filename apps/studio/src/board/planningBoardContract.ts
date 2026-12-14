@@ -55,7 +55,16 @@ export interface BoardItem {
   seq: number;
   /** Place among its kind inside a scene frame in Structured, set by reordering. Absent: creation order, after the ordered ones. */
   order?: number | null;
+  /** A note's text size; absent or null fits the text to the note. */
+  text_size?: BoardTextSize | null;
 }
+
+export type BoardTextSize = "s" | "m" | "l" | "xl";
+export const BOARD_TEXT_SIZES: readonly BoardTextSize[] = ["s", "m", "l", "xl"];
+
+/** Where a bent arrow passes: its middle's offset, in board units, from the straight line between the frames. */
+export interface BoardBend { x: number; y: number }
+export const MAX_ARROW_BEND = 20000;
 
 /**
  * What an arrow says about two frames. `then`: different scenes, `to` follows `from` (the label is the transition).
@@ -72,6 +81,8 @@ export interface BoardArrow {
   /** Documents saved before relations read as "then". */
   kind: BoardArrowKind;
   label: string;
+  /** Absent or null: the arrow finds its own way. Set when it is dragged into a curve. */
+  bend?: BoardBend | null;
 }
 
 export type BoardLayoutMode = "freeform" | "structured";
