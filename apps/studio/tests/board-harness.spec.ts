@@ -437,20 +437,15 @@ test("Ask the Agent opens a pinned card, prepares the request and keeps the text
     await page.getByRole("button", { name: "Note: Slow push in, no music yet" }).click({ modifiers: ["Shift"] });
     await page.keyboard.press("Control+Enter");
     const asked = () => page.evaluate(() => window.boardHarness!.asked);
-    if (agent === "open") {
-      // With the panel open, the items go to its composer and no card opens.
-      await expect.poll(async () => (await asked()).at(-1)?.itemIds.length).toBe(2);
-      expect((await asked()).at(-1)?.prepared).toBe(false);
-      await expect(page.getByRole("dialog", { name: "Ask the Agent" })).toHaveCount(0);
-      continue;
-    }
+    // One way to ask, with the Agent panel open or closed: a card on the board that reads the selection.
     const card = page.getByRole("dialog", { name: "Ask the Agent" });
     await expect(card.getByRole("list", { name: "Attached board items" })).toContainText("Image: Product on a dark table");
-    const field = card.getByRole("textbox", { name: "Ask about these 2 items" });
+    await expect(card).toContainText(/The Agent reads \d+ items\. It can answer, or add to and change the board\./);
+    const field = card.getByRole("textbox", { name: "Ask a question, or say what to change" });
     await expect(field).toBeFocused();
     await field.fill("Which one opens the film?");
     await page.keyboard.press("Enter");
-    if (agent === "connected") {
+    if (agent !== "none") {
       await expect(card.getByRole("status")).toHaveText("Sent to Local agent");
       expect((await asked()).at(-1)).toMatchObject({ prompt: "Which one opens the film?", prepared: true });
       await card.getByRole("button", { name: "Close" }).click();
@@ -642,8 +637,8 @@ const BOARD_PROJECT = "6f1d2a8e-4b8c-4f6a-9d3e-0c1b2a3d4e5f";
 const REVEAL_FRAME = "a1000000-0000-4000-8000-000000000002";
 
 async function readBoardRequest(page: Page) {
-  await page.getByRole("button", { name: "Read board" }).click();
-  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await page.getByRole("toolbar", { name: "Board tools" }).getByRole("button", { name: "Ask the Agent" }).click();
+  const field = page.getByRole("textbox", { name: "Ask a question, or say what to change" });
   await expect(page.getByText(/The Agent reads \d+ items/)).toBeVisible();
   await field.fill("Plan the middle of the film");
   await field.press("Enter");
@@ -661,7 +656,7 @@ function boardProposal(boardRevision: number, ops: unknown[]) {
   };
 }
 
-test("Read board sends the board, and the agent's answer lands as one undoable turn marked Agent", async ({ page }) => {
+test("Ask the Agent with nothing selected sends the board, and the agent's answer lands as one undoable turn marked Agent", async ({ page }) => {
   await page.goto(HARNESS);
   const read = await readBoardRequest(page);
   expect(read.read.scope).toBe("board");
@@ -722,11 +717,11 @@ test("a turn still lands after the board moved on, and a removed frame only lose
   await expect(page.getByRole("button", { name: "Note: Mine" })).toBeVisible();
 });
 
-test("Read selection reads only the selected part", async ({ page }) => {
+test("Ask the Agent with a selection reads only the selected part", async ({ page }) => {
   await page.goto(HARNESS);
   await page.getByRole("button", { name: /^Scene 1: Opening/ }).click({ position: { x: 300, y: 380 } });
-  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Read selection" }).click();
-  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Ask the Agent" }).click();
+  const field = page.getByRole("textbox", { name: "Ask a question, or say what to change" });
   await field.fill("What is missing here?");
   await field.press("Enter");
   await expect(page.getByText("Sent to Local agent")).toBeVisible();
@@ -796,8 +791,8 @@ test("a turn that arrives while the Board is closed is there when it opens, with
 test("a read of a selection leaves a pin that waits, then reopens the card with what the turn did", async ({ page }) => {
   await page.goto(HARNESS);
   await page.getByRole("button", { name: /^Scene 1: Opening/ }).click({ position: { x: 300, y: 380 } });
-  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Read selection" }).click();
-  const field = page.getByRole("textbox", { name: "What should the Agent add to the board?" });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Ask the Agent" }).click();
+  const field = page.getByRole("textbox", { name: "Ask a question, or say what to change" });
   await field.fill("What is missing here?");
   await field.press("Enter");
   await expect(page.getByText("Sent to Local agent")).toBeVisible();
@@ -826,6 +821,44 @@ test("a read of a selection leaves a pin that waits, then reopens the card with 
   await landed.click();
   await page.getByRole("dialog", { name: "Ask the Agent" }).getByRole("button", { name: "Remove pin" }).click();
   await expect(page.getByRole("button", { name: /The Agent's answer/ })).toHaveCount(0);
+});
+
+test("an answer in words changes nothing, shows where it was asked and in Activity, and can continue in the Agent panel", async ({ page }) => {
+  await page.goto(HARNESS);
+  await page.getByRole("button", { name: /^Scene 1: Opening/ }).click({ position: { x: 300, y: 380 } });
+  await page.getByRole("toolbar", { name: "Selection" }).getByRole("button", { name: "Ask the Agent" }).click();
+  const field = page.getByRole("textbox", { name: "Ask a question, or say what to change" });
+  await field.fill("Does this opening work?");
+  await field.press("Enter");
+  await expect(page.getByText("Sent to Local agent")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const items = await page.locator("[data-board-item]").count();
+  const read = await page.evaluate(() => window.boardHarness!.boardRead as { boardRevision: number });
+  const requestId = await page.evaluate(() => window.boardHarness!.lastRequestId!);
+  await page.evaluate(([proposal, id]) => window.boardHarness!.deliver!(proposal, "Codex", id as string),
+    [{ ...boardProposal(read.boardRevision, []), rationale: "Yes. The slow push in sets the mood.\nKeep the music out until the reveal." }, requestId] as const);
+  const toast = page.getByRole("status").filter({ hasText: "Codex answered." });
+  await expect(toast).toBeVisible();
+  await expect(toast.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  expect(await page.locator("[data-board-item]").count()).toBe(items);
+
+  await toast.getByRole("button", { name: "Show" }).click();
+  const card = page.getByRole("dialog", { name: "Ask the Agent" });
+  await expect(card).toContainText("Does this opening work?");
+  await expect(card).toContainText("Keep the music out until the reveal.");
+  await expect(card).toContainText("Nothing on the board changed.");
+  await card.getByRole("button", { name: "Continue in the Agent panel" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.boardHarness!.asked.at(-1))).toMatchObject({ prompt: "Does this opening work?", prepared: false });
+
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  const row = page.getByRole("region", { name: "Activity" }).getByRole("listitem").first();
+  await expect(row).toContainText("Answered");
+  await expect(row.getByRole("button", { name: "Undo Codex's turn" })).toHaveCount(0);
+  await row.getByRole("button", { name: "Show Codex's answer" }).click();
+  await expect(row.getByRole("button", { name: "Show less of Codex's answer" })).toHaveAttribute("aria-expanded", "true");
+  const reviews = await page.evaluate(() => window.boardHarness!.reviews);
+  expect(reviews.at(-1)).toMatchObject({ state: "applied", note: "Shown to the person on the board. Nothing on the board changed." });
 });
 
 test("an agent's edits land when safe, and removals and replaced text wait in Activity until applied or discarded", async ({ page }) => {
@@ -895,5 +928,33 @@ test("an edit to something the person changed after the read is not made, and Re
   await expect(row).toContainText("Made no changes");
   await expect(row).toContainText("The board changed after Codex read it. 1 edit was not made.");
   await page.getByRole("region", { name: "Activity" }).getByRole("button", { name: "Read again" }).click();
-  await expect(page.getByRole("textbox", { name: "What should the Agent add to the board?" })).toHaveValue("Plan the middle of the film");
+  await expect(page.getByRole("textbox", { name: "Ask a question, or say what to change" })).toHaveValue("Plan the middle of the film");
+});
+
+test("Add file brings a file from the computer on the desktop, and says why not in the browser preview", async ({ page }) => {
+  // Browser preview with no media: Add file explains instead of doing nothing.
+  await page.goto(HARNESS + "?assets=0");
+  const tools = page.getByRole("toolbar", { name: "Board tools" });
+  await expect(tools.getByRole("button", { name: "Add file" })).toHaveAttribute("data-studio-tooltip", "Adding files from your computer needs the Motionwright desktop app.");
+  // Dropping files from the computer says so too.
+  await page.getByRole("application", { name: "Board" }).evaluate(canvas => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "shot.png", { type: "image/png" }));
+    canvas.dispatchEvent(new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true }));
+    canvas.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByRole("status").filter({ hasText: "needs the Motionwright desktop app" })).toBeVisible();
+
+  // Desktop: the picker lists the project's files and "From your computer…", which places the picked file.
+  await page.goto(HARNESS + "?files=1");
+  await tools.getByRole("button", { name: "Add file" }).click();
+  const picker = page.getByRole("dialog", { name: "Add file" });
+  await picker.getByRole("button", { name: "From your computer…" }).click();
+  await expect(page.getByRole("button", { name: "Image: picked-from-disk.png" })).toBeAttached();
+
+  // Desktop with no media yet: Add file opens the computer's picker straight away.
+  await page.goto(HARNESS + "?files=1&assets=0");
+  await tools.getByRole("button", { name: "Add file" }).click();
+  await expect(page.getByRole("dialog", { name: "Add file" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Image: picked-from-disk.png" })).toBeAttached();
 });

@@ -12,7 +12,7 @@ import { boardActivity, markBoardTurnUndone, recordBoardTurn, keptMessage, merge
 import { boardAgentTurn, type BoardReviewChange } from "./board/boardAgentTurn";
 import BoardNeedsReview from "./board/BoardNeedsReview";
 import BoardActivityPanel, { useBoardActivity } from "./board/BoardActivityPanel";
-import { addBoardPin, mountBoard, removeBoardPin, removeTurnPin, reportTurnReviewed, reportTurnUndone, saveReadSnapshot, useBoardPins } from "./board/boardAgentTurns";
+import { addBoardPin, mountBoard, pinOfTurn, removeBoardPin, removeTurnPin, reportTurnReviewed, reportTurnUndone, readSnapshot, saveReadSnapshot, useBoardPins } from "./board/boardAgentTurns";
 import { BOARD_READ_TOO_LARGE, readBoard, type BoardRead } from "./board/boardRead";
 import type { Asset, Project } from "./types";
 import BoardAssetPicker, { boardAssets, boardKindForAsset } from "./board/BoardAssetPicker";
@@ -61,19 +61,24 @@ export type BoardWorkspaceProps = {
    */
   onAskAgent: (prompt: string, board: AssistantBoardReference[], report?: (result: AssistantPrefillResult) => void,
     relations?: AssistantBoardRelation[], boardRead?: BoardReadRequest) => void;
-  /** Whether the Agent panel is open: then "Ask the Agent" fills its composer instead of opening one on the board. */
+  /** Whether the Agent panel is open. "Ask the Agent" opens its card on the board either way. */
   agentOpen?: boolean;
   /** Opens the Agent panel as it is (after a request from the board, or to connect an agent). */
   onOpenAgent?: () => void;
   /** Where to import new media when the project has none yet. Omitted where nothing can be imported. */
   onImportMedia?: () => void;
+  /**
+   * Picks a file on this computer and imports it into the project's media; null when the person
+   * cancels. Omitted where files cannot be imported (the browser preview).
+   */
+  onImportFile?: () => Promise<Pick<Asset, "id" | "media_type" | "name"> | null>;
   /** Adds a project scene (a project revision) and resolves to its id. Omitted where scenes cannot be added. */
   onCreateScene?: (name: string) => Promise<string>;
   /** Renames a scene of the project; the board shows the new name once it is saved. */
   onRenameScene?: (sceneId: string, name: string) => Promise<void>;
 };
 
-/** "Read board" or "Read selection": the board as the agent reads it, and the board revision it was read at. */
+/** "Ask the Agent": the board as the agent reads it, and the board revision it was read at. */
 export type BoardReadRequest = { read: BoardRead; boardRevision: number };
 
 type Gesture =
@@ -102,6 +107,8 @@ type Toast = {
 };
 
 const NO_MEDIA_REASON = "This project has no media yet. Import files in Media to add them here.";
+/** In the browser preview nothing can be read from the computer. */
+const BROWSER_FILES_REASON = "Adding files from your computer needs the Motionwright desktop app.";
 const DRAG_THRESHOLD = 3;
 /** Below this, Structured frames are blocks without words, so "Fit" stops here. */
 const STRUCTURED_MIN_FIT = 0.4;
@@ -125,7 +132,7 @@ function toolKind(tool: BoardTool): BoardItemKind | null {
   }
 }
 
-export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onCreateScene, onRenameScene }: BoardWorkspaceProps): JSX.Element {
+export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAgent, agentOpen = false, onOpenAgent, onImportMedia, onImportFile, onCreateScene, onRenameScene }: BoardWorkspaceProps): JSX.Element {
   const liveScenes = useMemo(() => new Set(project.scenes.map(scene => scene.id)), [project.scenes]);
   const scenesRef = useRef(liveScenes);
   scenesRef.current = liveScenes;
@@ -179,7 +186,8 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   const fitted = useRef<string | null>(null);
   const desktop = useMemo(isDesktop, []);
   const mediaAssets = useMemo(() => boardAssets(project.assets), [project.assets]);
-  const fileUnavailable = mediaAssets.length === 0 ? NO_MEDIA_REASON : null;
+  // With no media yet, Add file goes straight to the computer's file picker where there is one.
+  const fileUnavailable = mediaAssets.length > 0 || onImportFile ? null : onImportMedia ? NO_MEDIA_REASON : BROWSER_FILES_REASON;
 
   const updateGesture = (next: Gesture | null) => { gestureRef.current = next; setGesture(next); };
   const undoToast = (message: string, entry: BoardUndoEntry) =>
@@ -535,10 +543,26 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     insertItem(item, kind === "note" || kind === "text" || kind === "beat", extra.target);
   }, [doc, insertItem]);
 
+  /** The computer's file picker: the file joins the project's media and lands on the board here. */
+  const importFileAt = useCallback(async (world: BoardPoint) => {
+    if (!onImportFile) return;
+    try {
+      const asset = await onImportFile();
+      if (!asset) return;
+      if (!boardKindForAsset(asset)) {
+        setToast({ message: asset.name + " is in Media. The board shows images, video and audio.", key: Date.now(), action: null });
+        return;
+      }
+      insertKind(boardKindForAsset(asset)!, world, { asset: asset as Asset });
+    } catch (error) {
+      setToast({ message: "Couldn't add the file. " + (error instanceof Error ? error.message : String(error)), key: Date.now(), action: null });
+    }
+  }, [onImportFile, insertKind]);
   const openFilePicker = useCallback((screen: BoardPoint, world: BoardPoint) => {
     if (fileUnavailable) { setNotice(fileUnavailable); return; }
+    if (mediaAssets.length === 0) { void importFileAt(world); return; }
     setPopover({ kind: "file", screen, world });
-  }, [fileUnavailable, setNotice]);
+  }, [fileUnavailable, setNotice, mediaAssets.length, importFileAt]);
 
   const toolbarAnchor = () => ({ x: Math.max(12, size.width / 2 - 120), y: Math.max(12, size.height - 340) });
 
@@ -961,7 +985,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
         setPopover({ kind: "insert", screen, world: screenToWorld(view, screen) });
         return;
       }
-      case "board-ask": openAsk([...selection]); return;
+      case "board-ask": openRead(selection.size ? [...selection] : null); return;
       case "board-group": {
         const { ops, frameId } = groupAsSceneOps(doc, selection);
         if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
@@ -1041,15 +1065,12 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
 
   const askReferences = (ids: Iterable<string>) => doc ? boardReferences(doc, ids, project.scenes, project.assets) : [];
   const askRelations = (ids: Iterable<string>) => doc ? boardRelations(doc, ids, project.scenes, project.assets) : [];
-  /** Ask about the selection: into the open panel's composer, or in a card pinned to the selection's corner. */
-  const openAsk = (ids: readonly string[]) => {
-    if (!doc || ids.length === 0) return;
-    if (agentOpen) { onAskAgent("", askReferences(ids), undefined, askRelations(ids)); return; }
-    const rect = unionRect(placedItems.filter(item => ids.includes(item.id)).map(item => item.rect));
-    if (!rect) return;
-    setAsk({ ids: [...ids], anchor: { x: rect.x + rect.w, y: rect.y }, status: null, read: null });
+  /** From an answer: the same question and items in the Agent panel, where film changes are asked for. */
+  const continueInPanel = (prompt: string, ids: readonly string[]) => {
+    setAsk(null);
+    onAskAgent(prompt, askReferences(ids), undefined, askRelations(ids));
   };
-  /** "Read board" (nothing selected) or "Read selection": the agent reads that part and may add to the board. */
+  /** "Ask the Agent" about the selection, or the whole board with nothing selected: the agent reads that part, then answers or changes the board. */
   const openRead = (ids: readonly string[] | null) => {
     if (!doc) return;
     const read = readBoard(doc, ids ? new Set(ids) : null, project.scenes, project.assets);
@@ -1077,7 +1098,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
     if (ask.read) onAskAgent(askDraft.trim(), [], report, [], ask.read);
     else onAskAgent(askDraft.trim(), askReferences(ids), report, askRelations(ids));
   };
-  const closeAsk = () => { setAsk(null); focusCanvas(); };
+  const closeAsk = () => {
+    // An answer about the whole board has no place on it: it stays in Activity once the card closes.
+    const pin = ask?.requestId ? pins.find(candidate => candidate.requestId === ask.requestId) : undefined;
+    if (pin && !pin.anchor && pin.state !== "waiting") removeBoardPin(pin.requestId);
+    setAsk(null);
+    focusCanvas();
+  };
   const wholeBoardUnreadable = useMemo(() => {
     if (!doc) return null;
     if (doc.items.length > 200) return BOARD_READ_TOO_LARGE;
@@ -1199,6 +1226,14 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
   };
   const landedRef = useRef<Parameters<typeof mountBoard>[0]["landed"]>(() => undefined);
   landedRef.current = ({ proposalId, created, message, entry, turn }) => {
+    if (turn.answer !== null) {
+      // An answer changes nothing: Show opens it where it was asked, or in Activity.
+      const pin = pinOfTurn(proposalId);
+      setToast({ message, key: Date.now(), action: null,
+        show: pin?.anchor ? () => setAsk({ ids: [], anchor: pin.anchor!, status: null, read: null, pin: pin.requestId })
+          : () => { setOutline(false); setActivity(true); } });
+      return;
+    }
     if (entry) turnEntries.current.set(entry, proposalId);
     if (created.length) setSelection(new Set(created));
     // The camera stays; when what was made is out of view, the toast offers to show it.
@@ -1362,6 +1397,13 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           ["--board-dot-fade" as string]: gridFade(view.zoom) }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
         onPointerLeave={() => { if (!gestureRef.current) cursor.current = null; setHoveredFrame(null); }}
+        onDragOver={event => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }}
+        onDrop={event => {
+          if (![...event.dataTransfer.types].includes("Files")) return;
+          // Files dropped from the computer: say how to add them instead of dropping them silently.
+          event.preventDefault();
+          setToast({ message: onImportFile ? "Use Add file to bring in files from your computer." : BROWSER_FILES_REASON, key: Date.now(), action: null });
+        }}
         data-tab-focus={tabFocus || undefined} data-arrow-blocked={arrowBlocked || undefined}
         data-layout={doc.layout_mode} data-layout-motion={layoutMotion || undefined}
         onFocus={event => { if (event.target === event.currentTarget) setTabFocus(lastKeyWasTab.current); }}
@@ -1409,8 +1451,10 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           const pin = pins.find(candidate => candidate.requestId === ask.pin);
           if (!pin) return null;
           const shown = pin.proposalId ? turnShown(pin.proposalId) : null;
+          const snapshotIds = readSnapshot(pin.requestId)?.ids ?? [];
           return <BoardAgentCard pin={worldToScreen(view, ask.anchor)} bounds={size} chips={[]} placeholder="" draft="" onDraft={() => undefined}
             asked={pin.prompt} status={{ state: pin.state === "failed" ? "failed" : pin.state === "landed" ? "done" : "sent", message: pin.line }}
+            answer={pin.answer ?? null} onContinue={() => continueInPanel(pin.prompt, snapshotIds)}
             side={cardSide(ask.anchor)}
             onCancel={closeAsk} onSend={() => undefined} onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }}
             onShow={shown ? () => { setAsk(null); showTurn(shown); } : null}
@@ -1426,9 +1470,11 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           const shown = pin?.proposalId ? turnShown(pin.proposalId) : null;
           return <BoardAgentCard pin={reading?.read.scope === "board" ? null : worldToScreen(view, ask.anchor)} bounds={size} chips={chips}
             onShow={shown ? () => { setAsk(null); showTurn(shown); } : null}
+            asked={pin?.answer ? pin.prompt : undefined} answer={pin?.answer ?? null}
+            onContinue={() => continueInPanel(pin?.prompt ?? "", ask.ids)}
             relations={reading ? 0 : askRelations(ask.ids).length}
             reads={reading ? reading.read.count : undefined}
-            placeholder={reading ? "What should the Agent add to the board?" : askPlaceholder(refs)} draft={askDraft} status={status}
+            placeholder={reading ? "Ask a question, or say what to change" : askPlaceholder(refs)} draft={askDraft} status={status}
             onDraft={setAskDraft} onCancel={closeAsk} onSend={sendAsk}
             onOpenPanel={() => { setAsk(null); onOpenAgent?.(); }} />;
         })()}
@@ -1445,8 +1491,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           onCreateScene={onCreateScene && selectedItems.length === 1 && selectedItems[0].kind === "scene_frame"
             && !selectedItems[0].scene_id && !creatingFrame
             ? () => requestCreateScene(selectedItems[0].id) : null}
-          onAsk={() => openAsk([...selection])}
-          onRead={() => openRead([...selection])}
+          onAsk={() => openRead([...selection])}
           onGroup={structured || selectedItems.filter(item => item.kind !== "scene_frame").length < 2 ? null : () => {
             const { ops, frameId } = groupAsSceneOps(doc, selection);
             if (frameId && commit(ops, "Group as scene")) setSelection(new Set([frameId]));
@@ -1460,6 +1505,7 @@ export default function BoardWorkspace({ project, store, onOpenInEditor, onAskAg
           shapesUnavailable={structured ? SHAPES_IN_FREEFORM : null}
           onPick={pickQuickInsert} onClose={() => { setPopover(null); focusCanvas(); }} />}
         {popover?.kind === "file" && <BoardAssetPicker assets={mediaAssets} at={popoverAt(popover.screen)}
+          onFromComputer={onImportFile ? () => { const target = popover; setPopover(null); void importFileAt(target.world); } : undefined}
           onPick={asset => {
             const target = popover;
             setPopover(null);

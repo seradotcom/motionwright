@@ -4413,6 +4413,16 @@ export default function App() {
     return imported;
   }, [ingestFile]);
 
+  /** The Board's "From your computer…": the system file picker, then the file joins the project's media. */
+  const importBoardFile = useCallback(async () => {
+    const path = await chooseAssetImportSource();
+    if (path === null) return null;
+    const imported = await ingestAsset(path);
+    if (!imported) return null;
+    if (!imported.assetId) throw new Error(imported.name + " was imported, but the project changed meanwhile. Find it in Media.");
+    return { id: imported.assetId, media_type: imported.mediaType, name: imported.name };
+  }, [ingestAsset]);
+
   const ingestVoice = useCallback(async (path: string, label?: string) => {
     await ingestFile(source => importVoiceFile(source, path, label));
   }, [ingestFile]);
@@ -5411,6 +5421,7 @@ export default function App() {
         return <BoardWorkspace project={project} store={planningBoardStore} onOpenInEditor={openBoardSceneInEditor}
           onAskAgent={askAgentFromBoard} agentOpen={assistantOpen} onOpenAgent={openAssistantPanel}
           onImportMedia={desktopBridge ? () => chooseWorkspace("Media") : undefined}
+          onImportFile={desktopBridge ? importBoardFile : undefined}
           onCreateScene={createSceneFromBoard} onRenameScene={renameSceneFromBoard} />;
       case "Integrations":
         return <IntegrationsWorkspace project={project} nativeSdk={boot.native_sdk} commit={commitCamera}

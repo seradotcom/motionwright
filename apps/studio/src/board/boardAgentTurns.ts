@@ -64,7 +64,7 @@ export function saveReadSnapshot(requestId: string, projectId: string, doc: Pick
     localStorage.setItem(SNAPSHOT_INDEX, JSON.stringify(index));
   } catch { /* storage full or unavailable: edits are checked against nothing */ }
 }
-function readSnapshot(requestId: string | null): ReadSnapshot | null {
+export function readSnapshot(requestId: string | null): ReadSnapshot | null {
   if (!requestId) return null;
   try {
     const snapshot = JSON.parse(localStorage.getItem(snapshotKey(requestId)) ?? "null");
@@ -102,21 +102,29 @@ export type BoardPin = {
   /** What the pin says: where the request went, or what the turn did. */
   line: string;
   proposalId: string | null;
+  /** The agent's answer in words, when its turn changed nothing on the board. */
+  answer?: string | null;
 };
 const pins = new Map<string, BoardPin>();
 const pinListeners = new Set<() => void>();
 const pinsChanged = () => pinListeners.forEach(listener => listener());
 export function addBoardPin(pin: Omit<BoardPin, "state" | "proposalId">) { pins.set(pin.requestId, { ...pin, state: "waiting", proposalId: null }); pinsChanged(); }
+/** The pin a turn settled, read straight from the store (a render may not have caught up). */
+export function pinOfTurn(proposalId: string): BoardPin | undefined {
+  for (const pin of pins.values()) if (pin.proposalId === proposalId) return pin;
+  return undefined;
+}
 export function removeBoardPin(requestId: string | null) { if (requestId && pins.delete(requestId)) pinsChanged(); }
 /** Drops the pin of a turn the person took back. */
 export function removeTurnPin(proposalId: string) {
   for (const pin of pins.values()) if (pin.proposalId === proposalId) removeBoardPin(pin.requestId);
 }
-function settlePin(requestId: string | null, state: "landed" | "failed", line: string, proposalId: string) {
+function settlePin(requestId: string | null, state: "landed" | "failed", line: string, proposalId: string, answer: string | null = null) {
   const pin = requestId ? pins.get(requestId) : undefined;
   if (!pin) return;
-  if (!pin.anchor) { removeBoardPin(pin.requestId); return; }
-  pins.set(pin.requestId, { ...pin, state, line, proposalId });
+  // A pin with no place on the board (about the whole board) stays only to show an answer in the open card.
+  if (!pin.anchor && !answer) { removeBoardPin(pin.requestId); return; }
+  pins.set(pin.requestId, { ...pin, state, line, proposalId, answer });
   pinsChanged();
 }
 export function useBoardPins(projectId: string): BoardPin[] {
@@ -211,22 +219,27 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
       const message = !notMade ? said
         : nothingLanded && !turn.review.length ? "The board changed after " + item.client + " read it, so " + edits
           : said.replace(/\.?$/, ".") + notMade;
+      // No ops: the agent answered in words, and the board stays as it is.
+      if (turn.answer !== null) return { proposal, turn, summary: "Answered", message: item.client + " answered." };
       return { proposal, turn, summary, message };
     };
     const finish = (before: PlanningBoardDocument, result: ReturnType<typeof compute>) => {
       const { turn, summary } = result;
       // A turn that did nothing and asks nothing has nothing to show or undo.
-      if (turn.ops.length > 0 || turn.review.length > 0 || turn.changedSince > 0) recordBoardTurn(open.id, turnRecord(before, turn.ops, {
+      if (turn.ops.length > 0 || turn.review.length > 0 || turn.changedSince > 0 || turn.answer !== null) recordBoardTurn(open.id, turnRecord(before, turn.ops, {
         proposalId: item.proposal_id, requestId: item.request_id, client: item.client, at: Date.now(),
         summary: summary.charAt(0).toUpperCase() + summary.slice(1), rationale: result.proposal.rationale,
         review: turn.review, changedSince: turn.changedSince, ask: snapshot ? { prompt: snapshot.prompt, ids: snapshot.ids } : undefined,
+        ...(turn.answer !== null ? { answer: turn.answer } : {}),
       }));
       const skipped = result.proposal.skipped ? " " + result.proposal.skipped + (result.proposal.skipped === 1 ? " arrow" : " arrows") + " skipped: a frame was removed." : "";
       const gone = result.proposal.gone ? " " + plural(result.proposal.gone, "edit") + " skipped: what " + (result.proposal.gone === 1 ? "it names was" : "they name was") + " removed." : "";
       const refused = turn.refused ? " " + plural(turn.refused, "edit") + " could not be made on the board." : "";
       // Edits waiting for the person: the agent hears once they are reviewed.
-      if (turn.review.length === 0) box.record(item.proposal_id, "applied", result.message.replace(/\.?$/, ".") + skipped + gone + refused);
-      settlePin(item.request_id, "landed", result.message, item.proposal_id);
+      if (turn.review.length === 0) box.record(item.proposal_id, "applied", turn.answer !== null
+        ? "Shown to the person on the board. Nothing on the board changed."
+        : result.message.replace(/\.?$/, ".") + skipped + gone + refused);
+      settlePin(item.request_id, "landed", result.message, item.proposal_id, turn.answer);
     };
     try {
       if (board) {
@@ -235,7 +248,7 @@ export function useBoardAgentTurns(project: ProjectView | null, store: PlanningB
         const result = compute(before);
         if (result.turn.ops.length === 0) {
           finish(before, result);
-          if (result.turn.review.length || result.turn.changedSince)
+          if (result.turn.review.length || result.turn.changedSince || result.turn.answer !== null)
             board.landed({ proposalId: item.proposal_id, created: [], message: result.message, entry: null, turn: result.turn });
           return;
         }

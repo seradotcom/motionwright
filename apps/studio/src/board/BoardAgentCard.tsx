@@ -11,14 +11,14 @@ export type BoardAskStatus = AssistantPrefillResult | { state: "sending" | "done
  * card beside it with the attached items, the text and Prepare request. It
  * keeps its size at any zoom and follows the pin.
  */
-export default function BoardAgentCard({ pin, bounds, chips, relations = 0, reads, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel, asked, onShow, onRemovePin, side = "right" }: {
+export default function BoardAgentCard({ pin, bounds, chips, relations = 0, reads, placeholder, draft, status, onDraft, onCancel, onSend, onOpenPanel, asked, onShow, onRemovePin, side = "right", answer = null, onContinue }: {
   /** The pin, in screen pixels inside the canvas. Null: about the whole board, so the card opens above the tool island with no pin. */
   pin: { x: number; y: number } | null;
   bounds: { width: number; height: number };
   chips: readonly string[];
   /** How many relations between scenes go with the request. */
   relations?: number;
-  /** "Read board" or "Read selection": how many frames and cards the agent reads. */
+  /** "Ask the Agent": how many frames and cards the agent reads. */
   reads?: number;
   placeholder: string;
   draft: string;
@@ -35,6 +35,10 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
   onRemovePin?: () => void;
   /** Which side of the pin the card opens on, when it fits there. */
   side?: "left" | "right";
+  /** The agent answered in words and changed nothing on the board. */
+  answer?: string | null;
+  /** From an answer: the same question and items in the Agent panel. */
+  onContinue?: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -74,12 +78,17 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
         {shown.map(chip => <li key={chip} className="board-agent-chip"><bdi>{chip}</bdi></li>)}
       </ul>}
       {reads !== undefined && <p className="board-agent-relations">
-        {"The Agent reads " + reads + (reads === 1 ? " item" : " items") + ". It can add draft scenes, notes and arrows, and change what is there. Removing and replacing your text wait for your review."}
+        {"The Agent reads " + reads + (reads === 1 ? " item" : " items") + ". It can answer, or add to and change the board. Removing and replacing your text wait for your review."}
       </p>}
       {relations > 0 && <p className="board-agent-relations">
         {"Includes " + relations + (relations === 1 ? " relation" : " relations") + " between these scenes."}
       </p>}
-      {done
+      {done && answer
+        ? <div className="board-agent-answered" role="status">
+          <p className="board-agent-answer"><bdi>{answer}</bdi></p>
+          <p className="board-agent-unchanged">Nothing on the board changed.</p>
+        </div>
+        : done
         ? <div className="board-agent-status" role="status" data-state={status.state}>
           {status.state !== "done" && <span className="board-agent-dot" aria-hidden="true" />}
           <span className="board-agent-status-text">{status.message}</span>
@@ -95,7 +104,9 @@ export default function BoardAgentCard({ pin, bounds, chips, relations = 0, read
             {onRemovePin
               ? <Button variant="ghost" size="compact" onClick={onRemovePin}>Remove pin</Button>
               : <Button variant="ghost" size="compact" onClick={onCancel}>Close</Button>}
-            {onShow
+            {answer && onContinue
+              ? <Button ref={next} variant="ghost" size="compact" onClick={onContinue}>Continue in the Agent panel</Button>
+              : onShow
               ? <Button ref={next} variant="ghost" size="compact" onClick={onShow}>Show</Button>
               : <Button ref={next} variant="ghost" size="compact" onClick={onOpenPanel}>
                 {status.state === "no-agent" ? "Connect an agent" : "Open in panel"}</Button>}

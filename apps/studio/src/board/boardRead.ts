@@ -4,7 +4,7 @@ import { frameState, sceneIndex, type BoardScene } from "./boardScenes";
 import type { BoardArrowKind, BoardItem, BoardItemKind, PlanningBoardDocument } from "./planningBoardContract";
 
 /**
- * What "Read board" and "Read selection" send: the board as frames with their
+ * What "Ask the Agent" sends: the board as frames with their
  * cards, the loose cards and the arrows between frames. No positions, sizes
  * or colours travel; the agent answers in terms of these ids.
  */

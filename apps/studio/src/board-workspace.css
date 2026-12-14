@@ -1818,6 +1818,29 @@ textarea.board-inline-field {
   background: var(--dim);
 }
 
+/* An answer in words: read in full, scrolling past about ten lines. */
+.board-agent-answered {
+  display: grid;
+  gap: 6px;
+}
+
+.board-agent-answer {
+  max-height: 220px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text);
+  font-size: var(--mw-font-size-5);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.board-agent-unchanged {
+  margin: 0;
+  color: var(--dim);
+  font-size: var(--mw-font-size-4);
+}
+
 .board-agent-status[data-state="prepared"] .board-agent-dot { background: var(--info); }
 .board-agent-status[data-state="sent"] .board-agent-dot { background: var(--safelight); }
 .board-agent-status[data-state="failed"] .board-agent-dot { background: var(--danger); }
@@ -2286,6 +2309,13 @@ button.board-agent-pin:focus-visible {
   -webkit-box-orient: vertical;
 }
 
+.board-activity-rationale[data-answer] {
+  overflow: visible;
+  color: var(--text);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
 .board-activity-review[data-screen] {
   justify-items: start;
 }
@@ -2523,4 +2553,11 @@ button.board-agent-pin:focus-visible {
   fill: var(--muted);
   font-family: inherit;
   font-weight: var(--mw-weight-medium);
+}
+
+/* "From your computer…" under the project's files. */
+.board-asset-picker-more {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--hairline);
 }

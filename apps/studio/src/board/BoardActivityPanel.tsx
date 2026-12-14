@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button, IconButton } from "../ui";
 import { X } from "../studioIcons";
 import { boardActivity, subscribeBoardActivity, turnPresent, turnState, type BoardActivityTurn } from "./boardActivity";
@@ -44,6 +44,8 @@ export default function BoardActivityPanel({ projectId, doc, onShow, onUndo, onC
   onFocusChange?: (change: BoardReviewChange | null) => void;
 }) {
   const turns = useBoardActivity(projectId);
+  /** Answers read in full. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   return <section className="board-activity" aria-label="Activity" onPointerDown={event => event.stopPropagation()}
     onKeyDown={event => {
       event.stopPropagation();
@@ -54,7 +56,7 @@ export default function BoardActivityPanel({ projectId, doc, onShow, onUndo, onC
       <IconButton icon={X} label="Close Activity" size="sm" onClick={onClose} />
     </header>
     {turns.length === 0
-      ? <p className="board-activity-empty">Nothing here yet. Ask an agent with Read board and what it adds is listed here.</p>
+      ? <p className="board-activity-empty">Nothing here yet. What the Agent answers or changes on the board is listed here.</p>
       : <ol className="board-activity-list">
         {turns.map(turn => {
           const state = turnState(doc, turn);
@@ -64,7 +66,17 @@ export default function BoardActivityPanel({ projectId, doc, onShow, onUndo, onC
             <div className="board-activity-line">
               <span className="board-activity-client"><bdi>{turn.client}</bdi></span>
               <span className="board-activity-time"><time dateTime={new Date(turn.at).toISOString()}>{relativeTime(turn.at)}</time></span>
-              {landed
+              {state === "answered"
+                ? <span className="board-activity-actions">
+                  <Button variant="ghost" size="compact" aria-expanded={open.has(turn.proposalId)}
+                    aria-label={(open.has(turn.proposalId) ? "Show less of " : "Show ") + turn.client + "'s answer"}
+                    onClick={() => setOpen(current => {
+                      const next = new Set(current);
+                      if (!next.delete(turn.proposalId)) next.add(turn.proposalId);
+                      return next;
+                    })}>{open.has(turn.proposalId) ? "Show less" : "Show"}</Button>
+                </span>
+                : landed
                 ? <span className="board-activity-actions">
                   <Button variant="ghost" size="compact" aria-label={"Show what " + turn.client + " did"} onClick={() => onShow(turn)}>Show</Button>
                   <Button variant="ghost" size="compact" aria-label={"Undo " + turn.client + "'s turn"} onClick={() => onUndo(turn)}>Undo</Button>
@@ -74,7 +86,8 @@ export default function BoardActivityPanel({ projectId, doc, onShow, onUndo, onC
             </div>
             <p className="board-activity-summary">{turn.summary}</p>
             {/* While changes wait, the why is read in full; after, one line is enough. */}
-            {turn.rationale && <p className="board-activity-rationale" data-full={state === "needs_review" || undefined}
+            {turn.rationale && <p className="board-activity-rationale"
+              data-full={state === "needs_review" || undefined} data-answer={state === "answered" && open.has(turn.proposalId) || undefined}
               title={turn.rationale}>{turn.rationale}</p>}
             {!!turn.changedSince && state !== "undone" && <div className="board-activity-changed">
               <p>{"The board changed after " + turn.client + " read it. " + plural(turn.changedSince, "edit")
