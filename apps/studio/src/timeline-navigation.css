@@ -566,11 +566,11 @@
   box-shadow: 0 8px 24px #0004;
 }
 .timeline-seek-form input,
-.timeline-seek-form .button { min-height: 44px; }
+.timeline-seek-form .button { min-height: 32px; block-size: 32px; }
+.timeline-seek-form input { border-radius: var(--button-radius); padding-inline: 10px; }
 .timeline-seek-form input:focus-visible {
-  border-color: transparent;
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 1px;
   box-shadow: none;
 }
 @media (forced-colors: active) {
