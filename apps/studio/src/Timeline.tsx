@@ -1181,6 +1181,8 @@ export default function Timeline({
     event.preventDefault();
     event.stopPropagation();
     cancelClipDrag();
+    // The menu acts on what it was opened on, so that item becomes the selection.
+    if (identity.kind === "beat") setSelection({ kind: "beat", id: identity.id });
     setClipMenu({ identity, anchor: event.currentTarget, x: event.clientX, y: event.clientY });
   };
   const clipMenuAtKeyboard = (event: ReactKeyboardEvent<HTMLButtonElement>, identity: ClipIdentity) => {
@@ -1275,7 +1277,12 @@ export default function Timeline({
   const splitAtPlayhead = (beatId?: string) => {
     const id = beatId ?? (selection?.kind === "beat" ? selection.id : beatUnderPlayhead()?.id);
     if (!id) { setClipNotice("Put the playhead over a beat to split it."); return; }
-    void runEdit(() => splitBeatEdit(project, id, playheadTime()));
+    void runEdit(() => splitBeatEdit(project, id, playheadTime()), edit => {
+      const change = edit.redo(project);
+      const right = change.type === "edit_scene_beat_timeline" ? change.beats.find(item => !change.expected_beats.some(old => old.id === item.id)) : undefined;
+      if (right) setSelection({ kind: "beat", id: right.id });
+      setClipNotice(edit.label + ". Ctrl+Z undoes it.");
+    });
   };
   const copySelectedBeat = (beatId?: string) => {
     const id = beatId ?? (selection?.kind === "beat" ? selection.id : undefined);
@@ -1296,7 +1303,7 @@ export default function Timeline({
   const deleteSelectedBeat = (beatId?: string) => {
     const id = beatId ?? (selection?.kind === "beat" ? selection.id : undefined);
     if (!id) return false;
-    void runEdit(() => deleteBeatEdit(project, id), () => setSelection(null));
+    void runEdit(() => deleteBeatEdit(project, id), edit => { setSelection(null); setClipNotice(edit.label + ". Ctrl+Z undoes it."); });
     return true;
   };
 

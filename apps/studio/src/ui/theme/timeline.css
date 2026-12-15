@@ -468,3 +468,7 @@
 }
 :root .timeline-beat-menu > hr { margin: 4px 6px; border: 0; border-block-start: 1px solid var(--border-soft); }
 :root .timeline-beat-menu .mw-menu-row:disabled { opacity: 0.4; cursor: default; background: transparent; }
+/* Inside the folded panel every control carries its words. */
+:root .timeline-panel[data-crowded] .timeline-view-options .timeline-icon-tool { inline-size: auto; padding-inline: 10px 12px; gap: 6px; }
+:root .timeline-panel[data-crowded] .timeline-view-options .timeline-icon-tool > .timeline-tool-label { display: inline; position: static; inline-size: auto; block-size: auto; overflow: visible; clip-path: none; }
+:root .timeline-beat-menu > hr { border-block-start-color: var(--border); }
