@@ -8,7 +8,7 @@
  * timeline keys in "editor" so a workspace can turn those off and keep these.
  */
 export type ShortcutScope = "global" | "editor" | "workspaces" | "timeline-surface" | "palette";
-export type ShortcutGroup = "General" | "Playback" | "Navigate" | "Timeline view" | "Workspaces" | "Command palette";
+export type ShortcutGroup = "General" | "Playback" | "Navigate" | "Timeline view" | "Timeline edit" | "Workspaces" | "Command palette";
 export type ShortcutCombo = { key: string; mod?: boolean; shift?: boolean };
 export type ShortcutEntry = {
   id: string;
@@ -47,6 +47,12 @@ export const shortcutRegistry: readonly ShortcutEntry[] = [
   { id: "toggle-timeline-size", group: "Timeline view", label: "Expand or compact the timeline", scope: "editor", combos: [{ key: "t" }], singleKey: true },
   { id: "pan-timeline", group: "Timeline view", label: "Scroll the timeline half a window", scope: "timeline-surface", repeat: true,
     combos: [{ key: "PageUp" }, { key: "PageDown" }] },
+  { id: "timeline-undo", group: "Timeline edit", label: "Undo the last timeline edit", scope: "editor", combos: [{ key: "z", mod: true }], repeat: true },
+  { id: "timeline-redo", group: "Timeline edit", label: "Redo a timeline edit", scope: "editor", combos: [{ key: "z", mod: true, shift: true }, { key: "y", mod: true }], repeat: true },
+  { id: "split-at-playhead", group: "Timeline edit", label: "Split the beat at the playhead", scope: "editor", combos: [{ key: "s" }], singleKey: true },
+  { id: "timeline-copy", group: "Timeline edit", label: "Copy the selected beat", scope: "editor", combos: [{ key: "c", mod: true }] },
+  { id: "timeline-paste", group: "Timeline edit", label: "Paste at the playhead", scope: "editor", combos: [{ key: "v", mod: true }] },
+  { id: "timeline-delete", group: "Timeline edit", label: "Delete the selected beat", scope: "editor", combos: [{ key: "Delete" }, { key: "Backspace" }] },
   { id: "workspace-narrative", group: "Workspaces", label: "Narrative", scope: "workspaces", combos: [{ key: "1" }], singleKey: true },
   { id: "workspace-timeline", group: "Workspaces", label: "Timeline", scope: "workspaces", combos: [{ key: "2" }], singleKey: true },
   { id: "workspace-review", group: "Workspaces", label: "Review", scope: "workspaces", combos: [{ key: "3" }], singleKey: true },
@@ -56,7 +62,7 @@ export const shortcutRegistry: readonly ShortcutEntry[] = [
   { id: "palette-close", group: "Command palette", label: "Close the command palette or a menu", scope: "palette", combos: [{ key: "Escape" }] },
 ];
 
-export const shortcutGroups: readonly ShortcutGroup[] = ["General", "Playback", "Navigate", "Timeline view", "Workspaces", "Command palette"];
+export const shortcutGroups: readonly ShortcutGroup[] = ["General", "Playback", "Navigate", "Timeline view", "Timeline edit", "Workspaces", "Command palette"];
 
 const singleKeyStorage = "motionwright.shortcuts.singleKey";
 export function singleKeyShortcutsEnabled(): boolean {

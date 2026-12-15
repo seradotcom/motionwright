@@ -415,12 +415,11 @@
 :root .app-shell .timeline-zoom-stepper select::picker-icon { display: none; }
 :root .timeline-zoom-stepper > label { display: inline-flex; align-items: center; }
 /* Folded view tools open as a small panel above the toolbar, like on narrow screens. */
-:root .timeline-panel[data-crowded] .timeline-navigation { position: relative; }
 :root .timeline-panel[data-crowded] .timeline-view-options:not([hidden]) {
-  position: absolute;
-  inset-block-end: calc(100% + 10px);
-  inset-inline-start: 0;
-  z-index: 5;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--text);
   display: grid;
   justify-items: start;
   gap: 10px;
@@ -433,3 +432,39 @@
 }
 :root .timeline-panel[data-crowded] .timeline-view-options .timeline-tool-group + .timeline-tool-group { padding-inline-start: 0; border-inline-start: 0; }
 :root .timeline-panel[data-crowded] .timeline-view-toggle[aria-expanded="true"] { background: var(--tonal-fill); }
+
+/* Beat edges: a slim grip at each end to drag the start or the end. */
+:root .timeline-beat > .timeline-beat-handle {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 1;
+}
+:root .timeline-beat > .timeline-beat-handle[data-edge="start"] { inset-inline-start: 0; }
+:root .timeline-beat > .timeline-beat-handle[data-edge="end"] { inset-inline-end: 0; }
+:root .timeline-beat > .timeline-beat-handle::after {
+  content: "";
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 2px;
+  inline-size: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+:root .timeline-beat:is(:hover, .selected) > .timeline-beat-handle::after { opacity: 0.55; }
+:root .timeline-beat > .timeline-beat-handle:hover::after { opacity: 1; }
+
+/* Shortcut keys at the end of a context menu row. */
+:root .timeline-beat-menu .timeline-menu-key {
+  margin-inline-start: auto;
+  padding-inline-start: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--mw-font-size-4);
+}
+:root .timeline-beat-menu > hr { margin: 4px 6px; border: 0; border-block-start: 1px solid var(--border-soft); }
+:root .timeline-beat-menu .mw-menu-row:disabled { opacity: 0.4; cursor: default; background: transparent; }

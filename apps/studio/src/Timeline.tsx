@@ -1,4 +1,4 @@
-import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SquarePen, StepBack, StepForward, type StudioIcon } from "./studioIcons";
+import { AudioLines, Camera, Diamond, Flag, Layers, MessageSquare, Mic, Type, Volume2, ArrowLeft, ArrowLeftRight, ArrowRight, ChevronDown, Eye, Film, List, LocateFixed, Magnet, Minus, PanelBottomClose, Pause, Play, Plus, ScanSearch, Scissors, SquarePen, Copy, ClipboardPaste, Trash2, StepBack, StepForward, type StudioIcon } from "./studioIcons";
 import { IconButton, Button, MenuRow } from "./ui";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, ComponentPropsWithoutRef } from "react";
@@ -19,7 +19,7 @@ import { addTimelineTime, defaultTimelineView, lastTimelineFrame, packTimelineRa
   timelineExtraTracks, timelineTicks, timelineWindow, zoomTimeline, MAX_TIMELINE_HEIGHT, MIN_TIMELINE_HEIGHT } from "./timelineNavigation";
 import { beatTimelineEnd, compareBeatTimelineTime } from "./sceneBeatTimeline";
 import type { TimelineRangeEntry, TimelineSnap, TimelineView } from "./timelineNavigation";
-import { onShortcut } from "./shortcuts/registry";
+import { onShortcut, shortcutHint } from "./shortcuts/registry";
 import ProjectSceneThumbnail, { canPreviewProjectScene } from "./ProjectSceneThumbnail";
 import { canvasBackground, inheritedTextInk } from "./canvasInheritedInk";
 import { graphFrameTime } from "./semanticGraph";
@@ -30,6 +30,8 @@ import { scopedMotionRows, parseScopedMotion } from "./scopedPaintMotion";
 import { formatBeatTime } from "./sceneBeatTiming";
 import { retimeMotionRows } from "./timelineMotionRange";
 import { sfxLocked } from "./semanticSfxDraft";
+import { copyTimelineBeat, deleteBeatEdit, moveBeatEdit, pasteBeatEdit, pastedBeatId, peekTimelineRedo, peekTimelineUndo, recordTimelineEdit,
+  resizeBeatEdit, settleTimelineUndo, splitBeatEdit, timelineClipboard, type TimelineEdit } from "./timelineEdits";
 import "./timeline-navigation.css";
 
 type ClipIdentity = { kind: "beat" | "transcript" | "sfx" | "object"; id: string };
@@ -383,6 +385,7 @@ export default function Timeline({
   setPlayhead,
   previewPlayhead,
   commit,
+  commitEdit,
   commitMarker,
   refreshMarkerProject,
   commitSceneTiming,
@@ -418,6 +421,8 @@ export default function Timeline({
   setPlayhead: (value: number, selectCoveringScene?: boolean, at?: RationalTime | null) => void;
   previewPlayhead: (value: number, at?: RationalTime | null) => void;
   commit: (change: Change) => Promise<void>;
+  /** Saves one direct edit and rejects when it is refused, so undo history stays truthful. */
+  commitEdit?: (change: Change) => Promise<unknown>;
   commitMarker: (change: MarkerChange, requestId: string) => Promise<Project>;
   refreshMarkerProject: (project: Project) => Promise<Project>;
   commitSceneTiming: (project: Project, change: SceneTimingChange, requestId: string) => Promise<Project>;
@@ -661,6 +666,18 @@ export default function Timeline({
     return () => observer.disconnect();
   });
   const foldViewTools = compact || crowded;
+  // Folded on a desktop panel, the view tools open in the top layer above their toggle,
+  // so the Program, Canvas or a docked panel can never cover them.
+  const viewOptionsPanel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const panel = viewOptionsPanel.current, toggle = viewOptionsToggle.current;
+    if (!panel || !crowded || typeof panel.showPopover !== "function") return;
+    if (!viewOptionsOpen || !toggle) { if (panel.matches(":popover-open")) panel.hidePopover(); return; }
+    if (!panel.matches(":popover-open")) panel.showPopover();
+    const anchor = toggle.getBoundingClientRect(), { width, height } = panel.getBoundingClientRect(), margin = 8;
+    panel.style.left = Math.max(margin, Math.min(anchor.left, window.innerWidth - width - margin)) + "px";
+    panel.style.top = Math.max(margin, anchor.top - 8 - height) + "px";
+  }, [crowded, viewOptionsOpen]);
   const narrowEditToolbar = viewportWidth <= 374;
   const maxPanelHeight = Math.max(1, Math.min(MAX_TIMELINE_HEIGHT, availableHeight, Math.max(usefulPanelHeight, contentHeight)));
   const minPanelHeight = Math.min(usefulPanelHeight, maxPanelHeight);
@@ -1024,6 +1041,14 @@ export default function Timeline({
     "cycle-snap": () => setView(current => ({ ...current, snap: current.snap === "frames" ? "cues" : current.snap === "cues" ? "off" : "frames" })),
     "toggle-timeline-size": () => setView(current => ({ ...current, expanded: !current.expanded, height: undefined })),
   };
+  if (!hidden && commitEdit) Object.assign(shortcutActions.current, {
+    "timeline-undo": () => void stepHistory("undo"),
+    "timeline-redo": () => void stepHistory("redo"),
+    "split-at-playhead": () => splitAtPlayhead(),
+    "timeline-copy": () => { copySelectedBeat(); },
+    "timeline-paste": () => pasteAtPlayhead(),
+    "timeline-delete": () => { deleteSelectedBeat(); },
+  });
   useEffect(() => onShortcut((id, direction) => shortcutActions.current[id]?.(direction ?? 1)), []);
   const ticks = timelineTicks(windowRange.start, windowRange.span, pixels, rate);
   // Four quiet subdivisions between labelled ticks give the ruler a sense of scale.
@@ -1204,9 +1229,128 @@ export default function Timeline({
     if (preview && !preview.valid) setClipNotice(range.blockedNotice ?? (range.identity.kind === "sfx"
       ? "Keep the sound within its source placement and tail limits." : range.identity.kind === "object"
         ? "This placement puts an animation key outside the saved scene limits." : "This move overlaps another beat."));
-    else if (preview && compareBeatTimelineTime(preview.start, range.start) !== 0)
-      requestClipTiming(range.identity, "move", preview.start);
+    else if (preview && compareBeatTimelineTime(preview.start, range.start) !== 0) {
+      // A beat moves where it is dropped and saves at once; Ctrl+Z takes it back.
+      if (range.identity.kind === "beat" && commitEdit) {
+        const beatId = range.identity.id, start = preview.start;
+        void runEdit(() => moveBeatEdit(project, beatId, start));
+      } else requestClipTiming(range.identity, "move", preview.start);
+    }
   };
+
+  // Direct edits: one saved change each, recorded for undo only once saved.
+  const editBusy = useRef(false);
+  const runEdit = async (make: () => TimelineEdit, after?: (edit: TimelineEdit) => void) => {
+    if (!commitEdit || editBusy.current) return;
+    let edit: TimelineEdit;
+    try { edit = make(); } catch (reason) { setClipNotice(reason instanceof Error ? reason.message : String(reason)); return; }
+    editBusy.current = true;
+    try {
+      await commitEdit(edit.redo(project));
+      recordTimelineEdit(project, edit);
+      setClipNotice("");
+      after?.(edit);
+    } catch (reason) {
+      setClipNotice(reason instanceof Error ? reason.message : String(reason));
+    } finally { editBusy.current = false; }
+  };
+  const stepHistory = async (direction: "undo" | "redo") => {
+    if (!commitEdit || editBusy.current) return;
+    const edit = direction === "undo" ? peekTimelineUndo(project) : peekTimelineRedo(project);
+    if (!edit) { setClipNotice(direction === "undo" ? "Nothing to undo on the timeline." : "Nothing to redo on the timeline."); return; }
+    editBusy.current = true;
+    try {
+      await commitEdit(direction === "undo" ? edit.undo(project) : edit.redo(project));
+      settleTimelineUndo(project, direction);
+      setClipNotice((direction === "undo" ? "Undid: " : "Redid: ") + edit.label);
+    } catch (reason) {
+      setClipNotice("Could not " + direction + " " + edit.label.toLowerCase() + ". " + (reason instanceof Error ? reason.message : String(reason)));
+    } finally { editBusy.current = false; }
+  };
+  const playheadTime = () => exactPlayhead ?? timelineMarkerTime(playhead, rate);
+  const beatUnderPlayhead = () => {
+    const at = seconds(playheadTime());
+    return beatEntries.find(entry => at > entry.start && at < entry.end)?.beat;
+  };
+  const splitAtPlayhead = (beatId?: string) => {
+    const id = beatId ?? (selection?.kind === "beat" ? selection.id : beatUnderPlayhead()?.id);
+    if (!id) { setClipNotice("Put the playhead over a beat to split it."); return; }
+    void runEdit(() => splitBeatEdit(project, id, playheadTime()));
+  };
+  const copySelectedBeat = (beatId?: string) => {
+    const id = beatId ?? (selection?.kind === "beat" ? selection.id : undefined);
+    const beat = id ? project.scenes.flatMap(scene => scene.beats).find(item => item.id === id) : undefined;
+    if (!beat) return false;
+    copyTimelineBeat(beat);
+    setClipNotice("Copied " + beat.label + ". Paste puts it at the playhead.");
+    return true;
+  };
+  const pasteAtPlayhead = () => {
+    const copied = timelineClipboard();
+    if (!copied) { setClipNotice("Copy a beat first."); return; }
+    void runEdit(() => pasteBeatEdit(project, copied.beat, playheadTime()), edit => {
+      const id = pastedBeatId(edit, project);
+      if (id) setSelection({ kind: "beat", id });
+    });
+  };
+  const deleteSelectedBeat = (beatId?: string) => {
+    const id = beatId ?? (selection?.kind === "beat" ? selection.id : undefined);
+    if (!id) return false;
+    void runEdit(() => deleteBeatEdit(project, id), () => setSelection(null));
+    return true;
+  };
+
+  // Edge handles: drag a beat's start or end; it can grow into free space up to its neighbours.
+  const [beatResize, setBeatResize] = useState<{ beatId: string; start: RationalTime; end: RationalTime } | null>(null);
+  const resizeDrag = useRef<{ pointerId: number; beat: Beat; scene: Scene; edge: "start" | "end"; originX: number;
+    secondsPerPixel: number; min: RationalTime; max: RationalTime; moved: boolean } | null>(null);
+  const beginBeatResize = (event: ReactPointerEvent<HTMLSpanElement>, scene: Scene, beat: Beat, edge: "start" | "end") => {
+    event.stopPropagation();
+    if (event.button !== 0 || !event.isPrimary || !commitEdit) return;
+    event.preventDefault();
+    const others = scene.beats.filter(other => other.id !== beat.id);
+    const before = others.filter(other => compareBeatTimelineTime(beatTimelineEnd(other), beat.start) <= 0).map(beatTimelineEnd);
+    const after = others.filter(other => compareBeatTimelineTime(other.start, beatTimelineEnd(beat)) >= 0).map(other => other.start);
+    const frame: RationalTime = { num: rate.den, den: rate.num };
+    resizeDrag.current = {
+      pointerId: event.pointerId, beat, scene, edge, originX: event.clientX, moved: false,
+      secondsPerPixel: windowRange.span / Math.max(1, area.current?.clientWidth ?? pixels),
+      min: edge === "start" ? before.reduce((late, time) => compareBeatTimelineTime(time, late) > 0 ? time : late, projectStart)
+        : addTimelineTime(beat.start, frame),
+      max: edge === "end" ? after.reduce((early, time) => compareBeatTimelineTime(time, early) < 0 ? time : early, scene.duration)
+        : subtractTimelineTime(beatTimelineEnd(beat), frame),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    ignoredClipClick.current = { kind: "beat", id: beat.id };
+  };
+  const updateBeatResize = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const drag = resizeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    const dx = event.clientX - drag.originX;
+    if (!drag.moved && Math.abs(dx) < 3) return;
+    drag.moved = true;
+    const { beat, scene, edge } = drag;
+    const edgeAt = seconds(addTimelineTime(scene.start, edge === "start" ? beat.start : beatTimelineEnd(beat)));
+    const snapped = snapTimelineTime(project, edgeAt + dx * drag.secondsPerPixel, view.snap, rate, drag.secondsPerPixel * 8);
+    let local = subtractTimelineTime(snapped, scene.start);
+    if (compareBeatTimelineTime(local, drag.min) < 0) local = drag.min;
+    if (compareBeatTimelineTime(local, drag.max) > 0) local = drag.max;
+    setBeatResize(edge === "start" ? { beatId: beat.id, start: local, end: beatTimelineEnd(beat) }
+      : { beatId: beat.id, start: beat.start, end: local });
+  };
+  const finishBeatResize = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const drag = resizeDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.stopPropagation();
+    resizeDrag.current = null;
+    const result = beatResize;
+    setBeatResize(null);
+    if (!drag.moved || !result) return;
+    if (compareBeatTimelineTime(result.start, drag.beat.start) === 0 && compareBeatTimelineTime(result.end, beatTimelineEnd(drag.beat)) === 0) return;
+    void runEdit(() => resizeBeatEdit(project, drag.beat.id, result.start, result.end));
+  };
+  const cancelBeatResize = () => { resizeDrag.current = null; setBeatResize(null); };
 
   const soundMovement = (entry: TimelineRangeEntry): RangeMotion | undefined => {
     const cue = project.audio.sfx_cues?.find(sound => sound.id === entry.selection.id);
@@ -1370,7 +1514,8 @@ export default function Timeline({
               <span className="timeline-view-full">View options</span><span className="timeline-view-short">View</span>
               <ChevronDown size={14} aria-hidden="true" />
             </Button>}
-            <div id={viewOptionsId} className="timeline-view-options" hidden={foldViewTools && !viewOptionsOpen}>
+            <div id={viewOptionsId} ref={viewOptionsPanel} className="timeline-view-options" hidden={foldViewTools && !viewOptionsOpen}
+              popover={crowded ? "manual" : undefined}>
               <div className="timeline-tool-group" role="group" aria-label="Zoom and fit">
                 <span className="timeline-zoom-stepper">
                 <Button size="compact" className="button compact" aria-label="Zoom out timeline" data-studio-tooltip="Zoom out" data-shortcut="zoom" disabled={view.zoom <= 1} onClick={() => zoom(view.zoom / 2)}><Minus size={14} aria-hidden="true" /></Button>
@@ -1698,16 +1843,22 @@ export default function Timeline({
                 const selected = selection?.kind === "beat" && selection.id === beat.id;
                 const identity = { kind: "beat", id: beat.id } as const;
                 const preview = clipPreview?.identity.kind === "beat" && clipPreview.identity.id === beat.id ? clipPreview : null;
+                const resized = beatResize?.beatId === beat.id ? beatResize : null;
+                const shownStart = resized ? seconds(scene.start) + seconds(resized.start) : preview?.absoluteStart ?? start;
+                const shownEnd = resized ? seconds(scene.start) + seconds(resized.end) : (preview?.absoluteStart ?? start) + (end - start);
+                const handle = (edge: "start" | "end") => commitEdit && <span className="timeline-beat-handle" data-edge={edge} aria-hidden="true"
+                  onPointerDown={event => beginBeatResize(event, scene, beat, edge)} onPointerMove={updateBeatResize}
+                  onPointerUp={finishBeatResize} onPointerCancel={cancelBeatResize} onLostPointerCapture={cancelBeatResize} />;
                 return (
                   <button
                     key={beat.id}
                     type="button"
                     className={"timeline-beat" + (selected ? " selected" : "")}
                     data-timeline-kind="beat" data-source-id={beat.id}
-                    data-beat-dragging={preview ? (preview.valid ? "valid" : "blocked") : undefined}
+                    data-beat-dragging={preview ? (preview.valid ? "valid" : "blocked") : resized ? "valid" : undefined}
                     style={{
-                      left: position(preview?.absoluteStart ?? start),
-                      width: (Math.max(0, end - start) / windowRange.span) * 100 + "%",
+                      left: position(shownStart),
+                      width: (Math.max(0, shownEnd - shownStart) / windowRange.span) * 100 + "%",
                     }}
                     aria-label={"Beat: " + beat.label}
                     aria-pressed={selected}
@@ -1728,7 +1879,7 @@ export default function Timeline({
                       selectAt(start, { kind: "beat", id: beat.id }, scene.id, addTimelineTime(scene.start, beat.start));
                     }}
                   >
-                    <span>{beat.label}</span>
+                    {handle("start")}<span>{beat.label}</span>{handle("end")}
                   </button>
                 );
               })
@@ -1835,7 +1986,7 @@ export default function Timeline({
               closeClipMenu(true);
               return;
             }
-            const items = Array.from(event.currentTarget.querySelectorAll("button"));
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
             const current = items.findIndex(item => item === document.activeElement);
             const index = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
               : event.key === "ArrowDown" ? (current + 1) % items.length
@@ -1844,12 +1995,33 @@ export default function Timeline({
             event.preventDefault();
             items[index]?.focus();
           }}>
+          {clipMenu.identity.kind === "beat" && commitEdit ? (() => {
+            const beatId = clipMenu.identity.id;
+            const entry = beatEntries.find(item => item.beat.id === beatId);
+            const at = seconds(playheadTime());
+            const canSplit = !!entry && at > entry.start && at < entry.end;
+            const hint = (id: string) => <kbd className="timeline-menu-key">{shortcutHint(id)}</kbd>;
+            return <>
+              <MenuRow role="menuitem" icon={Scissors} label="Split at playhead" trailing={hint("split-at-playhead")} disabled={!canSplit}
+                onClick={() => { closeClipMenu(); splitAtPlayhead(beatId); }} />
+              <MenuRow role="menuitem" icon={Copy} label="Copy" trailing={hint("timeline-copy")}
+                onClick={() => { closeClipMenu(); copySelectedBeat(beatId); }} />
+              <MenuRow role="menuitem" icon={ClipboardPaste} label="Paste at playhead" trailing={hint("timeline-paste")} disabled={!timelineClipboard()}
+                onClick={() => { closeClipMenu(); pasteAtPlayhead(); }} />
+              <MenuRow role="menuitem" icon={Trash2} label="Delete beat" trailing={hint("timeline-delete")}
+                onClick={() => { closeClipMenu(); deleteSelectedBeat(beatId); }} />
+              <hr />
+              <MenuRow role="menuitem" icon={SquarePen} label="Edit timing in Storyboard"
+                onClick={() => { closeClipMenu(); onEditSelection({ ...currentPosition(false), selection: { kind: "beat", id: beatId } }); }} />
+            </>;
+          })() : <>
           <MenuRow role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, "move");
           }} label={clipMenu.identity.kind === "beat" ? "Move beat" : clipMenu.identity.kind === "sfx" ? "Move sound" : clipMenu.identity.kind === "object" ? "Move animation" : "Move caption"} />
           {clipMenu.identity.kind !== "sfx" && <MenuRow role="menuitem" onClick={() => {
             closeClipMenu(); requestClipTiming(clipMenu.identity, clipMenu.identity.kind === "object" ? "fit" : "trim");
           }} label={clipMenu.identity.kind === "beat" ? "Trim beat" : clipMenu.identity.kind === "object" ? "Fit animation" : "Trim caption"} />}
+          </>}
         </div>, document.body)}
     </section>
   );

@@ -80,7 +80,10 @@ export async function continueEditorialAnimation(page:Page,context:Awaited<Retur
   expect(project.production_design).toEqual(context.project.production_design);
   expect(scene.nodes[0].keyframes.filter(key=>key.property!=="opacity" && key.at.num!=="0")
     .every(key=>key.at.num==="9" && key.at.den==="2" && key.interpolation==="hold")).toBe(true);
-  await button(page,"Fit scene").click();await page.locator('.timeline-beat[data-source-id="'+scene.beats[1].id+'"]').click();
+  // A crowded toolbar keeps one row by folding the view tools into View options.
+  const fitScene=button(page,"Fit scene");
+  if(!await fitScene.isVisible())await button(page,"View options").click();
+  await fitScene.click();await page.locator('.timeline-beat[data-source-id="'+scene.beats[1].id+'"]').click();
   await expect(page.getByTestId("canvas-camera-layer")).toHaveAttribute("data-camera-time","2");
   const object=page.getByRole("button",{name:"Canvas object "+context.node.name,exact:true});
   expect(await object.evaluate(element=>(element as HTMLElement).style.transform)).toBe("rotate(-18deg)");

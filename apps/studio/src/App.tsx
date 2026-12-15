@@ -4214,6 +4214,10 @@ export default function App() {
       }
       // The timeline surface handles its own arrows, Home, End and zoom keys.
       if (target?.closest(".track-area") && navigation) return;
+      // Copy, paste and delete act on the timeline only while it has focus, so copying
+      // selected text or deleting elsewhere keeps working as usual.
+      if ((entry.id === "timeline-copy" || entry.id === "timeline-paste" || entry.id === "timeline-delete")
+        && !(target?.closest(".timeline-panel") && !window.getSelection()?.toString())) return;
       const direction: -1 | 1 = event.key === "ArrowLeft" || event.key === "ArrowUp" || event.key === "Home" || event.key === "-" ? -1 : 1;
       const local = shortcutActions.current[entry.id];
       event.preventDefault();
@@ -6345,6 +6349,7 @@ export default function App() {
         setPlayhead={seekOnTimeline}
         previewPlayhead={previewTimelinePlayhead}
         commit={commit}
+        commitEdit={commitCamera}
         commitMarker={commitMarker}
         refreshMarkerProject={refreshSavedBranch}
         commitSceneTiming={commitSceneTiming}
