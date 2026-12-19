@@ -15,16 +15,37 @@ use std::{
 fn failed(message: &str) -> Error {
     Error::new(ErrorCode::Unavailable, message)
 }
+/// Canonical spelling of an existing path, comparable with Host grant roots.
+///
+/// Inside the Windows AppContainer `std::fs::canonicalize` needs the mount
+/// manager, which the sandbox does not grant, and returns the verbatim
+/// `\\?\C:\...` form even where it works. Windows therefore resolves the
+/// volume-relative final path from an open handle, joins it to the drive the
+/// caller named and accepts it only when it opens the very same file.
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        windows_paths::canonical_path(path)
+    }
+    #[cfg(not(windows))]
+    {
+        path.canonicalize()
+    }
+}
+/// The relative `a/b/c` closure spelling as a native path under `root`.
+pub fn join_relative(root: &Path, relative: &str) -> PathBuf {
+    relative
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .fold(root.to_path_buf(), |path, part| path.join(part))
+}
 pub fn regular(path: &Path, max: u64) -> Result<Vec<u8>> {
     let before =
         fs::symlink_metadata(path).map_err(|_| failed("Required native original is absent"))?;
     if !before.is_file()
         || before.file_type().is_symlink()
         || before.len() > max
-        || path
-            .canonicalize()
-            .map_err(|_| failed("Native original is not canonical"))?
-            != path
+        || canonical(path).map_err(|_| failed("Native original is not canonical"))? != path
     {
         return Err(Error::invalid(
             "Native original is not a bounded canonical regular file",
@@ -37,9 +58,15 @@ pub fn regular(path: &Path, max: u64) -> Result<Vec<u8>> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
     let mut file = options
         .open(path)
         .map_err(|_| failed("Native original could not be opened"))?;
+    #[cfg(unix)]
     let opened = file
         .metadata()
         .map_err(|_| failed("Native original descriptor unavailable"))?;
@@ -53,12 +80,27 @@ pub fn regular(path: &Path, max: u64) -> Result<Vec<u8>> {
             ));
         }
     }
+    #[cfg(windows)]
+    let opened_identity = windows_paths::identity(&file)
+        .map_err(|_| failed("Native original descriptor unavailable"))?;
+    #[cfg(windows)]
+    {
+        let named = windows_paths::named_identity(path)
+            .map_err(|_| failed("Native original could not be opened"))?;
+        if opened_identity.links != 1 || opened_identity.reparse || named != opened_identity {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "Native original descriptor differs from its name",
+            ));
+        }
+    }
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
         .take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| failed("Native original read failed"))?;
     let after = fs::symlink_metadata(path).map_err(|_| failed("Native original disappeared"))?;
+    #[cfg(unix)]
     let finished = file
         .metadata()
         .map_err(|_| failed("Native original descriptor changed"))?;
@@ -87,15 +129,25 @@ pub fn regular(path: &Path, max: u64) -> Result<Vec<u8>> {
             ));
         }
     }
+    #[cfg(windows)]
+    {
+        let finished = windows_paths::identity(&file)
+            .map_err(|_| failed("Native original descriptor changed"))?;
+        let named = windows_paths::named_identity(path)
+            .map_err(|_| failed("Native original disappeared"))?;
+        if finished != opened_identity || named != opened_identity {
+            return Err(Error::new(
+                ErrorCode::Conflict,
+                "Native original changed during descriptor capture",
+            ));
+        }
+    }
     if bytes.len() as u64 != before.len()
         || bytes.len() as u64 > max
         || before.len() != after.len()
         || before.modified().ok() != after.modified().ok()
         || after.file_type().is_symlink()
-        || path
-            .canonicalize()
-            .map_err(|_| failed("Native original namespace changed"))?
-            != path
+        || canonical(path).map_err(|_| failed("Native original namespace changed"))? != path
     {
         return Err(Error::new(
             ErrorCode::Conflict,
@@ -108,11 +160,7 @@ pub fn fresh_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
         .parent()
         .ok_or_else(|| Error::invalid("Native output parent missing"))?;
-    if parent
-        .canonicalize()
-        .map_err(|_| failed("Native output parent absent"))?
-        != parent
-    {
+    if canonical(parent).map_err(|_| failed("Native output parent absent"))? != parent {
         return Err(Error::invalid("Native output parent is not canonical"));
     }
     let mut opts = OpenOptions::new();
@@ -146,10 +194,7 @@ pub fn fresh_json(path: &Path, value: &impl Serialize) -> Result<()> {
 pub fn canonical_root(root: PathBuf) -> Result<PathBuf> {
     if !root.is_absolute()
         || !root.is_dir()
-        || root
-            .canonicalize()
-            .map_err(|_| failed("Native mount unavailable"))?
-            != root
+        || canonical(&root).map_err(|_| failed("Native mount unavailable"))? != root
     {
         return Err(failed(
             "Native grant must be a canonical existing directory",
@@ -236,10 +281,10 @@ impl Store {
         source: &CompiledSource,
         expected: Option<&str>,
     ) -> Result<SourceInventory> {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(any(target_os = "linux", windows)) {
             return Err(Error::new(
                 ErrorCode::Unsupported,
-                "Initial HyperFrames provider profile requires Linux Host",
+                "HyperFrames provider profile requires a Linux or Windows Host",
             ));
         }
         // A crashed writer leaves this reservation for original-owner reconciliation.
@@ -285,9 +330,7 @@ impl Store {
             }
             fs::rename(&pending, self.root.join("semwright-hyperframes-head.json"))
                 .map_err(|_| failed("Native source head publication failed"))?;
-            fs::File::open(&self.root)
-                .and_then(|f| f.sync_all())
-                .map_err(|_| failed("Native source directory sync failed"))?;
+            sync_directory(&self.root)?;
             self.inspect()
         })();
         // Only this synchronous, observed writer releases its own reservation.
@@ -459,12 +502,8 @@ pub fn runtime(root: &Path, expected: &str) -> Result<RuntimeLock> {
         }
     }
     for relative in &directories {
-        let directory = root.join(relative);
-        if directory
-            .canonicalize()
-            .map_err(|_| failed("Runtime directory is absent"))?
-            != directory
-        {
+        let directory = join_relative(root, relative);
+        if canonical(&directory).map_err(|_| failed("Runtime directory is absent"))? != directory {
             return Err(Error::invalid(
                 "Runtime directory escaped its admitted closure",
             ));
@@ -499,7 +538,7 @@ pub fn runtime(root: &Path, expected: &str) -> Result<RuntimeLock> {
         }
     }
     for file in &lock.files {
-        let bytes = regular(&root.join(&file.path), file.bytes)?;
+        let bytes = regular(&join_relative(root, &file.path), file.bytes)?;
         if bytes.len() as u64 != file.bytes || model::sha(&bytes) != file.sha256 {
             return Err(Error::new(
                 ErrorCode::Unsupported,
@@ -523,6 +562,163 @@ pub fn runtime(root: &Path, expected: &str) -> Result<RuntimeLock> {
         ));
     }
     Ok(lock)
+}
+/// Make a renamed head durable.
+#[cfg(unix)]
+fn sync_directory(root: &Path) -> Result<()> {
+    fs::File::open(root)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| failed("Native source directory sync failed"))
+}
+/// NTFS journals the rename itself; a directory handle cannot be flushed
+/// without write access the read-mostly grant does not need to carry.
+#[cfg(not(unix))]
+fn sync_directory(_root: &Path) -> Result<()> {
+    Ok(())
+}
+#[cfg(windows)]
+mod windows_paths {
+    use std::{
+        fs::{File, OpenOptions},
+        io,
+        os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+        path::{Path, PathBuf},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFileInformationByHandle,
+        GetFinalPathNameByHandleW, VOLUME_NAME_NONE,
+    };
+
+    const MAX_FINAL_PATH: usize = 32_768;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(super) struct Identity {
+        volume: u32,
+        index: (u32, u32),
+        size: (u32, u32),
+        written: (u32, u32),
+        pub(super) links: u32,
+        pub(super) reparse: bool,
+    }
+
+    pub(super) fn canonical_path(path: &Path) -> io::Result<PathBuf> {
+        let absolute = std::path::absolute(path)?;
+        let Some(text) = absolute.to_str() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Windows path is not valid Unicode",
+            ));
+        };
+        let plain = text.strip_prefix(r"\\?\").unwrap_or(text);
+        let bytes = plain.as_bytes();
+        let drive_path = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/');
+        if !drive_path {
+            // UNC and device paths keep the standard verbatim spelling, which
+            // never equals a plain Host grant root.
+            return std::fs::canonicalize(path);
+        }
+        let file = open_for_identity(&absolute, false)?;
+        let tail = final_path_without_volume(&file)?;
+        let drive = plain[..2].to_ascii_uppercase();
+        let candidate = PathBuf::from(format!("{drive}{tail}"));
+        let reopened = open_for_identity(&candidate, false)?;
+        if identity(&file)?.file() != identity(&reopened)?.file() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Windows path resolves outside the named drive",
+            ));
+        }
+        Ok(candidate)
+    }
+
+    /// Identity of the name itself, never of a link target.
+    pub(super) fn named_identity(path: &Path) -> io::Result<Identity> {
+        identity(&open_for_identity(path, true)?)
+    }
+
+    fn open_for_identity(path: &Path, no_follow: bool) -> io::Result<File> {
+        let flags = FILE_FLAG_BACKUP_SEMANTICS
+            | if no_follow {
+                FILE_FLAG_OPEN_REPARSE_POINT
+            } else {
+                0
+            };
+        OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(flags)
+            .open(path)
+    }
+
+    fn final_path_without_volume(file: &File) -> io::Result<String> {
+        let mut buffer = vec![0u16; MAX_FINAL_PATH];
+        // SAFETY: `file` owns a live handle for the whole call and `buffer` is a
+        // writable allocation of exactly the length passed.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                FILE_NAME_NORMALIZED | VOLUME_NAME_NONE,
+            )
+        } as usize;
+        if length == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if length >= buffer.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Windows final path is oversized",
+            ));
+        }
+        let tail = String::from_utf16(&buffer[..length]).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Windows final path is not valid UTF-16",
+            )
+        })?;
+        if !tail.starts_with('\\') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Windows final path is not volume-relative",
+            ));
+        }
+        Ok(tail)
+    }
+
+    impl Identity {
+        fn file(&self) -> (u32, (u32, u32)) {
+            (self.volume, self.index)
+        }
+    }
+
+    pub(super) fn identity(file: &File) -> io::Result<Identity> {
+        // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is a valid value of this
+        // plain-data structure.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: `file` owns a live handle and `info` is a writable structure of
+        // the exact type the call fills.
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Identity {
+            volume: info.dwVolumeSerialNumber,
+            index: (info.nFileIndexHigh, info.nFileIndexLow),
+            size: (info.nFileSizeHigh, info.nFileSizeLow),
+            written: (
+                info.ftLastWriteTime.dwHighDateTime,
+                info.ftLastWriteTime.dwLowDateTime,
+            ),
+            links: info.nNumberOfLinks,
+            reparse: info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0,
+        })
+    }
 }
 #[cfg(test)]
 mod tests {

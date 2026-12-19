@@ -523,7 +523,7 @@ impl HyperframesDriver {
                     "Native HyperFrames output exceeds byte budget",
                 ));
             }
-            let bytes = store::regular(&root.join(&frame.file), frame.bytes)?;
+            let bytes = store::regular(&store::join_relative(&root, &frame.file), frame.bytes)?;
             if bytes.len() as u64 != frame.bytes || model::sha(&bytes) != frame.sha256 {
                 return Err(Error::new(
                     ErrorCode::Conflict,

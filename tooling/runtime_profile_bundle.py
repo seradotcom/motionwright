@@ -30,7 +30,7 @@ MC_PINS = {
     "runtime/package-lock.json": "47a141493beca9d80bbf50bb8729e46233048fad490bd5f8f92e965ec228d3a2",
     "runtime/package.json": "d9e8d22fa1b45a3c4caee639d6f1d2f5dca08eafa2c26cbe7fee493a643a4394",
 }
-HF_RUNNER = "e2352fe31555f06f8a423e1cad4d84e8ff196f9707d04961ab476855d080b7b0"
+HF_RUNNER = "1711608d8c6fc8696a47674f99c2f8e0e8b74a355a3a9a4e6aa1756163a7950a"
 HF_METADATA = "d3f1dd614e50191bd08391108fb17e521aded5c9a9aa0f30947672f8667ea673"
 HF_INTEGRITY = "sha512-rBShZnCVW5xLe+6VViIv+SEAjYQ1Z9z8mt5M+XTCHoRj/eGRg5Z/yyvVNsWZZeuipoba5yhNfodOnwn94n4PPw=="
 HF_URL = "https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz"

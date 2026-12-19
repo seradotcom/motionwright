@@ -54,7 +54,7 @@ test('source semantic comparison retains values and array order across JSON prop
 });
 test('fixed executable FD supplies an actual digest, not a trusted request claim',async()=>{
  const id=await actualNodeIdentity();assert.match(id.sha256,/^[0-9a-f]{64}$/);assert.equal(id.version,process.version);assert.ok(id.bytes>0);
- assert.equal(id.identity_source,'linux-self-executable-fd');assert.equal(id.sha256===sha(Buffer.from('not executable')),false);
+ assert.equal(id.identity_source,process.platform==='win32'?'windows-sealed-executable-image':'linux-self-executable-fd');assert.equal(id.sha256===sha(Buffer.from('not executable')),false);
 });
 
 test('exact upstream one-based exported frame namespace is required',()=>{
