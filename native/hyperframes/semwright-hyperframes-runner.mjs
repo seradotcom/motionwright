@@ -12,6 +12,56 @@ export const COMMIT='ae02e5aceff4742e5d72c20f0859eb3e6b449035';
 export const NPM_METADATA_SHA256='d3f1dd614e50191bd08391108fb17e521aded5c9a9aa0f30947672f8667ea673';
 export const NPM_INTEGRITY='sha512-rBShZnCVW5xLe+6VViIv+SEAjYQ1Z9z8mt5M+XTCHoRj/eGRg5Z/yyvVNsWZZeuipoba5yhNfodOnwn94n4PPw==';
 const SOURCE_LIMIT=262144,MAX_LOG=4*1024*1024;
+const WINDOWS=process.platform==='win32';
+// Inside the Windows AppContainer the native realpath cannot ask the mount manager for the
+// drive-letter form, and ancestors above the granted folders cannot even be lstat'ed. Windows
+// therefore walks the path itself: every component it can inspect is resolved if it is a link
+// or junction; a component the sandbox is denied (EPERM/EACCES) lies above the granted
+// folders, which sandboxed code cannot change, and is kept as spelled.
+async function windowsRealpath(value){
+  let pending=path.resolve(String(value)).split(path.sep).filter(Boolean);let current=pending.shift()+path.sep;
+  for(let hops=0;pending.length;){
+    const next=path.join(current,pending.shift());let stat=null;
+    try{stat=await fs.lstat(next);}catch(error){if(error?.code!=='EPERM'&&error?.code!=='EACCES')throw error;}
+    if(stat?.isSymbolicLink()){requireValue(++hops<=32,'path_link_depth');const link=await fs.readlink(next);
+      pending=[...path.resolve(current,link).split(path.sep).filter(Boolean),...pending];current=pending.shift()+path.sep;}
+    else current=next;
+  }
+  return current;
+}
+export const realpath=WINDOWS?windowsRealpath:fs.realpath;
+// The Windows AppContainer cannot open the NUL device, and libuv opens NUL for every
+// 'ignore' stdio slot of a child. The native CLI is preloaded with this fixed module, which
+// replaces those slots with pipes that are closed (stdin) or drained, and gives the pinned
+// browser the switches it needs without the global named pipes the sandbox denies.
+export const WINDOWS_CHILD_PRELOAD=`import childProcess from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
+const browser=process.env.HYPERFRAMES_BROWSER_PATH;
+const browserArgs=['--disable-crashpad-for-testing','--disable-crash-reporter',
+  '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
+// Chromium reads only the last --enable-features switch, so the feature joins the existing list.
+const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
+  if(at<0)return [...args,'--enable-features='+feature];const copy=[...args];copy[at]+=','+feature;return copy;};
+const options=(args)=>{const index=args.findIndex((v,i)=>i>0&&v!==null&&typeof v==='object'&&!Array.isArray(v));return index;};
+const slots=(stdio)=>stdio==='ignore'?['ignore','ignore','ignore']:Array.isArray(stdio)?stdio:null;
+function adapt(args,asynchronous){
+  if(browser&&args[0]===browser&&Array.isArray(args[1]))args[1]=[...withFeature(args[1],'NetworkServiceInProcess2'),...browserArgs];
+  const at=options(args);if(at<0)return null;const original=slots(args[at].stdio);
+  if(!original||!original.includes('ignore'))return null;
+  args[at]={...args[at],stdio:original.map(slot=>slot==='ignore'?'pipe':slot)};return asynchronous?original:null;
+}
+function settle(child,original){
+  if(!original||!child?.stdio)return child;
+  original.forEach((slot,index)=>{if(slot!=='ignore')return;const stream=child.stdio[index];if(!stream)return;
+    if(index===0)stream.end();else stream.resume();stream.on('error',()=>{});});
+  return child;
+}
+for(const name of ['spawn','execFile']){const original=childProcess[name];
+  childProcess[name]=function(...args){const slotsBefore=adapt(args,true);return settle(original.apply(this,args),slotsBefore);};}
+for(const name of ['spawnSync','execFileSync']){const original=childProcess[name];
+  childProcess[name]=function(...args){adapt(args,false);return original.apply(this,args);};}
+syncBuiltinESMExports();
+`;
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function requireValue(value,code){if(!value)throw new Error(code);}
 const digest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
@@ -27,7 +77,7 @@ export function strict(bytes){requireValue(Buffer.isBuffer(bytes)&&bytes.length>
   // precision-losing numbers, rather than trusting JSON.parse last-key wins.
   requireValue(Buffer.from(JSON.stringify(value,null,2)+'\n').equals(bytes),'noncanonical_json');return value;}
 export async function regular(file,limit){
-  requireValue(path.isAbsolute(file)&&await fs.realpath(file)===file,'noncanonical_file');
+  requireValue(path.isAbsolute(file)&&await realpath(file)===file,'noncanonical_file');
   const before=await fs.lstat(file);requireValue(before.isFile()&&!before.isSymbolicLink()&&before.nlink===1&&before.size<=limit,'file_kind_or_budget');
   const handle=await fs.open(file,constants.O_RDONLY|(constants.O_NOFOLLOW??0));
   try {const bytes=await handle.readFile();const after=await handle.stat(),named=await fs.lstat(file);
@@ -35,11 +85,16 @@ export async function regular(file,limit){
     requireValue(bytes.length===before.size&&bytes.length<=limit&&key(before)===key(after)&&key(before)===key(named),'file_changed');return bytes;
   } finally {await handle.close();}
 }
+export function nodeExecutable(){
+  // Linux: this fixed kernel link always names this process's executable, including a
+  // Host-sealed memfd. Windows: the Host starts the sealed tool from its own private,
+  // hash-verified copy, which is the image this process runs. No caller path or other
+  // process may select the identity.
+  requireValue(process.platform==='linux'||WINDOWS,'native_profile_platform_required');
+  return WINDOWS?process.execPath:'/proc/self/exe';
+}
 export async function actualNodeIdentity(){
-  // This fixed kernel link always names this process's executable, including a
-  // Host-sealed memfd. No caller path or other process may select the identity.
-  requireValue(process.platform==='linux','native_profile_linux_required');
-  const handle=await fs.open('/proc/self/exe',constants.O_RDONLY);
+  const handle=await fs.open(nodeExecutable(),constants.O_RDONLY);
   try{
     const before=await handle.stat();requireValue(before.isFile()&&before.size>0&&before.size<=256*1024*1024,'node_fd_kind_or_budget');
     const hash=createHash('sha256');let offset=0;const buffer=Buffer.alloc(65536);
@@ -47,7 +102,7 @@ export async function actualNodeIdentity(){
       if(bytesRead===0)break;offset+=bytesRead;requireValue(offset<=before.size,'node_fd_growth');hash.update(buffer.subarray(0,bytesRead));}
     const after=await handle.stat();const key=x=>[x.dev,x.ino,x.size,x.mtimeMs,x.ctimeMs,x.nlink].join(':');
     requireValue(offset===before.size&&key(before)===key(after),'node_fd_changed');
-    return {sha256:hash.digest('hex'),bytes:offset,version:process.version,identity_source:'linux-self-executable-fd'};
+    return {sha256:hash.digest('hex'),bytes:offset,version:process.version,identity_source:WINDOWS?'windows-sealed-executable-image':'linux-self-executable-fd'};
   }finally{await handle.close();}
 }
 async function fresh(file,bytes){const handle=await fs.open(file,'wx',0o600);try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}}
@@ -99,7 +154,7 @@ export function nativeArguments(cli,bundle,output){return [cli,'render',bundle,'
 async function verifyNamespace(root,files){
   const names=new Set(files.map(f=>f.path)),dirs=new Set(['']);
   for(const name of names){let parent=path.posix.dirname(name);while(parent!=='.'){dirs.add(parent);parent=path.posix.dirname(parent);}}
-  for(const dir of dirs){const full=path.join(root,dir);requireValue(await fs.realpath(full)===full,'runtime_directory_redirect');
+  for(const dir of dirs){const full=path.join(root,...dir.split('/').filter(Boolean));requireValue(await realpath(full)===full,'runtime_directory_redirect');
     const entries=await fs.readdir(full);requireValue(entries.length<=30001,'runtime_namespace_budget');
     for(const name of entries){const rel=dir?dir+'/'+name:name;
       requireValue(rel==='runtime-lock.json'||names.has(rel)||dirs.has(rel),'unlisted_runtime_entry');
@@ -110,7 +165,9 @@ async function runProcess(executable,argv,env,cwd,prefix){
   // Exactly one child per call. No polling by relaunch and no command fallback.
   let out=[],err=[],outSize=0,errSize=0,over=false;
   const result=await new Promise((resolve,reject)=>{
-    const child=spawn(executable,argv,{env,cwd,stdio:['ignore','pipe','pipe']});
+    // Windows: the sandbox cannot open NUL, so stdin is an empty pipe there.
+    const child=spawn(executable,argv,{env,cwd,stdio:[WINDOWS?'pipe':'ignore','pipe','pipe'],windowsHide:true});
+    if(WINDOWS){child.stdin.on('error',()=>{});child.stdin.end();}
     const capture=(target,chunk,isOut)=>{if(isOut)outSize+=chunk.length;else errSize+=chunk.length;
       if(outSize>MAX_LOG||errSize>MAX_LOG){over=true;child.kill('SIGTERM');return;}target.push(chunk);};
     child.stdout.on('data',b=>capture(out,b,true));child.stderr.on('data',b=>capture(err,b,false));
@@ -140,13 +197,14 @@ export async function main(){
   try{
     requireValue(process.argv.length===4,'closed_adapter_arguments');
     const [runtimeRoot,projectRoot,outputRoot]=process.argv.slice(1);
-    for(const root of [runtimeRoot,projectRoot,outputRoot])requireValue(path.isAbsolute(root)&&await fs.realpath(root)===root,'canonical_mount');
+    for(const root of [runtimeRoot,projectRoot,outputRoot])requireValue(path.isAbsolute(root)&&await realpath(root)===root,'canonical_mount');
+    const runtimePath=relativePath=>path.join(runtimeRoot,...relativePath.split('/'));
     let chunks=[],length=0;for await(const chunk of process.stdin){length+=chunk.length;requireValue(length<=1024*1024,'stdin_budget');chunks.push(chunk);}
     const request=JSON.parse(Buffer.concat(chunks).toString('utf8'));const source=validateRequest(request);
     const lockBytes=await regular(path.join(runtimeRoot,'runtime-lock.json'),8*1024*1024);
     requireValue(sha(lockBytes)===request.runtime_lock_sha256,'runtime_lock_pin');const lock=strict(lockBytes);const roles=validateLock(lock);
     await verifyNamespace(runtimeRoot,lock.files);
-    for(const file of lock.files){const bytes=await regular(path.join(runtimeRoot,file.path),file.bytes);
+    for(const file of lock.files){const bytes=await regular(runtimePath(file.path),file.bytes);
       requireValue(bytes.length===file.bytes&&sha(bytes)===file.sha256,'runtime_file_pin');}
     const packageLock=JSON.parse((await regular(path.join(runtimeRoot,'package-lock.json'),8*1024*1024)).toString('utf8'));
     const published=packageLock.packages?.['node_modules/hyperframes'];
@@ -154,8 +212,8 @@ export async function main(){
       &&published?.integrity===NPM_INTEGRITY,'public_distribution_lock');
     const node=await actualNodeIdentity();
     requireValue(node.sha256===lock.node_sha256&&node.version===lock.node_version,'actual_node_identity');
-    const executable='/proc/self/exe';
-    const packageJson=JSON.parse((await regular(path.join(runtimeRoot,'node_modules/hyperframes/package.json'),SOURCE_LIMIT)).toString('utf8'));
+    const executable=nodeExecutable();
+    const packageJson=JSON.parse((await regular(runtimePath('node_modules/hyperframes/package.json'),SOURCE_LIMIT)).toString('utf8'));
     requireValue(packageJson.name==='hyperframes'&&packageJson.version===VERSION,'actual_cli_package_version');
     const bundle=path.join(projectRoot,'source-'+request.fingerprint);
     const savedSource=await regular(path.join(bundle,'semwright-hyperframes.json'),SOURCE_LIMIT),html=await regular(path.join(bundle,'index.html'),SOURCE_LIMIT);
@@ -166,7 +224,7 @@ export async function main(){
     requireValue(deepEqual(sourceValue,source.composition),'source_composition_differs');
     output=path.join(outputRoot,'render-'+request.attempt_id);await fs.mkdir(output,{mode:0o700});
     const cache=path.join(output,'private-cache'),temp=path.join(output,'private-temp');await fs.mkdir(cache,{mode:0o700});await fs.mkdir(temp,{mode:0o700});
-    const absolute=role=>path.join(runtimeRoot,roles.get(role).path);
+    const absolute=role=>runtimePath(roles.get(role).path);
     const env={PATH:path.dirname(absolute('ffmpeg')),LANG:'C.UTF-8',LC_ALL:'C.UTF-8',
       CI:'true',NO_COLOR:'1',HYPERFRAMES_NO_TELEMETRY:'1',DO_NOT_TRACK:'1',
       HYPERFRAMES_BROWSER_PATH:absolute('browser'),HYPERFRAMES_FFMPEG_PATH:absolute('ffmpeg'),HYPERFRAMES_FFPROBE_PATH:absolute('ffprobe'),
@@ -174,6 +232,13 @@ export async function main(){
     // Retain Host's existing owner home. Never repurpose HOME or forward the
     // owner environment, credentials, NODE_OPTIONS or unpinned browser paths.
     if(process.env.HOME)env.HOME=process.env.HOME;
+    if(WINDOWS){
+      // Windows has no HOME: keep the Host's private profile folders and system root, and
+      // point the temporary folders at this attempt's private temp.
+      for(const key of ['SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA'])if(process.env[key])env[key]=process.env[key];
+      if(env.SystemRoot)env.PATH+=path.delimiter+path.join(env.SystemRoot,'System32');
+      env.TEMP=temp;env.TMP=temp;
+    }
     const versions={node:process.version,hyperframes:packageJson.version};
     for(const role of ['browser','ffmpeg','ffprobe']){
       const flag=role==='browser'?'--version':'-version';
@@ -181,7 +246,8 @@ export async function main(){
       const first=measured.stdout.toString('utf8').trim().split(/\r?\n/)[0];
       requireValue(measured.record.exit_code===0&&measured.record.signal===null&&first===lock[role+'_version'],'actual_dependency_version');versions[role]=first;
     }
-    const argv=nativeArguments(absolute('hyperframes-cli'),bundle,path.join(output,'frames'));
+    const native_argv=nativeArguments(absolute('hyperframes-cli'),bundle,path.join(output,'frames'));
+    const argv=WINDOWS?['--import','data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64'),...native_argv]:native_argv;
     await fresh(path.join(output,'native-command.intent.json'),jsonBytes({schema:'semwright.hyperframes.native-command/1',
       argv:[executable,...argv],source_fingerprint:source.fingerprint,runtime_lock_sha256:request.runtime_lock_sha256,automatic_retry:false}));
     const native=await runProcess(executable,argv,env,bundle,path.join(output,'native-command'));
