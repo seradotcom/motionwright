@@ -57,7 +57,9 @@ const exit=process.exit;process.exit=function(code){if(code&&!lastFailure)lastFa
 process.on('exit',(code)=>{if(!code)return;try{writeSync(2,'hyperframes-child=failed; role='
   +(process.argv.length>2&&/render-setup/i.test(String(process.argv[1]))?'setup-worker':'cli')+'; exit='+code+'; '+(lastFailure??'no-failure-seen')+'\\n');}catch{}});
 const browser=process.env.HYPERFRAMES_BROWSER_PATH;
-const browserArgs=['--disable-crashpad-for-testing','--disable-crash-reporter',
+// The Driver Host sandbox is the isolation boundary; Chromium's own sandbox needs process
+// tokens the AppContainer cannot create, and its GPU process another child, so both stay off.
+const browserArgs=['--no-sandbox','--in-process-gpu','--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
 // Chromium reads only the last --enable-features switch, so the feature joins the existing list.
 const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
@@ -149,7 +151,10 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
   fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
   const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
   const toBrowserProxy=new Writable({write(chunk,encoding,done){forward(chunk);done();},final(done){toBrowser.end();done();}});
-  toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;}
+  toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;
+  // The browser logs only errors (--log-level=2); the first 16 KiB reach the CLI's stderr.
+  let logged=0;child.stderr?.on('data',(chunk)=>{if(logged>=16384)return;const part=Buffer.from(chunk).subarray(0,16384-logged);
+    logged+=part.length;try{writeSync(2,part);}catch{}});}
 for(const name of ['spawn','execFile']){const original=childProcess[name];
   childProcess[name]=function(...args){const launchesBrowser=Boolean(browser)&&args[0]===browser;const slotsBefore=adapt(args,true);
     const child=settle(original.apply(this,args),slotsBefore);if(launchesBrowser)interposeDevtools(child);return child;};}
