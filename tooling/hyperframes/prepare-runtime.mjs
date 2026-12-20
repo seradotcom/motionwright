@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity,realpath}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='1711608d8c6fc8696a47674f99c2f8e0e8b74a355a3a9a4e6aa1756163a7950a';
+export const REVIEWED_RUNNER_SHA256='cbf9800d0aedda5eb0b0fb1a6d0f8a96a63ed287a602d92b47df4a140c59d14e';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
 const KEYS=['runtime','browser','ffmpeg','ffprobe','browser_version','ffmpeg_version','ffprobe_version'];
 export function argumentsFrom(argv){
@@ -39,9 +39,10 @@ export async function collectRuntime(options,node){
       requireValue(relative(rel)&&rel!=='runtime-lock.json'&&!entry.isSymbolicLink(),'runtime_namespace');
       if(entry.isDirectory()){await visit(file);continue;}
       requireValue(entry.isFile(),'runtime_regular_file');const stat=await fs.lstat(file);
-      requireValue(rows.length<30000&&stat.size>0&&stat.size<=512*1024*1024&&total+stat.size<=2*1024*1024*1024,'runtime_closure_budget');
-      const bytes=await regular(file,stat.size);total+=bytes.length;
       const role=roleByPath.get(rel)??'dependency';
+      // Packages ship empty modules (hono type stubs); only the selected entries must be non-empty.
+      requireValue(rows.length<30000&&(stat.size>0||role==='dependency')&&stat.size<=512*1024*1024&&total+stat.size<=2*1024*1024*1024,'runtime_closure_budget');
+      const bytes=await regular(file,stat.size);total+=bytes.length;
       if(role==='runner')requireValue(sha(bytes)===REVIEWED_RUNNER_SHA256,'reviewed_runner_pin');
       if(['browser','ffmpeg','ffprobe'].includes(role)&&process.platform==='linux')requireValue((stat.mode&0o111)!==0,'runtime_tool_not_executable');
       rows.push({path:rel,sha256:sha(bytes),bytes:bytes.length,role});
