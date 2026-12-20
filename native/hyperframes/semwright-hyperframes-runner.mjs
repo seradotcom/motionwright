@@ -35,8 +35,12 @@ export const realpath=WINDOWS?windowsRealpath:fs.realpath;
 // replaces those slots with pipes that are closed (stdin) or drained, and gives the pinned
 // browser the switches it needs without the global named pipes the sandbox denies.
 export const WINDOWS_CHILD_PRELOAD=`import childProcess from 'node:child_process';
-import {syncBuiltinESMExports} from 'node:module';
+import {createRequire,syncBuiltinESMExports} from 'node:module';
+import {pathToFileURL} from 'node:url';
 import {writeSync} from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import {Duplex,Readable,Writable} from 'node:stream';
 // A nonzero exit leaves one fixed line: error classes, codes, short plain messages and
 // function names only. Paths never leave, because no field that can hold one is printed.
 const plain=/^[A-Za-z0-9 .,'_-]{1,80}$/,ident=/^[A-Za-z0-9_$.<>]{1,64}$/;
@@ -72,8 +76,83 @@ function settle(child,original){
     if(index===0)stream.end();else stream.resume();stream.on('error',()=>{});});
   return child;
 }
+// The AppContainer has no network, so a loopback HTTP server cannot listen. Such a server
+// gets a fixed in-process address instead. The pinned browser's requests to it are answered
+// through the browser's own DevTools pipe, and this process's own requests through an
+// in-memory socket (which Node uses only when no agent is given), so nothing opens a socket.
+const inProcessLoopback=process.platform==='win32';
+const loopbackServers=new Map();let loopbackPort=0;
+const loopbackHost=(host)=>host==='127.0.0.1'||host==='localhost';
+const NUL=Buffer.from([0]);
+// The CLI's browser speaks DevTools over its own pipe, never a listening port.
+if(inProcessLoopback&&typeof process.argv[1]==='string'){try{
+  const core=await import(pathToFileURL(createRequire(process.argv[1]).resolve('puppeteer-core')).href);
+  // The instance binds its own launch at construction, so that bound method is the one replaced.
+  const puppeteer=core.default;if(puppeteer&&typeof puppeteer.launch==='function'){const launch=puppeteer.launch;
+    puppeteer.launch=(options={})=>launch({...options,pipe:true});}}catch{}}
+function socketPair(){const sides=[];const side=(other)=>new Duplex({read(){},
+  write(chunk,encoding,done){other().push(chunk);done();},final(done){other().push(null);done();}});
+  sides.push(side(()=>sides[1]),side(()=>sides[0]));return sides;}
+const connectTo=(server)=>()=>{const [client,served]=socketPair();server.emit('connection',served);return client;};
+const loopbackTarget=(url)=>{try{const u=new URL(url);if(u.protocol!=='http:'||!loopbackHost(u.hostname))return null;
+  const server=loopbackServers.get(Number(u.port));return server?{server,path:u.pathname+u.search}:null;}catch{return null;}};
+if(inProcessLoopback){const listen=net.Server.prototype.listen;
+  net.Server.prototype.listen=function(...args){const first=args[0];
+    const options=first!==null&&typeof first==='object'?first:{port:first,host:typeof args[1]==='string'?args[1]:undefined};
+    if(!(this instanceof http.Server)||!loopbackHost(options.host))return listen.apply(this,args);
+    const done=args.find(a=>typeof a==='function');if(done)this.once('listening',done);
+    const port=50000+(++loopbackPort),address={address:'127.0.0.1',family:'IPv4',port};
+    loopbackServers.set(port,this);this.address=()=>address;
+    this.close=function(callback){loopbackServers.delete(port);this.address=()=>null;
+      process.nextTick(()=>{this.emit('close');if(callback)callback();});return this;};
+    process.nextTick(()=>this.emit('listening'));return this;};
+  for(const name of ['request','get']){const original=http[name];
+    http[name]=function(...args){const url=typeof args[0]==='string'||args[0] instanceof URL?String(args[0]):null;
+      const options=url===null?args[0]:(args[1]!==null&&typeof args[1]==='object'?args[1]:{});
+      const target=url?loopbackTarget(url):(options&&loopbackHost(options.hostname??options.host)
+        ?loopbackTarget('http://127.0.0.1:'+Number(options.port)+'/'):null);
+      if(target&&!options?.createConnection){const routed={...options,agent:undefined,createConnection:connectTo(target.server)};
+        if(url===null)args[0]=routed;else if(args[1]!==null&&typeof args[1]==='object')args[1]=routed;else args.splice(1,0,routed);}
+      return original.apply(this,args);};}}
+function answerInProcess(server,request){return new Promise((resolve,reject)=>{
+  const req=http.request({method:request.method,path:request.path,headers:{...request.headers,connection:'close'},
+    createConnection:connectTo(server)},(res)=>{const chunks=[];res.on('data',c=>chunks.push(c));res.on('error',reject);
+    res.on('end',()=>{const headers=[];for(const [name,value] of Object.entries(res.headers)){
+        if(value===undefined||name==='connection'||name==='transfer-encoding')continue;
+        for(const v of Array.isArray(value)?value:[value])headers.push({name,value:String(v)});}
+      resolve({status:res.statusCode??500,headers,body:Buffer.concat(chunks)});});});
+  req.on('error',reject);if(request.body)req.write(request.body);req.end();});}
+function frames(onFrame){let pending=Buffer.alloc(0);return (chunk)=>{pending=Buffer.concat([pending,Buffer.from(chunk)]);
+  for(let at=pending.indexOf(0);at>=0;at=pending.indexOf(0)){const frame=pending.subarray(0,at);pending=pending.subarray(at+1);onFrame(frame);}};}
+// Only sessions this module enabled are answered here; the CLI's own interception sessions
+// (such as its video frame transport) keep their requests.
+function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=child.stdio?.[4];
+  if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set();
+  const send=(message)=>{const id=++nextId;own.add(id);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
+  const patterns=[{urlPattern:'http://127.0.0.1:*',requestStage:'Request'},{urlPattern:'http://localhost:*',requestStage:'Request'}];
+  const answer=async(event,sessionId)=>{const target=loopbackTarget(event.request.url);
+    if(!target||target.path.startsWith('/__hyperframes_video_frames__/')){
+      send({sessionId,method:'Fetch.continueRequest',params:{requestId:event.requestId}});return;}
+    try{const response=await answerInProcess(target.server,{method:event.request.method,path:target.path,
+        headers:event.request.headers??{},body:event.request.postData});
+      send({sessionId,method:'Fetch.fulfillRequest',params:{requestId:event.requestId,responseCode:response.status,
+        responseHeaders:response.headers,body:response.body.toString('base64')}});}
+    catch{send({sessionId,method:'Fetch.failRequest',params:{requestId:event.requestId,errorReason:'Failed'}});}};
+  const toPuppeteer=new Readable({read(){}});
+  fromBrowser.on('data',frames((frame)=>{let message=null;try{message=JSON.parse(frame.toString('utf8'));}catch{}
+    if(message&&own.has(message.id)){own.delete(message.id);return;}
+    if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId)){void answer(message.params,message.sessionId);return;}
+    if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
+      sessions.add(message.params.sessionId);send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
+    if(message?.method==='Target.detachedFromTarget')sessions.delete(message.params?.sessionId);
+    toPuppeteer.push(Buffer.concat([frame,NUL]));}));
+  fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
+  const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
+  const toBrowserProxy=new Writable({write(chunk,encoding,done){forward(chunk);done();},final(done){toBrowser.end();done();}});
+  toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;}
 for(const name of ['spawn','execFile']){const original=childProcess[name];
-  childProcess[name]=function(...args){const slotsBefore=adapt(args,true);return settle(original.apply(this,args),slotsBefore);};}
+  childProcess[name]=function(...args){const launchesBrowser=Boolean(browser)&&args[0]===browser;const slotsBefore=adapt(args,true);
+    const child=settle(original.apply(this,args),slotsBefore);if(launchesBrowser)interposeDevtools(child);return child;};}
 for(const name of ['spawnSync','execFileSync']){const original=childProcess[name];
   childProcess[name]=function(...args){adapt(args,false);return original.apply(this,args);};}
 syncBuiltinESMExports();
