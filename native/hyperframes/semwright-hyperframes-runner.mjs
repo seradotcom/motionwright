@@ -106,8 +106,8 @@ export function nodeExecutable(){
   requireValue(process.platform==='linux'||WINDOWS,'native_profile_platform_required');
   return WINDOWS?process.execPath:'/proc/self/exe';
 }
-export async function actualNodeIdentity(){
-  const handle=await fs.open(nodeExecutable(),constants.O_RDONLY);
+export async function actualNodeIdentity(file=nodeExecutable()){
+  const handle=await fs.open(file,constants.O_RDONLY);
   try{
     const before=await handle.stat();requireValue(before.isFile()&&before.size>0&&before.size<=256*1024*1024,'node_fd_kind_or_budget');
     const hash=createHash('sha256');let offset=0;const buffer=Buffer.alloc(65536);
@@ -115,7 +115,7 @@ export async function actualNodeIdentity(){
       if(bytesRead===0)break;offset+=bytesRead;requireValue(offset<=before.size,'node_fd_growth');hash.update(buffer.subarray(0,bytesRead));}
     const after=await handle.stat();const key=x=>[x.dev,x.ino,x.size,x.mtimeMs,x.ctimeMs,x.nlink].join(':');
     requireValue(offset===before.size&&key(before)===key(after),'node_fd_changed');
-    return {sha256:hash.digest('hex'),bytes:offset,version:process.version,identity_source:WINDOWS?'windows-sealed-executable-image':'linux-self-executable-fd'};
+    return {sha256:hash.digest('hex'),bytes:offset,version:process.version,identity_source:WINDOWS?'windows-sealed-child-node-copy':'linux-self-executable-fd'};
   }finally{await handle.close();}
 }
 async function fresh(file,bytes){const handle=await fs.open(file,'wx',0o600);try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}}
@@ -208,10 +208,12 @@ export function frameNames(names,count){
 export async function main(){
   let output=null,areas=[['node',process.execPath]];
   try{
-    requireValue(process.argv.length===4,'closed_adapter_arguments');
-    const [runtimeRoot,projectRoot,outputRoot]=process.argv.slice(1);
-    areas=[['node',process.execPath],['runtime',runtimeRoot],['project',projectRoot],['output',outputRoot]];
+    // Windows adds the Host-sealed copy of the pinned Node that starts the CLI child.
+    requireValue(process.argv.length===(WINDOWS?5:4),'closed_adapter_arguments');
+    const [runtimeRoot,projectRoot,outputRoot,childNode]=process.argv.slice(1);
+    areas=[['node',process.execPath],['runtime',runtimeRoot],['project',projectRoot],['output',outputRoot],['node-child',childNode]];
     for(const root of [runtimeRoot,projectRoot,outputRoot])requireValue(path.isAbsolute(root)&&await realpath(root)===root,'canonical_mount');
+    if(WINDOWS)requireValue(path.isAbsolute(childNode)&&path.extname(childNode).toLowerCase()==='.exe','windows_child_node');
     const runtimePath=relativePath=>path.join(runtimeRoot,...relativePath.split('/'));
     let chunks=[],length=0;for await(const chunk of process.stdin){length+=chunk.length;requireValue(length<=1024*1024,'stdin_budget');chunks.push(chunk);}
     const request=JSON.parse(Buffer.concat(chunks).toString('utf8'));const source=validateRequest(request);
@@ -224,14 +226,12 @@ export async function main(){
     const published=packageLock.packages?.['node_modules/hyperframes'];
     requireValue(published?.version===VERSION&&published?.resolved==='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz'
       &&published?.integrity===NPM_INTEGRITY,'public_distribution_lock');
-    // Linux hashes this process's own image. A Windows Host tool child is given no read
-    // access to its own image (the Host opens it for execution), so there the identity is
-    // the Host's: it starts only its private copy after verifying the contract digest,
-    // which is the lock's node_sha256. The version is still checked here on both.
-    if(WINDOWS)requireValue(process.version===lock.node_version,'actual_node_identity');
-    else{const node=await actualNodeIdentity();
-      requireValue(node.sha256===lock.node_sha256&&node.version===lock.node_version,'actual_node_identity');}
-    const executable=nodeExecutable();
+    // Hash the exact Node image that will run the CLI: this process's own image on
+    // Linux; on Windows, where a Host tool can neither read nor start its own image,
+    // the Host-sealed copy of the same pinned Node handed over as the last argument.
+    const executable=WINDOWS?childNode:nodeExecutable();
+    const node=await actualNodeIdentity(executable);
+    requireValue(node.sha256===lock.node_sha256&&node.version===lock.node_version,'actual_node_identity');
     const packageJson=JSON.parse((await regular(runtimePath('node_modules/hyperframes/package.json'),SOURCE_LIMIT)).toString('utf8'));
     requireValue(packageJson.name==='hyperframes'&&packageJson.version===VERSION,'actual_cli_package_version');
     const bundle=path.join(projectRoot,'source-'+request.fingerprint);
