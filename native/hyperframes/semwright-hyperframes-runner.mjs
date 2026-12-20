@@ -58,8 +58,9 @@ process.on('exit',(code)=>{if(!code)return;try{writeSync(2,'hyperframes-child=fa
   +(process.argv.length>2&&/render-setup/i.test(String(process.argv[1]))?'setup-worker':'cli')+'; exit='+code+'; '+(lastFailure??'no-failure-seen')+'\\n');}catch{}});
 const browser=process.env.HYPERFRAMES_BROWSER_PATH;
 // The Driver Host sandbox is the isolation boundary; Chromium's own sandbox needs process
-// tokens the AppContainer cannot create, and its GPU process another child, so both stay off.
-const browserArgs=['--no-sandbox','--in-process-gpu','--disable-crashpad-for-testing','--disable-crash-reporter',
+// tokens the AppContainer cannot create, and its GPU and renderer processes more children, so the
+// browser runs as one process, as the CLI itself does inside other restricted sandboxes.
+const browserArgs=['--no-sandbox','--in-process-gpu','--single-process','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
 // Chromium reads only the last --enable-features switch, so the feature joins the existing list.
 const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
@@ -147,6 +148,9 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
     if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
       sessions.add(message.params.sessionId);send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
     if(message?.method==='Target.detachedFromTarget')sessions.delete(message.params?.sessionId);
+    if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};
+      try{writeSync(2,'hyperframes-browser=crashed; status='+(/^[a-z]{1,32}$/.test(String(p.status))?p.status:'unknown')
+        +'; code='+(Number.isInteger(p.errorCode)?p.errorCode:'unknown')+String.fromCharCode(10));}catch{}}
     toPuppeteer.push(Buffer.concat([frame,NUL]));}));
   fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
   const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
