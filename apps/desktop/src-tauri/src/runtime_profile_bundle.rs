@@ -14,7 +14,7 @@ pub const MAX_DIRECTORIES: usize = 8_192;
 pub const MC_ENTRY_SHA: &str = "2352639a228212ac19459761cbc4914c02946199dc3e875fc329b68ccfb30b2e";
 pub const MC_LOCK_SHA: &str = "47a141493beca9d80bbf50bb8729e46233048fad490bd5f8f92e965ec228d3a2";
 pub const MC_PACKAGE_SHA: &str = "d9e8d22fa1b45a3c4caee639d6f1d2f5dca08eafa2c26cbe7fee493a643a4394";
-pub const HF_ENTRY_SHA: &str = "fd7f50a11b2d7652c53db1ff2b3c797aeeacef557f2d3c009ae7faaf4e85ea5d";
+pub const HF_ENTRY_SHA: &str = "766ee7e071bb0bdc57bc90f571c11c5110f60de5aeecb3352e6c508b24933e4d";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

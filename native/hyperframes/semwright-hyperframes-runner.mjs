@@ -36,6 +36,22 @@ export const realpath=WINDOWS?windowsRealpath:fs.realpath;
 // browser the switches it needs without the global named pipes the sandbox denies.
 export const WINDOWS_CHILD_PRELOAD=`import childProcess from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
+import {writeSync} from 'node:fs';
+// A nonzero exit leaves one fixed line: error classes, codes, short plain messages and
+// function names only. Paths never leave, because no field that can hold one is printed.
+const plain=/^[A-Za-z0-9 .,'_-]{1,80}$/,ident=/^[A-Za-z0-9_$.<>]{1,64}$/;
+const describe=(e,depth=0)=>{if(e===null||typeof e!=='object'||depth>3)return typeof e;
+  const parts=[ident.test(String(e.constructor?.name))?e.constructor.name:'Object'];
+  if(typeof e.code==='string'&&ident.test(e.code))parts.push('code='+e.code);if(typeof e.syscall==='string'&&ident.test(e.syscall))parts.push('syscall='+e.syscall);
+  if(plain.test(String(e.message)))parts.push('message='+e.message);
+  const frames=String(e.stack??'').split('\\n').map(l=>/^\\s+at (?:async )?([A-Za-z0-9_$.<>]{1,64})(?: \\[as [A-Za-z0-9_$]{1,64}\\])? \\(/.exec(l)?.[1]).filter(Boolean).slice(0,6);
+  if(frames.length)parts.push('frames='+frames.join('>'));
+  return parts.join(' ')+(e.cause?' cause=['+describe(e.cause,depth+1)+']':'');};
+let lastFailure=null;const note=(kind)=>(e)=>{lastFailure=kind+' '+describe(e);};
+process.on('uncaughtExceptionMonitor',note('uncaught'));process.on('unhandledRejection',note('rejection'));
+const exit=process.exit;process.exit=function(code){if(code&&!lastFailure)lastFailure='exit-call '+describe(new Error('exit'));return exit.call(this,code);};
+process.on('exit',(code)=>{if(!code)return;try{writeSync(2,'hyperframes-child=failed; role='
+  +(process.argv.length>2&&/render-setup/i.test(String(process.argv[1]))?'setup-worker':'cli')+'; exit='+code+'; '+(lastFailure??'no-failure-seen')+'\\n');}catch{}});
 const browser=process.env.HYPERFRAMES_BROWSER_PATH;
 const browserArgs=['--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
