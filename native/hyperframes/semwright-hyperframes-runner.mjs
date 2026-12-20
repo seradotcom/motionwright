@@ -224,8 +224,13 @@ export async function main(){
     const published=packageLock.packages?.['node_modules/hyperframes'];
     requireValue(published?.version===VERSION&&published?.resolved==='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz'
       &&published?.integrity===NPM_INTEGRITY,'public_distribution_lock');
-    const node=await actualNodeIdentity();
-    requireValue(node.sha256===lock.node_sha256&&node.version===lock.node_version,'actual_node_identity');
+    // Linux hashes this process's own image. A Windows Host tool child is given no read
+    // access to its own image (the Host opens it for execution), so there the identity is
+    // the Host's: it starts only its private copy after verifying the contract digest,
+    // which is the lock's node_sha256. The version is still checked here on both.
+    if(WINDOWS)requireValue(process.version===lock.node_version,'actual_node_identity');
+    else{const node=await actualNodeIdentity();
+      requireValue(node.sha256===lock.node_sha256&&node.version===lock.node_version,'actual_node_identity');}
     const executable=nodeExecutable();
     const packageJson=JSON.parse((await regular(runtimePath('node_modules/hyperframes/package.json'),SOURCE_LIMIT)).toString('utf8'));
     requireValue(packageJson.name==='hyperframes'&&packageJson.version===VERSION,'actual_cli_package_version');
