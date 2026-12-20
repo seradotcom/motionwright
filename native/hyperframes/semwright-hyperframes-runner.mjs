@@ -248,7 +248,7 @@ export async function main(){
       requireValue(measured.record.exit_code===0&&measured.record.signal===null&&first===lock[role+'_version'],'actual_dependency_version');versions[role]=first;
     }
     const native_argv=nativeArguments(absolute('hyperframes-cli'),bundle,path.join(output,'frames'));
-    const argv=WINDOWS?['--import','data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64'),...native_argv]:native_argv;
+    const argv=WINDOWS?['--preserve-symlinks','--preserve-symlinks-main','--import','data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64'),...native_argv]:native_argv;
     await fresh(path.join(output,'native-command.intent.json'),jsonBytes({schema:'semwright.hyperframes.native-command/1',
       argv:[executable,...argv],source_fingerprint:source.fingerprint,runtime_lock_sha256:request.runtime_lock_sha256,automatic_retry:false}));
     const native=await runProcess(executable,argv,env,bundle,path.join(output,'native-command'));
