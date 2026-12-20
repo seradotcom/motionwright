@@ -365,17 +365,24 @@ impl HyperframesDriver {
             mount: value.into(),
             relative: String::new(),
         };
+        let mut argv = vec![
+            literal("--input-type=module"),
+            literal("--eval"),
+            literal(LAUNCH_SOURCE),
+            mount("runtime"),
+            mount("project"),
+            mount("output"),
+        ];
+        if cfg!(windows) {
+            // Node's module resolver walks every ancestor with lstat; inside the
+            // Windows sandbox the drive root is not readable. The runtime lock
+            // already admits only regular files, so there is no link to resolve.
+            argv.insert(0, literal("--preserve-symlinks"));
+        }
         let job = context
             .start_runtime_tool_job_args(
                 "hyperframes-node",
-                vec![
-                    literal("--input-type=module"),
-                    literal("--eval"),
-                    literal(LAUNCH_SOURCE),
-                    mount("runtime"),
-                    mount("project"),
-                    mount("output"),
-                ],
+                argv,
                 input,
                 Duration::from_secs(300),
                 Some(RuntimeToolCwd {
