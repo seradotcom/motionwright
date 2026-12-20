@@ -111,20 +111,20 @@ jobs:
           NPM_CONFIG_FUND: 'false'
         run: |
           set -euo pipefail
-          runtime="$RUNNER_TEMP/hf-runtime"
-          node_tool="$RUNNER_TEMP/hyperframes-node.exe"
+          runtime="$(cygpath -u "$RUNNER_TEMP")/hf-runtime"
+          node_tool="$(cygpath -u "$RUNNER_TEMP")/hyperframes-node.exe"
           mkdir -p "$runtime/origin" "$runtime/tools"
           cp tooling/hyperframes/package.json "$runtime/package.json"
           cp native/hyperframes/semwright-hyperframes-runner.mjs "$runtime/semwright-hyperframes-runner.mjs"
           cp tooling/hyperframes/fixtures/hyperframes-0.8.181-original.json "$runtime/origin/hyperframes-0.8.181.json"
-          flags=(--prefix "$runtime" --ignore-scripts --bin-links=false --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org)
-          npm install --package-lock-only "${flags[@]}"
-          npm ci --omit=dev "${flags[@]}"
+          # npm on Windows ignores --prefix for project commands, so run each one inside its folder.
+          flags=(--ignore-scripts --bin-links=false --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org)
+          (cd "$runtime" && npm install --package-lock-only "${flags[@]}" && npm ci --omit=dev "${flags[@]}")
           # FFmpeg and FFprobe come from npm packages pinned by integrity in a committed lock.
-          media="$RUNNER_TEMP/hf-media-tools"
+          media="$(cygpath -u "$RUNNER_TEMP")/hf-media-tools"
           mkdir -p "$media"
           cp tooling/hyperframes/windows-live/media-tools/package.json tooling/hyperframes/windows-live/media-tools/package-lock.json "$media/"
-          npm ci --prefix "$media" --ignore-scripts --no-audit --no-fund --loglevel=error
+          (cd "$media" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
           cp "$media/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe" "$runtime/tools/ffmpeg.exe"
           cp "$media/node_modules/@ffprobe-installer/win32-x64/ffprobe.exe" "$runtime/tools/ffprobe.exe"
           # Chrome headless shell at the exact revision the installed Puppeteer pins.
