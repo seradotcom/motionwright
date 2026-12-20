@@ -266,10 +266,15 @@ export async function main(){
       requireValue(measured.record.exit_code===0&&measured.record.signal===null&&first===lock[role+'_version'],'actual_dependency_version');versions[role]=first;
     }
     const native_argv=nativeArguments(absolute('hyperframes-cli'),bundle,path.join(output,'frames'));
-    const argv=WINDOWS?['--preserve-symlinks','--preserve-symlinks-main','--import','data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64'),...native_argv]:native_argv;
+    const argv=native_argv,nativeEnv={...env};
+    // Windows: the CLI starts further Node children of its own (the render setup worker).
+    // Every one of them needs the same fixed flags and spawn preload, so they go in a
+    // NODE_OPTIONS this runner sets; the owner's NODE_OPTIONS is never forwarded.
+    if(WINDOWS)nativeEnv.NODE_OPTIONS=['--preserve-symlinks','--preserve-symlinks-main',
+      '--import=data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64')].join(' ');
     await fresh(path.join(output,'native-command.intent.json'),jsonBytes({schema:'semwright.hyperframes.native-command/1',
       argv:[executable,...argv],source_fingerprint:source.fingerprint,runtime_lock_sha256:request.runtime_lock_sha256,automatic_retry:false}));
-    const native=await runProcess(executable,argv,env,bundle,path.join(output,'native-command'));
+    const native=await runProcess(executable,argv,nativeEnv,bundle,path.join(output,'native-command'));
     requireValue(native.record.exit_code===0&&native.record.signal===null,'native_cli_not_completed');
     requireValue((await regular(path.join(bundle,'semwright-hyperframes.json'),SOURCE_LIMIT)).equals(savedSource)
       &&(await regular(path.join(bundle,'index.html'),SOURCE_LIMIT)).equals(html),'native_source_changed_during_render');
