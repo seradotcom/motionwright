@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity,realpath}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='a4ce264209dd3481111530848f179acde4e6f0d3d20731df7efddde3397f7b9b';
+export const REVIEWED_RUNNER_SHA256='25028b147e94f8b9485d30482ecdbfb20e668385e6c9072705abe11c60e53528';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
 const KEYS=['runtime','browser','ffmpeg','ffprobe','browser_version','ffmpeg_version','ffprobe_version'];
 export function argumentsFrom(argv){

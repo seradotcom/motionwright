@@ -64,6 +64,12 @@ syncBuiltinESMExports();
 `;
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function requireValue(value,code){if(!value)throw new Error(code);}
+// Only fixed identifiers leave the adapter: the runner's own refusal code, or a
+// system error class and syscall name. Messages and paths never do.
+export function failureClass(error){const own=/^[a-z][a-z0-9_]{0,63}$/,sys=/^E[A-Z]{1,15}$/,call=/^[a-z]{1,32}$/;
+  if(error instanceof Error&&own.test(error.message))return 'code='+error.message+'; ';
+  if(error&&sys.test(String(error.code)))return 'system='+error.code+(call.test(String(error.syscall))?'/'+error.syscall:'')+'; ';
+  return '';}
 const digest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const slug=value=>typeof value==='string'&&/^[a-z0-9-]{1,96}$/.test(value);
 export function exactKeys(value,keys,code){requireValue(value!==null&&typeof value==='object'&&!Array.isArray(value)
@@ -272,6 +278,6 @@ export async function main(){
   }catch(error){
     if(output){try{await fresh(path.join(output,'native-render.failure.json'),jsonBytes({schema:'semwright.hyperframes.native-failure/1',
       status:'NOT_VERIFIED',error_type:error?.constructor?.name??'Error',automatic_retry:false,originals_retained:true}));}catch{}}
-    process.stderr.write('hyperframes-adapter=NOT_VERIFIED; automatic_retry=false\n');process.exitCode=1;
+    process.stderr.write('hyperframes-adapter=NOT_VERIFIED; '+failureClass(error)+'automatic_retry=false\n');process.exitCode=1;
   }
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {VERSION,COMMIT,NPM_METADATA_SHA256,sha,relative,strict,validateLock,validateRequest,nativeArguments,pngDimensions,frameNames,deepEqual,actualNodeIdentity} from '../semwright-hyperframes-runner.mjs';
+import {VERSION,COMMIT,NPM_METADATA_SHA256,sha,relative,strict,validateLock,validateRequest,nativeArguments,pngDimensions,frameNames,deepEqual,actualNodeIdentity,failureClass} from '../semwright-hyperframes-runner.mjs';
 const clone=value=>structuredClone(value),pin='0'.repeat(64);
 function runtime(){return {schema:'semwright.hyperframes.runtime-lock/1',hyperframes_version:VERSION,hyperframes_commit:COMMIT,
  node_version:'v24.19.0',node_sha256:pin,browser_version:'Chrome 131.0.0.0',ffmpeg_version:'ffmpeg test',ffprobe_version:'ffprobe test',
@@ -65,4 +65,13 @@ test('exact upstream one-based exported frame namespace is required',()=>{
   ['000000.png','000001.png'],
   ['frame_00000.png','frame_00001.png'],
  ])assert.throws(()=>frameNames(names,2));
+});
+
+test('adapter failures name only fixed identifiers, never messages or paths',()=>{
+  assert.equal(failureClass(new Error('actual_dependency_version')),'code=actual_dependency_version; ');
+  const system=Object.assign(new Error("EPERM: operation not permitted, lstat 'D:\\'"),{code:'EPERM',syscall:'lstat'});
+  assert.equal(failureClass(system),'system=EPERM/lstat; ');
+  assert.equal(failureClass(new Error('Cannot find /home/user/secret')),'');
+  assert.equal(failureClass(Object.assign(new Error('x y'),{code:'not a code'})),'');
+  assert.equal(failureClass(undefined),'');
 });
