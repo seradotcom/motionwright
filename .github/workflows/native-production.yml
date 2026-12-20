@@ -560,7 +560,7 @@ jobs:
           PY
           }
           run_contract profile 4 cargo test --locked -p motionwright-hyperframes-profile --lib
-          run_contract driver 5 cargo test --locked -p motionwright-driver-hyperframes --lib
+          run_contract driver 6 cargo test --locked -p motionwright-driver-hyperframes --lib
           run_contract direct-consumer 6 cargo test --locked -p motionwright-driver-hyperframes \
             --example native-hyperframes-direct-reference -- --nocapture
           run_contract native-projection 7 cargo test --locked -p motionwright-native \
@@ -805,7 +805,7 @@ jobs:
           PY
           }
           run_test profile 4 cargo test --locked -p motionwright-hyperframes-profile --lib
-          run_test driver 5 cargo test --locked -p motionwright-driver-hyperframes --lib
+          run_test driver 6 cargo test --locked -p motionwright-driver-hyperframes --lib
           run_test direct-consumer 6 cargo test --locked -p motionwright-driver-hyperframes \
             --example native-hyperframes-direct-reference -- --nocapture
           run_test native-projection 7 cargo test --locked -p motionwright-native --lib hyperframes -- --nocapture
