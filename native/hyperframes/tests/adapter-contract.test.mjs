@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {VERSION,COMMIT,NPM_METADATA_SHA256,sha,relative,strict,validateLock,validateRequest,nativeArguments,pngDimensions,frameNames,deepEqual,actualNodeIdentity,failureClass} from '../semwright-hyperframes-runner.mjs';
 const clone=value=>structuredClone(value),pin='0'.repeat(64);
 function runtime(){return {schema:'semwright.hyperframes.runtime-lock/1',hyperframes_version:VERSION,hyperframes_commit:COMMIT,
@@ -74,4 +75,8 @@ test('adapter failures name only fixed identifiers, never messages or paths',()=
   assert.equal(failureClass(new Error('Cannot find /home/user/secret')),'');
   assert.equal(failureClass(Object.assign(new Error('x y'),{code:'not a code'})),'');
   assert.equal(failureClass(undefined),'');
+  const root=path.join(path.sep,'runtime-root');
+  const opened=Object.assign(new Error('EPERM: operation not permitted'),{code:'EPERM',syscall:'open',path:path.join(root,'node_modules','x.js')});
+  assert.equal(failureClass(opened,[['runtime',root]]),'system=EPERM/open@runtime; ');
+  assert.equal(failureClass(Object.assign(opened,{path:root+'-sibling'}),[['runtime',root]]),'system=EPERM/open; ');
 });
