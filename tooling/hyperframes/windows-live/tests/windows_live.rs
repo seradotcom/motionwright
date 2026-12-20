@@ -141,7 +141,18 @@ fn keep_evidence(output: &Path) {
                     attempt.file_name().to_string_lossy(),
                     entry.file_name().to_string_lossy()
                 );
-                let _ = std::fs::copy(&path, target.join(name));
+                let _ = std::fs::copy(&path, target.join(name.as_str()));
+                // Small records and logs go to the job log too, so a failed
+                // attempt can be read without downloading the artifact.
+                if let Ok(bytes) = std::fs::read(&path)
+                    && bytes.len() <= 16 * 1024
+                {
+                    println!(
+                        "--- evidence {name} ({} bytes)\n{}",
+                        bytes.len(),
+                        String::from_utf8_lossy(&bytes)
+                    );
+                }
             }
         }
     }
