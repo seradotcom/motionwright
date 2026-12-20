@@ -184,12 +184,12 @@ jobs:
                   assert not any(actual[key] for key in (
                       "failures", "errors", "skipped", "expected_failures", "unexpected_successes"))
           text = (root / "node.tap").read_text(encoding="utf-8")
-          for label, expected in (("tests",54),("pass",54),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
+          for label, expected in (("tests",57),("pass",57),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
               values = re.findall(r"(?m)^# " + label + r" ([0-9]+)$", text)
               assert values == [str(expected)], (label, values)
           source_state(Path.cwd(), os.environ["GITHUB_SHA"])
           print(json.dumps({"source_sha": os.environ["GITHUB_SHA"],
-                            "python_passed": 209, "node_passed": 54, "skipped": 0}))
+                            "python_passed": 209, "node_passed": 57, "skipped": 0}))
           PY
       - name: Retain HyperFrames source G0 originals
         if: ${{ always() && steps.hf_source_g0.outcome != 'skipped' }}
@@ -684,7 +684,7 @@ jobs:
           import os, re
           from pathlib import Path
           text = (Path(os.environ["HF_ROOT"]) / "g0/node.tap").read_text()
-          for label, expected in (("tests",54),("pass",54),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
+          for label, expected in (("tests",57),("pass",57),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
               values = re.findall(r"(?m)^# " + label + r" ([0-9]+)$", text)
               assert values == [str(expected)], (label, values)
           PY
