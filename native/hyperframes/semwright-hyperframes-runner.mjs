@@ -66,9 +66,15 @@ export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export function requireValue(value,code){if(!value)throw new Error(code);}
 // Only fixed identifiers leave the adapter: the runner's own refusal code, or a
 // system error class and syscall name. Messages and paths never do.
-export function failureClass(error){const own=/^[a-z][a-z0-9_]{0,63}$/,sys=/^E[A-Z]{1,15}$/,call=/^[a-z]{1,32}$/;
+// A failure line names only fixed identifiers: our own refusal code, or a system
+// errno and syscall plus which fixed area (by name, never by path) it touched.
+export function failureClass(error,areas=[]){const own=/^[a-z][a-z0-9_]{0,63}$/,sys=/^E[A-Z]{1,15}$/,call=/^[a-z]{1,32}$/;
   if(error instanceof Error&&own.test(error.message))return 'code='+error.message+'; ';
-  if(error&&sys.test(String(error.code)))return 'system='+error.code+(call.test(String(error.syscall))?'/'+error.syscall:'')+'; ';
+  if(error&&sys.test(String(error.code))){
+    const target=typeof error.path==='string'?error.path:null;
+    const area=target===null?null:areas.find(([,root])=>typeof root==='string'&&root.length>0
+      &&(target===root||target.startsWith(root.endsWith(path.sep)?root:root+path.sep)));
+    return 'system='+error.code+(call.test(String(error.syscall))?'/'+error.syscall:'')+(area?'@'+area[0]:'')+'; ';}
   return '';}
 const digest=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
 const slug=value=>typeof value==='string'&&/^[a-z0-9-]{1,96}$/.test(value);
@@ -200,10 +206,11 @@ export function frameNames(names,count){
   }return sorted;
 }
 export async function main(){
-  let output=null;
+  let output=null,areas=[['node',process.execPath]];
   try{
     requireValue(process.argv.length===4,'closed_adapter_arguments');
     const [runtimeRoot,projectRoot,outputRoot]=process.argv.slice(1);
+    areas=[['node',process.execPath],['runtime',runtimeRoot],['project',projectRoot],['output',outputRoot]];
     for(const root of [runtimeRoot,projectRoot,outputRoot])requireValue(path.isAbsolute(root)&&await realpath(root)===root,'canonical_mount');
     const runtimePath=relativePath=>path.join(runtimeRoot,...relativePath.split('/'));
     let chunks=[],length=0;for await(const chunk of process.stdin){length+=chunk.length;requireValue(length<=1024*1024,'stdin_budget');chunks.push(chunk);}
@@ -278,6 +285,6 @@ export async function main(){
   }catch(error){
     if(output){try{await fresh(path.join(output,'native-render.failure.json'),jsonBytes({schema:'semwright.hyperframes.native-failure/1',
       status:'NOT_VERIFIED',error_type:error?.constructor?.name??'Error',automatic_retry:false,originals_retained:true}));}catch{}}
-    process.stderr.write('hyperframes-adapter=NOT_VERIFIED; '+failureClass(error)+'automatic_retry=false\n');process.exitCode=1;
+    process.stderr.write('hyperframes-adapter=NOT_VERIFIED; '+failureClass(error,areas)+'automatic_retry=false\n');process.exitCode=1;
   }
 }
