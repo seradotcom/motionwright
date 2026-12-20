@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 const ID: &str = "hyperframes";
 const SCOPE: &str = "driver:hyperframes";
+/// Sealed Node copy that the Windows runner starts the HyperFrames CLI with.
+pub const WINDOWS_CHILD_NODE_TOOL: &str = "hyperframes-node-child";
 pub const LAUNCH_SOURCE: &str = "import{pathToFileURL}from'node:url';import{join}from'node:path';await(await import(pathToFileURL(join(process.argv[1],'semwright-hyperframes-runner.mjs')).href)).main()";
 
 #[derive(Deserialize, JsonSchema)]
@@ -378,6 +380,11 @@ impl HyperframesDriver {
             // Windows sandbox the drive root is not readable. The runtime lock
             // already admits only regular files, so there is no link to resolve.
             argv.insert(0, literal("--preserve-symlinks"));
+            // A Windows Host tool can neither read nor start its own image, so the
+            // HyperFrames CLI child runs from a sealed copy of the same pinned Node.
+            argv.push(RuntimeToolArg::ToolPath {
+                tool: WINDOWS_CHILD_NODE_TOOL.into(),
+            });
         }
         let job = context
             .start_runtime_tool_job_args(

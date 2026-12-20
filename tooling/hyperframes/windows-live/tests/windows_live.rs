@@ -63,7 +63,9 @@ fn manifest(executable: &Path, node_sha256: &str) -> Manifest {
         "system_config":[],"secrets":[],
         "tools":[{"root":"hyperframes-node-tool","name":"hyperframes-node",
             "sha256":node_sha256,"mounts":["runtime","project","output"],
-            "system_config":[],"dependencies":[]}],
+            "system_config":[],"dependencies":["hyperframes-node-child"]},
+            {"root":"hyperframes-node-child-tool","name":"hyperframes-node-child",
+            "sha256":node_sha256,"mounts":[],"system_config":[],"dependencies":[]}],
         "network":false,"nvidia_gpu":false,"loopback_port":null,
         "resources":{"open_files":512,"processes":256,"cpu_seconds":300,
             "operation_cpu_seconds":0,"address_space_bytes":4294967296u64,
@@ -183,12 +185,18 @@ async fn real_hyperframes_render_runs_inside_windows_sandbox() {
     )
     .unwrap();
     harden(&executable);
+    // The CLI child runs from its own sealed copy of the same Node: a Windows Host tool
+    // cannot read or start its own image.
+    let node_child = binary.path().join("hyperframes-node-child.exe");
+    std::fs::copy(&node, &node_child).unwrap();
+    harden(&node_child);
 
     let grants = vec![
         grant("project", project.path(), true),
         grant("output", output.path(), true),
         grant("runtime", &runtime, false),
         grant("hyperframes-node-tool", &node, false),
+        grant("hyperframes-node-child-tool", &node_child, false),
     ];
     let helper = std::env::current_exe().expect("current test executable");
     let provider = DriverProvider::connect(
