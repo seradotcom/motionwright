@@ -21,7 +21,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 semwright-backend-api = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
-semwright-driver-host = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
+semwright-driver-host = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", features = ["tool-failure-diagnostics"] }
 semwright-driver-sdk-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-driver-sdk" }
 semwright-policy = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
 semwright-types-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-types" }
