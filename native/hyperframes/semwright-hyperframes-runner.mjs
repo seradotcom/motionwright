@@ -58,17 +58,21 @@ process.on('exit',(code)=>{if(!code)return;try{writeSync(2,'hyperframes-child=fa
   +(process.argv.length>2&&/render-setup/i.test(String(process.argv[1]))?'setup-worker':'cli')+'; exit='+code+'; '+(lastFailure??'no-failure-seen')+'\\n');}catch{}});
 const browser=process.env.HYPERFRAMES_BROWSER_PATH;
 // The Driver Host sandbox is the isolation boundary; Chromium's own sandbox needs process
-// tokens the AppContainer cannot create, and its GPU and renderer processes more children, so the
-// browser runs as one process, as the CLI itself does inside other restricted sandboxes.
-const browserArgs=['--no-sandbox','--in-process-gpu','--single-process','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
+// tokens the AppContainer cannot create.
+const browserArgs=['--no-sandbox','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
+// After a browser or page crash, the CLI's own retry starts a browser without the software GL
+// stack, as the Motion Canvas renderer runs. Such a page has no WebGL but keeps 2D and CSS.
+let browserCrashed=false;const glSwitch=/^--(?:use-gl|use-angle|enable-unsafe-swiftshader)(?:=|$)/;
+const browserSwitches=(args)=>[...withFeature(browserCrashed?args.filter(a=>!glSwitch.test(String(a))):args,'NetworkServiceInProcess2'),
+  ...browserArgs,...(browserCrashed?['--disable-gpu']:[])];
 // Chromium reads only the last --enable-features switch, so the feature joins the existing list.
 const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
   if(at<0)return [...args,'--enable-features='+feature];const copy=[...args];copy[at]+=','+feature;return copy;};
 const options=(args)=>{const index=args.findIndex((v,i)=>i>0&&v!==null&&typeof v==='object'&&!Array.isArray(v));return index;};
 const slots=(stdio)=>stdio==='ignore'?['ignore','ignore','ignore']:Array.isArray(stdio)?stdio:null;
 function adapt(args,asynchronous){
-  if(browser&&args[0]===browser&&Array.isArray(args[1]))args[1]=[...withFeature(args[1],'NetworkServiceInProcess2'),...browserArgs];
+  if(browser&&args[0]===browser&&Array.isArray(args[1]))args[1]=browserSwitches(args[1]);
   const at=options(args);if(at<0)return null;const original=slots(args[at].stdio);
   if(!original||!original.includes('ignore'))return null;
   args[at]={...args[at],stdio:original.map(slot=>slot==='ignore'?'pipe':slot)};return asynchronous?original:null;
@@ -134,6 +138,9 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
   // Diagnostic lines carry only protocol method names, short lowercase reasons and numeric codes.
   let traced=0;const trace=(fields)=>{if(traced>=48)return;traced++;
     try{writeSync(2,'hyperframes-devtools='+fields.join('; ')+String.fromCharCode(10));}catch{}};
+  child.on('exit',(code,signal)=>{const crashed=Number.isInteger(code)&&(code<0||code>255);if(crashed)browserCrashed=true;
+    try{writeSync(2,'hyperframes-browser=exited; code='+(Number.isInteger(code)?'0x'+(code>>>0).toString(16):'none')
+      +'; signal='+(/^SIG[A-Z]{1,8}$/.test(String(signal))?signal:'none')+'; gl='+(child.spawnargs?.includes('--disable-gpu')?'off':'on')+String.fromCharCode(10));}catch{}});
   const word=(v)=>/^[A-Za-z_ -]{1,40}$/.test(String(v))?String(v):'other';
   const ownMethods=new Map();
   const send=(message)=>{const id=++nextId;own.add(id);ownMethods.set(id,message.method);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
@@ -164,11 +171,11 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
     if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
       sessions.add(message.params.sessionId);send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
     if(message?.method==='Target.detachedFromTarget')sessions.delete(message.params?.sessionId);
-    if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};
+    if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};browserCrashed=true;
       try{writeSync(2,'hyperframes-browser=crashed; status='+(/^[a-z]{1,32}$/.test(String(p.status))?p.status:'unknown')
         +'; code='+(Number.isInteger(p.errorCode)?p.errorCode:'unknown')+String.fromCharCode(10));}catch{}}
     toPuppeteer.push(Buffer.concat([frame,NUL]));}));
-  fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
+  fromBrowser.on('end',()=>{trace(['pipe-ended']);toPuppeteer.push(null);});fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
   const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
   const toBrowserProxy=new Writable({write(chunk,encoding,done){forward(chunk);done();},final(done){toBrowser.end();done();}});
   toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;
