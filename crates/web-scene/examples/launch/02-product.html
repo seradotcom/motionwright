@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<style>
+  body { background: #0b1016; }
+  .world { position: absolute; inset: 0; perspective: 1800px; }
+  .window { position: absolute; left: 330px; top: 170px; width: 1260px; height: 740px; border-radius: 28px; overflow: hidden;
+    background: #10171f; box-shadow: 0 60px 140px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.08); transform-style: preserve-3d; }
+  .bar { height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 28px; background: #151e28; }
+  .bar i { width: 16px; height: 16px; border-radius: 50%; background: #33414f; }
+  .photo { position: absolute; left: 40px; top: 104px; width: 760px; height: 596px; border-radius: 18px; overflow: hidden; }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cards { position: absolute; right: 40px; top: 104px; width: 380px; display: grid; gap: 22px; }
+  .card { height: 184px; border-radius: 18px; background: #1a2430; padding: 26px; box-sizing: border-box; }
+  .card b { display: block; font-size: 62px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .card span { font-size: 24px; color: #9db0c1; }
+</style>
+</head>
+<body>
+  <div class="world"><div class="window" id="window">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <div class="photo" id="photo"><img src="media/photo.jpg" alt=""></div>
+    <div class="cards">
+      <div class="card" id="card-orders"><b data-to="1284">0</b><span>Orders today</span></div>
+      <div class="card" id="card-rating"><b data-to="4.9">0</b><span>Average rating</span></div>
+      <div class="card" id="card-hours"><b data-to="36">0</b><span>Hours saved</span></div>
+    </div>
+  </div></div>
+  <script>
+    mw.animate("#window", { opacity: [0, 1], transform: ["translateY(260px) rotateX(38deg) scale(.86)", "none"] }, { at: 0.1, duration: 1.4, ease: mw.spring(0.12) });
+    mw.animate("#window", { transform: ["rotateY(0deg)", "rotateY(-9deg) translateZ(60px)"] }, { at: 1.5, duration: mw.duration - 1.5, ease: "in-out", composite: "add" });
+    mw.animate("#photo img", { transform: ["scale(1.18) translateX(4%)", "scale(1) translateX(0)"] }, { at: 0.4, duration: mw.duration, ease: "linear" });
+    mw.animate(".card", { opacity: [0, 1], transform: ["translateX(120px)", "none"] }, { at: 1.0, duration: 0.8, stagger: 0.16 });
+    const numbers = [...document.querySelectorAll("[data-to]")];
+    mw.onFrame(({ time }) => numbers.forEach((element, index) => {
+      const goal = Number(element.dataset.to), progress = Math.min(1, Math.max(0, (time - 1.2 - index * 0.16) / 1.6));
+      const value = goal * (1 - (1 - progress) ** 4);
+      element.textContent = Number.isInteger(goal) ? Math.round(value).toLocaleString("en") : value.toFixed(1);
+    }));
+  </script>
+</body>
+</html>
