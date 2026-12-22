@@ -2,7 +2,7 @@ import { useId } from "react";
 import { CornerDownRight } from "./studioIcons";
 import { Button } from "./ui";
 
-const WHOLE_SCENE = "Whole scene";
+const WHOLE_SCENE = "Whole scene", THIS_SCENE = "This scene", WHOLE_FILM = "Whole film";
 
 /** Starter prompts for an empty Agent conversation, phrased for the scope being edited. */
 export function agentStarterPrompts(scopeLabel: string): string[] {
@@ -11,6 +11,20 @@ export function agentStarterPrompts(scopeLabel: string): string[] {
       "Tighten the pacing of this scene",
       "Give the scene a calmer entrance",
       "Align every object to a clean grid",
+    ];
+  }
+  if (scopeLabel === THIS_SCENE) {
+    return [
+      "Animate this scene from its objective",
+      "Turn this into a 3D shot with real light",
+      "Give it a stronger first second",
+    ];
+  }
+  if (scopeLabel === WHOLE_FILM) {
+    return [
+      "Make a 30-second film from the brief",
+      "Make every scene feel like one film",
+      "Give each cut a reason to happen",
     ];
   }
   return [
@@ -22,7 +36,7 @@ export function agentStarterPrompts(scopeLabel: string): string[] {
 
 /** Follow-ups offered under the latest prepared request; each one only fills the composer. */
 export function agentFollowUps(scopeLabel: string): string[] {
-  const subject = scopeLabel === WHOLE_SCENE ? "the scene" : scopeLabel;
+  const subject = scopeLabel === WHOLE_SCENE || scopeLabel === THIS_SCENE ? "the scene" : scopeLabel === WHOLE_FILM ? "the film" : scopeLabel;
   return [
     `Make the change to ${subject} subtler`,
     `Try a bolder version for ${subject}`,

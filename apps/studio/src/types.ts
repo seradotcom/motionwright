@@ -12,6 +12,7 @@ import type { StageCaptureCard } from "./stageCapture";
 import type { CaptureSourceRecord } from "./captureSource";
 import type { CaptureBoard } from "./captureBoard";
 import type { CreativeEvaluatorBundle } from "./creativeEvaluator";
+import type { FreeSceneChange } from "./freeScene/freeScene";
 import type { IdentityOriginRecord, IdentityRevocation } from "./identityOrigin";
 export type ProjectState = "current" | "stale" | "unknown";
 export type SceneStatus = "draft" | "review" | "approved" | "needs_work";
@@ -21,7 +22,8 @@ export type RendererKind =
   | "blender"
   | "manim-community"
   | "remotion"
-  | "manim-gl";
+  | "manim-gl"
+  | "web";
 export type LockKind = "content" | "timing" | "position" | "style" | "renderer";
 export type CoordinateSpace = "project_pixels" | "normalized" | "scene_local";
 export type ReparentCoordinatePolicy = "world" | "local";
@@ -880,6 +882,7 @@ import type { BrandCampaignRollout } from "./brandCampaign";
 import type { SemanticGraphChange } from "./semanticGraph";
 
 export type Change =
+  | FreeSceneChange
   | SemanticGraphChange
   | NarrativeEditingChange
   | { type:"record_narration_take"; expected_source_sha256:string; expected_project_revision:number; reviewer:string; reason:string }

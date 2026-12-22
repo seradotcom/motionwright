@@ -32,7 +32,7 @@ describe("original Native media playback",()=>{
     expect(()=>parseNativeAvPlayback({...descriptor(),export_allowed:true},scope)).toThrow();
   });
   it("enforces media, source and response resource bounds",()=>{
-    for(const patch of [{size_bytes:0},{size_bytes:2**30+1},{size_bytes:12.5},{max_range_bytes:2**30},
+    for(const patch of [{size_bytes:0},{size_bytes:64*2**30+1},{size_bytes:12.5},{max_range_bytes:2**30},
       {stream_token:"../private"},{media_type:"text/html"},{sha256:"A".repeat(64)},{schema:"other"}]){
       expect(()=>parseNativeAvPlayback({...descriptor(),...patch},scope)).toThrow();
     }

@@ -3,9 +3,12 @@ import SceneBeatEditor from "./SceneBeatEditor";
 import "./scene-details.css";
 import { useRef, useState } from "react";
 import type { Ref } from "react";
-import type { Change, Project, RationalTime, RendererKind, Scene } from "./types";
+import { seconds, type Change, type Project, type RationalTime, type RendererKind, type Scene } from "./types";
 import type { TimecodeMode } from "./timecode";
 import { inspectorChange, useInspectorDraft, type InspectorChange, type InspectorField } from "./sceneInspectorDraft";
+import FreeSceneInspector from "./freeScene/FreeSceneInspector";
+import { freeSceneOf } from "./freeScene/freeScene";
+import type { TimelineEdit } from "./timelineEdits";
 import { Button, Disclosure, MenuRow, OverflowMenu, Switch } from "./ui";
 
 const rendererAvailable = (project: Project, renderer: RendererKind) => {
@@ -24,6 +27,9 @@ interface SceneInspectorProps {
   commit: (change: Change) => Promise<void>;
   commitScene: (change: Change) => Promise<Project>;
   commitBeat: (change: Change) => Promise<Project>;
+  commitSceneEdit?: (edit: TimelineEdit) => Promise<void>;
+  /** The format the picture is shown in. */
+  deliverableId?: string | null;
   rate: RationalTime; mode: TimecodeMode; rendererLabels: Record<RendererKind, string>;
 }
 export default function SceneInspector(props: SceneInspectorProps) {
@@ -33,7 +39,7 @@ export default function SceneInspector(props: SceneInspectorProps) {
   </aside>;
   return <SelectedSceneInspector {...props} scene={props.scene} />;
 }
-function SelectedSceneInspector({ project, scene, commit, commitScene, commitBeat, rate, mode, rendererLabels, panelRef }:
+function SelectedSceneInspector({ project, scene, commit, commitScene, commitBeat, commitSceneEdit, deliverableId, rate, mode, rendererLabels, panelRef }:
   SceneInspectorProps & { scene: Scene }) {
   const editor = useInspectorDraft(project, scene.id, commitScene);
   const candidate = (field: InspectorField): { change: InspectorChange | null; error: string | null } => {
@@ -43,6 +49,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
   };
   const objective = candidate("objective"), duration = candidate("duration");
 
+  const free = freeSceneOf(project, scene.id);
   const resource = "scene:" + scene.id;
   const locks = project.locks.filter((lock) => lock.resource === resource);
   const timingLocked = locks.some((lock) => lock.kind === "timing");
@@ -139,6 +146,9 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
         {editor.storageError && <Button size="compact" variant="secondary" onClick={editor.retryBackup}>Save a recovery copy again</Button>}
       </section>}
 
+      {free && <FreeSceneInspector key={free.scene_id} project={project} free={free} deliverableId={deliverableId ?? null}
+        sceneSeconds={seconds(scene.duration)} commitEdit={contentLocked ? undefined : commitSceneEdit} />}
+
       <section className="inspector-section scene-details-objective">
         <label className="inspector-section-title" htmlFor="scene-objective">Objective</label>
         <textarea id="scene-objective" aria-label="Scene details objective" placeholder="What this scene must achieve"
@@ -196,7 +206,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
 
       <Disclosure className="inspector-section scene-details-more" aria-label="More scene settings"
         open={moreOpen} onToggle={event => setMoreOpen(event.currentTarget.open)} summary="More">
-        <div className="scene-details-field">
+        {!free && <div className="scene-details-field">
           <label className="field-label" htmlFor="renderer">Renderer</label>
           <select
             id="renderer"
@@ -209,7 +219,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
               setRendererChoice(value === scene.renderer ? null : { source: rendererSource, value });
             }}
           >
-            {Object.entries(rendererLabels).map(([value, label]) => {
+            {Object.entries(rendererLabels).filter(([value]) => value !== "web").map(([value, label]) => {
               const renderer = value as RendererKind;
               const available = rendererAvailable(project, renderer);
               return (
@@ -220,7 +230,7 @@ function SelectedSceneInspector({ project, scene, commit, commitScene, commitBea
             })}
           </select>
           <p className="renderer-note">The engine that draws this scene.</p>
-        </div>
+        </div>}
         {proposedRenderer && <section className="renderer-change-review" aria-label="Review renderer change">
           <strong>{rendererLabels[scene.renderer]} to {rendererLabels[proposedRenderer]}</strong>
           <p>Canvas objects and timing stay editable. Review the new renderer's output before using it in a cut.</p>

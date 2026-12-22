@@ -48,7 +48,8 @@ Motionwright treats creative production as a versioned semantic project rather t
 - Canonical workflow distillation remains owned by Semwright: Motionwright can explicitly record, compile, inspect, plan, accept, verify, replay and promote only through an allowlisted Broker/Policy boundary; no background recorder or private workflow authority exists.
 - Variants include 16:9, 9:16, 1:1, captions/languages, cuts, codec/audio/brand profiles, and portable packages.
 - No automatic paid-provider activation, publication, registry release, or hidden destructive cleanup.
-- No arbitrary model-generated Python execution for renderers.
+- Model-written scene code runs only inside the render sandbox or an isolated preview, with no network, no application access and no files beyond the media attached to the scene. It is a saved, versioned part of the project, and a person reviews it before it is applied.
+- No model-written code runs anywhere else, including inside the application or a renderer outside that sandbox.
 
 ## Brand Commitments
 

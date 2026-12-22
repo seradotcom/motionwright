@@ -135,7 +135,7 @@ test("the saved profile preview follows all delivery stages", async ({ browser, 
     await expect(preview.getByRole("img")).toHaveAttribute("viewBox", "0 0 1920 1080");
     await expect(preview).toBeInViewport({ ratio: 1 });
     if (compact) {
-      await expect(prepare).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("button", { name: "Make video", exact: true })).toBeInViewport({ ratio: 1 });
       await expect(profiles).toBeHidden();
       await picker.press("Enter");
       await expect(profiles.getByRole("button", { name: /^Master 16:9/ })).toBeFocused();

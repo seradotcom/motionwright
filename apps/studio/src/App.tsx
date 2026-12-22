@@ -11,6 +11,9 @@ import { audioReviewScope, buildAudioReviewClock, type AudioReviewActions, type 
 import type { NarrationReviewBaseline } from "./narrationReviewTypes";
 import { assertPortableExportReceipt, inspectPortableMaterials } from "./portableMaterialReport";
 import SceneInspector from "./SceneInspector";
+import ProgramScene from "./freeScene/ProgramScene";
+import { freeSceneOf } from "./freeScene/freeScene";
+import { recordTimelineEdit, type TimelineEdit } from "./timelineEdits";
 import SceneBeatTimelineEditor from "./SceneBeatTimelineEditor";
 import { isPaletteShortcut, normalizeEditorSearch } from "./editorCommandSearch";
 import { readSavedTimelineSelection, readSavedTimelineTime, resolveTimelineSelection, timelineSelectionScope, timelineSelectionStorageKey, type TimelineResumePosition, type TimelineReturnPosition, type TimelineViewPosition, type TimelineEditorRequest, type TimelineClipTimingTarget } from "./timelineSelection";
@@ -33,6 +36,7 @@ import SceneOrderTimelinePreview from "./SceneOrderTimelinePreview";
 import type { AssistantAssetReference, AssistantBoardReference, AssistantBoardRelation, AssistantComposerPrefill, AssistantPrefillResult, AssistantReference } from "./assistantExchange";
 import type { AgentConversationLink } from "./agentConversations";
 import { inboxReview } from "./agent/agentBridgeApi";
+import AgentLooks from "./agent/AgentLooks";
 import { ProposalsWaiting } from "./agent/ProposalTray";
 import { ProgramAnnotations } from "./ProgramAnnotations";
 import { SceneScrub, TimeReadout, TransportDock, type SceneStep } from "./ProgramTransport";
@@ -366,6 +370,7 @@ const rendererLabels: Record<RendererKind, string> = {
   "manim-community": "Manim Community",
   remotion: "Remotion",
   "manim-gl": "ManimGL",
+  web: "Web page",
 };
 
 
@@ -513,6 +518,7 @@ export function PreviewSurface({
   onAttachFrameAnnotation,
   annotationMarks,
   onAnnotationMarks,
+  onSceneEdit,
 }: {
   scene: Scene | null;
   project: Project;
@@ -558,6 +564,8 @@ export function PreviewSurface({
   onAttachFrameAnnotation?: (annotation: FrameAnnotation, action?: "remove" | "update") => string | null;
   annotationMarks?: readonly FrameAnnotation[];
   onAnnotationMarks?: (update: (marks: FrameAnnotation[]) => FrameAnnotation[]) => void;
+  /** Saves a change made on the picture of a scene drawn by its own code. */
+  onSceneEdit?: (edit: TimelineEdit) => Promise<void>;
 }) {
   const sourceLauncher = useRef<HTMLButtonElement>(null);
   const programPicture = useRef<HTMLDivElement>(null);
@@ -760,7 +768,9 @@ export function PreviewSurface({
   const relative = displayScene
     ? Math.max(0, Math.min(seconds(displayScene.duration), playhead - seconds(displayScene.start))) : 0;
   const hasProgramDesign = hasEditableProgramDesign(displayScene);
-  const hasPicture = hasProgramDesign || showingNative || showingWindow || showingAv || showingHistorical;
+  const hasSceneCode = freeSceneOf(project, displayScene?.id) !== null;
+  const showingScene = desktopMode && hasSceneCode && !showingNative && !showingWindow && !showingAv && !showingHistorical;
+  const hasPicture = hasProgramDesign || showingScene || showingNative || showingWindow || showingAv || showingHistorical;
   const noScene = displayScene === null && !showingHistorical;
   const annotationAnchor = onAttachFrameAnnotation && hasPicture && !showingHistorical
     && displayScene && displayScene.id === pictureScene?.id
@@ -785,7 +795,7 @@ export function PreviewSurface({
   const sourceLabel = showingAv ? (nativeAv?.reviewOnly ? "Captioned MP4" : "Verified H.264/AAC master")
     : showingWindow ? "Window capture"
       : showingNative ? "Verified native PNG"
-        : showingHistorical ? "Earlier render" : hasProgramDesign ? "Design preview"
+        : showingHistorical ? "Earlier render" : showingScene ? "Live preview" : hasProgramDesign ? "Design preview"
           : noScene ? "No picture" : emptyCanvas ? "Empty scene" : "Preview unavailable";
   const sourceDetail = showingAv ? (nativeAv?.reviewOnly ? "Review only" : "Decoded playback")
     : showingWindow && currentWindowReceipt ? "Verification " + currentWindowReceipt.response.window.validation.verdict
@@ -1064,10 +1074,10 @@ export function PreviewSurface({
                 <>
                   <h3>{displayScene.name}</h3>
                   <span>{emptyCanvas ? "No Canvas objects yet" : canEditCanvas
-                    ? "No Program preview for these objects" : "Preview requires a render"}</span>
+                    ? "No Program preview for these objects" : hasSceneCode ? "Open it in the desktop app to see it move" : "Preview requires a render"}</span>
                   {canEditCanvas ? onOpenSceneCanvas && (
                     <Button size="compact" className="button compact" onClick={() => onOpenSceneCanvas(displayScene)}>Open Canvas</Button>
-                  ) : (
+                  ) : !hasSceneCode && (
                     <Button size="compact" className="button compact" onClick={() => onInspectRender(displayScene)}>Open Render</Button>
                   )}
                 </>
@@ -1092,6 +1102,8 @@ export function PreviewSurface({
               )}
             </div>
           )}
+          {desktopMode && profile && <ProgramScene project={project} scene={showingScene ? displayScene : null} deliverableId={profile.id}
+            time={relative} playing={editorialPlaying} onPause={onPauseEditorial} commitEdit={onSceneEdit} />}
           {showingHistorical && recovery.frame && <RetainedPreviewFrame
             frame={recovery.frame} currentRevision={project.revision} confirmed={recovery.confirmed} />}
           {showingNative && nativeFrame && (
@@ -4269,6 +4281,18 @@ export default function App() {
     transactProject(source => applyChange(source, change),
       change.type === "checkout_branch" ? change.branch_id : undefined), [transactProject]);
 
+  // Edits of a scene's own code and picture share Ctrl+Z with the timeline.
+  const commitSceneEdit = useCallback(async (edit: TimelineEdit): Promise<void> => {
+    setError(null);
+    try {
+      const next = await transactProject(source => applyChange(source, edit.redo(source)));
+      recordTimelineEdit(next, edit);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
+    }
+  }, [transactProject]);
+
   // A Draft frame on the Board becomes a project scene at the end of the film.
   const createSceneFromBoard = useCallback(async (name: string): Promise<string> => {
     const earlier = new Set((bootRef.current?.project.scenes ?? []).map(scene => scene.id));
@@ -5358,7 +5382,7 @@ export default function App() {
           restoringNativeSources={Boolean(activeNativeSource?.returning)}
           onNativeSourcesRestored={() => setNativeSourceNavigation(null)}
           requestedFrameToken={requestedFrameToken} onFrameRequestUsed={consumeFrameRequest}
-          annotationMarks={programAnnotationMarks} onAnnotationMarks={setProgramAnnotationMarks}
+          annotationMarks={programAnnotationMarks} onAnnotationMarks={setProgramAnnotationMarks} onSceneEdit={commitSceneEdit}
           onAttachFrameAnnotation={(annotation, action) => {
             const receiver = frameAnnotationReceiver.current;
             if (!receiver || !sameProjectRevision(bootRef.current?.project ?? null, project)) return "The project changed. Annotate the current frame again.";
@@ -6231,7 +6255,7 @@ export default function App() {
           }}>
           {!workspaceOwnsInspector && <div id="studio-inspector-panel" className="inspector-surface" hidden={assistantOpen}>
             <SceneInspector panelRef={inspectorPanel} project={project} scene={selectedScene} commit={commit} commitScene={commitCamera}
-              commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
+              commitSceneEdit={commitSceneEdit} deliverableId={selectedProfile?.id} commitBeat={commitCamera} rate={timebaseRate} mode={displayMode} rendererLabels={rendererLabels} />
           </div>}
           <div id="studio-assistant-panel" className="inspector-surface" hidden={!assistantOpen}>
             {showAssistantResize && <PanelResizeHandle width={assistantWidth} min={assistantWidthMin} max={widthLimit}
@@ -6239,7 +6263,7 @@ export default function App() {
               side={assistantDockSide === "right" ? "start" : "end"} focusFallback=".assistant-dock"
               onPreview={setPreviewAssistantWidth} onResize={saveAssistantWidth} />}
             <div ref={editorAgentHost} className="agent-dock-mount" />
-            {createPortal(<AssistantDock onManageRunners={() => setSettingsRequest({ origin: null, entry: "agent" })} proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
+            {createPortal(<AssistantDock onSceneEdit={desktopBridge ? commitSceneEdit : undefined} deliverableId={selectedProfile?.id} onManageRunners={() => setSettingsRequest({ origin: null, entry: "agent" })} proposalScope={proposalScope} persistent={desktopBridge} projectMedia={describedAssets}
               panelRef={assistantPanel} project={project} scene={selectedScene} open={assistantOpen || settingsAgentOpen}
               placementControl={settingsAgentOpen ? undefined : placementControl} sceneReferenceReceiver={sceneReferenceReceiver} frameAnnotationReceiver={frameAnnotationReceiver}
               mediaPickup={assistantMediaPickup?.scope === deliveryScope ? assistantMediaPickup.reference : undefined}
@@ -6333,9 +6357,11 @@ export default function App() {
         <WorkspaceCornerResize shell={editorShellRef} timeline={timelineCorner} side={assistantDockSide}
           width={assistantWidth} minWidth={assistantWidthMin} maxWidth={widthLimit}
           previewWidth={setPreviewAssistantWidth} saveWidth={saveAssistantWidth} />}
+      {desktopBridge && <AgentLooks project={project} deliverableId={selectedProfile?.id} />}
       <Timeline
         key={timelineSelectionScope(project)} cornerControls={timelineCorner}
         hidden={agentAsWorkspace || Boolean(activeSceneOrderPreview) || (optionalTimeline && !optionalTimelineOpen)}
+        undoPaused={Boolean(activeSceneOrderPreview) || Boolean(activeProposalReview)}
         assistantReferences={assistantOpen}
         playbackInProgram={workspace === "Timeline" && !activeProposalReview}
         foldable={!optionalTimeline && !activeProposalReview}

@@ -26,6 +26,8 @@ mod project_library;
 mod project_projection;
 mod runtime_doctor;
 mod runtime_setup;
+mod scene_look;
+mod scene_preview;
 mod semantic_graph_context_failure;
 mod semantic_graph_custody;
 mod semantic_graph_mutation_error;
@@ -58,6 +60,7 @@ mod runtime_profile_files;
 ))]
 mod runtime_profile_platform;
 mod runtime_profiles;
+mod web_video;
 
 use av_master::{
     canonical_av_request_id, stage_measured_wav, stage_original_mix_wav, stage_voice_cut_wav,
@@ -111,7 +114,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use workflow_native::{WorkflowActionFailure, WorkflowActionRequest, WorkflowActionResponse};
 
-const SEMWRIGHT_REVISION: &str = "00ef6d6bb7d842827e8a5dcf00a417199aa72188";
+const SEMWRIGHT_REVISION: &str = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534";
 const SEMWRIGHT_VERSION: &str = "1.0.0";
 
 #[derive(Clone)]
@@ -127,9 +130,11 @@ struct AppState {
     av_delivery: NativeMasterDeliveryRegistry,
     av_review: av_delivery::streaming::ReviewStreams,
     asset_previews: asset_preview::AssetPreviews,
+    scene_previews: scene_preview::ScenePreviews,
     runtime_connections: RuntimeConnectionRegistry,
     runtime_profiles: runtime_profiles::RuntimeProfiles,
     native_renders: hyperframes_render::RenderRegistry,
+    web_videos: web_video::WebVideos,
     blender_cycle_plans: blender_product_run::CyclePlans,
     blender_lit_plans: blender_lit::LitPlans,
     graph_exchange_custody: GraphExchangeJournal,
@@ -5634,6 +5639,132 @@ async fn render_hyperframes_source(
     .await
 }
 
+/// Opens scenes as pages the Studio can play, as saved, as they were in an
+/// earlier version, or as some changes would leave them. Saves nothing.
+#[tauri::command]
+async fn open_scene_preview(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: scene_preview::OpenRequest,
+) -> Result<Vec<scene_preview::Page>, String> {
+    let (service, previews) = (state.service.clone(), state.scene_previews.clone());
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let project = service.project(request.project_id).map_err(sanitized)?;
+        previews.open(&project, &request)
+    })
+    .await
+    .map_err(|_| "This scene could not be opened.".to_string())?
+}
+
+/// Starts making the whole video, whatever its scenes use, with or without
+/// sound. The answer comes at once; `read_web_video` tells how it is going.
+#[tauri::command]
+async fn start_web_video(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    request: web_video::StartRequest,
+) -> Result<web_video::View, String> {
+    let project = state
+        .service
+        .project(request.project_id)
+        .map_err(sanitized)?;
+    if project.generation != request.generation || project.revision != request.revision {
+        return Err("The project changed. Make the video again.".into());
+    }
+    let path = selected_connection_path(&state, project.id)?
+        .ok_or("Connect this project's render engine in Integrations first.")?;
+    let lease = state.native_renders.acquire(project.id)?;
+    let deliverable_id = request.deliverable_id;
+    let prepared = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let client = ProductionConnection::load(path)
+            .ok()
+            .filter(|connection| connection.resource == project.resource_key())
+            .and_then(|connection| ProductionClient::new(connection).ok())
+            .ok_or("This project's render engine is not available. Check it in Integrations.")?;
+        let cut = motionwright_web_scene::compile_cut(&project, deliverable_id)
+            .map_err(|error| error.to_string())?;
+        Ok::<_, String>(web_video::Prepared {
+            project,
+            cut,
+            client,
+        })
+    })
+    .await
+    .map_err(|_| "The video could not be prepared.".to_string())??;
+    owner.begin_phase()?;
+    state.effect_grants.consume(
+        request.effect_grant,
+        EffectKind::RenderLocal,
+        EffectScope::project(request.project_id, request.generation, request.revision),
+        &request.subject(),
+    )?;
+    web_video::start(
+        &state.web_videos,
+        state.service.clone(),
+        owner.worker_owner(),
+        lease,
+        &request,
+        prepared,
+    )
+}
+
+#[tauri::command]
+async fn read_web_video(
+    mut owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    project_id: Uuid,
+) -> Result<Option<web_video::View>, String> {
+    let (service, videos, deliveries) = (
+        state.service.clone(),
+        state.web_videos.clone(),
+        state.av_delivery.clone(),
+    );
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let project = service.project(project_id).map_err(sanitized)?;
+        videos.read(&project, &deliveries)
+    })
+    .await
+    .map_err(|_| "The video in progress could not be read.".to_string())?
+}
+
+#[tauri::command]
+async fn stop_web_video(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    project_id: Uuid,
+    request_id: Uuid,
+) -> Result<web_video::View, String> {
+    state.web_videos.stop(project_id, request_id)
+}
+
+#[tauri::command]
+async fn choose_video_destination(
+    mut owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+    name: String,
+) -> Result<Option<String>, String> {
+    let name = web_video::file_name(&name);
+    let selected = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        app.dialog()
+            .file()
+            .set_title("Save video")
+            .set_file_name(name)
+            .add_filter("MP4 video", &["mp4"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|_| "The save window did not finish.".to_string())?;
+    selected
+        .map(|selected| {
+            selected
+                .into_path()
+                .ok()
+                .and_then(|path| path.to_str().map(str::to_owned))
+                .ok_or_else(|| "Choose a folder on this computer.".to_string())
+        })
+        .transpose()
+}
+
 #[tauri::command]
 async fn hyperframes_render_admission(
     mut owner: desktop_owner::OwnerInvocation,
@@ -5970,6 +6101,28 @@ fn main() {
                 });
             },
         )
+        .register_asynchronous_uri_scheme_protocol(
+            scene_preview::SCHEME,
+            |context, request, responder| {
+                let app = context.app_handle().clone();
+                let label = context.webview_label().to_owned();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let allowed = app
+                        .try_state::<desktop_owner::DesktopOwner>()
+                        .is_some_and(|owner| owner.authorize_protocol(&app, &label).is_ok());
+                    let answer = match app.try_state::<AppState>().filter(|_| allowed) {
+                        Some(state) => state.scene_previews.respond(&request, |sha256| {
+                            state
+                                .service
+                                .open_blob(sha256)
+                                .map_err(|_| std::io::ErrorKind::NotFound.into())
+                        }),
+                        None => scene_preview::refusal(tauri::http::StatusCode::FORBIDDEN),
+                    };
+                    responder.respond(answer);
+                });
+            },
+        )
         .setup(|app| {
             let owner = desktop_owner::DesktopOwner::new();
             app.manage(owner.clone());
@@ -6015,9 +6168,11 @@ fn main() {
                 av_delivery: NativeMasterDeliveryRegistry::default(),
                 av_review: av_delivery::streaming::ReviewStreams::default(),
                 asset_previews: asset_preview::AssetPreviews::default(),
+                scene_previews: scene_preview::ScenePreviews::default(),
                 runtime_connections: RuntimeConnectionRegistry::new(&data_dir)?,
                 runtime_profiles: runtime_profiles::RuntimeProfiles::new(&data_dir),
                 native_renders: hyperframes_render::RenderRegistry::default(),
+                web_videos: web_video::WebVideos::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),
                 blender_lit_plans: blender_lit::LitPlans::default(),
                 graph_exchange_custody: GraphExchangeJournal::new(&data_dir, workspace_session)?,
@@ -6035,6 +6190,9 @@ fn main() {
             agent_bridge::agent_bridge_create_connection,
             agent_bridge::agent_bridge_change_access,
             agent_bridge::agent_bridge_revoke_connection,
+            agent_bridge::agent_bridge_frame_access,
+            agent_bridge::agent_bridge_looks,
+            agent_bridge::agent_bridge_take_look,
             agent_bridge::agent_bridge_share_request,
             agent_bridge::agent_bridge_close_request,
             agent_bridge::agent_bridge_close_stale_requests,
@@ -6140,6 +6298,11 @@ fn main() {
             export_native_capsule_source,
             native_hyperframes_source,
             render_hyperframes_source,
+            open_scene_preview,
+            start_web_video,
+            read_web_video,
+            stop_web_video,
+            choose_video_destination,
             hyperframes_render_admission,
             hyperframes_render_history,
             read_original_hyperframes_render,

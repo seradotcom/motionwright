@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowUpRight, ChevronRight, CircleCheck, CircleDashed, Copy, FileOutput, Play, Plus, Save, Trash2, TriangleAlert } from "./studioIcons";
 import { SceneCutPicker, sceneCutSummary } from "./delivery/SceneCutPicker";
 import "./delivery/export-card.css";
+import MakeVideo from "./video/MakeVideo";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { deliveryStickyInset, findPartialOpacityKey, formatSceneKeyTime, jumpToDeliverySection, lastFramingTime, revealDeliverySection, type DeliveryCanvasTarget, type DeliveryAudioTarget, type DeliveryAudioTargetsEntry, type DeliveryCaptionResume, type DeliveryFramingResume } from "./deliveryNavigation";
 import { createPortal } from "react-dom";
@@ -2039,20 +2040,25 @@ export default function DeliveryProfiles({
                 </span>}
               </div>
 
+              <MakeVideo project={project} deliverableId={selected.id} desktopMode={desktopMode}
+                blocked={profileDraftBlocked || recipeDraftBlocked ? "Save or discard the draft of this format first." : null}
+                onOpenScene={sceneId => onOpenCanvas({ kind: "setup", sceneId, sceneTime: 0, profileId: selected.id })}
+                onConfigureRuntime={onConfigureRuntime ? () => onConfigureRuntime(selected.id) : undefined} />
+
               <section className="delivery-export-card" aria-label="Export summary">
                 <div className="delivery-overview-actions">
                   {reviewingFilmProfile && <p id={filmProfileReviewHint} className="delivery-film-profile-hint">
                     Review the framing below. Film checks the saved output profile.
                   </p>}
                   {!reviewingFilmProfile && exportReady
-                    ? <Button variant="primary" className="button button-primary" disabled={busy !== null} onClick={exportMaster}>
+                    ? <Button className="button" disabled={busy !== null} onClick={exportMaster}>
                       <FileOutput size={15} aria-hidden="true" /> Export
                     </Button>
                     : !reviewingFilmProfile && exportStep === "save"
-                      ? <a className="button button-primary" href="#delivery-export" onClick={jumpToDeliverySection}>Choose where to save</a>
+                      ? <a className="button" href="#delivery-export" onClick={jumpToDeliverySection}>Choose where to save</a>
                     : !reviewingFilmProfile && exportStep === "master"
-                      ? <a className="button button-primary" href="#delivery-master" onClick={jumpToDeliverySection}>Make the MP4</a>
-                      : <a className="button button-primary" href="#delivery-render" onClick={goToFilmCheck}>
+                      ? <a className="button" href="#delivery-master" onClick={jumpToDeliverySection}>Make the MP4</a>
+                      : <a className="button" href="#delivery-render" onClick={goToFilmCheck}>
                         {reviewingFilmProfile ? projectionRepairLabelsEn.returnToFilm : "Prepare render"}
                       </a>}
                   {!reviewingFilmProfile && <p className="delivery-export-step">{exportStepText}</p>}

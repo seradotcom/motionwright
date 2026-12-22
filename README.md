@@ -67,7 +67,9 @@ The Native SDK surface is used as intended:
 
 The required production path is **Motion Canvas → MLT/audio/master** through Semwright capabilities. Blender provides bounded geometry/material contributions through the pinned Semwright native driver. Manim Community is a separate bounded semantic realization implemented as a Motionwright-owned Semwright Application Driver: typed plans only, Driver Host jobs, a sealed runner with pinned Python/FFmpeg dependencies, no render-time network authority, and digest-verified MP4 output. Remotion and ManimGL may be supported as optional profiles but are not required for the free base path.
 
-No renderer integration is allowed to execute arbitrary model-authored Python.
+**Free scenes** can be anything a web page can draw: HTML, CSS, SVG, 2D canvas, WebGL and Three.js. An agent or a person writes the code, and it runs only inside the Semwright sandbox when rendering or an isolated frame when previewing. See [Free scenes](docs/free-scenes.md).
+
+Code written by a model never runs outside that isolation, and the typed renderers above accept no model-written source.
 
 ## Repository layout
 
