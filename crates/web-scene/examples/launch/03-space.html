@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<style>
+  body { background: #0b1016; }
+  canvas { position: absolute; inset: 0; }
+  p { position: absolute; left: 140px; bottom: 120px; margin: 0; font-size: 76px; font-weight: 600; letter-spacing: -0.035em; }
+</style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <p id="caption">Real depth, real light</p>
+  <script type="module">
+    import * as THREE from "three";
+    const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("view"), antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(mw.width, mw.height, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color("#0b1016");
+    const camera = new THREE.PerspectiveCamera(38, mw.width / mw.height, 0.1, 100);
+    const group = new THREE.Group(); group.name = "gems"; scene.add(group);
+    const random = mw.random(7);
+    for (let index = 0; index < 46; index += 1) {
+      const gem = new THREE.Mesh(
+        index % 3 ? new THREE.IcosahedronGeometry(0.35 + random() * 0.4, 0) : new THREE.TorusGeometry(0.42, 0.16, 20, 48),
+        new THREE.MeshStandardMaterial({ color: ["#e9a23b", "#5fb3d9", "#d9e3ea"][index % 3], metalness: 0.35, roughness: 0.28 }));
+      const angle = index * 2.399, radius = 0.7 + index * 0.11;
+      gem.position.set(Math.cos(angle) * radius, (random() - 0.5) * 4.4, Math.sin(angle) * radius);
+      gem.name = "gem-" + index;
+      gem.userData.spin = random() * 2 - 1;
+      group.add(gem);
+    }
+    const key = new THREE.DirectionalLight("#fff3df", 4); key.position.set(4, 6, 5); scene.add(key);
+    const rim = new THREE.DirectionalLight("#69b7ff", 3); rim.position.set(-6, 1, -4); scene.add(rim);
+    scene.add(new THREE.HemisphereLight("#9fc4dd", "#1b120a", 0.8));
+    mw.onFrame(({ time, progress }) => {
+      group.rotation.y = progress * 2.1;
+      for (const gem of group.children) gem.rotation.set(time * gem.userData.spin, time * 0.6, 0);
+      camera.position.set(0, 1.2 - progress * 1.4, 15 - progress * 6.5);
+      camera.lookAt(0, 0, 0);
+    });
+    mw.scene3d("space", { scene, camera, render: () => renderer.render(scene, camera) });
+    mw.animate("#caption", { opacity: [0, 1], transform: ["translateY(60px)", "none"] }, { at: 0.8, duration: 0.9 });
+  </script>
+</body>
+</html>
