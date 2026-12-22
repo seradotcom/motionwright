@@ -2,6 +2,7 @@
 //! No project data appears here.
 
 use crate::proposal::ProposalKind;
+use motionwright_domain::{FREE_SCENE_MAX_EDITS, FREE_SCENE_MAX_FILE_BYTES};
 use serde_json::{Value, json};
 
 fn source_schema(kind: ProposalKind) -> Value {
@@ -142,6 +143,7 @@ pub fn contract(kind: ProposalKind) -> Value {
                 ],
             )
         }
+        ProposalKind::SceneCode => scene_code(),
     };
     let mut properties = json!({
         "schema": { "const": kind.proposal_schema() },
@@ -175,12 +177,18 @@ pub fn contract(kind: ProposalKind) -> Value {
         );
     }
     all_rules.extend(rules);
-    let limits = if kind == ProposalKind::Board {
-        json!({ "max_bytes": crate::MAX_PROPOSAL_BYTES, "max_ops": crate::proposal::MAX_BOARD_OPS, "max_text_chars": 4000 })
-    } else {
-        json!({ "max_bytes": crate::MAX_PROPOSAL_BYTES, "max_edits": 128, "max_text_chars": 8000 })
+    let limits = match kind {
+        ProposalKind::Board => {
+            json!({ "max_bytes": kind.max_bytes(), "max_ops": crate::proposal::MAX_BOARD_OPS, "max_text_chars": 4000 })
+        }
+        ProposalKind::SceneCode => {
+            json!({ "max_bytes": kind.max_bytes(), "max_scenes": FREE_SCENE_MAX_EDITS, "max_file_bytes": FREE_SCENE_MAX_FILE_BYTES })
+        }
+        _ => {
+            json!({ "max_bytes": kind.max_bytes(), "max_edits": 128, "max_text_chars": 8000 })
+        }
     };
-    json!({
+    let mut contract = json!({
         "kind": kind.id(),
         "schema": kind.proposal_schema(),
         "json_schema": {
@@ -193,5 +201,75 @@ pub fn contract(kind: ProposalKind) -> Value {
         "limits": limits,
         "rules": all_rules,
         "example": example_value,
-    })
+    });
+    if kind == ProposalKind::SceneCode {
+        contract["guide"] = json!(crate::scene_code::GUIDE);
+    }
+    contract
+}
+
+fn scene_code() -> (Value, Value, Vec<&'static str>) {
+    let object = |properties: Value, required: &[&str]| json!({ "type": "object", "additionalProperties": false, "properties": properties, "required": required });
+    let text = json!({ "type": "string" });
+    let list = |item: Value, description: &str| json!({ "type": "array", "items": item, "description": description });
+    let target = json!({ "oneOf": [
+        object(json!({ "kind": { "const": "element" }, "selector": text }), &["kind", "selector"]),
+        object(json!({ "kind": { "const": "object3d" }, "scene": text, "path": text }), &["kind", "scene", "path"]),
+    ] });
+    let number = json!({ "type": "number" });
+    let control = json!({ "oneOf": [
+        object(json!({ "kind": { "enum": ["text", "color", "toggle"] } }), &["kind"]),
+        object(json!({ "kind": { "const": "number" }, "min": number, "max": number, "step": number }), &["kind"]),
+        object(json!({ "kind": { "const": "choice" }, "options": { "type": "array", "items": text } }), &["kind", "options"]),
+    ] });
+    let code = object(
+        json!({
+            "files": list(object(json!({ "path": text, "text": text }), &["path", "text"]), "Whole files, new or replaced. A new scene needs index.html."),
+            "edits": list(object(json!({ "path": text, "find": text, "replace": text }), &["path", "find", "replace"]), "Small corrections to saved files. find is exact and appears once in the file."),
+            "remove_files": list(text.clone(), "Paths to delete"),
+            "assets": list(object(json!({ "path": text, "asset_id": text }), &["path", "asset_id"]), "Project media the page reads by path. Replaces the whole list."),
+            "parts": list(object(json!({ "id": text, "label": text, "target": target }), &["id", "label", "target"]), "Named regions. Replaces the whole list."),
+            "controls": list(object(json!({ "id": text, "label": text, "part": text, "value": control, "default": { "type": ["string", "number", "boolean"] } }), &["id", "label", "value", "default"]), "Values the person can change without code. Replaces the whole list."),
+        }),
+        &[],
+    );
+    let scene = object(
+        json!({
+            "scene_id": { "type": "string", "description": "The saved scene to change. Leave it out for a new one." },
+            "version": { "type": "integer", "minimum": 1, "description": "code.version of the scene you read. Leave it out when the scene has no code." },
+            "new": object(json!({
+                "name": { "type": "string", "maxLength": 160 },
+                "objective": { "type": "string", "maxLength": 4000 },
+                "ref": { "type": "string", "maxLength": 64, "description": "Names this scene inside the list" },
+                "after": { "type": "string", "description": "A scene id, the ref of an earlier new scene, or start. Without it the scene goes at the end." },
+            }), &["name"]),
+            "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 86400, "description": "How long it lasts. A new scene needs it." },
+            "note": { "type": "string", "maxLength": 2000, "description": "What changed, in words the person understands. It names the version." },
+            "code": code,
+        }),
+        &["note"],
+    );
+    (
+        json!({ "scenes": { "type": "array", "minItems": 1, "maxItems": FREE_SCENE_MAX_EDITS, "items": scene } }),
+        json!({ "scenes": [
+            { "new": { "name": "Opening", "ref": "opening" }, "seconds": 4, "note": "Title rises word by word over a slow glow",
+              "code": {
+                "files": [{ "path": "index.html", "text": "<style>\n  #glow { position: absolute; inset: -20%; background: radial-gradient(circle at 30% 40%, #2b6cff66, transparent 60%); }\n  #title { position: absolute; left: 120px; top: 380px; width: 1400px; margin: 0; font-size: 150px; line-height: 1.05; }\n</style>\n<div id=\"glow\"></div>\n<h1 id=\"title\"></h1>\n<script>\n  document.querySelector('#title').textContent = mw.values.title;\n  mw.animate(mw.split('#title', 'words'), { opacity: [0, 1], translate: ['0 60px', '0 0'] }, { at: 0.2, duration: 0.8, stagger: 0.09, ease: mw.spring(0.25) });\n  mw.animate('#glow', { transform: ['translateX(0)', 'translateX(16%)'] }, { duration: mw.duration, ease: 'linear' });\n</script>" }],
+                "parts": [{ "id": "title", "label": "Title", "target": { "kind": "element", "selector": "#title" } }],
+                "controls": [{ "id": "title", "label": "Title", "part": "title", "value": { "kind": "text" }, "default": "Ship it before lunch" }]
+              } },
+            { "scene_id": "<a scene id>", "version": 3, "note": "Slower camera move",
+              "code": { "edits": [{ "path": "index.html", "find": "const turns = 2;", "replace": "const turns = 1;" }] } }
+        ] }),
+        vec![
+            "Read guide first: it explains the page, its clock and what the person can edit.",
+            "Send one scene or the whole film. The scenes arrive together, as one step the person can undo.",
+            "For a scene that has code, send only what changes. Files, assets, parts and controls you leave out stay as they are.",
+            "code.adjustments are changes the person made by hand on the picture, and code.values are the ones chosen in its controls. They are kept on top of your code, so do not write them into it. If you must remove an element they adjusted, say so in rationale.",
+            "Use only asset ids from the request or project context.",
+            "Before submit_proposal, pass the same proposal to look_at_scenes. It shows pictures from the real engine and the errors of your code. Correct them and look again.",
+            "When the request has limits, stay inside them: scenes lists the only scenes that may change, fixed_seconds the ones that keep their length, and new_scenes says where new ones may go. Anything outside is refused. Without limits, change whatever the film needs.",
+            "Changing seconds moves the scenes after it. When there is a voice, keep the length unless the person asks.",
+        ],
+    )
 }

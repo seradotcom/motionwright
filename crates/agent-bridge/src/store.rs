@@ -8,11 +8,14 @@
 //! | `context/<project>.json` | Studio |
 //! | `inbox/<project>/<proposal>.json` | agent bridge process |
 //! | `status/<proposal>.json` | Studio (review), agent bridge (withdraw only) |
+//! | `looks/<look>.json` | agent bridge process |
+//! | `looks/<look>.answer.json` | Studio |
 //! | `activity.jsonl` | both, append only |
 //!
 //! File names are always ids generated here, never text from an agent.
 
 use crate::error::{BridgeError, ErrorCode, Result};
+use crate::look::{FORGET_AFTER_MS, FrameAccess, Look, LookAnswer, LookState};
 use crate::proposal::ProposalKind;
 use crate::{BRIDGE_DIR_ENV, CONTRACT_VERSION, now_ms};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -25,7 +28,8 @@ use uuid::Uuid;
 
 const APP_IDENTIFIER: &str = "com.seradotcom.motionwright";
 const ACTIVITY_ROTATE_BYTES: u64 = 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// A project's whole code, or a proposal with a whole film.
+const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,6 +65,8 @@ pub struct Connection {
     pub key_sha256: String,
     pub read_scope: ReadScope,
     pub can_draft_projects: bool,
+    #[serde(default)]
+    pub frames: FrameAccess,
     pub created_at_ms: u64,
     #[serde(default)]
     pub revoked_at_ms: Option<u64>,
@@ -121,7 +127,7 @@ pub struct ContextNode {
     pub fields: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContextScene {
     pub id: String,
@@ -129,6 +135,17 @@ pub struct ContextScene {
     pub objective: String,
     #[serde(default)]
     pub nodes: Vec<ContextNode>,
+    /// When it starts and how long it lasts, in seconds.
+    #[serde(default)]
+    pub start_seconds: f64,
+    #[serde(default)]
+    pub seconds: f64,
+    /// Phrases heard during the scene, with seconds from its start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spoken: Vec<Value>,
+    /// The code that draws it, as `scene_code::describe` writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<Value>,
 }
 
 /// Bounded, read-only project context the Studio publishes for agents with
@@ -140,6 +157,9 @@ pub struct ProjectContext {
     pub title: String,
     pub published_at_ms: u64,
     pub scenes: Vec<ContextScene>,
+    /// Stage size, frame rate and length of the film.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand_profile: Option<Value>,
     #[serde(default)]
@@ -159,6 +179,9 @@ pub struct InboxEntry {
     pub summary: String,
     pub created_at_ms: u64,
     pub proposal: Value,
+    /// The limits of the request it answers. The Studio applies them again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<crate::scene_code::Limits>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,6 +430,7 @@ impl Bridge {
             key_sha256: key_digest(&key),
             read_scope,
             can_draft_projects,
+            frames: FrameAccess::default(),
             created_at_ms: now_ms(),
             revoked_at_ms: None,
         };
@@ -428,6 +452,11 @@ impl Bridge {
             connection.read_scope = read_scope;
             connection.can_draft_projects = can_draft_projects;
         })
+    }
+
+    /// Whether this agent may see frames of its scenes.
+    pub fn set_frame_access(&self, id: Uuid, frames: FrameAccess) -> Result<Connection> {
+        self.modify_connection(id, |connection| connection.frames = frames)
     }
 
     pub fn revoke_connection(&self, id: Uuid) -> Result<Connection> {
@@ -681,6 +710,85 @@ impl Bridge {
             &self.path(&["status", &format!("{}.json", status.proposal_id)]),
             status,
         )
+    }
+
+    // ----- looks (agents ask, the Studio answers) -----
+
+    fn look_path(&self, look_id: Uuid) -> PathBuf {
+        self.path(&["looks", &format!("{look_id}.json")])
+    }
+
+    fn look_answer_path(&self, look_id: Uuid) -> PathBuf {
+        self.path(&["looks", &format!("{look_id}.answer.json")])
+    }
+
+    /// Leaves a question. An agent has one at a time: a new one replaces it.
+    pub fn ask_look(&self, look: &Look) -> Result<()> {
+        for other in self.all_looks()? {
+            if other.connection_id == look.connection_id {
+                self.forget_look(other.look_id)?;
+            }
+        }
+        self.write_json(&self.look_path(look.look_id), look)
+    }
+
+    fn all_looks(&self) -> Result<Vec<Look>> {
+        self.read_dir_json(&self.path(&["looks"]))
+    }
+
+    pub fn look(&self, look_id: Uuid) -> Result<Option<Look>> {
+        self.read_json(&self.look_path(look_id))
+    }
+
+    /// Questions about one project that have no final answer, oldest first.
+    /// Old ones nobody came back for are deleted.
+    pub fn open_looks(&self, project_id: Uuid) -> Result<Vec<Look>> {
+        let now = now_ms();
+        let mut open = Vec::new();
+        for look in self.all_looks()? {
+            if now.saturating_sub(look.created_at_ms) > FORGET_AFTER_MS {
+                self.forget_look(look.look_id)?;
+            } else if look.project_id == project_id
+                && !self
+                    .look_answer(look.look_id)?
+                    .is_some_and(|answer| answer.is_final())
+            {
+                open.push(look);
+            }
+        }
+        open.sort_by_key(|look| look.created_at_ms);
+        Ok(open)
+    }
+
+    pub fn answer_look(&self, look_id: Uuid, answer: &LookAnswer) -> Result<()> {
+        // The agent may have replaced or dropped the question meanwhile.
+        if self.look(look_id)?.is_none() {
+            return Ok(());
+        }
+        self.write_json(&self.look_answer_path(look_id), answer)
+    }
+
+    /// Tells the agent its question was seen. Never writes over an answer.
+    pub fn notice_look(&self, look_id: Uuid, state: LookState) -> Result<()> {
+        match self.look_answer(look_id)? {
+            Some(answer) if answer.state == state || answer.is_final() => Ok(()),
+            _ => self.answer_look(look_id, &LookAnswer::state(state)),
+        }
+    }
+
+    pub fn look_answer(&self, look_id: Uuid) -> Result<Option<LookAnswer>> {
+        self.read_json(&self.look_answer_path(look_id))
+    }
+
+    /// Deletes a question and its pictures.
+    pub fn forget_look(&self, look_id: Uuid) -> Result<()> {
+        for path in [self.look_path(look_id), self.look_answer_path(look_id)] {
+            match fs::remove_file(path) {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     // ----- activity -----
