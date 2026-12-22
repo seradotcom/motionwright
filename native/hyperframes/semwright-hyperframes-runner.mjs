@@ -134,38 +134,22 @@ function frames(onFrame){let pending=Buffer.alloc(0);return (chunk)=>{pending=Bu
 // (such as its video frame transport) keep their requests.
 function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=child.stdio?.[4];
   if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set(),liveAudio=!browserCrashed;
-  // Diagnostic lines carry only protocol method names, short lowercase reasons and numeric codes.
-  let traced=0;const trace=(fields)=>{if(traced>=48)return;traced++;
-    try{writeSync(2,'hyperframes-devtools='+fields.join('; ')+String.fromCharCode(10));}catch{}};
-  child.on('exit',(code,signal)=>{const crashed=Number.isInteger(code)&&(code<0||code>255);if(crashed)browserCrashed=true;
-    try{writeSync(2,'hyperframes-browser=exited; code='+(Number.isInteger(code)?'0x'+(code>>>0).toString(16):'none')
-      +'; signal='+(/^SIG[A-Z]{1,8}$/.test(String(signal))?signal:'none')+'; live-audio='+(liveAudio?'on':'off')+String.fromCharCode(10));}catch{}});
-  const word=(v)=>/^[A-Za-z_ -]{1,40}$/.test(String(v))?String(v):'other';
-  const ownMethods=new Map();
-  const send=(message)=>{const id=++nextId;own.add(id);ownMethods.set(id,message.method);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
+  // Crash lines carry only a short lowercase status and numeric codes.
+  child.on('exit',(code)=>{if(!Number.isInteger(code)||(code>=0&&code<=255))return;browserCrashed=true;
+    try{writeSync(2,'hyperframes-browser=crashed; code=0x'+(code>>>0).toString(16)+'; live-audio='+(liveAudio?'on':'off')+String.fromCharCode(10));}catch{}});
+  const send=(message)=>{const id=++nextId;own.add(id);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
   const patterns=[{urlPattern:'http://127.0.0.1:*',requestStage:'Request'},{urlPattern:'http://localhost:*',requestStage:'Request'}];
   const answer=async(event,sessionId)=>{const target=loopbackTarget(event.request.url);
     if(!target||target.path.startsWith('/__hyperframes_video_frames__/')){
       send({sessionId,method:'Fetch.continueRequest',params:{requestId:event.requestId}});return;}
     try{const response=await answerInProcess(target.server,{method:event.request.method,path:target.path,
         headers:event.request.headers??{},body:event.request.postData});
-      trace(['served','status='+response.status,'bytes='+response.body.length]);
       send({sessionId,method:'Fetch.fulfillRequest',params:{requestId:event.requestId,responseCode:response.status,
         responseHeaders:response.headers,body:response.body.toString('base64')}});}
-    catch{trace(['serve-failed']);send({sessionId,method:'Fetch.failRequest',params:{requestId:event.requestId,errorReason:'Failed'}});}};
+    catch{send({sessionId,method:'Fetch.failRequest',params:{requestId:event.requestId,errorReason:'Failed'}});}};
   const toPuppeteer=new Readable({read(){}});
   fromBrowser.on('data',frames((frame)=>{let message=null;try{message=JSON.parse(frame.toString('utf8'));}catch{}
-    if(message&&own.has(message.id)){own.delete(message.id);const method=ownMethods.get(message.id);ownMethods.delete(message.id);
-      if(message.error)trace(['own-error',word(method),'code='+(Number.isInteger(message.error.code)?message.error.code:'unknown')]);return;}
-    if(message&&Number.isInteger(message.id)&&message.error)trace(['reply-error','code='+(Number.isInteger(message.error.code)?message.error.code:'unknown')]);
-    if(message?.method==='Inspector.detached')trace(['inspector-detached','reason='+word(message.params?.reason)]);
-    if(message?.method==='Page.frameDetached')trace(['frame-detached','reason='+word(message.params?.reason)]);
-    if(message?.method==='Target.detachedFromTarget')trace(['target-detached']);
-    if(message?.method==='Target.targetDestroyed')trace(['target-destroyed']);
-    if(message?.method==='Target.attachedToTarget')trace(['target-attached','type='+word(message.params?.targetInfo?.type)]);
-    if(message?.method==='Page.frameNavigated'&&!message.params?.frame?.parentId)trace(['main-frame-navigated',
-      'scheme='+word(String(message.params?.frame?.url??'').split(':')[0])]);
-    if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId))trace(['paused','type='+word(message.params?.resourceType)]);
+    if(message&&own.delete(message.id))return;
     if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId)){void answer(message.params,message.sessionId);return;}
     if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
       sessions.add(message.params.sessionId);
@@ -176,7 +160,7 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
       try{writeSync(2,'hyperframes-browser=crashed; status='+(/^[a-z]{1,32}$/.test(String(p.status))?p.status:'unknown')
         +'; code='+(Number.isInteger(p.errorCode)?p.errorCode:'unknown')+String.fromCharCode(10));}catch{}}
     toPuppeteer.push(Buffer.concat([frame,NUL]));}));
-  fromBrowser.on('end',()=>{trace(['pipe-ended']);toPuppeteer.push(null);});fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
+  fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
   const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
   const toBrowserProxy=new Writable({write(chunk,encoding,done){forward(chunk);done();},final(done){toBrowser.end();done();}});
   toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;
