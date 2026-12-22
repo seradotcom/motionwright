@@ -98,12 +98,27 @@ fn address(token: Uuid) -> String {
 /// Whether a frame may open this address. Only pages of this scheme.
 pub(crate) fn is_scene_address(target: &Url) -> bool {
     if cfg!(any(target_os = "windows", target_os = "android")) {
-        target.scheme() == "http"
-            && target.host_str() == Some("motionwright-scene.localhost")
-            && target.port().is_none()
+        is_web_address(target)
     } else {
-        target.scheme() == SCHEME && target.host_str() == Some("localhost")
+        is_scheme_address(target)
     }
+}
+
+/// How Windows and Android name the page, since they have no schemes of their own.
+fn is_web_address(target: &Url) -> bool {
+    target.scheme() == "http"
+        && target.host_str() == Some("motionwright-scene.localhost")
+        && target.port().is_none()
+}
+
+fn is_scheme_address(target: &Url) -> bool {
+    target.scheme() == SCHEME && target.host_str() == Some("localhost")
+}
+
+/// Whether a request is for one of these pages. The window turns the address
+/// back into the scheme before it asks, also where the frame uses the other one.
+fn is_scene_request(target: &Url) -> bool {
+    is_scheme_address(target) || is_web_address(target)
 }
 
 /// The project as it would be with an earlier version or with the changes.
@@ -240,7 +255,7 @@ impl ScenePreviews {
             _ => return Err(StatusCode::METHOD_NOT_ALLOWED),
         };
         let target = Url::parse(&request.uri().to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
-        if !is_scene_address(&target) {
+        if !is_scene_request(&target) {
             return Err(StatusCode::BAD_REQUEST);
         }
         let (token, path) = target
@@ -659,6 +674,32 @@ mod tests {
             get(&previews, &clip, Some("bytes=100-")).status().as_u16(),
             416
         );
+    }
+
+    #[test]
+    fn a_page_answers_to_both_of_its_names() {
+        let (project, scene_id) = project();
+        let previews = ScenePreviews::default();
+        let page = previews
+            .open(&project, &request(&project, &[scene_id]))
+            .unwrap()
+            .remove(0);
+        let url = page.url.unwrap();
+        let path = &url[url.rfind("localhost/").unwrap() + "localhost".len()..];
+        // Windows opens the second and is asked for the first.
+        for name in [
+            format!("motionwright-scene://localhost{path}"),
+            format!("http://motionwright-scene.localhost{path}"),
+        ] {
+            assert_eq!(get(&previews, &name, None).status().as_u16(), 200, "{name}");
+        }
+        for name in [
+            format!("https://motionwright-scene.localhost{path}"),
+            format!("http://motionwright-scene.localhost:81{path}"),
+            format!("motionwright-scene://elsewhere{path}"),
+        ] {
+            assert_eq!(get(&previews, &name, None).status().as_u16(), 400, "{name}");
+        }
     }
 
     #[test]
