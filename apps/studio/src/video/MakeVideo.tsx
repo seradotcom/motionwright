@@ -84,7 +84,7 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
   const problem = shown?.phase === "failed" && shown.problem ? shown.problem : null;
   const problemText = problem && webVideoProblemText(problem, sceneName(problem.scene_id));
   const progress = shown && isWebVideoActive(shown) ? webVideoProgress(shown) : null;
-  const reason = !desktopMode ? "Open the project in the desktop app to make the video."
+  const reason = !desktopMode ? "Open the desktop app to make it."
     : !project.scenes.length ? "Add a scene to make the video." : blocked;
   const upToDate = video?.current === true;
 
@@ -94,7 +94,7 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
         <h4>{video ? "Your video" : "Make the video"}</h4>
         <p>{video
           ? webVideoDuration(video) + ", " + video.width + " × " + video.height + ", " + webVideoSize(video.bytes) + (video.has_sound ? "" : ", no sound")
-          : "All your scenes in one MP4."}</p>
+          : reason && progress === null ? reason : "All your scenes in one MP4."}</p>
       </div>
       <div className="make-video-actions">
         {progress !== null
@@ -109,7 +109,6 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
       </div>
     </header>
 
-    {progress === null && reason && !video && <p className="make-video-note">{reason}</p>}
     {elsewhere && <p className="make-video-note">Another format of this project is being made now.</p>}
     {video && !upToDate && <p className="make-video-note">The project changed after this video. Updating records only the scenes that changed.</p>}
 
