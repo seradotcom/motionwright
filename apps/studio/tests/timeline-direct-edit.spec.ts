@@ -62,3 +62,15 @@ test("a beat's end edge drags to a new length", async ({ page }) => {
   await page.keyboard.press("Control+z");
   await expect.poll(async () => Math.round((await beat(page).boundingBox())!.width)).toBe(Math.round(box.width));
 });
+
+test("undo still works, and says so, where the timeline is closed", async ({ page }) => {
+  await beat(page).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete beat" }).click();
+  await expect(page.locator(".timeline-beat")).toHaveCount(3);
+  await page.keyboard.press("3");
+  await expect(page.locator("#studio-timeline")).toBeHidden();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".undo-notice")).toHaveText(/Undid: Delete/);
+  await page.keyboard.press("2");
+  await expect(page.locator(".timeline-beat")).toHaveCount(4);
+});

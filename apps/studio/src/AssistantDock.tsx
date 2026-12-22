@@ -15,6 +15,8 @@ import { headlessPrompt } from "./agent/agentCatalog";
 import { chatAppRequestText, disconnectedEvent, useAgentRunner } from "./agent/agentRunners";
 import { CopyButton } from "./settings/AgentBridgeSettings";
 import { agentBridge, bridgeAvailable, inboxReview, liveConnections, useBridgeState } from "./agent/agentBridgeApi";
+import SceneCodeReview from "./agent/SceneCodeReview";
+import { createSceneCodeRequest, MAX_SCENE_CODE_PROPOSAL_BYTES, readSceneCodeProposal, sceneLimits, type KeepAsIs, type SceneLimits } from "./agent/sceneCode";
 import ProposalTray, { type ProposalReviewTarget } from "./agent/ProposalTray";
 import AgentAttachmentPicker, { type AttachableMedia } from "./AgentAttachmentPicker";
 import AgentActionsMenu from "./AgentActionsMenu";
@@ -27,7 +29,9 @@ import { useAgentConversations, type AgentConversationLink, type AgentConversati
 import { timelineSelectionScope } from "./timelineSelection";
 import { frameAnnotationLabel, type FrameAnnotation } from "./programFrameAnnotation";
 import { seconds, type Project, type Scene } from "./types";
-import { Button, Chip, Hint, IconButton, MenuRow } from "./ui";
+import { freeSceneOf } from "./freeScene/freeScene";
+import type { TimelineEdit } from "./timelineEdits";
+import { Button, Checkbox, Chip, Hint, IconButton, MenuRow } from "./ui";
 
 interface Props {
   project: Project;
@@ -71,11 +75,17 @@ interface Props {
   resumeConversation?: AgentConversationLink;
   onConversationResumed?: (link: AgentConversationLink) => void;
   onManageRunners?: () => void;
+  /** Saves scenes an agent wrote. Only where they can be shown first. */
+  onSceneEdit?: (edit: TimelineEdit) => Promise<void>;
+  deliverableId?: string | null;
 }
 
-type ExchangeTarget = AssistantPlanningTarget | "objective" | "objects";
+/** Scenes written as code: this one, the attached ones or the whole film. */
+type CodeTarget = "code" | "attached" | "film";
+const codeTargets: readonly string[] = ["code", "attached", "film"];
+type ExchangeTarget = AssistantPlanningTarget | CodeTarget | "objective" | "objects";
 type ProposalFile = { name: string; raw: string; revision: number; nodeId: string | null; target: ExchangeTarget };
-type EditingScope = AssistantPlanningTarget | "objective" | "selection" | { nodeId: string | null };
+type EditingScope = AssistantPlanningTarget | CodeTarget | "objective" | "selection" | { nodeId: string | null };
 type ChangeFilesDraft = { scope?: EditingScope; rawProposal: string; proposalFile: ProposalFile | null };
 const emptyChangeFilesDraft: ChangeFilesDraft = { rawProposal: "", proposalFile: null };
 type ObjectiveReview = { proposal: AssistantObjectiveProposal; saved: string };
@@ -130,7 +140,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   selectedNodeId, playhead, busy, reviewing, filesOpen, composerId, initialComposer, conversations, onComposerChange,
   projectMedia, mediaPickup, onMediaPicked, composerPrefill, boardOpen = false, onComposerPrefilled, changeFilesDraft, onChangeFilesDraft,
   onClose, onOpenFiles, onCloseFiles, onReview, onOpenReview, onUseObjective, onUsePlanning, onOpenRecentProject,
-  onOpenConversation, resumeConversation, onConversationResumed, onManageRunners }: Props) {
+  onOpenConversation, resumeConversation, onConversationResumed, onManageRunners, onSceneEdit, deliverableId = null }: Props) {
   const runner = useAgentRunner();
   const { state: bridgeState } = useBridgeState();
   const shareProjectContext = liveConnections(bridgeState).some(connection => connection.read_scope === "whole_project");
@@ -371,15 +381,27 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     observer.observe(container);
     return () => observer.disconnect();
   }, [intention, open, scene]);
-  const planningTarget = onUsePlanning && (!scene || scope === "new-scene") ? "new-scene"
+  const [keep, setKeep] = useState<readonly KeepAsIs[]>([]);
+  const [sceneReview, setSceneReview] = useState<{ raw: string; from: string; proposalId: string | null; limits?: SceneLimits } | null>(null);
+  const attachedScenes = [...new Set(references.filter(item => !item.nodeId && !item.frameAnnotation
+    && project.scenes.some(saved => saved.id === item.sceneId)).map(item => item.sceneId))];
+  // Scenes start as code unless they already hold objects from Canvas.
+  const codeTarget: CodeTarget | null = !onSceneEdit ? null
+    : scope === "film" || (scope === undefined && !scene) ? "film"
+    : scope === "attached" && attachedScenes.length ? "attached"
+    : scene && (scope === "code" || scope === "attached" || (scope === undefined && (Boolean(freeSceneOf(project, scene.id)) || !scene.nodes.length))) ? "code" : null;
+  const codeScenes = codeTarget === "attached" ? attachedScenes : codeTarget === "code" ? [scene!.id] : null;
+  const hasVoice = Boolean(project.audio.active_voice_track_id);
+  const kept = keep.filter(item => item !== "voice" || hasVoice);
+  const planningTarget = codeTarget ? null : onUsePlanning && (!scene || scope === "new-scene") ? "new-scene"
     : onUsePlanning && scope === "scene-order" && project.scenes.length > 1 ? "scene-order" : null;
   const planningReview = reviewedPlan?.kind === planningTarget ? reviewedPlan : null;
-  const objectiveEditing = Boolean(!planningTarget && onUseObjective && typeof scope !== "object"
+  const objectiveEditing = Boolean(!codeTarget && !planningTarget && onUseObjective && typeof scope !== "object"
     && (!scene?.nodes.length || scope === undefined || scope === "objective"));
-  const exchangeTarget: ExchangeTarget = planningTarget ?? (objectiveEditing ? "objective" : "objects");
+  const exchangeTarget: ExchangeTarget = codeTarget ?? planningTarget ?? (objectiveEditing ? "objective" : "objects");
   const nodeId = exchangeTarget !== "objects" ? null : typeof scope === "object" ? scope.nodeId : selectedNodeId;
   const sceneTime = scene ? Math.min(seconds(scene.duration), Math.max(0, playhead - seconds(scene.start))) : 0;
-  const scopeAvailable = Boolean(planningTarget) || Boolean(scene && (objectiveEditing || (scene.nodes.length > 0
+  const scopeAvailable = Boolean(codeTarget) || Boolean(planningTarget) || Boolean(scene && (objectiveEditing || (scene.nodes.length > 0
     && (nodeId === null || scene.nodes.some(node => node.id === nodeId)))));
   const currentFile = proposalFile && proposalFile.revision === project.revision && proposalFile.nodeId === nodeId
     && proposalFile.target === exchangeTarget
@@ -411,13 +433,14 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
   }, [filesVisible, proposalFile]);
   const changeScope = (value: string) => {
     onChangeFilesDraft({ scope: value === "selection" || value === "objective" || value === "new-scene" || value === "scene-order"
-      ? value : { nodeId: value === "scene" ? null : value.slice(7) } });
+      || codeTargets.includes(value) ? value as EditingScope : { nodeId: value === "scene" ? null : value.slice(7) } });
     setError(null);
   };
-  const scopeLabel = planningTarget === "new-scene" ? "New blank scene" : planningTarget === "scene-order" ? "Scene order" : objectiveEditing ? "Scene objective"
+  const scopeLabel = codeTarget ? { code: "This scene", attached: attachedScenes.length === 1 ? "Attached scene" : attachedScenes.length + " attached scenes", film: "Whole film" }[codeTarget]
+    : planningTarget === "new-scene" ? "New blank scene" : planningTarget === "scene-order" ? "Scene order" : objectiveEditing ? "Scene objective"
     : nodeId ? scene?.nodes.find(node => node.id === nodeId)?.name ?? "Object unavailable" : "Whole scene";
-  const editableSceneScope = Boolean(scene && (scene.nodes.length > 0 || onUseObjective || onUsePlanning));
-  const scopeSource = planningTarget ? project.title : scene?.name;
+  const editableSceneScope = Boolean(scene && (scene.nodes.length > 0 || onUseObjective || onUsePlanning || onSceneEdit));
+  const scopeSource = planningTarget || codeTarget === "film" ? project.title : scene?.name;
   const resolvedReferences = references.map(reference => {
     const resolved = resolveAssistantReference(project, reference);
     return { reference, available: Boolean(resolved), label: reference.frameAnnotation
@@ -571,10 +594,11 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     try {
       const attachments = { brand, assets: assetReferences, board, relations };
       const raw = boardRead ? createAssistantBoardRequest(project, boardRead.boardRevision, text, boardRead.read)
+        : codeTarget ? createSceneCodeRequest(project, codeScenes, playhead, text, references, attachments, kept)
         : planningTarget ? createAssistantPlanningRequest(project, playhead, text, references, planningTarget, attachments)
         : scene ? createAssistantRequest(project, scene, nodeId, playhead, text, references, objectiveEditing ? "objective" : "objects", attachments) : null;
       if (!raw) return;
-      const request = { text, raw, scene: boardRead || planningTarget ? project.title : scene?.name ?? project.title,
+      const request = { text, raw, scene: boardRead || planningTarget || codeTarget === "film" ? project.title : scene?.name ?? project.title,
         scope: boardRead ? (boardRead.read.scope === "board" ? "Board" : "Board selection") : scopeLabel, playhead,
         revision: project.revision, references: [...resolvedReferences.map(item => item.label),
           ...mediaReferences.map(item => item.asset?.name ?? item.reference.label), ...(attachedBrand ? [attachedBrand.label] : []),
@@ -626,7 +650,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     setObjectiveError(null);
     setReviewedPlan(null);
     try {
-      if (file.size > MAX_ASSISTANT_PROPOSAL_BYTES) throw new Error("The proposal exceeds 128 KiB.");
+      if (file.size > (codeTarget ? MAX_SCENE_CODE_PROPOSAL_BYTES : MAX_ASSISTANT_PROPOSAL_BYTES))
+        throw new Error(codeTarget ? "The proposal is larger than 8 MiB." : "The proposal exceeds 128 KiB.");
       let raw: string;
       try {
         raw = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
@@ -634,7 +659,8 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         throw new Error("Choose a readable UTF-8 proposal file.");
       }
       if (fileRead.current !== read) return;
-      if (planningTarget) readAssistantPlanningProposal(raw, project, planningTarget);
+      if (codeTarget) readSceneCodeProposal(raw, project);
+      else if (planningTarget) readAssistantPlanningProposal(raw, project, planningTarget);
       else if (scene && objectiveEditing) readAssistantObjectiveProposal(raw, project, scene);
       else if (scene) readAssistantProposal(raw, project, scene, nodeId);
       else return;
@@ -653,10 +679,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     }
   };
   /** A proposal from the inbox enters the same review as an imported change file. */
-  const reviewFromInbox = ({ kind, raw, name, proposalId }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
+  const reviewFromInbox = ({ kind, raw, name, proposalId, limits }: ProposalReviewTarget, launcher: HTMLButtonElement) => {
     // Board proposals are placed by the Board itself, never reviewed here.
     if (kind === "board") return;
-    const scopeFor: Record<Exclude<ProposalReviewTarget["kind"], "board">, EditingScope> = {
+    if (kind === "scene-code") {
+      inboxReview.start(proposalId, project.id);
+      setSceneReview({ raw, from: name, proposalId, limits });
+      return;
+    }
+    const scopeFor: Record<Exclude<ProposalReviewTarget["kind"], "board" | "scene-code">, EditingScope> = {
       objects: { nodeId: null }, objective: "objective", "new-scene": "new-scene", "scene-order": "scene-order",
     };
     setProposalFileError(null);
@@ -674,6 +705,13 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     if (fromFile) setProposalFileError(null);
     else setError(null);
     try {
+      if (codeTarget) {
+        readSceneCodeProposal(raw, project);
+        inboxReview.clear();
+        closeFiles();
+        setSceneReview({ raw, from: fromFile && currentFile ? currentFile.name : "Proposed scenes", proposalId: null, limits: sceneLimits(project, codeScenes, kept) });
+        return;
+      }
       if (planningTarget) {
         const proposal = readAssistantPlanningProposal(raw, project, planningTarget);
         const proposalKey = JSON.stringify(proposal);
@@ -703,7 +741,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     }
   };
 
-  const hasEditingContext = Boolean(scene || onUsePlanning);
+  const hasEditingContext = Boolean(scene || onUsePlanning || onSceneEdit);
   const reviewingPlanning = Boolean(planningReview || (objectiveEditing && objectiveReview));
   const returnToConversation = () => {
     setShowConversationPlan(false);
@@ -720,16 +758,22 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
     });
   };
 
-  const scopeValue = planningTarget ?? (objectiveEditing ? "objective" : typeof scope === "object"
+  const scopeValue = codeTarget ?? planningTarget ?? (objectiveEditing ? "objective" : typeof scope === "object"
     ? scope.nodeId === null ? "scene" : "object:" + scope.nodeId : "selection");
+  const codeOptions = onSceneEdit ? [
+    ...(scene ? [{ value: "code", label: "This scene" }] : []),
+    ...(attachedScenes.length ? [{ value: "attached", label: attachedScenes.length === 1 ? "Attached scene" : attachedScenes.length + " attached scenes" }] : []),
+    { value: "film", label: "Whole film" },
+  ] : [];
   const scopeOptions: { value: string; label: string; detail?: string; disabled?: boolean }[] = scene ? [
+    ...codeOptions,
     ...(onUseObjective ? [{ value: "objective", label: "Scene objective" }] : []),
     ...(onUsePlanning ? [{ value: "new-scene", label: "New blank scene" }] : []),
     ...(onUsePlanning && project.scenes.length > 1 ? [{ value: "scene-order", label: "Scene order" }] : []),
     ...(scene.nodes.length > 0 ? [{ value: "selection",
       label: scopeValue === "selection" && nodeId ? "Selection: " + scopeLabel : "Follow editor selection" }] : []),
     ...(scene.nodes.length > 0 || (typeof scope === "object" && scope.nodeId === null)
-      ? [{ value: "scene", label: "Whole scene", disabled: !scene.nodes.length }] : []),
+      ? [{ value: "scene", label: onSceneEdit ? "Canvas objects" : "Whole scene", disabled: !scene.nodes.length }] : []),
     ...(typeof scope === "object" && scope.nodeId && !scopeAvailable
       ? [{ value: "object:" + scope.nodeId, label: "Object unavailable" }] : []),
     ...scene.nodes.map(node => ({ value: "object:" + node.id, label: node.name, detail: node.kind })),
@@ -972,9 +1016,14 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               prepare();
             }} aria-invalid={error?.field === "instruction" || undefined}
             aria-describedby={error?.field === "instruction" ? instructionHelpId + " " + errorId : instructionHelpId}
-            placeholder="Ask for a change to this scene" />
+            placeholder={codeTarget === "film" ? "Describe the film you want" : "Ask for a change to this scene"} />
           </div>
           <p id={instructionHelpId} className="sr-only">{assistantPrepareCopy.guidance}</p>
+          {codeTarget && <div className="assistant-keep" role="group" aria-label="Leave as it is">
+            {([...(hasVoice ? [["voice", "Keep the voice in place"]] : []), ["length", "Keep the length"]] as [KeepAsIs, string][]).map(([value, label]) =>
+              <label key={value}><Checkbox checked={kept.includes(value)}
+                onChange={event => setKeep(event.target.checked ? [...keep, value] : keep.filter(item => item !== value))} />{label}</label>)}
+          </div>}
           {error?.field === "instruction" && <p id={errorId} className="production-error" role="alert">{error.message}</p>}
           <div className="assistant-composer-actions" ref={instructionActions}>
             {scene
@@ -1007,7 +1056,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
               value={scopeValue} onChange={event => changeScope(event.target.value)}>
               {scopeOptions.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
             </select>}
-            {!editableSceneScope && planningTarget && <strong className="assistant-static-scope">{scopeLabel}</strong>}
+            {!editableSceneScope && (planningTarget || codeTarget) && <strong className="assistant-static-scope">{scopeLabel}</strong>}
             <span id={referenceHelpId} className="sr-only">Attach the selection as context, or drag a scene or layer into the composer.</span>
             {savedBrand && <Button size="compact" className="button compact assistant-brand-toggle"
               aria-label="Include brand profile" aria-pressed={Boolean(attachedBrand)}
@@ -1045,7 +1094,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
       </header>
       <div className="assistant-change-file-body">
         <p className="assistant-change-files-purpose">Open a file of changes, review it, then apply it.</p>
-        {scene || planningTarget ? <div className="assistant-change-scope">
+        {scene || planningTarget || codeTarget ? <div className="assistant-change-scope">
           <strong>{scopeSource}</strong>
           <div>
             <span>{scopeLabel}</span>
@@ -1128,7 +1177,7 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
             <div className="assistant-paste-fields" role="group" aria-label="Pasted proposal">
               <div className="production-field">
                 <label htmlFor={pastedContentsId}>Change file contents</label>
-                <textarea id={pastedContentsId} ref={proposalInput} rows={3} maxLength={128 * 1024 + 1} spellCheck={false} value={rawProposal}
+                <textarea id={pastedContentsId} ref={proposalInput} rows={3} maxLength={codeTarget ? undefined : 128 * 1024 + 1} spellCheck={false} value={rawProposal}
                   onChange={event => {
                     onChangeFilesDraft({ rawProposal: event.target.value });
                     setObjectiveReview(null);
@@ -1151,6 +1200,15 @@ function AssistantDock({ project, open, panelRef, placementControl, sceneReferen
         </section>
       </div>
     </dialog>, document.body)}
+    {sceneReview && onSceneEdit && createPortal(<SceneCodeReview project={project} deliverableId={deliverableId} raw={sceneReview.raw}
+      limits={sceneReview.limits} from={sceneReview.from}
+      onApply={async edit => { await onSceneEdit(edit); inboxReview.settle(project.id); }}
+      onDecline={sceneReview.proposalId ? () => {
+        void agentBridge.recordReview(sceneReview.proposalId!, "declined").catch(() => { /* the tray still offers it */ });
+        inboxReview.clear();
+        setSceneReview(null);
+      } : undefined}
+      onClose={() => { inboxReview.clear(); setSceneReview(null); }} />, document.body)}
   </>;
 }
 

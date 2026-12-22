@@ -36,6 +36,10 @@ Model- or user-authored Python is never accepted as executable input. The compil
 
 The production coordinator binds every render to the Motionwright project generation/revision/scene, records normal Broker receipts, requires `driver:manim-community` provenance, verifies the plan digest returned with the job, and independently SHA-256 verifies the MP4 beneath the owner output root. The GitHub Actions `native-manim-e2e` lane is the real-runtime evidence gate: it provisions Manim Community 0.21.0, launches the provider through the real Semwright Broker/Driver Host sandbox and independently probes the resulting MP4. Source/compiler tests alone are not described as native-render evidence.
 
+## Free scenes
+
+[Free scenes](free-scenes.md) accept source written by a person or a model. They are recorded through the HyperFrames driver inside the Semwright sandbox, without network and with only their own files. This is the only path that runs written code. The typed renderers above keep refusing it.
+
 ## Optional paths
 
 Remotion and ManimGL can be adapters when licenses/environment permit. Their absence must not block the required no-paid-provider path.

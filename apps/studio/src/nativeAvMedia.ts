@@ -76,7 +76,7 @@ export function parseNativeAvPlayback(data:unknown,scope:NativeAvPlaybackScope):
     typeof value.sha256!=="string"||!/^[0-9a-f]{64}$/.test(value.sha256)||
     (scope.masterSha256!=null&&value.sha256!==scope.masterSha256)||
     !Number.isSafeInteger(value.size_bytes)||(value.size_bytes as number)<12||
-    (value.size_bytes as number)>1024*1024*1024||value.max_range_bytes!==4*1024*1024||
+    (value.size_bytes as number)>64*1024**3||value.max_range_bytes!==4*1024*1024||
     value.media_type!=="video/mp4"||
     (value.url!=="motionwright-media://localhost/"+value.stream_token&&
       value.url!=="http://motionwright-media.localhost/"+value.stream_token))
