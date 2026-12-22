@@ -37,6 +37,8 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
           || command === "read_otio_bridge_status") {
           throw new Error("This fixture has no native production or interchange runtime");
         }
+        // Deliver reads the last video of the project when it opens. This read starts nothing.
+        if (command === "read_web_video") return null;
         if (command === "verify_local_media_integrity") {
           const request = args?.request as { manifest_path: string; trusted_sha256: string | null };
           runtime.__MEDIA_CHECK__.calls.push(request);

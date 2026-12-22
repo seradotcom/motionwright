@@ -218,6 +218,8 @@ test("Agent reviews a blank scene objective and stages it for an explicit save",
     await openAgent();
     const agent = page.getByRole("complementary", { name: "Agent", exact: true });
     const composer = agent.getByLabel("Editing instruction", { exact: true });
+    // A blank scene starts on "This scene", which draws it. Its objective is a separate choice.
+    await agent.getByRole("combobox", { name: "Editing scope", exact: true }).selectOption("objective");
     await composer.fill(instruction);
     await button(tools, "Storyboard").press("Enter");
     await expect(storyboard).toBeVisible();
