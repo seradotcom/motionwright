@@ -136,7 +136,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.22.0'
-      - name: HyperFrames source G0 (182 boundary, 11 intake, 19 owner and 64 Node contracts)
+      - name: HyperFrames source G0 (182 boundary, 11 intake, 20 owner and 64 Node contracts)
         id: hf_source_g0
         if: github.event_name != 'workflow_dispatch' || inputs.native_scenario == 'contracts'
         shell: bash
@@ -173,7 +173,7 @@ jobs:
           from ci_test_runner import source_state
           root = Path(sys.argv[1])
           for filename, counts in (
-              ("caller.json", [46, 35, 11, 101]), ("owner.json", [19])):
+              ("caller.json", [46, 35, 11, 101]), ("owner.json", [20])):
               value = json.loads((root / filename).read_bytes())
               assert value["status"] == "PASS" and value["exit_code"] == 0
               assert value["executed_source_sha"] == os.environ["GITHUB_SHA"]
@@ -190,7 +190,7 @@ jobs:
               assert values == [str(expected)], (label, values)
           source_state(Path.cwd(), os.environ["GITHUB_SHA"])
           print(json.dumps({"source_sha": os.environ["GITHUB_SHA"],
-                            "python_passed": 212, "node_passed": 64, "skipped": 0}))
+                            "python_passed": 213, "node_passed": 64, "skipped": 0}))
           PY
       - name: Retain HyperFrames source G0 originals
         if: ${{ always() && steps.hf_source_g0.outcome != 'skipped' }}
@@ -660,7 +660,7 @@ jobs:
           from pathlib import Path
           root = Path(os.environ["HF_ROOT"]) / "g0"
           for filename, counts in (
-              ("caller.json", [46, 35, 11, 101]), ("owner.json", [19])):
+              ("caller.json", [46, 35, 11, 101]), ("owner.json", [20])):
               value = json.loads((root / filename).read_bytes())
               assert value["status"] == "PASS" and value["exit_code"] == 0
               assert value["executed_source_sha"] == os.environ["GITHUB_SHA"]

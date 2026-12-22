@@ -127,7 +127,7 @@ mod linux {
             "tools":[{"root":"hyperframes-node-tool","name":"hyperframes-node",
                 "sha256":node.sha256,"mounts":["runtime","project","output"],
                 "system_config":[],"dependencies":[],
-                "resources":{"open_files":1024,"processes":256,"cpu_seconds":86400,
+                "resources":{"open_files":512,"processes":256,"cpu_seconds":86400,
                     "address_space_bytes":274877906944u64,"file_size_bytes":68719476736u64}}],
             "network":false,"nvidia_gpu":false,"loopback_port":null,
             "resources":{"open_files":512,"processes":256,"cpu_seconds":300,
