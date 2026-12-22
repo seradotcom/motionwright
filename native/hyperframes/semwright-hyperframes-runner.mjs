@@ -59,20 +59,19 @@ process.on('exit',(code)=>{if(!code)return;try{writeSync(2,'hyperframes-child=fa
 const browser=process.env.HYPERFRAMES_BROWSER_PATH;
 // The Driver Host sandbox is the isolation boundary; Chromium's own sandbox needs process
 // tokens the AppContainer cannot create.
-const browserArgs=['--no-sandbox','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
+// The CLI mixes sound with FFmpeg, so the browser never opens an audio device.
+const browserArgs=['--no-sandbox','--disable-audio-output','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
-// After a browser or page crash, the CLI's own retry starts a browser without the software GL
-// stack, as the Motion Canvas renderer runs. Such a page has no WebGL but keeps 2D and CSS.
-let browserCrashed=false;const glSwitch=/^--(?:use-gl|use-angle|enable-unsafe-swiftshader)(?:=|$)/;
-const browserSwitches=(args)=>[...withFeature(browserCrashed?args.filter(a=>!glSwitch.test(String(a))):args,'NetworkServiceInProcess2'),
-  ...browserArgs,...(browserCrashed?['--disable-gpu']:[])];
+// After a browser or page crash, the CLI's own retry loads pages without live audio contexts.
+// The HyperFrames runtime then plays through media elements, which a render never does.
+let browserCrashed=false;const withoutLiveAudio='delete globalThis.AudioContext;delete globalThis.webkitAudioContext;';
 // Chromium reads only the last --enable-features switch, so the feature joins the existing list.
 const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
   if(at<0)return [...args,'--enable-features='+feature];const copy=[...args];copy[at]+=','+feature;return copy;};
 const options=(args)=>{const index=args.findIndex((v,i)=>i>0&&v!==null&&typeof v==='object'&&!Array.isArray(v));return index;};
 const slots=(stdio)=>stdio==='ignore'?['ignore','ignore','ignore']:Array.isArray(stdio)?stdio:null;
 function adapt(args,asynchronous){
-  if(browser&&args[0]===browser&&Array.isArray(args[1]))args[1]=browserSwitches(args[1]);
+  if(browser&&args[0]===browser&&Array.isArray(args[1]))args[1]=[...withFeature(args[1],'NetworkServiceInProcess2'),...browserArgs];
   const at=options(args);if(at<0)return null;const original=slots(args[at].stdio);
   if(!original||!original.includes('ignore'))return null;
   args[at]={...args[at],stdio:original.map(slot=>slot==='ignore'?'pipe':slot)};return asynchronous?original:null;
@@ -134,13 +133,13 @@ function frames(onFrame){let pending=Buffer.alloc(0);return (chunk)=>{pending=Bu
 // Only sessions this module enabled are answered here; the CLI's own interception sessions
 // (such as its video frame transport) keep their requests.
 function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=child.stdio?.[4];
-  if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set();
+  if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set(),liveAudio=!browserCrashed;
   // Diagnostic lines carry only protocol method names, short lowercase reasons and numeric codes.
   let traced=0;const trace=(fields)=>{if(traced>=48)return;traced++;
     try{writeSync(2,'hyperframes-devtools='+fields.join('; ')+String.fromCharCode(10));}catch{}};
   child.on('exit',(code,signal)=>{const crashed=Number.isInteger(code)&&(code<0||code>255);if(crashed)browserCrashed=true;
     try{writeSync(2,'hyperframes-browser=exited; code='+(Number.isInteger(code)?'0x'+(code>>>0).toString(16):'none')
-      +'; signal='+(/^SIG[A-Z]{1,8}$/.test(String(signal))?signal:'none')+'; gl='+(child.spawnargs?.includes('--disable-gpu')?'off':'on')+String.fromCharCode(10));}catch{}});
+      +'; signal='+(/^SIG[A-Z]{1,8}$/.test(String(signal))?signal:'none')+'; live-audio='+(liveAudio?'on':'off')+String.fromCharCode(10));}catch{}});
   const word=(v)=>/^[A-Za-z_ -]{1,40}$/.test(String(v))?String(v):'other';
   const ownMethods=new Map();
   const send=(message)=>{const id=++nextId;own.add(id);ownMethods.set(id,message.method);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
@@ -169,7 +168,9 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
     if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId))trace(['paused','type='+word(message.params?.resourceType)]);
     if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId)){void answer(message.params,message.sessionId);return;}
     if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
-      sessions.add(message.params.sessionId);send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
+      sessions.add(message.params.sessionId);
+      if(!liveAudio)send({sessionId:message.params.sessionId,method:'Page.addScriptToEvaluateOnNewDocument',params:{source:withoutLiveAudio}});
+      send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
     if(message?.method==='Target.detachedFromTarget')sessions.delete(message.params?.sessionId);
     if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};browserCrashed=true;
       try{writeSync(2,'hyperframes-browser=crashed; status='+(/^[a-z]{1,32}$/.test(String(p.status))?p.status:'unknown')
