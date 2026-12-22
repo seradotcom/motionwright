@@ -19,8 +19,9 @@ const slug=value=>typeof value==='string'&&/^[a-z0-9-]{1,96}$/.test(value);
 export function exactKeys(value,keys,code){requireValue(value!==null&&typeof value==='object'&&!Array.isArray(value)
   &&Object.keys(value).sort().join('\n')===[...keys].sort().join('\n'),code);}
 export function relative(value){return typeof value==='string'&&value.length>0&&value.length<=1024&&!value.startsWith('/')
-  &&!value.includes('\\')&&value.split('/').every(p=>/^[A-Za-z0-9._@+-]+$/.test(p)&&!['.','..','.env','.npmrc','.netrc','.git','config','credentials','secrets'].includes(p)
-    &&!['.session','.pem','.key'].some(s=>p.endsWith(s)));}
+  &&!value.includes('\\')&&value.split('/').every((p,i,all)=>/^[A-Za-z0-9._@+-]+$/.test(p)&&!['.','..','.env','.npmrc','.netrc','.git','credentials','secrets'].includes(p)
+    // Outside node_modules a config entry may hold credentials; inside it is locked package code (css-tree).
+    &&!(p==='config'&&!all.slice(0,i).includes('node_modules'))&&!['.session','.pem','.key'].some(s=>p.endsWith(s)));}
 export function strict(bytes){requireValue(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=8*1024*1024,'json_budget');
   const value=JSON.parse(bytes.toString('utf8'));
   // Canonical private intake JSON also rejects duplicate keys and nonfinite or
@@ -61,7 +62,7 @@ export function validateLock(lock){
   const names=new Set(),roles=new Map();let total=0;
   for(const file of lock.files){exactKeys(file,['path','sha256','bytes','role'],'runtime_file_shape');
     requireValue(relative(file.path)&&file.path!=='runtime-lock.json'&&!names.has(file.path)&&digest(file.sha256)
-      &&Number.isSafeInteger(file.bytes)&&file.bytes>0&&file.bytes<=512*1024*1024
+      &&Number.isSafeInteger(file.bytes)&&(file.bytes>0||file.role==='dependency')&&file.bytes>=0&&file.bytes<=512*1024*1024
       &&['runner','hyperframes-cli','package-lock','browser','ffmpeg','ffprobe','dependency'].includes(file.role),'runtime_file_identity');
     names.add(file.path);total+=file.bytes;if(file.role!=='dependency'){requireValue(!roles.has(file.role),'runtime_role_duplicate');roles.set(file.role,file);}
   }

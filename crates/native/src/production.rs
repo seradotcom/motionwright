@@ -135,6 +135,12 @@ pub use recovery::{CrossAppRecoveryReport, RecoveryBlenderProof, StageDispositio
 pub use renderer_registry::{RendererRegistryObservation, RendererRegistryState};
 pub use renderer_versions::{ManimRuntimeVersionObservation, ManimRuntimeVersionState};
 pub use voice_alignment::{QualifiedVoiceAlignment, VoiceAlignmentIntent};
+mod web_cut;
+pub use motionwright_hyperframes_profile::web::{WebProblem, WebRuntime};
+pub use web_cut::{
+    WebClipProgress, WebClipState, WebCutError, WebCutProgress, WebStill, WebStills, WebVideo,
+    scenes_together,
+};
 
 const CONNECTION_SCHEMA: &str = "motionwright-semwright-connection/1";
 const MAX_CONFIG_BYTES: u64 = 16 * 1024;
@@ -186,6 +192,10 @@ const HYPERFRAMES_COMMANDS: &[&str] = &[
     "driver.hyperframes.render.start",
     "driver.hyperframes.render.status",
     "driver.hyperframes.render.result",
+    "driver.hyperframes.web.runtime",
+    "driver.hyperframes.web.start",
+    "driver.hyperframes.web.status",
+    "driver.hyperframes.web.cancel",
 ];
 const HYPERFRAMES_MUTATING_COMMANDS: &[&str] = &[
     "driver.hyperframes.project.apply",

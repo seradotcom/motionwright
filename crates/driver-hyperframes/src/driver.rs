@@ -1,8 +1,12 @@
 //! Protocol-v7 provider. Driver Host exclusively owns native process/job lifecycle.
 use crate::{
     Error, ErrorCode, Result,
-    model::{self, Composition, SourceInventory},
+    model::{
+        self, Composition, SourceInventory,
+        web::{WebJobView, WebRuntime, WebStartArgs},
+    },
     store::{self, Store},
+    web::{self, WebJobs},
 };
 use async_trait::async_trait;
 use schemars::{JsonSchema, schema_for};
@@ -155,6 +159,12 @@ struct JobView {
     automatic_retry: bool,
 }
 
+pub(crate) fn literal(value: &str) -> RuntimeToolArg {
+    RuntimeToolArg::Literal {
+        value: value.into(),
+    }
+}
+
 pub struct HyperframesDriver {
     project: Option<Store>,
     runtime: Option<PathBuf>,
@@ -221,6 +231,12 @@ impl HyperframesDriver {
             )
         })
     }
+    fn web(&self) -> Result<WebJobs<'_>> {
+        Ok(WebJobs {
+            runtime: self.runtime()?,
+            output: self.output()?,
+        })
+    }
     fn parse<T: DeserializeOwned>(value: Value) -> Result<T> {
         serde_json::from_value(value).map_err(Into::into)
     }
@@ -260,6 +276,14 @@ impl HyperframesDriver {
             false,
         )?;
         start.tags.push(artifact_output_tag("image/png-sequence")?);
+        let mut web_start = Self::cap::<WebStartArgs, WebJobView>(
+            "driver.hyperframes.web.start",
+            "Record one prepared scene as a clip, or join finished clips and sounds into the video",
+            Risk::MutatingReversible,
+            Idempotency::Idempotent,
+            false,
+        )?;
+        web_start.tags.push(artifact_output_tag("video/mp4")?);
         Ok(vec![
             Self::cap::<PinArgs, Doctor>(
                 "driver.hyperframes.doctor",
@@ -302,6 +326,28 @@ impl HyperframesDriver {
                 "Read exact original native CLI output bytes after terminal success",
                 Risk::ReadOnly,
                 Idempotency::ReadOnly,
+                false,
+            )?,
+            Self::cap::<Empty, WebRuntime>(
+                "driver.hyperframes.web.runtime",
+                "Name the sealed runtime that records scenes and joins videos",
+                Risk::ReadOnly,
+                Idempotency::ReadOnly,
+                false,
+            )?,
+            web_start,
+            Self::cap::<JobArgs, WebJobView>(
+                "driver.hyperframes.web.status",
+                "Observe a clip or video being made, with its finished frames",
+                Risk::ReadOnly,
+                Idempotency::ReadOnly,
+                false,
+            )?,
+            Self::cap::<JobArgs, WebJobView>(
+                "driver.hyperframes.web.cancel",
+                "Stop making a clip or video and keep its finished stretches",
+                Risk::MutatingReversible,
+                Idempotency::Idempotent,
                 false,
             )?,
         ])
@@ -358,9 +404,6 @@ impl HyperframesDriver {
             &json!({"schema":"semwright.hyperframes.render-request/1", "fingerprint":source.fingerprint,
             "runtime_lock_sha256":args.runtime_lock_sha256,"attempt_id":args.attempt_id,"source":source}),
         )?;
-        let literal = |value: &str| RuntimeToolArg::Literal {
-            value: value.into(),
-        };
         let mount = |value: &str| RuntimeToolArg::MountPath {
             mount: value.into(),
             relative: String::new(),
@@ -617,6 +660,10 @@ impl Driver for HyperframesDriver {
                     native_execution_performed: false,
                 })?)
             }
+            "driver.hyperframes.web.runtime" => {
+                let _: Empty = Self::parse(args)?;
+                web::value(self.web()?.describe()?)
+            }
             "driver.hyperframes.project.plan" => {
                 let args: PlanArgs = Self::parse(args)?;
                 let compiled = model::compile(&args.composition)?;
@@ -671,6 +718,17 @@ impl Driver for HyperframesDriver {
             "driver.hyperframes.render.start" => self.start(Self::parse(args)?, &context).await,
             "driver.hyperframes.render.status" | "driver.hyperframes.render.result" => {
                 self.status(Self::parse(args)?, &context).await
+            }
+            "driver.hyperframes.web.start" => {
+                web::value(self.web()?.start(Self::parse(args)?, &context).await?)
+            }
+            "driver.hyperframes.web.status" => {
+                let args: JobArgs = Self::parse(args)?;
+                web::value(self.web()?.status(&args.job_ref, &context).await?)
+            }
+            "driver.hyperframes.web.cancel" => {
+                let args: JobArgs = Self::parse(args)?;
+                web::value(self.web()?.cancel(&args.job_ref, &context).await?)
             }
             _ => self.execute(command, descriptor, args).await,
         }

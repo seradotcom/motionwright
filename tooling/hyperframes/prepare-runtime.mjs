@@ -4,7 +4,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='e2352fe31555f06f8a423e1cad4d84e8ff196f9707d04961ab476855d080b7b0';
+export const REVIEWED_RUNNER_SHA256='59bb935cbbaf8e19c650af3575fa5d58bd2013c96563cf6fca2434512790daf3';
+export const REVIEWED_CUT_SHA256='c58a01f86fd1403532b931a7cc4cacd856e5092af9d2665663df139ef1cae019';
+export const CUT_ENTRY='motionwright-web-cut.mjs';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
 const KEYS=['runtime','browser','ffmpeg','ffprobe','browser_version','ffmpeg_version','ffprobe_version'];
 export function argumentsFrom(argv){
@@ -39,15 +41,17 @@ export async function collectRuntime(options,node){
       requireValue(relative(rel)&&rel!=='runtime-lock.json'&&!entry.isSymbolicLink(),'runtime_namespace');
       if(entry.isDirectory()){await visit(file);continue;}
       requireValue(entry.isFile(),'runtime_regular_file');const stat=await fs.lstat(file);
-      requireValue(rows.length<30000&&stat.size>0&&stat.size<=512*1024*1024&&total+stat.size<=2*1024*1024*1024,'runtime_closure_budget');
-      const bytes=await regular(file,stat.size);total+=bytes.length;
       const role=roleByPath.get(rel)??'dependency';
+      // Packages ship empty modules (hono type stubs); only the selected entries must be non-empty.
+      requireValue(rows.length<30000&&(stat.size>0||role==='dependency')&&stat.size<=512*1024*1024&&total+stat.size<=2*1024*1024*1024,'runtime_closure_budget');
+      const bytes=await regular(file,stat.size);total+=bytes.length;
       if(role==='runner')requireValue(sha(bytes)===REVIEWED_RUNNER_SHA256,'reviewed_runner_pin');
+      if(rel===CUT_ENTRY)requireValue(sha(bytes)===REVIEWED_CUT_SHA256,'reviewed_cut_pin');
       if(['browser','ffmpeg','ffprobe'].includes(role)&&process.platform==='linux')requireValue((stat.mode&0o111)!==0,'runtime_tool_not_executable');
       rows.push({path:rel,sha256:sha(bytes),bytes:bytes.length,role});
     }
   }
-  await visit(root);rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  await visit(root);requireValue(rows.some(row=>row.path===CUT_ENTRY),'reviewed_cut_pin');rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   validateDistribution(JSON.parse((await regular(path.join(root,'package-lock.json'),8*1024*1024)).toString('utf8')),
     JSON.parse((await regular(path.join(root,'node_modules/hyperframes/package.json'),262144)).toString('utf8')));
   return makeLock(rows,options,node);
