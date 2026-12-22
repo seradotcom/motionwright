@@ -45,6 +45,11 @@ class OwnerProvisionTests(unittest.TestCase):
   m=self.manifest();self.assertEqual(m['tools'][0]['resources'],p.TOOL_WORKLOAD)
   m['tools'][0]['resources']['processes']=4096
   with self.assertRaisesRegex(ValueError,'unexpected tool workload'):p.check_host_profile(m)
+ def test_tool_workload_keeps_the_file_and_process_counts_of_its_driver(self):
+  for key in ('open_files','processes'):
+   with self.subTest(key=key):
+    m=self.manifest();m['resources'][key]*=2
+    with self.assertRaisesRegex(ValueError,'tool workload differs'):p.check_host_profile(m)
  def test_historical_unknown_browser_sealed_field_is_rejected(self):
   m=self.manifest();m['tools'][0]['sealed_executable_profile']='linux_browser320_mib'
   with self.assertRaisesRegex(ValueError,'unsupported ToolMount'):p.check_host_profile(m)

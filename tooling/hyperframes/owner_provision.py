@@ -94,7 +94,7 @@ def validate_runtime(runtime:Path)->tuple:
  return lock,roles,sha(raw)
 # A browser reserves address space it never uses, and a long video is one large file.
 # The Host still limits the memory each tool really takes.
-TOOL_WORKLOAD={'open_files':1024,'processes':256,'cpu_seconds':86400,'address_space_bytes':274877906944,'file_size_bytes':68719476736}
+TOOL_WORKLOAD={'open_files':512,'processes':256,'cpu_seconds':86400,'address_space_bytes':274877906944,'file_size_bytes':68719476736}
 def check_host_profile(manifest:dict)->None:
  # Specific .181 compatibility guard; SDK deserialization/Host validation remain mandatory.
  require(manifest['protocol']==7 and manifest['resources']['operation_cpu_seconds']==0,'HyperFrames Linux Host tools require operation_cpu_seconds=0')
@@ -102,6 +102,8 @@ def check_host_profile(manifest:dict)->None:
  require(len(manifest['tools'])==1 and manifest['tools'][0]['name']=='hyperframes-node','fixed Node Host tool required')
  require(set(manifest['tools'][0])=={'root','name','sha256','mounts','system_config','dependencies','resources'},'unsupported ToolMount fields')
  require(manifest['tools'][0]['resources']==TOOL_WORKLOAD,'unexpected tool workload')
+ # The Host refuses a tool that asks for other file or process counts than its driver.
+ require(all(TOOL_WORKLOAD[key]==manifest['resources'][key] for key in ('open_files','processes')),'tool workload differs from its driver')
  require(manifest['tools'][0]['mounts']==['runtime','project','output'] and manifest['tools'][0]['dependencies']==[] and manifest['tools'][0]['system_config']==[],'unexpected tool authority')
 def build_manifest(paths:dict,driver_sha:str,node_sha:str)->dict:
  manifest={'manifest_version':1,'protocol':7,'id':'hyperframes','version':'0.1.0','publisher':'motionwright',
