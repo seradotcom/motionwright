@@ -126,6 +126,7 @@ fn renderers(project: &Project) -> Vec<CreativeDoctorRenderer> {
             "manim-community",
             Some("driver:manim-community"),
         ),
+        (RendererKind::Web, "web", Some("driver:hyperframes")),
         (RendererKind::Remotion, "remotion", None),
         (RendererKind::ManimGl, "manim-gl", None),
     ];

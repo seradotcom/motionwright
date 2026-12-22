@@ -162,7 +162,7 @@ pub fn relative(value: &str) -> bool {
         && value.len() <= 1024
         && !value.starts_with('/')
         && !value.contains('\\')
-        && value.split('/').all(|part| {
+        && value.split('/').enumerate().all(|(index, part)| {
             !part.is_empty()
                 && part != "."
                 && part != ".."
@@ -171,8 +171,12 @@ pub fn relative(value: &str) -> bool {
                     .all(|b| b.is_ascii_alphanumeric() || b"._@+-".contains(&b))
                 && !matches!(
                     part,
-                    ".env" | ".npmrc" | ".netrc" | ".git" | "config" | "credentials" | "secrets"
+                    ".env" | ".npmrc" | ".netrc" | ".git" | "credentials" | "secrets"
                 )
+                // Outside node_modules a config entry may hold credentials;
+                // inside it is locked package code (css-tree ships one).
+                && !(part == "config"
+                    && !value.split('/').take(index).any(|p| p == "node_modules"))
                 && !part.ends_with(".session")
                 && !part.ends_with(".pem")
                 && !part.ends_with(".key")
@@ -369,7 +373,8 @@ impl RuntimeLock {
                 || file.path == "runtime-lock.json"
                 || !paths.insert(&file.path)
                 || !model::sha_valid(&file.sha256)
-                || file.bytes == 0
+                // Packages may ship empty modules; a selected tool never is.
+                || (file.bytes == 0 && file.role != RuntimeRole::Dependency)
                 || file.bytes > 512 * 1024 * 1024
             {
                 return Err(Error::invalid(
@@ -575,8 +580,69 @@ mod tests {
             "a/.env",
             "secret.pem",
             "x\\y",
+            "config/token",
+            "runtime/config",
         ] {
             assert!(!relative(path), "{path}");
         }
+        assert!(relative("node_modules/css-tree/lib/syntax/config/lexer.js"));
+    }
+    #[test]
+    fn lock_admits_empty_package_modules_but_never_an_empty_selected_tool() {
+        let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let file = |path: &str, role: RuntimeRole, bytes: u64| RuntimeFile {
+            path: path.into(),
+            sha256: sha.into(),
+            bytes,
+            role,
+        };
+        let lock = |extra: RuntimeFile| RuntimeLock {
+            schema: "semwright.hyperframes.runtime-lock/1".into(),
+            hyperframes_version: model::HYPERFRAMES_VERSION.into(),
+            hyperframes_commit: model::HYPERFRAMES_COMMIT.into(),
+            node_version: "v22.22.0".into(),
+            node_sha256: sha.into(),
+            browser_version: "browser".into(),
+            ffmpeg_version: "ffmpeg".into(),
+            ffprobe_version: "ffprobe".into(),
+            files: vec![
+                file("semwright-hyperframes-runner.mjs", RuntimeRole::Runner, 1),
+                file(
+                    "node_modules/hyperframes/bin/hyperframes.mjs",
+                    RuntimeRole::HyperframesCli,
+                    1,
+                ),
+                file("package-lock.json", RuntimeRole::PackageLock, 1),
+                file("browser/chrome.exe", RuntimeRole::Browser, 1),
+                file("ffprobe/ffprobe.exe", RuntimeRole::Ffprobe, 1),
+                RuntimeFile {
+                    sha256: model::NPM_METADATA_SHA256.into(),
+                    ..file(
+                        "origin/hyperframes-0.8.181.json",
+                        RuntimeRole::Dependency,
+                        3553,
+                    )
+                },
+                file(
+                    "node_modules/hyperframes/package.json",
+                    RuntimeRole::Dependency,
+                    1,
+                ),
+                file(
+                    "node_modules/hono/dist/empty.js",
+                    RuntimeRole::Dependency,
+                    0,
+                ),
+                extra,
+            ],
+        };
+        lock(file("ffmpeg/ffmpeg.exe", RuntimeRole::Ffmpeg, 1))
+            .validate()
+            .expect("empty package module is admitted");
+        assert!(
+            lock(file("ffmpeg/ffmpeg.exe", RuntimeRole::Ffmpeg, 0))
+                .validate()
+                .is_err()
+        );
     }
 }
