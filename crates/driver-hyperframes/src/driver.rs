@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use std::{path::PathBuf, time::Duration};
 const ID: &str = "hyperframes";
 const SCOPE: &str = "driver:hyperframes";
+/// Sealed Node copy that the Windows runner starts the HyperFrames CLI with.
+pub const WINDOWS_CHILD_NODE_TOOL: &str = "hyperframes-node-child";
 pub const LAUNCH_SOURCE: &str = "import{pathToFileURL}from'node:url';import{join}from'node:path';await(await import(pathToFileURL(join(process.argv[1],'semwright-hyperframes-runner.mjs')).href)).main()";
 
 #[derive(Deserialize, JsonSchema)]
@@ -408,17 +410,29 @@ impl HyperframesDriver {
             mount: value.into(),
             relative: String::new(),
         };
+        let mut argv = vec![
+            literal("--input-type=module"),
+            literal("--eval"),
+            literal(LAUNCH_SOURCE),
+            mount("runtime"),
+            mount("project"),
+            mount("output"),
+        ];
+        if cfg!(windows) {
+            // Node's module resolver walks every ancestor with lstat; inside the
+            // Windows sandbox the drive root is not readable. The runtime lock
+            // already admits only regular files, so there is no link to resolve.
+            argv.insert(0, literal("--preserve-symlinks"));
+            // A Windows Host tool can neither read nor start its own image, so the
+            // HyperFrames CLI child runs from a sealed copy of the same pinned Node.
+            argv.push(RuntimeToolArg::ToolPath {
+                tool: WINDOWS_CHILD_NODE_TOOL.into(),
+            });
+        }
         let job = context
             .start_runtime_tool_job_args(
                 "hyperframes-node",
-                vec![
-                    literal("--input-type=module"),
-                    literal("--eval"),
-                    literal(LAUNCH_SOURCE),
-                    mount("runtime"),
-                    mount("project"),
-                    mount("output"),
-                ],
+                argv,
                 input,
                 Duration::from_secs(300),
                 Some(RuntimeToolCwd {
@@ -566,7 +580,7 @@ impl HyperframesDriver {
                     "Native HyperFrames output exceeds byte budget",
                 ));
             }
-            let bytes = store::regular(&root.join(&frame.file), frame.bytes)?;
+            let bytes = store::regular(&store::join_relative(&root, &frame.file), frame.bytes)?;
             if bytes.len() as u64 != frame.bytes || model::sha(&bytes) != frame.sha256 {
                 return Err(Error::new(
                     ErrorCode::Conflict,

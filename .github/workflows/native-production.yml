@@ -136,7 +136,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.22.0'
-      - name: HyperFrames source G0 (182 boundary, 11 intake, 20 owner and 64 Node contracts)
+      - name: HyperFrames source G0 (182 boundary, 11 intake, 20 owner and 65 Node contracts)
         id: hf_source_g0
         if: github.event_name != 'workflow_dispatch' || inputs.native_scenario == 'contracts'
         shell: bash
@@ -185,12 +185,12 @@ jobs:
                   assert not any(actual[key] for key in (
                       "failures", "errors", "skipped", "expected_failures", "unexpected_successes"))
           text = (root / "node.tap").read_text(encoding="utf-8")
-          for label, expected in (("tests",64),("pass",64),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
+          for label, expected in (("tests",65),("pass",65),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
               values = re.findall(r"(?m)^# " + label + r" ([0-9]+)$", text)
               assert values == [str(expected)], (label, values)
           source_state(Path.cwd(), os.environ["GITHUB_SHA"])
           print(json.dumps({"source_sha": os.environ["GITHUB_SHA"],
-                            "python_passed": 213, "node_passed": 64, "skipped": 0}))
+                            "python_passed": 213, "node_passed": 65, "skipped": 0}))
           PY
       - name: Retain HyperFrames source G0 originals
         if: ${{ always() && steps.hf_source_g0.outcome != 'skipped' }}
@@ -686,7 +686,7 @@ jobs:
           import os, re
           from pathlib import Path
           text = (Path(os.environ["HF_ROOT"]) / "g0/node.tap").read_text()
-          for label, expected in (("tests",64),("pass",64),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
+          for label, expected in (("tests",65),("pass",65),("fail",0),("cancelled",0),("skipped",0),("todo",0)):
               values = re.findall(r"(?m)^# " + label + r" ([0-9]+)$", text)
               assert values == [str(expected)], (label, values)
           PY

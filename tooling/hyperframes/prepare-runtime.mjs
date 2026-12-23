@@ -2,9 +2,9 @@
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity}
+import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity,realpath}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='59bb935cbbaf8e19c650af3575fa5d58bd2013c96563cf6fca2434512790daf3';
+export const REVIEWED_RUNNER_SHA256='8e354bfc6d73d1d2029d5f0789637b04c6c3522b775e93cf976c546751128758';
 export const REVIEWED_CUT_SHA256='c58a01f86fd1403532b931a7cc4cacd856e5092af9d2665663df139ef1cae019';
 export const CUT_ENTRY='motionwright-web-cut.mjs';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
@@ -27,14 +27,14 @@ export function makeLock(files,options,node){
   validateLock(lock);return lock;
 }
 export async function collectRuntime(options,node){
-  const root=options.runtime;requireValue(path.isAbsolute(root)&&await fs.realpath(root)===root,'canonical_runtime');
+  const root=options.runtime;requireValue(path.isAbsolute(root)&&await realpath(root)===root,'canonical_runtime');
   const selected={runner:'semwright-hyperframes-runner.mjs','hyperframes-cli':'node_modules/hyperframes/bin/hyperframes.mjs',
     'package-lock':'package-lock.json',browser:options.browser,ffmpeg:options.ffmpeg,ffprobe:options.ffprobe};
   const roleByPath=new Map();
   for(const [role,file] of Object.entries(selected)){requireValue(relative(file)&&!roleByPath.has(file),'runtime_selected_path');roleByPath.set(file,role);}
   const rows=[];let total=0;
   async function visit(dir){
-    requireValue(await fs.realpath(dir)===dir,'runtime_directory_redirect');const entries=await fs.readdir(dir,{withFileTypes:true});
+    requireValue(await realpath(dir)===dir,'runtime_directory_redirect');const entries=await fs.readdir(dir,{withFileTypes:true});
     requireValue(entries.length>0&&entries.length<=30000,'runtime_directory_budget');
     for(const entry of entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
       const file=path.join(dir,entry.name),rel=path.relative(root,file).split(path.sep).join('/');
@@ -53,13 +53,13 @@ export async function collectRuntime(options,node){
   }
   await visit(root);requireValue(rows.some(row=>row.path===CUT_ENTRY),'reviewed_cut_pin');rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   validateDistribution(JSON.parse((await regular(path.join(root,'package-lock.json'),8*1024*1024)).toString('utf8')),
-    JSON.parse((await regular(path.join(root,'node_modules/hyperframes/package.json'),262144)).toString('utf8')));
+    JSON.parse((await regular(path.join(root,'node_modules','hyperframes','package.json'),262144)).toString('utf8')));
   return makeLock(rows,options,node);
 }
 export async function finalize(options){
   // These expected tool version strings are re-measured by the admitted adapter
   // inside Host before native rendering. This finalizer does not execute them.
-  requireValue(process.platform==='linux','native_profile_linux_required');
+  requireValue(process.platform==='linux'||process.platform==='win32','native_profile_platform_required');
   const lock=await collectRuntime(options,await actualNodeIdentity());
   const bytes=Buffer.from(JSON.stringify(lock,null,2)+'\n');requireValue(bytes.length<=8*1024*1024,'runtime_lock_budget');
   const destination=path.join(options.runtime,'runtime-lock.json');const handle=await fs.open(destination,'wx',0o600);
