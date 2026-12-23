@@ -45,6 +45,7 @@ const base = (phase: WebVideo["phase"]): WebVideo => ({
   request_id: "11111111-1111-4111-8111-111111111111", deliverable_id: deliverableId, revision: project.revision,
   phase, clips: clips([]), joined: 0, total: 1080, problem: null, video: null,
 });
+let copy: number[] | null = null;
 const token = () => "2222222" + project.revision + "-2222-4222-8222-222222222222";
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -56,6 +57,8 @@ const token = () => "2222222" + project.revision + "-2222-4222-8222-222222222222
     if (command === "stop_web_video") return structuredClone(video = { ...video!, phase: "stopping" });
     if (command === "choose_video_destination") return destination;
     if (command === "export_native_av_master") return { destination: (args.request as { destination: string }).destination };
+    if (command === "review_native_av_master" && !(args.request as { stream?: boolean }).stream)
+      return copy ?? new Promise(() => undefined);
     if (command === "review_native_av_master") return {
       schema: "motionwright.native-av-review/1", project_id: project.id, generation: project.generation, revision: project.revision,
       deliverable_id: deliverableId, export_token: (args.request as { export_token: string }).export_token, stream_token: stream,
@@ -77,6 +80,7 @@ const token = () => "2222222" + project.revision + "-2222-4222-8222-222222222222
   fail: (code: string, detail: string) => {
     video = { ...base("failed"), problem: { scene_id: project.scenes[0].id, code, detail } };
   },
+  copy: (bytes: number[]) => { copy = bytes; },
   stopped: () => { video = base("stopped"); },
   cancelPicker: () => { destination = null; },
   edit: () => {
