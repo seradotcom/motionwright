@@ -16,7 +16,7 @@ from source_lock_admission import load_source_lock, verify_source_lock
 VERSION='0.8.181'
 COMMIT='ae02e5aceff4742e5d72c20f0859eb3e6b449035'
 METADATA_SHA='d3f1dd614e50191bd08391108fb17e521aded5c9a9aa0f30947672f8667ea673'
-RUNNER_SHA='e2352fe31555f06f8a423e1cad4d84e8ff196f9707d04961ab476855d080b7b0'
+RUNNER_SHA='8e354bfc6d73d1d2029d5f0789637b04c6c3522b775e93cf976c546751128758'
 INTEGRITY='sha512-rBShZnCVW5xLe+6VViIv+SEAjYQ1Z9z8mt5M+XTCHoRj/eGRg5Z/yyvVNsWZZeuipoba5yhNfodOnwn94n4PPw=='
 RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz'
 ROLES={'runner','hyperframes-cli','package-lock','browser','ffmpeg','ffprobe'}
