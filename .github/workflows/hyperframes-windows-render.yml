@@ -15,8 +15,8 @@ defaults:
   run:
     shell: bash
 env:
-  # The Semwright Windows runtime line: Driver Host sandbox and the Node build recipe.
-  SEMWRIGHT_WINDOWS_SHA: cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b
+  # The product's Semwright pin, for its Windows Node build recipe.
+  SEMWRIGHT_WINDOWS_SHA: b45ecd27c200748d73266a994a64432426692c4a
 
 jobs:
   windows-node:

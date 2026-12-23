@@ -17,7 +17,7 @@ import re
 import stat
 import sys
 
-PIN = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+PIN = "b45ecd27c200748d73266a994a64432426692c4a"
 SCHEMA = "motionwright.runtime-profile-bundle/1"
 MANIFEST = "runtime-profile.json"
 MAX_FILE = 512 * 1024 * 1024
@@ -26,8 +26,8 @@ MAX_JSON = 8 * 1024 * 1024
 MAX_FILES = 30_000
 MAX_DIRS = 8_192
 MC_PINS = {
-    "runtime/render.mjs": "2352639a228212ac19459761cbc4914c02946199dc3e875fc329b68ccfb30b2e",
-    "runtime/package-lock.json": "47a141493beca9d80bbf50bb8729e46233048fad490bd5f8f92e965ec228d3a2",
+    "runtime/render.mjs": "c5a4006585a50f29a202ef3ebb10dbd19d08c8f8665697892555252205d9ee10",
+    "runtime/package-lock.json": "98973b20ad930ce9c6ab8346843cd58c16cf9480ac393094bbfaf262ca1cb2aa",
     "runtime/package.json": "d9e8d22fa1b45a3c4caee639d6f1d2f5dca08eafa2c26cbe7fee493a643a4394",
 }
 HF_RUNNER = "1c537a549b5fe0e13562f5749859e21512cd8f7edced3f10eac36f6b0a085e2a"

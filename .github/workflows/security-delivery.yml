@@ -348,12 +348,12 @@ jobs:
           python3 -B - <<'PY_RUNTIME_PROFILES'
           import hashlib, importlib.util, json, os, re, subprocess
           from pathlib import Path
-          pin = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+          pin = "b45ecd27c200748d73266a994a64432426692c4a"
           metadata = json.loads(subprocess.run(
               ["cargo", "metadata", "--locked", "--format-version", "1"],
               check=True, capture_output=True, text=True).stdout)
           sdk = next(item for item in metadata["packages"] if item["name"] == "semwright-native-sdk")
-          assert sdk["version"] == "1.0.0" and sdk["source"].endswith("#" + pin)
+          assert sdk["version"] == "1.1.0" and sdk["source"].endswith("#" + pin)
           candidates = [parent / "integrations/motion-canvas/runtime"
                         for parent in Path(sdk["manifest_path"]).parents]
           runtime = next(path for path in candidates if (path / "render.mjs").is_file())

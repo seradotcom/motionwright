@@ -265,7 +265,7 @@ def finish_render(native, prepared, evidence, output_root, work_root,
         "schema": "motionwright.manim.camera.native-e2e/1",
         "native_manim_camera_e2e": "PASS",
         "motionwright_sha": source_sha, "semwright_sha": semwright_sha,
-        "semwright_version": "1.0.0", "manim_version": "0.21.0",
+        "semwright_version": "1.1.0", "manim_version": "0.21.0",
         "project": prepared["binding"],
         "source_project_sha256": prepared["seed"]["source_project_sha256"],
         "plan_sha256": prepared["plan_sha256"],
@@ -293,7 +293,7 @@ def verified_publication(root, source_sha, semwright_sha, sealed_originals, *, f
             and result.get("native_manim_camera_e2e") == "PASS"
             and result.get("motionwright_sha") == source_sha
             and result.get("semwright_sha") == semwright_sha
-            and result.get("semwright_version") == "1.0.0"
+            and result.get("semwright_version") == "1.1.0"
             and result.get("manim_version") == "0.21.0"
             and result.get("native_effect_invocations") == 1
             and result.get("sealed_custody_required") is True

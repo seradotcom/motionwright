@@ -120,6 +120,8 @@ fn receipt_fixture(
             provider_generation: Some(2),
         }),
         dry_run: false,
+        route_level: None,
+        fidelity: None,
     };
     ProductionReceipt {
         id: Uuid::new_v4(),
