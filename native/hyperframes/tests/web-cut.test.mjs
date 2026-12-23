@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {WINDOWS_CHILD_PRELOAD} from '../semwright-hyperframes-runner.mjs';
-import {validateRequest,captureArguments,complaints,environments,joinPicture,joinSound,pageProblems,place,Refusal} from '../motionwright-web-cut.mjs';
+import {validateRequest,captureArguments,complaints,environments,graphOption,joinPicture,joinSound,pageProblems,place,Refusal} from '../motionwright-web-cut.mjs';
 
 const pin='0'.repeat(64);
 const request=kind=>({schema:'motionwright.web-'+kind+'-request/1',fingerprint:pin,manifest_sha256:pin,runtime_lock_sha256:pin,attempt_id:kind+'-1'});
@@ -38,6 +38,12 @@ test('a video without sounds has no sound, and music yields to the voice',()=>{
   assert.equal(joinSound(mix,{...plan,sounds:[sound('voice'),sound('music')],ducking:{threshold_db:-40,attenuation_db:12,attack:0.02,release:0.3}},
     [clip],({role})=>({path:'/sounds/'+role,duration:2}),null),true);
   assert.ok(mix.steps.some(step=>step.includes('sidechaincompress')));
+});
+test('a long filter graph is read from a file by any FFmpeg, development builds included',()=>{
+  const version=library=>'ffmpeg version N-92722-gf22fcd4483\nlibavutil      56. 24.101 / 56. 24.101\nlibavfilter    '+library+' / '+library+'\n';
+  assert.deepEqual([' 7. 46.101',' 9. 12.100'].map(found=>graphOption(version(found))),['-filter_complex_script','-filter_complex_script']);
+  assert.deepEqual(['10.  4.100','12.  1.102'].map(found=>graphOption(version(found))),['-/filter_complex','-/filter_complex']);
+  assert.equal(graphOption(''),'-/filter_complex');
 });
 test('what a page reported is told once, in one line each',()=>{
   assert.deepEqual(pageProblems({errors:[{text:'title is\n not defined',line:3},{text:'title is not defined',line:3},{text:'404 loading media/a.jpg'},{}]}),

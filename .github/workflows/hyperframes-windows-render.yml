@@ -127,12 +127,14 @@ jobs:
           # npm on Windows ignores --prefix for project commands, so run each one inside its folder.
           flags=(--ignore-scripts --bin-links=false --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org)
           (cd "$runtime" && npm install --package-lock-only "${flags[@]}" && npm ci --omit=dev "${flags[@]}")
-          # FFmpeg and FFprobe come from npm packages pinned by integrity in a committed lock.
+          # FFmpeg comes from a wheel pinned by hash, FFprobe from an npm package pinned by integrity.
           media="$(cygpath -u "$RUNNER_TEMP")/hf-media-tools"
           mkdir -p "$media"
-          cp tooling/hyperframes/windows-live/media-tools/package.json tooling/hyperframes/windows-live/media-tools/package-lock.json "$media/"
+          cp tooling/hyperframes/windows-live/media-tools/package.json tooling/hyperframes/windows-live/media-tools/package-lock.json tooling/hyperframes/windows-live/media-tools/requirements.txt "$media/"
           (cd "$media" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
-          cp "$media/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe" "$runtime/tools/ffmpeg.exe"
+          (cd "$media" && python -m pip download --quiet --disable-pip-version-check --no-deps --only-binary=:all: \
+            --require-hashes --requirement requirements.txt --dest wheel && python -m zipfile -e wheel/*.whl wheel)
+          cp "$media"/wheel/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-*.exe "$runtime/tools/ffmpeg.exe"
           cp "$media/node_modules/@ffprobe-installer/win32-x64/ffprobe.exe" "$runtime/tools/ffprobe.exe"
           # Chrome headless shell at the exact revision the installed Puppeteer pins.
           revision="$("$node_tool" -e "const p=require('node:path');const r=require('node:module').createRequire(p.join(process.argv[1],'package.json'));const e=r.resolve('puppeteer-core');process.stdout.write(r(p.join(p.dirname(e),'revisions.js')).PUPPETEER_REVISIONS['chrome-headless-shell'])" "$(cygpath -w "$runtime")")"
