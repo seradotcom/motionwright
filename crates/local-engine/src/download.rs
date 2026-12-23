@@ -120,13 +120,16 @@ fn fetch_with(
         report(here);
         match ask(here) {
             Ok((start, body)) => {
-                let mut options = fs::OpenOptions::new();
-                options.create(true).append(true);
-                let mut written = options.open(file)?;
-                if start != here {
-                    written.set_len(0)?;
+                let mut written = if start == here {
+                    fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(file)?
+                } else {
+                    // Windows does not shorten a file that is open to append.
                     here = 0;
-                }
+                    fs::File::create(file)?
+                };
                 here = receive(body, &mut written, here, bytes, stop, report)?;
             }
             Err(_) if stop.load(Ordering::Relaxed) => return Err(Error::Stopped),

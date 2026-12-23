@@ -230,8 +230,6 @@ jobs:
           (cd _semwright && cargo build --locked -p semwright-daemon --bin semwrightd -p semwright-cli --bin semwright)
           cargo build --locked -p motionwright-driver-hyperframes --bin semwright-hyperframes-driver
           cargo build --locked -p motionwright-local-engine --example make-a-video
-      - name: Test how the engine is installed
-        run: cargo test --locked -p motionwright-local-engine --lib
       - name: Build the engine pack
         run: |
           set -euo pipefail
@@ -252,6 +250,9 @@ jobs:
           set -euo pipefail
           target/debug/examples/make-a-video.exe "$(cygpath -w "$RUNNER_TEMP")\\shipped" "$LOCALAPPDATA\\Motionwright check\\engine" \
             2>&1 | tee verification/first-video/run.log
+      - name: Test how the engine is installed
+        if: always()
+        run: cargo test --locked -p motionwright-local-engine --lib
       - name: Keep the video and what the broker said
         if: always()
         run: |
