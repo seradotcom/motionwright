@@ -167,6 +167,22 @@ pub(crate) fn literal(value: &str) -> RuntimeToolArg {
     }
 }
 
+/// The arguments of a fixed Node tool, with what its Windows sandbox also needs.
+pub(crate) fn node_arguments(mut argv: Vec<RuntimeToolArg>) -> Vec<RuntimeToolArg> {
+    if cfg!(windows) {
+        // Node's module resolver walks every ancestor with lstat; inside the
+        // Windows sandbox the drive root is not readable. The runtime lock
+        // already admits only regular files, so there is no link to resolve.
+        argv.insert(0, literal("--preserve-symlinks"));
+        // A Windows Host tool can neither read nor start its own image, so the
+        // HyperFrames CLI child runs from a sealed copy of the same pinned Node.
+        argv.push(RuntimeToolArg::ToolPath {
+            tool: WINDOWS_CHILD_NODE_TOOL.into(),
+        });
+    }
+    argv
+}
+
 pub struct HyperframesDriver {
     project: Option<Store>,
     runtime: Option<PathBuf>,
@@ -410,25 +426,14 @@ impl HyperframesDriver {
             mount: value.into(),
             relative: String::new(),
         };
-        let mut argv = vec![
+        let argv = node_arguments(vec![
             literal("--input-type=module"),
             literal("--eval"),
             literal(LAUNCH_SOURCE),
             mount("runtime"),
             mount("project"),
             mount("output"),
-        ];
-        if cfg!(windows) {
-            // Node's module resolver walks every ancestor with lstat; inside the
-            // Windows sandbox the drive root is not readable. The runtime lock
-            // already admits only regular files, so there is no link to resolve.
-            argv.insert(0, literal("--preserve-symlinks"));
-            // A Windows Host tool can neither read nor start its own image, so the
-            // HyperFrames CLI child runs from a sealed copy of the same pinned Node.
-            argv.push(RuntimeToolArg::ToolPath {
-                tool: WINDOWS_CHILD_NODE_TOOL.into(),
-            });
-        }
+        ]);
         let job = context
             .start_runtime_tool_job_args(
                 "hyperframes-node",

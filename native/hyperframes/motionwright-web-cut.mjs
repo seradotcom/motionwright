@@ -10,7 +10,7 @@ import {spawn} from 'node:child_process';
 import {createReadStream} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
-import {sha,requireValue,strict,regular,validateLock,actualNodeIdentity} from './semwright-hyperframes-runner.mjs';
+import {sha,requireValue,strict,regular,realpath,validateLock,nodeExecutable,actualNodeIdentity,WINDOWS_CHILD_PRELOAD} from './semwright-hyperframes-runner.mjs';
 
 const REQUESTS={scene:'motionwright.web-scene-request/1',cut:'motionwright.web-cut-request/1',look:'motionwright.web-look-request/1'};
 const MANIFESTS={scene:'motionwright-scene.json',cut:'motionwright-cut.json',look:'motionwright-look.json'};
@@ -20,6 +20,7 @@ export const RECEIPT='receipt.json';
 const FOLDERS=[['web','sources'],['web','results']];
 const PROGRESS='progress.json';
 const LOG_TAIL=65536;
+const WINDOWS=process.platform==='win32';
 /** Finished stretches of a scene are kept, so stopping a long one never starts it over. */
 const STRETCH_FRAMES=240;
 /** How long a work folder counts as in use after its last sign of life. */
@@ -67,7 +68,7 @@ async function names(root,dir='') {
 }
 
 /** The same closure the shape renderer checks: every file, and no other. */
-async function openRuntime(root,expected) {
+async function openRuntime(root,expected,executable) {
   const bytes=await regular(path.join(root,'runtime-lock.json'),8*1024*1024);
   demand(sha(bytes)===expected,'runtime_changed');
   const lock=strict(bytes),roles=validateLock(lock);
@@ -77,12 +78,40 @@ async function openRuntime(root,expected) {
     const found=await fileDigest(path.join(root,file.path));
     demand(found.sha256===file.sha256&&found.bytes===file.bytes,'runtime_changed',file.path);
   }
-  const node=await actualNodeIdentity();
+  const node=await actualNodeIdentity(executable);
   demand(node.sha256===lock.node_sha256&&node.version===lock.node_version,'runtime_changed','node');
   // FFmpeg 7 replaced the option that reads a filter graph from a file.
   const older=Number(/version n?(\d+)\./.exec(lock.ffmpeg_version)?.[1])<7;
-  return {...Object.fromEntries([...roles].map(([role,file])=>[role,path.join(root,file.path)])),
+  return {node:executable,...Object.fromEntries([...roles].map(([role,file])=>[role,path.join(root,file.path)])),
     script_option:older?'-filter_complex_script':'-/filter_complex'};
+}
+
+/** What the programs of this job may see. The owner's environment never reaches
+ *  them. On Windows the CLI, and each Node it starts, also needs the fixed flags
+ *  that let it work inside the sandbox. */
+export function environments(roles,work,{windows=WINDOWS,owner=process.env}={}) {
+  const temp=path.join(work,'t');
+  const env={PATH:path.dirname(roles.ffmpeg),LANG:'C.UTF-8',LC_ALL:'C.UTF-8',CI:'true',NO_COLOR:'1',
+    HYPERFRAMES_NO_TELEMETRY:'1',DO_NOT_TRACK:'1',HYPERFRAMES_BROWSER_PATH:roles.browser,HYPERFRAMES_FFMPEG_PATH:roles.ffmpeg,
+    HYPERFRAMES_FFPROBE_PATH:roles.ffprobe,HYPERFRAMES_EXTRACT_CACHE_DIR:'disabled',
+    HOME:owner.HOME??path.join(work,'home'),XDG_CACHE_HOME:path.join(work,'cache'),TMPDIR:temp};
+  if(!windows)return {env,cli_env:env};
+  for(const key of ['SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA'])if(owner[key])env[key]=owner[key];
+  if(env.SystemRoot)env.PATH+=path.delimiter+path.join(env.SystemRoot,'System32');
+  env.TEMP=temp;env.TMP=temp;
+  return {env,cli_env:{...env,NODE_OPTIONS:['--preserve-symlinks','--preserve-symlinks-main',
+    '--import=data:text/javascript;base64,'+Buffer.from(WINDOWS_CHILD_PRELOAD).toString('base64')].join(' ')}};
+}
+
+/** Windows refuses to move or delete what another program, such as a virus
+ *  scanner, is still reading. That passes on its own. */
+const REMOVE={recursive:true,force:true,maxRetries:5,retryDelay:200};
+async function move(from,to) {
+  for(let left=WINDOWS?10:0;;left--) {
+    try {return await fs.rename(from,to);}
+    catch(error) {if(left===0||!['EPERM','EACCES','EBUSY'].includes(error?.code))throw error;}
+    await wait(200);
+  }
 }
 
 /** Reads a prepared folder and copies it where only this job can touch it. */
@@ -109,7 +138,9 @@ async function openFolder(root,kind,request,destination) {
 async function run(executable,argv,{env,cwd,line=()=>{},limit=LOG_TAIL}) {
   let out='',err='',pending='';
   const {code,signal}=await new Promise((resolve,reject)=>{
-    const child=spawn(executable,argv,{env,cwd,stdio:['ignore','pipe','pipe']});
+    // The Windows sandbox cannot open NUL, so there an empty pipe takes its place.
+    const child=spawn(executable,argv,{env,cwd,stdio:[WINDOWS?'pipe':'ignore','pipe','pipe'],windowsHide:true});
+    child.stdin?.on('error',()=>{}).end();
     child.stdout.setEncoding('utf8').on('data',chunk=>{
       out=(out+chunk).slice(-limit);
       const lines=(pending+chunk).split('\n');
@@ -154,25 +185,30 @@ async function confirmPicture(tools,file,{width,height,frames,fps_num,fps_den}) 
   return found;
 }
 
+/** The lines that say what went wrong. Those of the browser and of the sandbox
+ *  adapter only count when there is nothing better. */
+export function complaints(text) {
+  const said=text.split('\n').map(line=>line.trim()).filter(line=>/error|failed|timed? ?out/i.test(line)&&!line.startsWith('@hf-progress'));
+  const clear=said.filter(line=>!/^(\[\d+[:/]|hyperframes-(child|browser)=)/.test(line));
+  return clear.length?clear:said;
+}
+
 async function scene(tools,manifest,progress) {
-  const {work,env}=tools;
+  const {work,env,cli_env}=tools;
   const expected={width:manifest.width*manifest.density,height:manifest.height*manifest.density,
     frames:manifest.frames,fps_num:manifest.fps_num,fps_den:manifest.fps_den};
   demand([expected.width,expected.height,expected.frames,expected.fps_num,expected.fps_den].every(count),'source_changed');
   const captured=path.join(work,'captured.mp4');
   const folder=path.join(work,'source');
-  const {ok,out,err}=await run(process.platform==='linux'?'/proc/self/exe':process.execPath,captureArguments(tools['hyperframes-cli'],{...manifest,folder},captured),
-    {env:{...env,HF_SEGMENTED_CAPTURE:'true',HF_SEGMENT_FRAMES:String(STRETCH_FRAMES)},cwd:folder,line:text=>{
+  const {ok,out,err}=await run(tools.node,captureArguments(tools['hyperframes-cli'],{...manifest,folder},captured),
+    {env:{...cli_env,HF_SEGMENTED_CAPTURE:'true',HF_SEGMENT_FRAMES:String(STRETCH_FRAMES)},cwd:folder,line:text=>{
       if(!text.startsWith('@hf-progress '))return;
       try {
         const step=JSON.parse(text.slice(13));
         if(step.code==='capture'&&count(step.done))progress(Math.min(step.done,manifest.frames),manifest.frames);
       } catch {/* A cut line only skips one update. */}
     }});
-  if(!ok) {
-    const said=(out+'\n'+err).split('\n').map(line=>line.trim()).filter(line=>/error|failed|timed? ?out/i.test(line)&&!line.startsWith('@hf-progress'));
-    throw new Refusal('scene_did_not_render',said.slice(-4).join('\n')||err.slice(-600));
-  }
+  if(!ok)throw new Refusal('scene_did_not_render',complaints(out+'\n'+err).slice(-4).join('\n')||err.slice(-600));
   const found=await confirmPicture(tools,captured,expected);
   const split=async(argv,name)=>{
     const {ok,err}=await run(tools.ffmpeg,['-v','error','-nostdin','-i',captured,...argv,path.join(tools.result,name)],{env,cwd:work});
@@ -199,18 +235,17 @@ export function pageProblems(report) {
 
 /** Opens a scene, listens to what it reports and takes its picture at a few moments. */
 async function look(tools,manifest,progress) {
-  const {work,env}=tools,folder=path.join(work,'source'),moments=manifest.seconds;
+  const {work,env,cli_env}=tools,folder=path.join(work,'source'),moments=manifest.seconds;
   demand(manifest.schema==='motionwright.web-look/1'&&count(manifest.width)&&count(manifest.height)&&count(manifest.fps_num)&&count(manifest.fps_den)
     &&Array.isArray(moments)&&moments.length>0&&moments.length<=24&&moments.every(at=>Number.isFinite(at)&&at>=0),'source_changed');
-  const node=process.platform==='linux'?'/proc/self/exe':process.execPath;
-  const call=(...argv)=>run(node,[tools['hyperframes-cli'],...argv],{env,cwd:folder,limit:4*1024*1024});
+  const call=(...argv)=>run(tools.node,[tools['hyperframes-cli'],...argv],{env:cli_env,cwd:folder,limit:4*1024*1024});
   const taken=path.join(work,'taken');
   const [checked,{ok,out,err}]=await Promise.all([call('validate',folder,'--json','--no-contrast'),
     call('snapshot',folder,'--at',moments.join(','),'--no-end','--keep','--no-browser-gpu','--describe','false','--output',taken)]);
   let report=null;
   // The report follows whatever else was printed.
   try {report=JSON.parse(checked.out.slice(checked.out.search(/^\{/m)));} catch {/* The pictures still tell most of it. */}
-  if(!ok)throw new Refusal('scene_did_not_open',[...pageProblems(report),...(out+'\n'+err).split('\n').filter(line=>/error|failed|timed? ?out/i.test(line)).slice(-3)].join('\n'));
+  if(!ok)throw new Refusal('scene_did_not_open',[...pageProblems(report),...complaints(out+'\n'+err).slice(-3)].join('\n'));
   let size=null;
   for(const [index,at] of moments.entries()) {
     const name='still-'+String(index+1).padStart(2,'0')+'.jpg',file=path.join(tools.result,name);
@@ -403,7 +438,7 @@ async function claim(work,attempt,done) {
 }
 
 /** Does one request and returns its receipt. A finished one is returned as it is. */
-export async function perform(kind,request,{runtime,project,output}) {
+export async function perform(kind,request,{runtime,project,output,node}) {
   const target=place(output,kind,request.fingerprint,request.runtime_lock_sha256);
   const done=await finished(target);
   if(done)return done;
@@ -419,7 +454,7 @@ export async function perform(kind,request,{runtime,project,output}) {
     written=written.then(async()=>{
       const draft=path.join(attempt,PROGRESS+'.part');
       await fs.writeFile(draft,json(value));
-      await fs.rename(draft,path.join(attempt,PROGRESS));
+      await move(draft,path.join(attempt,PROGRESS));
     }).catch(()=>{});
     return written;
   };
@@ -429,14 +464,11 @@ export async function perform(kind,request,{runtime,project,output}) {
     release=await claim(work,request.attempt_id,()=>finished(target));
     const other=await finished(target);
     if(other) {release?.();return other;}
-    await fs.rm(path.join(work,'t'),{recursive:true,force:true});
+    await fs.rm(path.join(work,'t'),REMOVE);
     for(const dir of [result,...['source','t','cache','home'].map(name=>path.join(work,name))])await fs.mkdir(dir,{recursive:true,mode:0o700});
     const manifest=await openFolder(project,kind,request,path.join(work,'source'));
-    const roles=await openRuntime(runtime,request.runtime_lock_sha256);
-    const tools={...roles,output,lock:request.runtime_lock_sha256,result,work,env:{PATH:path.dirname(roles.ffmpeg),LANG:'C.UTF-8',LC_ALL:'C.UTF-8',CI:'true',NO_COLOR:'1',
-      HYPERFRAMES_NO_TELEMETRY:'1',DO_NOT_TRACK:'1',HYPERFRAMES_BROWSER_PATH:roles.browser,HYPERFRAMES_FFMPEG_PATH:roles.ffmpeg,
-      HYPERFRAMES_FFPROBE_PATH:roles.ffprobe,HYPERFRAMES_EXTRACT_CACHE_DIR:'disabled',
-      HOME:process.env.HOME??path.join(work,'home'),XDG_CACHE_HOME:path.join(work,'cache'),TMPDIR:path.join(work,'t')}};
+    const roles=await openRuntime(runtime,request.runtime_lock_sha256,node);
+    const tools={...roles,...environments(roles,work),output,lock:request.runtime_lock_sha256,result,work};
     const measured=await {scene,cut,look}[kind](tools,manifest,(done,total)=>{void report({state:'rendering',done,total});});
     const files=[];
     for(const name of (await names(result)).sort())files.push({path:name,...await fileDigest(path.join(result,name))});
@@ -444,29 +476,32 @@ export async function perform(kind,request,{runtime,project,output}) {
       runtime_lock_sha256:request.runtime_lock_sha256,...measured,files};
     await fs.writeFile(path.join(result,RECEIPT),json(receipt),{flag:'wx'});
     await report({state:'completed',done:measured.frames,total:measured.frames},true);
-    try {await fs.rename(result,target);}
+    try {await move(result,target);}
     catch(error) {if(!await finished(target))throw error;}   // Another attempt finished first.
     // Only this job's own copies and temporary files.
     release();
-    await fs.rm(work,{recursive:true,force:true});
+    await fs.rm(work,REMOVE).catch(()=>{});
     return receipt;
   } catch(error) {
     const code=error instanceof Refusal?error.code:/^[a-z_]{1,64}$/.test(error?.message??'')?error.message:'internal';
     await report({state:'failed',done:0,total:0,code,detail:error instanceof Refusal?error.detail:''},true);
-    if(release) {release();await fs.rm(work,{recursive:true,force:true}).catch(()=>{});}
+    if(release) {release();await fs.rm(work,REMOVE).catch(()=>{});}
     throw error;
   }
 }
 
 export async function main() {
   try {
-    requireValue(process.argv.length===3,'arguments');
-    const [runtime,shared]=process.argv.slice(1),[project,output]=FOLDERS.map(name=>path.join(shared,...name));
-    for(const root of [runtime,project,output])requireValue(path.isAbsolute(root)&&await fs.realpath(root)===root,'mount');
+    // A Windows Host tool can neither read nor start its own file, so the Host also
+    // hands over a sealed copy of the same Node.
+    requireValue(process.argv.length===(WINDOWS?4:3),'arguments');
+    const [runtime,shared,copy]=process.argv.slice(1),node=WINDOWS?copy:nodeExecutable(),[project,output]=FOLDERS.map(name=>path.join(shared,...name));
+    for(const root of [runtime,project,output])requireValue(path.isAbsolute(root)&&await realpath(root)===root,'mount');
+    requireValue(path.isAbsolute(node)&&(!WINDOWS||path.extname(node).toLowerCase()==='.exe'),'node');
     let text='';
     for await(const chunk of process.stdin.setEncoding('utf8')) {text+=chunk;requireValue(text.length<=65536,'request');}
     const request=JSON.parse(text),kind=validateRequest(request);
-    const receipt=await perform(kind,request,{runtime,project,output});
+    const receipt=await perform(kind,request,{runtime,project,output,node});
     process.stdout.write(JSON.stringify({schema:'motionwright.web-cut-result/1',kind,fingerprint:receipt.fingerprint,frames:receipt.frames})+'\n');
   } catch(error) {
     process.stderr.write('web-cut: '+(error instanceof Refusal?error.code:'internal')+'\n');

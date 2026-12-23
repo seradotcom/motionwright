@@ -5,7 +5,7 @@
 //! every byte, records or joins, and publishes a finished folder at once.
 use crate::{
     Error, ErrorCode, Result,
-    driver::literal,
+    driver::{literal, node_arguments},
     model::{
         self,
         web::{
@@ -80,7 +80,7 @@ pub(crate) struct WebJobs<'a> {
 
 impl WebJobs<'_> {
     fn directory(&self, name: &str) -> Result<PathBuf> {
-        let path = self.output.join(name);
+        let path = store::join_relative(self.output, name);
         fs::create_dir_all(&path).map_err(|_| {
             Error::new(
                 ErrorCode::Unavailable,
@@ -93,7 +93,7 @@ impl WebJobs<'_> {
     /// A finished folder, or nothing. Its receipt is written last, so a folder
     /// without a matching one is never reported as done.
     fn finished(&self, request: &WebStartArgs) -> Result<Option<WebReceipt>> {
-        let folder = self.output.join(result_directory(request));
+        let folder = store::join_relative(self.output, &result_directory(request));
         if !folder.is_dir() {
             return Ok(None);
         }
@@ -107,7 +107,7 @@ impl WebJobs<'_> {
             && receipt.files.iter().all(|file| {
                 relative(&file.path)
                     && model::sha_valid(&file.sha256)
-                    && fs::symlink_metadata(folder.join(&file.path))
+                    && fs::symlink_metadata(store::join_relative(&folder, &file.path))
                         .is_ok_and(|found| found.is_file() && found.len() == file.bytes)
             });
         if !whole {
@@ -219,13 +219,13 @@ impl WebJobs<'_> {
         let job = context
             .start_runtime_tool_job_args(
                 "hyperframes-node",
-                vec![
+                node_arguments(vec![
                     literal("--input-type=module"),
                     literal("--eval"),
                     literal(LAUNCH_SOURCE),
                     mount("runtime"),
                     mount("output"),
-                ],
+                ]),
                 input,
                 JOB_LIMIT,
                 Some(RuntimeToolCwd {
@@ -265,9 +265,7 @@ impl WebJobs<'_> {
     }
 
     fn progress(&self, id: &str) -> Progress {
-        let path = self
-            .output
-            .join(RESULTS)
+        let path = store::join_relative(self.output, RESULTS)
             .join(format!("attempt-{id}"))
             .join("progress.json");
         store::regular(&path, 64 * 1024)
