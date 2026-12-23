@@ -163,7 +163,7 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
         self.assertFalse(row["native_runtime_or_distribution_certified"])
         self.assertEqual(row["direct_owners"], [
             "motionwright-manim-profile@0.1.0",
-            "semwright-driver-motion-canvas@1.0.0",
+            "semwright-driver-motion-canvas@1.1.0",
         ])
         self.assertEqual(len(row["transitive_owners"]), 6)
 

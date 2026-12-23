@@ -114,8 +114,8 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use workflow_native::{WorkflowActionFailure, WorkflowActionRequest, WorkflowActionResponse};
 
-const SEMWRIGHT_REVISION: &str = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534";
-const SEMWRIGHT_VERSION: &str = "1.0.0";
+const SEMWRIGHT_REVISION: &str = "b45ecd27c200748d73266a994a64432426692c4a";
+const SEMWRIGHT_VERSION: &str = "1.1.0";
 
 #[derive(Clone)]
 struct AppState {

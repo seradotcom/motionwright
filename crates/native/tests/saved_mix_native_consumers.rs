@@ -288,6 +288,8 @@ fn connection(root: &Path, resource: String) -> ProductionConnection {
             provider_generation: Some(1),
         }),
         dry_run: false,
+        route_level: None,
+        fidelity: None,
     };
     fs::write(
         root.join("execution.json"),

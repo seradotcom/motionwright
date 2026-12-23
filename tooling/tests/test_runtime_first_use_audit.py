@@ -110,11 +110,11 @@ class FirstUseAuditTests(unittest.TestCase):
         observations = []
         def fake_probe(path):
             observations.append(path)
-            return "1.0.0"
+            return "1.1.0"
         output = self.inspect(probe_version=True, version_probe=fake_probe)
         self.assertEqual(observations, [self.cli])
         self.assertEqual(output["status"], "CLI_VERSION_COMPATIBLE")
-        self.assertEqual(output["semwright_observed_version"], "1.0.0")
+        self.assertEqual(output["semwright_observed_version"], "1.1.0")
         self.assertEqual(output["claims"]["broker_ready"], "NOT_TESTED")
 
     def test_mismatched_version_fails_closed(self):
@@ -402,10 +402,10 @@ class FirstUseAuditTests(unittest.TestCase):
     def test_real_subprocess_arguments_are_readonly_and_secret_free(self):
         from unittest.mock import Mock
         process = Mock()
-        process.stdout = io.BytesIO(b"semwright 1.0.0\n")
+        process.stdout = io.BytesIO(b"semwright 1.1.0\n")
         process.wait.return_value = 0
         with patch.object(audit.subprocess, "Popen", return_value=process) as start:
-            self.assertEqual(audit.probe_cli_version(self.cli), "1.0.0")
+            self.assertEqual(audit.probe_cli_version(self.cli), "1.1.0")
         args = start.call_args.args[0]
         self.assertEqual(args, [str(self.cli), "--version"])
         self.assertNotIn("never-export-this-token", json.dumps(args))

@@ -91,6 +91,8 @@ fn connection(directory: &Path, resource: String) -> ProductionConnection {
                     execution_provider: Some(provider.into()),
                     provider_generation: Some(1),
                 }),
+                route_level: None,
+                fidelity: None,
             },
             warnings: vec![],
         };

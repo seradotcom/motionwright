@@ -136,6 +136,8 @@ mod routed {
                 provider_generation: None,
             }),
             dry_run: false,
+            route_level: None,
+            fidelity: None,
         };
         let simulate_effect =
             action.mutation() && !matches!(reply, Reply::KnownRejection | Reply::GuardRefusedKnown);
