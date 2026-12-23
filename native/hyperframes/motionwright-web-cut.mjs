@@ -185,12 +185,14 @@ async function confirmPicture(tools,file,{width,height,frames,fps_num,fps_den}) 
   return found;
 }
 
-/** The lines that say what went wrong. Those of the browser and of the sandbox
- *  adapter only count when there is nothing better. */
-export function complaints(text) {
+/** The lines that say what went wrong, after a browser that stopped by itself.
+ *  Other lines of the browser and of the sandbox adapter only count when there is
+ *  nothing better. */
+export function complaints(text,most=Infinity) {
   const said=text.split('\n').map(line=>line.trim()).filter(line=>/error|failed|timed? ?out/i.test(line)&&!line.startsWith('@hf-progress'));
   const clear=said.filter(line=>!/^(\[\d+[:/]|hyperframes-(child|browser)=)/.test(line));
-  return clear.length?clear:said;
+  const stopped=[...text.matchAll(/^hyperframes-browser=crashed; (.*)$/gm)].map(([,how])=>'The browser stopped: '+how);
+  return [...stopped.slice(-1),...(clear.length?clear:said).slice(-most)];
 }
 
 async function scene(tools,manifest,progress) {
@@ -208,7 +210,7 @@ async function scene(tools,manifest,progress) {
         if(step.code==='capture'&&count(step.done))progress(Math.min(step.done,manifest.frames),manifest.frames);
       } catch {/* A cut line only skips one update. */}
     }});
-  if(!ok)throw new Refusal('scene_did_not_render',complaints(out+'\n'+err).slice(-4).join('\n')||err.slice(-600));
+  if(!ok)throw new Refusal('scene_did_not_render',complaints(out+'\n'+err,4).join('\n')||err.slice(-600));
   const found=await confirmPicture(tools,captured,expected);
   const split=async(argv,name)=>{
     const {ok,err}=await run(tools.ffmpeg,['-v','error','-nostdin','-i',captured,...argv,path.join(tools.result,name)],{env,cwd:work});
@@ -245,7 +247,7 @@ async function look(tools,manifest,progress) {
   let report=null;
   // The report follows whatever else was printed.
   try {report=JSON.parse(checked.out.slice(checked.out.search(/^\{/m)));} catch {/* The pictures still tell most of it. */}
-  if(!ok)throw new Refusal('scene_did_not_open',[...pageProblems(report),...complaints(out+'\n'+err).slice(-3)].join('\n'));
+  if(!ok)throw new Refusal('scene_did_not_open',[...pageProblems(report),...complaints(out+'\n'+err,3)].join('\n'));
   let size=null;
   for(const [index,at] of moments.entries()) {
     const name='still-'+String(index+1).padStart(2,'0')+'.jpg',file=path.join(tools.result,name);

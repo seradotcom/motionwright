@@ -11,7 +11,7 @@ use motionwright_domain::{
 use motionwright_driver_hyperframes::{
     model::{
         self,
-        web::{SOURCES, WebJobView, WebState},
+        web::{SOURCES, WebJobView, WebReceipt, WebState},
     },
     store,
 };
@@ -496,21 +496,22 @@ async fn make(live: &Live, work: &str, directory: &str, manifest: &str) -> WebJo
         view = serde_json::from_value(status).unwrap();
     }
     println!("{work} after {:.1?}: {view:#?}", began.elapsed());
-    assert_eq!(
-        view.state,
-        WebState::Succeeded,
-        "{work}: {:?}",
-        view.problem
-    );
-    if let Some(target) = std::env::var_os("MOTIONWRIGHT_TEST_HYPERFRAMES_EVIDENCE") {
+    if let Some(receipt) = &view.receipt
+        && let Some(target) = std::env::var_os("MOTIONWRIGHT_TEST_HYPERFRAMES_EVIDENCE")
+    {
         std::fs::create_dir_all(&target).unwrap();
         let made = store::join_relative(live.output.path(), view.directory.as_deref().unwrap());
-        for file in &view.receipt.as_ref().unwrap().files {
+        for file in &receipt.files {
             let name = format!("{work}-{}-{}", &fingerprint[..8], file.path);
             std::fs::copy(made.join(&file.path), Path::new(&target).join(name)).unwrap();
         }
     }
     view
+}
+
+fn finished(view: WebJobView) -> WebReceipt {
+    assert_eq!(view.state, WebState::Succeeded, "{:?}", view.problem);
+    view.receipt.unwrap()
 }
 
 #[tokio::test]
@@ -531,22 +532,21 @@ async fn free_scenes_become_one_video_inside_windows_sandbox() {
 
     let look = compile_look(&project, profile, project.scenes[0].id, Moments::Even(2)).unwrap();
     look.write(&sources, open).unwrap();
-    let seen = make(&live, "look", &look.directory(), "motionwright-look.json").await;
-    let receipt = seen.receipt.unwrap();
-    assert_eq!((receipt.files.len(), receipt.problems.len()), (2, 0));
-
     let cut = compile_cut(&project, profile).unwrap();
     cut.write(&sources, open).unwrap();
+    // All of this is made before any of it is judged, so one run tells everything.
+    let seen = make(&live, "look", &look.directory(), "motionwright-look.json").await;
+    let mut clips = Vec::new();
     for scene in &cut.scenes {
-        let clip = make(
-            &live,
-            "scene",
-            &scene.directory(),
-            "motionwright-scene.json",
-        )
-        .await;
-        assert_eq!(clip.receipt.unwrap().frames, 30);
+        let directory = scene.directory();
+        clips.push(make(&live, "scene", &directory, "motionwright-scene.json").await);
     }
+    let receipt = finished(seen);
+    assert_eq!((receipt.files.len(), receipt.problems.len()), (2, 0));
+    for clip in clips {
+        assert_eq!(finished(clip).frames, 30);
+    }
+
     let video = make(
         &live,
         "cut",
@@ -554,7 +554,7 @@ async fn free_scenes_become_one_video_inside_windows_sandbox() {
         "motionwright-cut.json",
     )
     .await;
-    let receipt = video.receipt.unwrap();
+    let receipt = finished(video);
     assert_eq!((receipt.frames, receipt.has_sound), (60, true));
     assert_eq!(receipt.files.len(), 1, "one finished video");
     Provider::shutdown(live.provider.as_ref()).await.unwrap();
