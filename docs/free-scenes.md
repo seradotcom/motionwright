@@ -17,7 +17,7 @@ A film, one correction or a group of adjustments is saved as a single change, un
 
 **Rendering.** Each scene is recorded inside the Semwright driver sandbox. It has no network and reads only its own folder, the attached media and the sealed runtime. The browser reserves a large address range when it starts, so this one tool declares a heavier workload in its manifest. That raises reserved addresses, processor time and output size. It does not raise the memory it can write, network access or file access.
 
-On Windows a sandboxed tool cannot start its own file. The manifest there names a second tool, `hyperframes-node-child`: a sealed copy of the same Node, which records the scenes. The Windows render check makes a two-scene film with music this way.
+On Windows a sandboxed tool cannot start its own file. The manifest there names a second tool, `hyperframes-node-child`: a sealed copy of the same Node, which records the scenes. The Windows render check makes a two-scene film with footage and music this way.
 
 **Preview.** The Studio opens the page in an iframe with an opaque origin, served by its own `motionwright-scene` scheme. The content policy of the application admits that single frame source. The page cannot call the application, read its storage or reach the network. `allow-same-origin` must never be added to that frame.
 

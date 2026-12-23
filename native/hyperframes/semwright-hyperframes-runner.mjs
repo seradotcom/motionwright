@@ -36,8 +36,9 @@ export const realpath=WINDOWS?windowsRealpath:fs.realpath;
 // browser the switches it needs without the global named pipes the sandbox denies.
 export const WINDOWS_CHILD_PRELOAD=`import childProcess from 'node:child_process';
 import {createRequire,syncBuiltinESMExports} from 'node:module';
-import {pathToFileURL} from 'node:url';
-import {writeSync} from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import nodeFs,{writeSync} from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import {Duplex,Readable,Writable} from 'node:stream';
@@ -87,6 +88,22 @@ function settle(child,original){
 // through the browser's own DevTools pipe, and this process's own requests through an
 // in-memory socket (which Node uses only when no agent is given), so nothing opens a socket.
 const inProcessLoopback=process.platform==='win32';
+// The AppContainer also refuses the native realpath call, and the CLI then treats every file
+// of its own project as outside it. Links are resolved here one name at a time instead, as
+// windowsRealpath does. A folder above the project that may not be read keeps its spelling.
+if(inProcessLoopback){const lstat=nodeFs.lstatSync,readlink=nodeFs.readlinkSync;
+  const names=(value)=>value.split(path.sep).filter(Boolean);
+  const walk=(value)=>{let pending=names(path.resolve(value instanceof URL?fileURLToPath(value):String(value)));
+    const root=()=>path===path.win32?pending.shift()+path.sep:path.sep;let current=root();
+    for(let links=0;pending.length;){const next=path.join(current,pending.shift());let found=null;
+      try{found=lstat(next);}catch(e){if(e?.code!=='EPERM'&&e?.code!=='EACCES')throw e;}
+      if(!found?.isSymbolicLink()){current=next;continue;}
+      if(++links>32)throw Object.assign(new Error('ELOOP'),{code:'ELOOP',syscall:'realpath'});
+      pending=[...names(path.resolve(current,readlink(next))),...pending];current=root();}
+    return current;};
+  const later=(value,options,done=options)=>{let failure=null,found;try{found=walk(value);}catch(e){failure=e;}process.nextTick(done,failure,found);};
+  nodeFs.realpathSync=Object.assign((value)=>walk(value),{native:(value)=>walk(value)});
+  nodeFs.realpath=Object.assign(later,{native:later});nodeFs.promises.realpath=async(value)=>walk(value);}
 const loopbackServers=new Map();let loopbackPort=0;
 const loopbackHost=(host)=>host==='127.0.0.1'||host==='localhost';
 const NUL=Buffer.from([0]);
@@ -130,8 +147,8 @@ function answerInProcess(server,request){return new Promise((resolve,reject)=>{
   req.on('error',reject);if(request.body)req.write(request.body);req.end();});}
 function frames(onFrame){let pending=Buffer.alloc(0);return (chunk)=>{pending=Buffer.concat([pending,Buffer.from(chunk)]);
   for(let at=pending.indexOf(0);at>=0;at=pending.indexOf(0)){const frame=pending.subarray(0,at);pending=pending.subarray(at+1);onFrame(frame);}};}
-// Only sessions this module enabled are answered here; the CLI's own interception sessions
-// (such as its video frame transport) keep their requests.
+// Only sessions this module enabled are answered here. Once the CLI enables interception on a
+// session of its own (its video frame transport does), that session's requests are the CLI's.
 function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=child.stdio?.[4];
   if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set(),liveAudio=!browserCrashed;
   // Crash lines carry only a short lowercase status and numeric codes.
@@ -161,7 +178,9 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
         +'; code='+(Number.isInteger(p.errorCode)?p.errorCode:'unknown')+String.fromCharCode(10));}catch{}}
     toPuppeteer.push(Buffer.concat([frame,NUL]));}));
   fromBrowser.on('end',()=>toPuppeteer.push(null));fromBrowser.on('error',(e)=>toPuppeteer.destroy(e));
-  const forward=frames((frame)=>toBrowser.write(Buffer.concat([frame,NUL])));
+  const forward=frames((frame)=>{try{const message=JSON.parse(frame.toString('utf8'));
+      if(message.method==='Fetch.enable')sessions.delete(message.sessionId);}catch{}
+    toBrowser.write(Buffer.concat([frame,NUL]));});
   const toBrowserProxy=new Writable({write(chunk,encoding,done){forward(chunk);done();},final(done){toBrowser.end();done();}});
   toBrowser.on('error',(e)=>toBrowserProxy.destroy(e));child.stdio[3]=toBrowserProxy;child.stdio[4]=toPuppeteer;
   // The browser logs only errors (--log-level=2); the first 16 KiB reach the CLI's stderr.
