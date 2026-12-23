@@ -410,7 +410,7 @@ for (const difference of ["provider", "generation", "revision"] as const) {
         (request.cursor as { offset: number } | null)?.offset ?? 0)).toEqual([0, 16]);
       expect(bridge.statusRequests).toEqual([]);
       expect(bridge.commands.filter((command) => ![
-        "bootstrap", "project_projection_head", "open_project", "production_jobs", "production_jobs_history",
+        "bootstrap", "read_scene_engine", "project_projection_head", "open_project", "production_jobs", "production_jobs_history",
       ].includes(command))).toEqual([]);
       expect(duplicateKeyErrors).toEqual([]);
       await expect(page.locator(".revision-chip").first()).toHaveText(revision);
@@ -473,7 +473,7 @@ test("an original Motion Canvas observation never decorates another provider or 
       revision: boot.project.revision, job_ref: original.job_ref,
     }]);
     expect(bridge.commands.filter((command) => ![
-      "bootstrap", "project_projection_head", "open_project", "production_jobs", "production_jobs_history", "read_original_native_job_status",
+      "bootstrap", "read_scene_engine", "project_projection_head", "open_project", "production_jobs", "production_jobs_history", "read_original_native_job_status",
     ].includes(command))).toEqual([]);
     await expect(page.locator(".revision-chip").first()).toHaveText(revision);
   });
@@ -521,6 +521,6 @@ test("uses a readable receipt title and preserves its exact reference", async ({
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(opened).toBeVisible();
   const bridge = await page.evaluate(() => (window as unknown as { __SCOPED_JOB_IDENTITY__: IdentityBridge }).__SCOPED_JOB_IDENTITY__);
-  expect(bridge.commands.every(name => ["bootstrap", "project_projection_head", "open_project", "production_jobs"].includes(name))).toBe(true);
+  expect(bridge.commands.every(name => ["bootstrap", "read_scene_engine", "project_projection_head", "open_project", "production_jobs"].includes(name))).toBe(true);
   await expect(page.locator(".revision-chip").first()).toHaveText("r" + boot.project.revision);
 });

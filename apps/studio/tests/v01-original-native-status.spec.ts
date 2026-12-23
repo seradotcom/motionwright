@@ -58,6 +58,7 @@ test("owner explicitly observes only original native job; no render restart or f
           automatic_retry_permitted:false,
         };
       }
+      if (command === "read_scene_engine") return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
       app.__OWNER_STATUS__.forbidden.push(command);
       throw Error("No mutation or other command in owner status inspection");
     }};
@@ -200,6 +201,7 @@ test("MLT closure uses the original saved job and fences an unconfirmed outcome"
           { ...original, job_ref: "render:other", root_request_id: "other:mlt:render-start" },
         ];
       }
+      if (command === "read_scene_engine") return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
       app.__MLT_CLOSE__.push([command, args?.request]);
       if (command === "issue_effect_grant") return { token: "test-owner-grant" };
       if (command === "close_original_mlt_project") {

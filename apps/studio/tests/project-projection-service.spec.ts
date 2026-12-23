@@ -72,7 +72,7 @@ async function withProjection(page: Page, info: TestInfo, sceneCount: number, ru
             fullReadRequests: fullReads(entries) });
           if (succeeded) {
             expect(fullReads(entries), label + ": bounded phase issued a complete-project read").toEqual([]);
-            expect(entries.filter(entry => !["bootstrap", "project_projection_head", "project_scene_page", "project_scene_nodes", "list_projects"].includes(entry.command)),
+            expect(entries.filter(entry => !["bootstrap", "read_scene_engine", "project_projection_head", "project_scene_page", "project_scene_nodes", "list_projects"].includes(entry.command)),
               label + ": bounded observation issued an effect or unrelated command").toEqual([]);
           }
         }

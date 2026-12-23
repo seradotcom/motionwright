@@ -70,6 +70,8 @@ async function openBindingFixture(page: Page, binding: VoiceBinding) {
         calls.reads.push(command);
       } else if (command === "native_original_mix_audition") {
         calls.auditions.push(command);
+      } else if (command === "read_scene_engine") {
+        return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
       } else {
         calls.other.push(command);
       }
