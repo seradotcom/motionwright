@@ -1,0 +1,27 @@
+# Windows-only live check of the HyperFrames driver inside the Windows Driver Host
+# sandbox. It is its own workspace so the product keeps a single Semwright pin;
+# only this harness links the Semwright Windows runtime line.
+[workspace]
+
+[package]
+name = "motionwright-hyperframes-windows-live"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[dev-dependencies]
+hex = "0.4"
+motionwright-driver-hyperframes = { path = "../../../crates/driver-hyperframes" }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+semwright-backend-api = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
+semwright-driver-host = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", features = ["tool-failure-diagnostics"] }
+semwright-driver-sdk-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-driver-sdk" }
+semwright-policy = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
+semwright-types-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-types" }

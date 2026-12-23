@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {VERSION,COMMIT,NPM_METADATA_SHA256,sha,relative,strict,validateLock,validateRequest,nativeArguments,pngDimensions,frameNames,deepEqual,actualNodeIdentity} from '../semwright-hyperframes-runner.mjs';
+import path from 'node:path';
+import {VERSION,COMMIT,NPM_METADATA_SHA256,sha,relative,strict,validateLock,validateRequest,nativeArguments,pngDimensions,frameNames,deepEqual,actualNodeIdentity,failureClass} from '../semwright-hyperframes-runner.mjs';
 const clone=value=>structuredClone(value),pin='0'.repeat(64);
 function runtime(){return {schema:'semwright.hyperframes.runtime-lock/1',hyperframes_version:VERSION,hyperframes_commit:COMMIT,
  node_version:'v24.19.0',node_sha256:pin,browser_version:'Chrome 131.0.0.0',ffmpeg_version:'ffmpeg test',ffprobe_version:'ffprobe test',
@@ -54,7 +55,7 @@ test('source semantic comparison retains values and array order across JSON prop
 });
 test('fixed executable FD supplies an actual digest, not a trusted request claim',async()=>{
  const id=await actualNodeIdentity();assert.match(id.sha256,/^[0-9a-f]{64}$/);assert.equal(id.version,process.version);assert.ok(id.bytes>0);
- assert.equal(id.identity_source,'linux-self-executable-fd');assert.equal(id.sha256===sha(Buffer.from('not executable')),false);
+ assert.equal(id.identity_source,process.platform==='win32'?'windows-sealed-executable-image':'linux-self-executable-fd');assert.equal(id.sha256===sha(Buffer.from('not executable')),false);
 });
 
 test('exact upstream one-based exported frame namespace is required',()=>{
@@ -65,4 +66,17 @@ test('exact upstream one-based exported frame namespace is required',()=>{
   ['000000.png','000001.png'],
   ['frame_00000.png','frame_00001.png'],
  ])assert.throws(()=>frameNames(names,2));
+});
+
+test('adapter failures name only fixed identifiers, never messages or paths',()=>{
+  assert.equal(failureClass(new Error('actual_dependency_version')),'code=actual_dependency_version; ');
+  const system=Object.assign(new Error("EPERM: operation not permitted, lstat 'D:\\'"),{code:'EPERM',syscall:'lstat'});
+  assert.equal(failureClass(system),'system=EPERM/lstat; ');
+  assert.equal(failureClass(new Error('Cannot find /home/user/secret')),'');
+  assert.equal(failureClass(Object.assign(new Error('x y'),{code:'not a code'})),'');
+  assert.equal(failureClass(undefined),'');
+  const root=path.join(path.sep,'runtime-root');
+  const opened=Object.assign(new Error('EPERM: operation not permitted'),{code:'EPERM',syscall:'open',path:path.join(root,'node_modules','x.js')});
+  assert.equal(failureClass(opened,[['runtime',root]]),'system=EPERM/open@runtime; ');
+  assert.equal(failureClass(Object.assign(opened,{path:root+'-sibling'}),[['runtime',root]]),'system=EPERM/open; ');
 });
