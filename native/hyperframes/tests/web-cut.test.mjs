@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {WINDOWS_CHILD_PRELOAD} from '../semwright-hyperframes-runner.mjs';
 import {validateRequest,captureArguments,complaints,environments,joinPicture,joinSound,pageProblems,place,Refusal} from '../motionwright-web-cut.mjs';
 
 const pin='0'.repeat(64);
@@ -54,3 +59,46 @@ test('a scene that fails is explained by its own words before those of the brows
   assert.equal(complaints(noise).length,2);
 });
 test('finished work is named by its picture and its engine',()=>assert.equal(place('/out','look',pin,pin),'/out/look-'+pin+'-'+pin.slice(0,16)));
+
+// The Windows preload, made to act on this system, in a Node of its own.
+function insidePreload(before,script,env={}) {
+  const folder=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'preload-')));
+  const module=text=>'--import=data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+  try {
+    const main=path.join(folder,'main.mjs');fs.writeFileSync(main,script);
+    const ran=spawnSync(process.execPath,[module(before),module(WINDOWS_CHILD_PRELOAD.replaceAll("process.platform==='win32'",'true')),main],
+      {cwd:folder,encoding:'utf8',timeout:30_000,env:{PATH:process.env.PATH,HYPERFRAMES_BROWSER_PATH:process.execPath,...env}});
+    assert.equal(ran.status,0,ran.stderr.replace(/base64,[^:)]*/g,''));
+    return JSON.parse(ran.stdout);
+  } finally {fs.rmSync(folder,{recursive:true,force:true});}
+}
+
+test('on Windows the CLI resolves its own folders without the refused system call',{skip:process.platform==='win32'},()=>{
+  const refused=`import fs from 'node:fs';import {syncBuiltinESMExports} from 'node:module';
+    const no=()=>{throw Object.assign(new Error('EPERM'),{code:'EPERM'});};
+    fs.realpathSync=Object.assign(no,{native:no});fs.promises.realpath=no;syncBuiltinESMExports();`;
+  const seen=insidePreload(refused,`import fs,{realpathSync} from 'node:fs';import {realpath} from 'node:fs/promises';import path from 'node:path';
+    const here=process.cwd();fs.mkdirSync('real');fs.writeFileSync('real/index.html','');fs.symlinkSync('real','link');fs.symlinkSync('loop','loop');
+    const code=value=>{try {return realpathSync(value);} catch(error) {return error.code;}};
+    const called=await new Promise((done,fail)=>fs.realpath('link',(error,found)=>error?fail(error):done(found)));
+    console.log(JSON.stringify([realpathSync.native('link/index.html'),realpathSync(new URL('link',import.meta.url)),await realpath('link'),called]
+      .map(found=>path.relative(here,found)).concat(code('missing'),code('loop'))));`);
+  assert.deepEqual(seen,['real/index.html','real','real','real','ENOENT','ELOOP']);
+});
+
+test('on Windows the frames of a video are answered by the CLI, not by its file server',{skip:process.platform==='win32'},()=>{
+  // A browser that opens the CLI's own session and then pauses one video frame on it.
+  const browser=`const fs=require('node:fs');const say=m=>fs.writeSync(4,JSON.stringify(m)+String.fromCharCode(0));
+    say({method:'Target.attachedToTarget',params:{sessionId:'frames',targetInfo:{type:'page'}}});let read='';
+    const from=fs.createReadStream(null,{fd:3});from.on('data',part=>{read+=part;
+      for(let at;(at=read.indexOf(String.fromCharCode(0)))>=0;read=read.slice(at+1)){const m=JSON.parse(read.slice(0,at));
+        if(m.id===1)say({method:'Fetch.requestPaused',sessionId:'frames',params:{requestId:'r',request:{url:'http://127.0.0.1:50001/__hyperframes_video_frames__/a/0'}}});
+        if(m.method==='Fetch.continueRequest')say({method:'answered elsewhere'});}});`;
+  const seen=insidePreload('',`import {spawn} from 'node:child_process';
+    const child=spawn(process.execPath,['-e',${JSON.stringify(browser)},'--'],{stdio:['ignore','ignore','ignore','pipe','pipe']});let read='';
+    child.stdio[4].on('data',part=>{read+=part;for(let at;(at=read.indexOf(String.fromCharCode(0)))>=0;read=read.slice(at+1)){
+      const {method}=JSON.parse(read.slice(0,at));
+      if(method==='Target.attachedToTarget')child.stdio[3].write(JSON.stringify({id:1,sessionId:'frames',method:'Fetch.enable',params:{}})+String.fromCharCode(0));
+      else {console.log(JSON.stringify(method));child.kill('SIGKILL');process.exitCode=0;}}});`);
+  assert.equal(seen,'Fetch.requestPaused');
+});

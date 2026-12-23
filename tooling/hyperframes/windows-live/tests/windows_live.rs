@@ -2,11 +2,11 @@
 //! Real HyperFrames render through the Windows Driver Host sandbox
 //! (AppContainer/LPAC + Job): sealed driver, Host-mediated Node tool, pinned
 //! runtime closure with Chromium and FFmpeg, PNG frames in the granted output.
-//! Then a video made of free scenes: one page written as code, one of Canvas
-//! objects, a dissolve and music, joined into one MP4.
+//! Then a video made of free scenes: one page written as code over footage, one
+//! of Canvas objects, a dissolve and music, joined into one MP4.
 use motionwright_domain::{
-    Asset, CanvasNode, Change, CoordinateSpace, FreeSceneAuthor, FreeSceneEngine, FreeSceneFile,
-    FreeSceneSource, NodeStyle, Project,
+    Asset, CanvasNode, Change, CoordinateSpace, FreeSceneAsset, FreeSceneAuthor, FreeSceneEngine,
+    FreeSceneFile, FreeSceneSource, NodeStyle, Project,
 };
 use motionwright_driver_hyperframes::{
     model::{
@@ -319,7 +319,7 @@ async fn real_hyperframes_render_runs_inside_windows_sandbox() {
     Provider::shutdown(provider.as_ref()).await.unwrap();
 }
 
-fn text_scene() -> FreeSceneSource {
+fn text_scene(footage: Uuid) -> FreeSceneSource {
     FreeSceneSource {
         engine: FreeSceneEngine::Html,
         entry: "index.html".into(),
@@ -327,13 +327,17 @@ fn text_scene() -> FreeSceneSource {
             path: "index.html".into(),
             text: r##"<!doctype html><html><head><style>
   body { display: grid; place-items: center; background: #101820; }
+  video { position: absolute; left: 0; top: 0; width: 1920px; height: 400px; object-fit: cover; }
   h1 { color: #F2F4F3; font-size: 160px; }
-</style></head><body><h1 id="title">Made on Windows</h1><script>
+</style></head><body><video src="media/clip.mp4" data-start="0" data-duration="1" muted playsinline></video><h1 id="title">Made on Windows</h1><script>
   mw.animate("#title", { opacity: [0, 1], transform: ["translateY(90px)", "none"] }, { at: 0, duration: 0.6 });
 </script></body></html>"##
                 .into(),
         }],
-        assets: Vec::new(),
+        assets: vec![FreeSceneAsset {
+            path: "media/clip.mp4".into(),
+            asset_id: footage,
+        }],
         parts: Vec::new(),
         controls: Vec::new(),
     }
@@ -390,19 +394,38 @@ fn tone() -> Vec<u8> {
     wav
 }
 
-fn film(music_sha256: &str) -> Project {
+/// One second of a moving test picture, made with the runtime's own FFmpeg.
+fn footage(path: &Path) {
+    let runtime = std::env::var_os("MOTIONWRIGHT_TEST_HYPERFRAMES_RUNTIME").unwrap();
+    let ffmpeg = Path::new(&runtime).join("tools").join("ffmpeg.exe");
+    let made = std::process::Command::new(ffmpeg)
+        .args(["-v", "error", "-nostdin", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=640x360:rate=30:duration=1")
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg(path)
+        .status()
+        .expect("run FFmpeg");
+    assert!(made.success(), "the test footage must be made");
+}
+
+fn film(music_sha256: &str, footage_sha256: &str) -> Project {
     let mut project = Project::new("Windows").unwrap();
-    let music = Uuid::now_v7();
+    let (music, clip) = (Uuid::now_v7(), Uuid::now_v7());
     let mut change = |change: Change| project.apply_change(&change).unwrap();
-    change(Change::AddAsset {
-        asset: Asset {
-            id: music,
-            name: "tone.wav".into(),
-            media_type: "audio/wav".into(),
-            content_sha256: Some(music_sha256.into()),
-            source_revision: None,
-        },
-    });
+    for (id, name, media_type, sha256) in [
+        (music, "tone.wav", "audio/wav", music_sha256),
+        (clip, "clip.mp4", "video/mp4", footage_sha256),
+    ] {
+        change(Change::AddAsset {
+            asset: Asset {
+                id,
+                name: name.into(),
+                media_type: media_type.into(),
+                content_sha256: Some(sha256.into()),
+                source_revision: None,
+            },
+        });
+    }
     for name in ["Words", "Objects"] {
         change(Change::AddScene {
             name: name.into(),
@@ -417,7 +440,7 @@ fn film(music_sha256: &str) -> Project {
         scene_id: words,
         author: FreeSceneAuthor::Person,
         note: String::new(),
-        source: Box::new(text_scene()),
+        source: Box::new(text_scene(clip)),
     });
     change(Change::AddCanvasNode {
         scene_id: objects,
@@ -498,19 +521,22 @@ async fn free_scenes_become_one_video_inside_windows_sandbox() {
     std::fs::create_dir_all(&sources).unwrap();
     let music = live.output.path().join("tone.wav");
     std::fs::write(&music, tone()).unwrap();
-    let project = film(&digest(&music));
+    let clip = live.output.path().join("clip.mp4");
+    footage(&clip);
+    let (music_sha256, clip_sha256) = (digest(&music), digest(&clip));
+    let project = film(&music_sha256, &clip_sha256);
+    let open =
+        |sha256: &str| std::fs::File::open(if sha256 == clip_sha256 { &clip } else { &music });
     let profile = project.deliverables[0].id;
 
     let look = compile_look(&project, profile, project.scenes[0].id, Moments::Even(2)).unwrap();
-    look.write(&sources, |_| std::fs::File::open(&music))
-        .unwrap();
+    look.write(&sources, open).unwrap();
     let seen = make(&live, "look", &look.directory(), "motionwright-look.json").await;
     let receipt = seen.receipt.unwrap();
     assert_eq!((receipt.files.len(), receipt.problems.len()), (2, 0));
 
     let cut = compile_cut(&project, profile).unwrap();
-    cut.write(&sources, |_| std::fs::File::open(&music))
-        .unwrap();
+    cut.write(&sources, open).unwrap();
     for scene in &cut.scenes {
         let clip = make(
             &live,
