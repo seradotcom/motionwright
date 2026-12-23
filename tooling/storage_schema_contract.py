@@ -64,8 +64,8 @@ CAS_INDEXES = {
 # Source and SQLite declarations for Storage schema six.
 BUDGET_SOURCE_PATH = 'crates/storage/src/root_operation_budget.rs'
 # Reviewed exact current Storage v6 module source; drift must fail closed.
-BUDGET_SOURCE_GIT_BYTES = 32904
-BUDGET_SOURCE_GIT_SHA256 = '3fb9d1266742fea59afbd8e72d5ceedb3a0825517a38cd08802c214fa023032c'
+BUDGET_SOURCE_GIT_BYTES = 35402
+BUDGET_SOURCE_GIT_SHA256 = '80c6ccc03a4bb015f27de03f4816c913c8724c4f0cb8d44cb0a767ca3f8decc8'
 BUDGET_OBJECTS = {'production_operation_debit_budget_gate': ('trigger',
                                             'production_operation_debits',
                                             'CREATE TRIGGER '
@@ -149,6 +149,8 @@ BUDGET_OBJECTS = {'production_operation_debit_budget_gate': ('trigger',
                                         'BEFORE INSERT ON production_receipts\n'
                                         'WHEN EXISTS(SELECT 1 FROM production_operation_roots '
                                         'WHERE project_id=NEW.project_id)\n'
+                                        " AND NEW.command NOT IN ('motionwright.recovery.blender',"
+                                        "'motionwright.recovery.motion-canvas')\n"
                                         " AND (NEW.stage='dispatching'\n"
                                         '      OR NOT EXISTS(\n'
                                         '        SELECT 1 FROM production_receipts AS prior\n'
