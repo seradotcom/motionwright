@@ -9,6 +9,7 @@ use crate::{
     AppState, desktop_owner,
     effect_grants::{EffectKind, EffectScope},
     local_error::sanitized,
+    scene_engine::{Connected, SceneEngine},
     scene_look, selected_connection_path,
 };
 use motionwright_agent_bridge::detect::{DetectedAgent, SystemEnv, detect};
@@ -344,10 +345,10 @@ pub(crate) async fn agent_bridge_take_look(
         &format!("scene-look:{}", request.look_id),
     )?;
     let path = selected_connection_path(&state, request.project_id)?;
-    let service = state.service.clone();
+    let (service, engine) = (state.service.clone(), state.scene_engine.clone());
     let worker = owner.worker_owner();
     desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        let answer = match answer(&service, path, &request, &look, || {
+        let answer = match answer(&service, &engine, path, &request, &look, || {
             // The agent asked for something else, or the app is closing.
             worker.phase().is_err() || !matches!(bridge.look(look.look_id), Ok(Some(_)))
         }) {
@@ -364,6 +365,7 @@ pub(crate) async fn agent_bridge_take_look(
 
 fn answer(
     service: &motionwright_service::StudioService,
+    engine: &SceneEngine,
     path: Option<PathBuf>,
     request: &TakeLookRequest,
     look: &motionwright_agent_bridge::look::Look,
@@ -371,8 +373,11 @@ fn answer(
 ) -> Result<LookAnswer, String> {
     let project = service.project(request.project_id).map_err(sanitized)?;
     let subjects = scene_look::prepare(&project, request.deliverable_id, look)?;
-    let client = path
-        .and_then(|path| ProductionConnection::load(path).ok())
+    let connected =
+        Connected::new(engine, &project, path).map_err(|_| scene_look::NO_ENGINE.to_string())?;
+    let client = connected
+        .as_ref()
+        .and_then(|connected| ProductionConnection::load(&connected.path).ok())
         .filter(|connection| connection.resource == project.resource_key())
         .and_then(|connection| ProductionClient::new(connection).ok())
         .ok_or(scene_look::NO_ENGINE)?;

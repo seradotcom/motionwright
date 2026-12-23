@@ -1,0 +1,42 @@
+{
+  "engine": "scenes",
+  "version": "0.8.181-1",
+  "platform": "linux-x86_64",
+  "browser": "chrome-headless-shell-linux64/chrome-headless-shell",
+  "ffmpeg": "tools/ffmpeg",
+  "ffprobe": "tools/ffprobe",
+  "official": [
+    {
+      "name": "browser",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip",
+      "format": "zip",
+      "sha256": "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
+      "take": [{ "from": "", "to": "runtime/" }],
+      "programs": ["runtime/chrome-headless-shell-linux64/chrome-headless-shell"]
+    },
+    {
+      "name": "ffmpeg",
+      "url": "https://files.pythonhosted.org/packages/5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl",
+      "format": "zip",
+      "sha256": "4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1",
+      "take": [{ "from": "imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2", "to": "runtime/tools/ffmpeg" }],
+      "programs": ["runtime/tools/ffmpeg"]
+    },
+    {
+      "name": "ffprobe",
+      "url": "https://registry.npmjs.org/@ffprobe-installer/linux-x64/-/linux-x64-5.2.0.tgz",
+      "format": "tar-gz",
+      "sha256": "8b6b2e34bad5ea7cfbe1914185145f514f620f24203a1a421e8d00a698bf8e61",
+      "take": [{ "from": "package/ffprobe", "to": "runtime/tools/ffprobe" }],
+      "programs": ["runtime/tools/ffprobe"]
+    },
+    {
+      "name": "node",
+      "url": "https://nodejs.org/dist/v22.22.0/node-v22.22.0-linux-x64.tar.gz",
+      "format": "tar-gz",
+      "sha256": "c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744",
+      "take": [{ "from": "node-v22.22.0-linux-x64/bin/node", "to": "tools/node" }],
+      "programs": ["tools/node"]
+    }
+  ]
+}

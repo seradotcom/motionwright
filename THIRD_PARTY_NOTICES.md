@@ -14,6 +14,10 @@ Studio uses a subset of [Tabler Icons v3.55.0](https://github.com/tabler/tabler-
 
 Free scenes can import [Three.js v0.188.0](https://github.com/mrdoob/three.js), distributed under the MIT license. The [license notice](apps/studio/public/licenses/three.txt) is included with the Studio frontend.
 
+## Programs downloaded on first use
+
+To record scenes, the installed application downloads these programs from the addresses in its engine pack, checks their digests and runs them as separate programs: Chrome for Testing headless shell (its `LICENSE.headless_shell` is kept next to it), FFmpeg and FFprobe builds under the GNU General Public License, Node.js, and the npm packages listed in `tooling/engine-pack/package-lock.json`, each with its own license file. They are not part of the installer. See [docs/scene-engine.md](docs/scene-engine.md).
+
 ## Impeccable
 
 Development-only design guidance may use `pbakaus/impeccable` under its Apache-2.0 license. That tooling is not a Motionwright runtime dependency or part of the distributed application. Original third-party licensing remains applicable to any reused material.
