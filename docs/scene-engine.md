@@ -22,6 +22,15 @@ The `engine/` folder next to the application's resources holds:
 | `scenes.json` | The engine pack: every part, where it comes from, its size and its digest. |
 | `parts/<sha256>` | Parts that come with the application instead of being downloaded. |
 
+`tooling/engine-pack/stage.py` puts that folder together from a pack and the compiled programs, and writes the build configuration that ships it:
+
+```sh
+python tooling/engine-pack/stage.py --pack <pack> --programs target/release --out /tmp/engine
+(cd apps/desktop && npm --prefix ../studio exec -- tauri build --config /tmp/engine.tauri.json)
+```
+
+The ordinary package jobs do not use it: carrying the engine in a public installer also needs its entries in the distribution review.
+
 ## The pack
 
 One pack describes one engine on one platform. The format, `motionwright.engine-pack/1`, does not know about any engine in particular, so others can use it.
@@ -56,4 +65,4 @@ Windows needs a Node program with a fix that no official release carries yet, so
 
 `crates/local-engine` keeps everything in a private folder of the computer, outside roaming profiles. Each project gets its own broker, with one driver, its own folders and no network. The broker runs the same sandbox and the same checks as a connection made by hand. It stops with the application, also if the application ends badly. Finished scenes stay in `work/`, so making a video again records only what changed.
 
-`cargo run -p motionwright-local-engine --example make-a-video -- <engine folder> <private folder>` does all of it from the command line: it downloads, installs, starts the engine and makes a short MP4. The Windows workflow runs it on every change.
+`cargo run -p motionwright-local-engine --example make-a-video -- <engine folder> <private folder>` does all of it from the command line: it downloads, installs, starts the engine and makes a short MP4. The Windows workflow runs it on every change, and then does the same from the application's window.
