@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { prepareVerifiedNativeAvReview } from "../api";
+import { prepareSceneEngine, readSceneEngine, sceneEngineProgress, sceneEngineStatus, useSceneEngine } from "../engine/sceneEngine";
 import type { Project } from "../types";
 import { Button, DisclosureChevron } from "../ui";
 import {
@@ -63,6 +64,8 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
     setBusy(kind);
     setError(null);
     try { await work(); } catch (reason) { if (alive.current) setError(message(reason)); }
+    // Starting also finds out whether the engine lost a file.
+    void readSceneEngine();
     if (alive.current) setBusy(null);
   };
   const start = () => run("start", async () => {
@@ -84,8 +87,11 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
   const problem = shown?.phase === "failed" && shown.problem ? shown.problem : null;
   const problemText = problem && webVideoProblemText(problem, sceneName(problem.scene_id));
   const progress = shown && isWebVideoActive(shown) ? webVideoProgress(shown) : null;
+  const engine = useSceneEngine();
+  const waiting = desktopMode && engine && engine.phase !== "ready" && engine.phase !== "unavailable" ? engine : null;
   const reason = !desktopMode ? "Open the desktop app to make it."
-    : !project.scenes.length ? "Add a scene to make the video." : blocked;
+    : !project.scenes.length ? "Add a scene to make the video."
+    : waiting ? "You can make it when the download finishes." : blocked;
   const upToDate = video?.current === true;
 
   return <section className="make-video" aria-label="Video">
@@ -109,6 +115,13 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
       </div>
     </header>
 
+    {waiting && project.scenes.length > 0 && <div className="make-video-progress">
+      <div className="make-video-status"><span role="status">{waiting.phase === "failed" ? waiting.problem : sceneEngineStatus(waiting)}</span>
+        {waiting.phase === "working" && <span>{Math.floor(sceneEngineProgress(waiting) * 100)}%</span>}</div>
+      {waiting.phase === "working" ? <progress max={1} value={sceneEngineProgress(waiting)} aria-label="Download progress" />
+        : <div className="make-video-actions"><Button size="compact" className="button compact" onClick={() => void prepareSceneEngine()}>
+          {waiting.phase === "failed" ? "Try again" : "Continue the download"}</Button></div>}
+    </div>}
     {elsewhere && <p className="make-video-note">Another format of this project is being made now.</p>}
     {video && !upToDate && <p className="make-video-note">The project changed after this video. Updating records only the scenes that changed.</p>}
 

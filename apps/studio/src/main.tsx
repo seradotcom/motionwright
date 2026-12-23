@@ -2,6 +2,7 @@ import "./ui/index.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import EngineSetup from "./engine/EngineSetup";
 import "./styles.css";
 import "./ui/theme/shell.css";
 import "./ui/theme/timeline.css";
@@ -71,5 +72,5 @@ const removeStudioTooltips = installStudioTooltips();
 import.meta.hot?.dispose(removeStudioTooltips);
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode><App /></StrictMode>,
+  <StrictMode><EngineSetup><App /></EngineSetup></StrictMode>,
 );

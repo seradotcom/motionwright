@@ -1,0 +1,34 @@
+{
+  "engine": "scenes",
+  "version": "0.8.181-1",
+  "platform": "windows-x86_64",
+  "browser": "chrome-headless-shell-win64/chrome-headless-shell.exe",
+  "ffmpeg": "tools/ffmpeg.exe",
+  "ffprobe": "tools/ffprobe.exe",
+  "official": [
+    {
+      "name": "browser",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/win64/chrome-headless-shell-win64.zip",
+      "format": "zip",
+      "sha256": "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb",
+      "take": [{ "from": "", "to": "runtime/" }],
+      "programs": ["runtime/chrome-headless-shell-win64/chrome-headless-shell.exe"]
+    },
+    {
+      "name": "ffmpeg",
+      "url": "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
+      "format": "zip",
+      "sha256": "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7",
+      "take": [{ "from": "imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe", "to": "runtime/tools/ffmpeg.exe" }],
+      "programs": ["runtime/tools/ffmpeg.exe"]
+    },
+    {
+      "name": "ffprobe",
+      "url": "https://registry.npmjs.org/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz",
+      "format": "tar-gz",
+      "sha256": "97992b5e3b651c7df625831fd369eecc5ec0e9532ac98921138b1c4fbc8de96e",
+      "take": [{ "from": "package/ffprobe.exe", "to": "runtime/tools/ffprobe.exe" }],
+      "programs": ["runtime/tools/ffprobe.exe"]
+    }
+  ]
+}

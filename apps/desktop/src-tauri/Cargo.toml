@@ -17,6 +17,7 @@ tauri-build = { version = "2.4", features = [] }
 [dependencies]
 motionwright-domain = { path = "../../../crates/domain" }
 motionwright-service = { path = "../../../crates/service" }
+motionwright-local-engine = { path = "../../../crates/local-engine" }
 motionwright-native = { path = "../../../crates/native" }
 motionwright-web-scene = { path = "../../../crates/web-scene" }
 motionwright-agent-bridge = { path = "../../../crates/agent-bridge" }
