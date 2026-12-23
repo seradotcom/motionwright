@@ -80,10 +80,7 @@ async function openRuntime(root,expected,executable) {
   }
   const node=await actualNodeIdentity(executable);
   demand(node.sha256===lock.node_sha256&&node.version===lock.node_version,'runtime_changed','node');
-  // FFmpeg 7 replaced the option that reads a filter graph from a file.
-  const older=Number(/version n?(\d+)\./.exec(lock.ffmpeg_version)?.[1])<7;
-  return {node:executable,...Object.fromEntries([...roles].map(([role,file])=>[role,path.join(root,file.path)])),
-    script_option:older?'-filter_complex_script':'-/filter_complex'};
+  return {node:executable,...Object.fromEntries([...roles].map(([role,file])=>[role,path.join(root,file.path)]))};
 }
 
 /** What the programs of this job may see. The owner's environment never reaches
@@ -269,6 +266,12 @@ const encoders={
   opus:['-c:a','libopus','-b:a','192k'],
 };
 
+/** FFmpeg 7 replaced the option that reads a filter graph from a file. Development
+ *  builds do not say which release they are, but all name their filter library. */
+export function graphOption(version) {
+  return Number(/^libavfilter\s+(\d+)\./m.exec(version)?.[1])<10?'-filter_complex_script':'-/filter_complex';
+}
+
 /** FFmpeg inputs and the filters that read them. */
 class Graph {
   constructor() {this.inputs=[];this.steps=[];this.count=0;}
@@ -382,10 +385,11 @@ async function cut(tools,manifest,progress) {
     known.set(sha256,{path:file,duration:found.duration});
   }
   const files=sound=>known.get(sound.sha256);
+  const read=graphOption((await run(tools.ffmpeg,['-version'],{env,cwd:work})).out);
   const ffmpeg=async(graph,tail,line)=>{
     const script=path.join(work,'graph.txt');
     await fs.writeFile(script,graph.steps.join(';\n'));
-    return run(tools.ffmpeg,['-hide_banner','-nostdin','-nostats',...graph.inputs,tools.script_option,script,...tail],{env,cwd:work,line});
+    return run(tools.ffmpeg,['-hide_banner','-nostdin','-nostats',...graph.inputs,read,script,...tail],{env,cwd:work,line});
   };
   let level=null;
   if(typeof plan.target_lufs==='number') {
