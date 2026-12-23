@@ -17,6 +17,7 @@ const POLL_MS = 500;
 
 let known: SceneEngine | null = null;
 let timer: number | undefined;
+let asking: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 const pace: { at: number; done: number }[] = [];
 
@@ -35,7 +36,9 @@ function learn(next: SceneEngine) {
 const ask = async (command: string) => {
   try { learn(await invoke<SceneEngine>(command)); } catch { if (!known) learn(NONE); }
 };
-export const readSceneEngine = () => bridgeAvailable() ? ask("read_scene_engine") : Promise.resolve(learn(NONE));
+/** Readers that ask at the same time share one answer. */
+export const readSceneEngine = () => !bridgeAvailable() ? Promise.resolve(learn(NONE))
+  : asking ??= ask("read_scene_engine").finally(() => { asking = null; });
 /** Starts the download, or goes on from where it was. */
 export const prepareSceneEngine = () => ask("prepare_scene_engine");
 export const pauseSceneEngine = () => invoke("pause_scene_engine").then(readSceneEngine, () => undefined);
