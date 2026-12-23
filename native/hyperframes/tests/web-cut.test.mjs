@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateRequest,captureArguments,joinPicture,joinSound,pageProblems,place,Refusal} from '../motionwright-web-cut.mjs';
+import {validateRequest,captureArguments,complaints,environments,joinPicture,joinSound,pageProblems,place,Refusal} from '../motionwright-web-cut.mjs';
 
 const pin='0'.repeat(64);
 const request=kind=>({schema:'motionwright.web-'+kind+'-request/1',fingerprint:pin,manifest_sha256:pin,runtime_lock_sha256:pin,attempt_id:kind+'-1'});
@@ -38,5 +38,19 @@ test('what a page reported is told once, in one line each',()=>{
   assert.deepEqual(pageProblems({errors:[{text:'title is\n not defined',line:3},{text:'title is not defined',line:3},{text:'404 loading media/a.jpg'},{}]}),
     ['title is not defined (line 3)','404 loading media/a.jpg']);
   assert.deepEqual(pageProblems(null),[]);
+});
+test('on Windows only the CLI gets the sandbox flags, and nothing gets the settings of its owner',()=>{
+  const roles={browser:'/run/browser',ffmpeg:'/run/tools/ffmpeg',ffprobe:'/run/tools/ffprobe'};
+  const owner={HOME:'/home/owner',SystemRoot:'C:/Windows',NODE_OPTIONS:'--inspect',API_TOKEN:'secret'};
+  const plain=environments(roles,'/work',{windows:false,owner}),windows=environments(roles,'/work',{windows:true,owner});
+  assert.equal(plain.cli_env,plain.env);
+  for(const env of [plain.env,windows.env])assert.ok(!('NODE_OPTIONS' in env)&&!('API_TOKEN' in env));
+  assert.equal(windows.env.TEMP,windows.env.TMPDIR);
+  assert.match(windows.cli_env.NODE_OPTIONS,/^--preserve-symlinks --preserve-symlinks-main --import=data:/);
+});
+test('a scene that fails is explained by its own words before those of the browser',()=>{
+  const noise='[0101/1:ERROR:gpu.cc(1)] context\nhyperframes-child=failed; role=cli; exit=1';
+  assert.deepEqual(complaints(noise+'\nError: title is not defined\nall fine'),['Error: title is not defined']);
+  assert.equal(complaints(noise).length,2);
 });
 test('finished work is named by its picture and its engine',()=>assert.equal(place('/out','look',pin,pin),'/out/look-'+pin+'-'+pin.slice(0,16)));

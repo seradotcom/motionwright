@@ -5,6 +5,7 @@ on:
     paths:
       - 'crates/driver-hyperframes/**'
       - 'crates/hyperframes-profile/**'
+      - 'crates/web-scene/**'
       - 'native/hyperframes/**'
       - 'tooling/hyperframes/**'
       - '.github/workflows/hyperframes-windows-render.yml'
@@ -121,6 +122,7 @@ jobs:
           mkdir -p "$runtime/origin" "$runtime/tools"
           cp tooling/hyperframes/package.json "$runtime/package.json"
           cp native/hyperframes/semwright-hyperframes-runner.mjs "$runtime/semwright-hyperframes-runner.mjs"
+          cp native/hyperframes/motionwright-web-cut.mjs "$runtime/motionwright-web-cut.mjs"
           cp tooling/hyperframes/fixtures/hyperframes-0.8.181-original.json "$runtime/origin/hyperframes-0.8.181.json"
           # npm on Windows ignores --prefix for project commands, so run each one inside its folder.
           flags=(--ignore-scripts --bin-links=false --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org)
@@ -161,7 +163,7 @@ jobs:
           MOTIONWRIGHT_TEST_HYPERFRAMES_DRIVER="$(cygpath -w "$GITHUB_WORKSPACE/target/debug/semwright-hyperframes-driver.exe")" \
           MOTIONWRIGHT_TEST_HYPERFRAMES_EVIDENCE="$(cygpath -w "$GITHUB_WORKSPACE/verification/hyperframes-windows/artifacts")" \
             cargo test --locked --manifest-path tooling/hyperframes/windows-live/Cargo.toml \
-              --test windows_live -- --ignored --nocapture 2>&1 | tee verification/hyperframes-windows/render.log
+              --test windows_live -- --ignored --nocapture --test-threads=1 2>&1 | tee verification/hyperframes-windows/render.log
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:
