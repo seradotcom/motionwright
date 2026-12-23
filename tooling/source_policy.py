@@ -313,7 +313,7 @@ for path in iter_source_files(ROOT):
         # Nothing about the person or the project is sent.
         reviewed_network_sources = {
             "crates/local-engine/src/download.rs":
-                "2ab3281973d780bdfa0f0fe106402da1dcf21cee76bf51f4cc85a5b585c0142e",
+                "0265260e7712d7e0505776a21a1e8721dc378d93f0e43f7a5f98464e1070ce93",
         }
         reviewed_network = (rel in reviewed_network_sources
             and hashlib.sha256(text.encode("utf-8")).hexdigest() == reviewed_network_sources[rel])
