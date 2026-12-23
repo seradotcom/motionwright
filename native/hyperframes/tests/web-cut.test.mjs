@@ -57,6 +57,8 @@ test('a scene that fails is explained by its own words before those of the brows
   const noise='[0101/1:ERROR:gpu.cc(1)] context\nhyperframes-child=failed; role=cli; exit=1';
   assert.deepEqual(complaints(noise+'\nError: title is not defined\nall fine'),['Error: title is not defined']);
   assert.equal(complaints(noise).length,2);
+  assert.deepEqual(complaints('Error: one\nError: frame lost\nhyperframes-browser=crashed; code=0x80000003',1),
+    ['The browser stopped: code=0x80000003','Error: frame lost']);
 });
 test('finished work is named by its picture and its engine',()=>assert.equal(place('/out','look',pin,pin),'/out/look-'+pin+'-'+pin.slice(0,16)));
 
@@ -86,19 +88,20 @@ test('on Windows the CLI resolves its own folders without the refused system cal
   assert.deepEqual(seen,['real/index.html','real','real','real','ENOENT','ELOOP']);
 });
 
-test('on Windows the frames of a video are answered by the CLI, not by its file server',{skip:process.platform==='win32'},()=>{
+test('on Windows pages open without live audio, and the CLI answers the frames of a video itself',{skip:process.platform==='win32'},()=>{
   // A browser that opens the CLI's own session and then pauses one video frame on it.
   const browser=`const fs=require('node:fs');const say=m=>fs.writeSync(4,JSON.stringify(m)+String.fromCharCode(0));
-    say({method:'Target.attachedToTarget',params:{sessionId:'frames',targetInfo:{type:'page'}}});let read='';
+    say({method:'Target.attachedToTarget',params:{sessionId:'frames',targetInfo:{type:'page'}}});let read='';const got=[];
     const from=fs.createReadStream(null,{fd:3});from.on('data',part=>{read+=part;
-      for(let at;(at=read.indexOf(String.fromCharCode(0)))>=0;read=read.slice(at+1)){const m=JSON.parse(read.slice(0,at));
-        if(m.id===1)say({method:'Fetch.requestPaused',sessionId:'frames',params:{requestId:'r',request:{url:'http://127.0.0.1:50001/__hyperframes_video_frames__/a/0'}}});
+      for(let at;(at=read.indexOf(String.fromCharCode(0)))>=0;read=read.slice(at+1)){const m=JSON.parse(read.slice(0,at));got.push(m.method);
+        if(m.params?.source?.includes('delete globalThis.AudioContext'))got.push('silent');
+        if(m.id===1)say({method:'Fetch.requestPaused',sessionId:'frames',params:{got,requestId:'r',request:{url:'http://127.0.0.1:50001/__hyperframes_video_frames__/a/0'}}});
         if(m.method==='Fetch.continueRequest')say({method:'answered elsewhere'});}});`;
   const seen=insidePreload('',`import {spawn} from 'node:child_process';
     const child=spawn(process.execPath,['-e',${JSON.stringify(browser)},'--'],{stdio:['ignore','ignore','ignore','pipe','pipe']});let read='';
     child.stdio[4].on('data',part=>{read+=part;for(let at;(at=read.indexOf(String.fromCharCode(0)))>=0;read=read.slice(at+1)){
-      const {method}=JSON.parse(read.slice(0,at));
+      const {method,params}=JSON.parse(read.slice(0,at));
       if(method==='Target.attachedToTarget')child.stdio[3].write(JSON.stringify({id:1,sessionId:'frames',method:'Fetch.enable',params:{}})+String.fromCharCode(0));
-      else {console.log(JSON.stringify(method));child.kill('SIGKILL');process.exitCode=0;}}});`);
-  assert.equal(seen,'Fetch.requestPaused');
+      else {console.log(JSON.stringify([method,params?.got]));child.kill('SIGKILL');process.exitCode=0;}}});`);
+  assert.deepEqual(seen,['Fetch.requestPaused',['Page.addScriptToEvaluateOnNewDocument','silent','Fetch.enable','Fetch.enable']]);
 });

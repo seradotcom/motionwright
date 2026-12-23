@@ -4,8 +4,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity,realpath}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='8c1affbd5991dc65f53f60fa95ce250fd28c8adf4ff15cc5fba475203fbc8294';
-export const REVIEWED_CUT_SHA256='76cf366825da502ed39f756d667f2a6d91cb35a04c67e202f0c4c961ed278d16';
+export const REVIEWED_RUNNER_SHA256='1c537a549b5fe0e13562f5749859e21512cd8f7edced3f10eac36f6b0a085e2a';
+export const REVIEWED_CUT_SHA256='9350db77c5a531f65c079fa85e358be286e56e1a2036dd366f71096fcd4ecd11';
 export const CUT_ENTRY='motionwright-web-cut.mjs';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
 const KEYS=['runtime','browser','ffmpeg','ffprobe','browser_version','ffmpeg_version','ffprobe_version'];

@@ -63,9 +63,9 @@ const browser=process.env.HYPERFRAMES_BROWSER_PATH;
 // The CLI mixes sound with FFmpeg, so the browser never opens an audio device.
 const browserArgs=['--no-sandbox','--disable-audio-output','--disable-gpu-compositing','--disable-crashpad-for-testing','--disable-crash-reporter',
   '--no-first-run','--disable-background-networking','--enable-logging=stderr','--log-level=2'];
-// After a browser or page crash, the CLI's own retry loads pages without live audio contexts.
-// The HyperFrames runtime then plays through media elements, which a render never does.
-let browserCrashed=false;const withoutLiveAudio='delete globalThis.AudioContext;delete globalThis.webkitAudioContext;';
+// Opening a live audio context stops this browser inside the AppContainer, so pages load without
+// one. The HyperFrames runtime then plays through media elements, which a render never does.
+const withoutLiveAudio='delete globalThis.AudioContext;delete globalThis.webkitAudioContext;';
 // Chromium reads only the last --enable-features switch, so the feature joins the existing list.
 const withFeature=(args,feature)=>{const at=args.findLastIndex(a=>typeof a==='string'&&a.startsWith('--enable-features='));
   if(at<0)return [...args,'--enable-features='+feature];const copy=[...args];copy[at]+=','+feature;return copy;};
@@ -150,10 +150,10 @@ function frames(onFrame){let pending=Buffer.alloc(0);return (chunk)=>{pending=Bu
 // Only sessions this module enabled are answered here. Once the CLI enables interception on a
 // session of its own (its video frame transport does), that session's requests are the CLI's.
 function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=child.stdio?.[4];
-  if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set(),liveAudio=!browserCrashed;
+  if(!inProcessLoopback||!toBrowser||!fromBrowser)return;let nextId=2000000000;const own=new Set(),sessions=new Set();
   // Crash lines carry only a short lowercase status and numeric codes.
-  child.on('exit',(code)=>{if(!Number.isInteger(code)||(code>=0&&code<=255))return;browserCrashed=true;
-    try{writeSync(2,'hyperframes-browser=crashed; code=0x'+(code>>>0).toString(16)+'; live-audio='+(liveAudio?'on':'off')+String.fromCharCode(10));}catch{}});
+  child.on('exit',(code)=>{if(!Number.isInteger(code)||(code>=0&&code<=255))return;
+    try{writeSync(2,'hyperframes-browser=crashed; code=0x'+(code>>>0).toString(16)+String.fromCharCode(10));}catch{}});
   const send=(message)=>{const id=++nextId;own.add(id);toBrowser.write(Buffer.concat([Buffer.from(JSON.stringify({id,...message})),NUL]));};
   const patterns=[{urlPattern:'http://127.0.0.1:*',requestStage:'Request'},{urlPattern:'http://localhost:*',requestStage:'Request'}];
   const answer=async(event,sessionId)=>{const target=loopbackTarget(event.request.url);
@@ -170,10 +170,10 @@ function interposeDevtools(child){const toBrowser=child.stdio?.[3],fromBrowser=c
     if(message?.method==='Fetch.requestPaused'&&sessions.has(message.sessionId)){void answer(message.params,message.sessionId);return;}
     if(message?.method==='Target.attachedToTarget'&&['page','iframe'].includes(message.params?.targetInfo?.type)){
       sessions.add(message.params.sessionId);
-      if(!liveAudio)send({sessionId:message.params.sessionId,method:'Page.addScriptToEvaluateOnNewDocument',params:{source:withoutLiveAudio}});
+      send({sessionId:message.params.sessionId,method:'Page.addScriptToEvaluateOnNewDocument',params:{source:withoutLiveAudio}});
       send({sessionId:message.params.sessionId,method:'Fetch.enable',params:{patterns}});}
     if(message?.method==='Target.detachedFromTarget')sessions.delete(message.params?.sessionId);
-    if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};browserCrashed=true;
+    if(message?.method==='Target.targetCrashed'||message?.method==='Inspector.targetCrashed'){const p=message.params??{};
       try{writeSync(2,'hyperframes-browser=crashed; status='+(/^[a-z]{1,32}$/.test(String(p.status))?p.status:'unknown')
         +'; code='+(Number.isInteger(p.errorCode)?p.errorCode:'unknown')+String.fromCharCode(10));}catch{}}
     toPuppeteer.push(Buffer.concat([frame,NUL]));}));
