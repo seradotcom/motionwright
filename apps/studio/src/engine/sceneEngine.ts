@@ -10,6 +10,8 @@ export interface SceneEngine {
   done: number;
   total: number;
   problem: string | null;
+  /** The window is still the small one of the first opening. */
+  first?: boolean;
 }
 
 const NONE: SceneEngine = { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
@@ -43,6 +45,9 @@ export const readSceneEngine = () => !bridgeAvailable() ? Promise.resolve(learn(
 export const prepareSceneEngine = () => ask("prepare_scene_engine");
 export const pauseSceneEngine = () => invoke("pause_scene_engine").then(readSceneEngine, () => undefined);
 
+/** The first window has no title bar, so the page does its work. Entering gives the Studio its own. */
+export const firstWindow = (act: "enter" | "move" | "minimize" | "close") => invoke("first_window", { act }).then(() => {}, () => {});
+
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** Null until the desktop app answers. */
 export function useSceneEngine(): SceneEngine | null {
@@ -71,7 +76,7 @@ export function timeLeft(samples: readonly { at: number; done: number }[], total
 export function sceneEngineStatus(engine: SceneEngine): string {
   if (engine.phase === "paused") return "Paused. It continues from where it stopped.";
   if (engine.phase === "ready") return "Ready";
-  if (engine.stage === "preparing") return "Putting it in place";
+  if (engine.stage === "preparing" || (engine.total && engine.done >= engine.total)) return "Putting it in place";
   if (!engine.total) return "Starting the download";
   const left = timeLeft(pace, engine.total);
   return megabytes(engine.done) + " of " + megabytes(engine.total) + " MB" + (left ? ". " + left : "");

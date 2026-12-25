@@ -1,0 +1,54 @@
+/* Every download the app is making: a small button in the corner or in a rail, and the card it opens. */
+.download-bar {
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--tonal-fill);
+}
+.download-bar::-webkit-progress-bar { background: var(--tonal-fill); }
+.download-bar::-webkit-progress-value { border-radius: 2px; background: var(--accent); transition: inline-size 400ms linear; }
+.downloads, .mw-button.downloads-button {
+  position: fixed;
+  inset-block-end: 16px;
+  inset-inline-end: 16px;
+  z-index: 40;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--dialog-edge), var(--shadow-dialog);
+  transform-origin: 100% 100%;
+  animation: downloads-in var(--mw-duration-3) var(--mw-ease-out);
+}
+.downloads { inline-size: min(320px, calc(100vw - 32px)); padding: 8px 8px 4px 16px; border-radius: var(--card-radius); }
+.downloads header { display: flex; align-items: center; justify-content: space-between; }
+.downloads h2 { margin: 0; font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-strong); }
+.downloads ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.downloads li { display: grid; gap: 8px; padding-block: 8px 12px; padding-inline-end: 8px; }
+.downloads li + li { border-block-start: 1px solid var(--hairline); padding-block-start: 12px; }
+.downloads li > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.downloads strong { font-size: var(--mw-font-size-5); font-weight: var(--mw-weight-medium); }
+.downloads :is(p, span) { margin: 0; color: var(--muted); font-size: var(--mw-font-size-4); line-height: 16px; font-variant-numeric: tabular-nums; }
+.downloads li[data-state="failed"] p { color: var(--danger); }
+.mw-button.downloads-button { gap: 8px; padding-inline: 8px 14px; font-variant-numeric: tabular-nums; }
+.mw-button.downloads-button:hover:not(:disabled) { background: var(--surface-3); }
+.mw-button.downloads-button[data-rail] {
+  position: static;
+  inline-size: 36px;
+  padding-inline: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.mw-button.downloads-button[data-rail]:is(:hover, [aria-expanded="true"]) { background: var(--tonal-fill); }
+.downloads[data-rail] { inset-inline-end: auto; transform-origin: 0 100%; }
+.downloads-ring { position: relative; display: grid; place-items: center; inline-size: 24px; block-size: 24px; }
+.downloads-ring > svg { grid-area: 1 / 1; }
+.downloads-ring > svg:first-child { inline-size: 24px; block-size: 24px; fill: none; stroke: var(--tonal-active); stroke-width: 2; transform: rotate(-90deg); }
+.downloads-ring circle + circle { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray 400ms linear; }
+@keyframes downloads-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) {
+  .downloads, .mw-button.downloads-button { animation: none; }
+  .download-bar::-webkit-progress-value, .downloads-ring circle + circle { transition: none; }
+}

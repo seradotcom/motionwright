@@ -529,6 +529,7 @@ pub(crate) fn record_windows_startup(checkpoint: &str) {
 pub(crate) fn install_owner_window(
     app: &tauri::App<Wry>,
     owner: &DesktopOwner,
+    shape: impl FnOnce(&mut tauri::utils::config::WindowConfig),
 ) -> Result<(), Box<dyn Error>> {
     let result = (|| -> Result<(), Box<dyn Error>> {
         let document = trusted_configuration(app)?;
@@ -544,6 +545,7 @@ pub(crate) fn install_owner_window(
         // CORS origin fixed by Tauri at creation. about:blank would not do so.
         config.url = WebviewUrl::App(BOOTSTRAP_ASSET.into());
         config.visible = false;
+        shape(&mut config);
         // An opt-in local test build passes this through the WebView2 API.
         // The release executable and the ordinary development artifact omit it.
         #[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]

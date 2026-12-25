@@ -102,6 +102,7 @@ fn main() {
             "read_scene_engine",
             "prepare_scene_engine",
             "pause_scene_engine",
+            "first_window",
             "start_web_video",
             "read_web_video",
             "stop_web_video",
