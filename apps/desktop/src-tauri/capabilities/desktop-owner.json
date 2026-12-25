@@ -108,6 +108,7 @@
     "allow-read-scene-engine",
     "allow-prepare-scene-engine",
     "allow-pause-scene-engine",
+    "allow-first-window",
     "allow-read-web-video",
     "allow-stop-web-video",
     "allow-choose-video-destination",

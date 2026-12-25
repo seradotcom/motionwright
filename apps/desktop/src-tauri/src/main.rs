@@ -12,6 +12,7 @@ mod desktop_owner;
 mod effect_authority;
 mod effect_grants;
 mod file_import;
+mod first_window;
 mod generation_journal;
 mod hyperframes_render;
 mod hyperframes_source;
@@ -136,6 +137,7 @@ struct AppState {
     runtime_profiles: runtime_profiles::RuntimeProfiles,
     native_renders: hyperframes_render::RenderRegistry,
     scene_engine: scene_engine::SceneEngine,
+    first_window: first_window::FirstWindow,
     web_videos: web_video::WebVideos,
     blender_cycle_plans: blender_product_run::CyclePlans,
     blender_lit_plans: blender_lit::LitPlans,
@@ -5658,13 +5660,24 @@ async fn open_scene_preview(
     .map_err(|_| "This scene could not be opened.".to_string())?
 }
 
+/// The engine, and whether the window is still the small one of the first opening.
+#[derive(Serialize)]
+struct Opening {
+    #[serde(flatten)]
+    engine: scene_engine::View,
+    first: bool,
+}
+
 /// How far the engine that records scenes is.
 #[tauri::command]
 fn read_scene_engine(
     _owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
-) -> scene_engine::View {
-    state.scene_engine.view()
+) -> Opening {
+    Opening {
+        engine: state.scene_engine.view(),
+        first: state.first_window.is_open(),
+    }
 }
 
 /// Brings the engine in the background, or goes on where it was paused.
@@ -5672,8 +5685,26 @@ fn read_scene_engine(
 fn prepare_scene_engine(
     _owner: desktop_owner::OwnerInvocation,
     state: State<'_, AppState>,
-) -> scene_engine::View {
-    state.scene_engine.prepare()
+) -> Opening {
+    Opening {
+        engine: state.scene_engine.prepare(),
+        first: state.first_window.is_open(),
+    }
+}
+
+/// What the controls of the first window do, and going into the Studio.
+#[tauri::command]
+fn first_window(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    act: first_window::Act,
+) -> Result<(), String> {
+    let usual = &window.config().app.windows[0];
+    state
+        .first_window
+        .act(act, &window, usual)
+        .map_err(|_| "The window could not change.".to_string())
 }
 
 #[tauri::command]
@@ -6185,6 +6216,15 @@ fn main() {
                     workspace_session,
                     &service,
                 )?;
+            let local_dir = app.path().app_local_data_dir()?;
+            let scene_engine = scene_engine::SceneEngine::new(
+                &app.path().resource_dir()?.join("engine"),
+                &local_dir.join("engine"),
+            );
+            let first_window = first_window::FirstWindow::new(
+                local_dir.join("studio-entered"),
+                scene_engine.view().phase == scene_engine::Phase::Missing,
+            );
             app.manage(AppState {
                 service,
                 workspace_session,
@@ -6199,10 +6239,8 @@ fn main() {
                 runtime_connections: RuntimeConnectionRegistry::new(&data_dir)?,
                 runtime_profiles: runtime_profiles::RuntimeProfiles::new(&data_dir),
                 native_renders: hyperframes_render::RenderRegistry::default(),
-                scene_engine: scene_engine::SceneEngine::new(
-                    &app.path().resource_dir()?.join("engine"),
-                    &app.path().app_local_data_dir()?.join("engine"),
-                ),
+                scene_engine,
+                first_window,
                 web_videos: web_video::WebVideos::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),
                 blender_lit_plans: blender_lit::LitPlans::default(),
@@ -6211,7 +6249,9 @@ fn main() {
                 semantic_sfx_audition: Default::default(),
             });
             desktop_owner::record_windows_startup("application-state-managed");
-            desktop_owner::install_owner_window(app, &owner)?;
+            desktop_owner::install_owner_window(app, &owner, |window| {
+                app.state::<AppState>().first_window.shape(window);
+            })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -6333,6 +6373,7 @@ fn main() {
             read_scene_engine,
             prepare_scene_engine,
             pause_scene_engine,
+            first_window,
             start_web_video,
             read_web_video,
             stop_web_video,

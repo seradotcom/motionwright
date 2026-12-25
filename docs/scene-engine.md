@@ -4,11 +4,13 @@
 
 ## What the person sees
 
-- A first screen with the progress, the time left and two buttons: **Pause** and **Start working**.
-- After entering, the same progress in a card in the corner. **Make video** says that it is waiting for the download.
+- A small window, only as large as its content, with the progress, the time left and two buttons: **Pause** and **Start working**. When the person goes in, or when everything is ready, it grows to the usual size and becomes the Studio. This happens once per computer account.
+- After entering, a small button with the percentage. It opens the list of downloads and minimizes it again, and opens by itself only when one stops. **Make video** says that it is waiting for the download.
 - A download that stops, also by closing the application or losing the connection, goes on from where it was.
 - An update only downloads the parts that changed.
 - If a file of the engine disappears, for example because of an antivirus, starting a video brings it again.
+
+Any other download of the application goes in the same list: call `useDownload` from `apps/studio/src/downloads/downloads.ts`. The button is in the corner, or in a rail that renders `<DownloadsDock rail />`.
 
 A copy of the application without the `engine/` folder shows none of this and keeps using the connection chosen in **Integrations**.
 

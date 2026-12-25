@@ -19,6 +19,7 @@ try {
   const [page] = pages();
   page.setDefaultTimeout(30_000);
   const button = name => page.getByRole("button", { name, exact: true });
+  const width = () => page.evaluate(() => innerWidth);
   const picture = name => page.screenshot({ path: join(evidence, name + ".png") });
 
   try {
@@ -29,8 +30,11 @@ try {
     await picture("app-1-open");
     if (await start.isVisible()) {
       console.log("windows-first-open=DOWNLOADING");
+      expect(await width()).toBeLessThan(500);
       await start.click({ timeout: 5_000 }).catch(() => {});
     }
+    // The small window of the download takes the size of the Studio.
+    await expect.poll(width).toBeGreaterThan(900);
     await example.click();
     await button("Finish later").click();
 
