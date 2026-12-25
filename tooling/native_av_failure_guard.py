@@ -7,7 +7,9 @@ This helper NEVER converts an uncertain started native render into success.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
+import re
 import subprocess
 from typing import Any
 
@@ -115,6 +117,16 @@ class NativeCommandFailure(AssertionError):
             "native AV command did not complete; safe_reason="
             + diagnostic["reason"]
             + " source_outcome=" + diagnostic["source_outcome"]
+            + (" motion_failure_class=" + diagnostic["reported_motion_failure_class"]
+               if "reported_motion_failure_class" in diagnostic else "")
+            + " error_code=" + diagnostic.get("reported_error_code", "OtherOrMissing")
+            + (" message_fingerprint=" + diagnostic["reported_message_fingerprint"]
+               + " message_shape=" + diagnostic["reported_message_shape_fingerprint"]
+               + " message_prefixes=" + ",".join(
+                   diagnostic.get("reported_message_prefix_fingerprints", []))
+               if "reported_message_fingerprint" in diagnostic else "")
+            + (" failed_steps=" + ",".join(diagnostic["failed_receipt_commands"][:8])
+               if diagnostic.get("failed_receipt_commands") else "")
             + " (never automatically retry a mutating render)"
         )
 
@@ -206,6 +218,23 @@ def _matches_generation_loss(value: Any) -> bool:
     return isinstance(value, str) and "Provider capability generation is inactive" in value
 
 
+_FINGERPRINT = re.compile(r"^[0-9a-f]{16}$")
+_PROTOCOL_COMMAND = re.compile(r"^[a-z][a-z0-9-]{0,31}(\.[a-z0-9][a-z0-9_-]{0,31}){1,6}$")
+_MOTION_FAILURE = re.compile(
+    r"^Motion Canvas segment [1-9][0-9]{0,3} render failed \(category: ([a-z0-9_]{1,64})\)$"
+)
+
+
+def _motion_failure_class(message: Any) -> str | None:
+    if not isinstance(message, str) or len(message) > 256:
+        return None
+    match = _MOTION_FAILURE.match(message)
+    if match is None:
+        return None
+    category = match.group(1)
+    return category if category in CAPTION_NATIVE_CLASSES else "unclassified"
+
+
 def classify_native_command_failure(
     *, stdout: bytes, stderr: bytes, exit_code: int | None,
     deadline_exceeded: bool = False,
@@ -237,6 +266,7 @@ def classify_native_command_failure(
         "owner_connection_disclosed": False,
         "native_job_references_disclosed": False,
         "requires_original_job_owner_reconciliation": True,
+        "failed_receipt_commands": [],
     }
     if deadline_exceeded:
         return report
@@ -301,6 +331,27 @@ def classify_native_command_failure(
             gate if isinstance(gate, str) and gate in CAPTION_VERIFICATION_GATES
             else "unclassified"
         )
+    message = error.get("message")
+    if isinstance(message, str) and 0 < len(message) <= 4096:
+        # One-way fingerprints let maintainers match the message against
+        # source literals without any message text entering the log.
+        report["reported_message_fingerprint"] = hashlib.sha256(
+            message.encode()).hexdigest()[:16]
+        report["reported_message_shape_fingerprint"] = hashlib.sha256(
+            re.sub(r"[0-9]+", "#", message).encode()).hexdigest()[:16]
+    prints = error.get("message_fingerprints")
+    if isinstance(prints, dict):
+        hexes = [prints.get("full"), prints.get("shape"), *(
+            prints.get("prefixes") if isinstance(prints.get("prefixes"), list) else [])]
+        if all(isinstance(value, str) and _FINGERPRINT.match(value) for value in hexes[:9]):
+            report["reported_message_fingerprint"] = hexes[0]
+            report["reported_message_shape_fingerprint"] = hexes[1]
+            report["reported_message_prefix_fingerprints"] = hexes[2:9]
+    motion_class = _motion_failure_class(error.get("message"))
+    if motion_class is not None:
+        # The canonical message already carries only an allowlisted category;
+        # it is re-checked here so no free text can reach the diagnostic.
+        report["reported_motion_failure_class"] = motion_class
     if error.get("outcome_known") is False:
         report["source_outcome"] = "UNKNOWN"
     elif error.get("outcome_known") is True:
@@ -356,6 +407,12 @@ def classify_native_command_failure(
                 else:
                     anonymous_start_observed = True
                     report["original_render_start_identity_ambiguous"] = True
+            if (isinstance(command, str) and _PROTOCOL_COMMAND.match(command)
+                    and receipt_error):
+                failed = command + ":" + _known_code(receipt_error.get("code"))
+                if (failed not in report["failed_receipt_commands"]
+                        and len(report["failed_receipt_commands"]) < 8):
+                    report["failed_receipt_commands"].append(failed)
             if command == "driver.motion-canvas.render.status":
                 if receipt_error.get("code") == "Timeout":
                     report["read_only_status_timeout_observed"] = True
