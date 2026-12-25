@@ -281,10 +281,10 @@
     hidden: (object, value) => { if (value) object.visible = false; },
     color: (object, value) => { object.material?.color?.set(value); },
   };
-  const drawWorld = (name, world) => {
+  /** Moves the adjusted objects of a 3D scene, and returns what puts them back. */
+  const place = (world, own) => {
     const restore = [];
-    for (const item of adjustments) {
-      if (item.target.kind !== "object3d" || item.target.scene !== name) continue;
+    for (const item of own) {
       const object = findObject(world.scene, item.target.path);
       if (!object || !objectEdits[item.property]) continue;
       const position = object.position.clone(), scale = object.scale.clone(), rotation = object.rotation.clone();
@@ -295,8 +295,83 @@
       });
       objectEdits[item.property](object, item.value);
     }
-    world.render();
-    restore.reverse().forEach(undo => undo());
+    return () => restore.reverse().forEach(undo => undo());
+  };
+  /** The scene may set its objects inside its own `render`, more than once per
+   *  frame. So they are adjusted when three.js is about to draw, not before. */
+  const drawWorld = (name, world) => {
+    const own = adjustments.filter(item => item.target.kind === "object3d" && item.target.scene === name), scene = world.scene;
+    if (!own.length) { world.render(); return; }
+    if (!scene.isScene) {
+      const undo = place(world, own);
+      try { world.render(); } finally { undo(); }
+      return;
+    }
+    const { onBeforeRender, onAfterRender } = scene, held = [];
+    scene.onBeforeRender = function (...given) {
+      onBeforeRender.apply(this, given);
+      held.push(place(world, own));
+      if (scene.matrixWorldAutoUpdate !== false) scene.updateMatrixWorld();
+    };
+    scene.onAfterRender = function (...given) {
+      held.pop()?.();
+      onAfterRender.apply(this, given);
+    };
+    try { world.render(); } finally {
+      while (held.length) held.pop()();
+      Object.assign(scene, { onBeforeRender, onAfterRender });
+    }
+  };
+
+  /* ---- Pictures a drawing takes from elsewhere ---- */
+  // A drawing can copy a 3D scene, which is drawn after it, or a video, whose
+  // picture arrives later. Then it is drawn once more when the picture is there.
+  const webgl = new WeakSet(), readers = { world: new Set(), video: new Set() };
+  let drawing = null;
+  const recorded = video => { const next = video.nextElementSibling; return next?.classList.contains("__render_frame__") ? next : null; };
+  const taken = source => {
+    if (source instanceof HTMLVideoElement) {
+      if (drawing) readers.video.add(drawing);
+      // The recorder never plays a video: it puts each picture next to it.
+      return recorded(source) ?? source;
+    }
+    if (drawing && webgl.has(source)) readers.world.add(drawing);
+    return source;
+  };
+  const wrap = (type, method, index) => {
+    const original = type?.prototype[method];
+    if (!original) return;
+    type.prototype[method] = function (...given) {
+      const at = index < 0 ? given.length + index : index;
+      const source = given[at];
+      if (source !== null && typeof source === "object") given[at] = taken(source);
+      // A picture that is still loading has nothing to copy yet.
+      if (given[at] !== source && !given[at].naturalWidth) given[at] = source;
+      return original.apply(this, given);
+    };
+  };
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const context = getContext.call(this, kind, ...rest);
+    if (context && /webgl|webgpu/.test(kind)) webgl.add(this);
+    return context;
+  };
+  for (const type of [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D]) {
+    wrap(type, "drawImage", 0); wrap(type, "createPattern", 0);
+  }
+  for (const type of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) { wrap(type, "texImage2D", -1); wrap(type, "texSubImage2D", -1); }
+  /** three.js only looks at a video while it plays, and here nothing plays by itself. */
+  const videoTextures = world => {
+    const found = [];
+    const look = value => { if (value?.isVideoTexture) found.push(value); };
+    look(world.scene.background); look(world.scene.environment);
+    world.scene.traverse?.(object => {
+      for (const material of [object.material].flat()) if (material) {
+        Object.values(material).forEach(look);
+        Object.values(material.uniforms ?? {}).forEach(uniform => look(uniform?.value));
+      }
+    });
+    return found;
   };
 
   /* ---- Clock ---- */
@@ -315,14 +390,36 @@
       if (animation.playState !== "paused") animation.pause();
       animation.currentTime = now * 1000;
     }
-    const frame = { time: now, progress: duration ? now / duration : 0, frame: Math.round(now * fps) };
-    for (const callback of callbacks) {
-      try { callback(frame); } catch (error) { report("error", String(error?.message ?? error).slice(0, 600)); }
-    }
+    draw(callbacks);
+    listeners.seek.forEach(listener => listener(moment()));
+  };
+  const moment = () => ({ time: now, progress: duration ? now / duration : 0, frame: Math.round(now * fps) });
+  const attempt = work => { try { work(); } catch (error) { report("error", String(error?.message ?? error).slice(0, 600)); } };
+  const run = list => {
+    const frame = moment();
+    for (const callback of list) { drawing = callback; attempt(() => callback(frame)); }
+    drawing = null;
+  };
+  let filmed = new Set();
+  const draw = list => {
+    for (const kind of Object.values(readers)) for (const callback of list) kind.delete(callback);
+    run(list);
+    filmed = new Set();
     for (const [name, world] of worlds) {
-      try { drawWorld(name, world); } catch (error) { report("error", String(error?.message ?? error).slice(0, 600)); }
+      const textures = videoTextures(world);
+      if (textures.length) filmed.add(name);
+      for (const texture of textures) texture.needsUpdate = Boolean(recorded(texture.image)) || texture.image?.readyState >= 2;
+      attempt(() => drawWorld(name, world));
     }
-    listeners.seek.forEach(listener => listener(frame));
+    if (readers.world.size) run([...readers.world]);
+  };
+  /** The pictures of the videos have arrived, so whatever shows them is drawn again. */
+  const refresh = () => { if (readers.video.size || filmed.size) draw(callbacks); };
+  // The recorder waits for each picture to be ready, and this is part of it.
+  const decode = HTMLImageElement.prototype.decode;
+  HTMLImageElement.prototype.decode = function () {
+    const done = decode.call(this);
+    return this.classList.contains("__render_frame__") ? done.then(refresh) : done;
   };
 
   window.mw = Object.freeze({
@@ -340,7 +437,7 @@
     wait: promise => { waits.push(Promise.resolve(promise)); return promise; },
   });
   window.__motionwrightScene = {
-    seek, problems, listeners, worlds, locate, findObject,
+    seek, refresh, problems, listeners, worlds, locate, findObject,
     get time() { return now; },
     get adjustments() { return adjustments; },
     adjust(next) { adjustments = next.map(item => ({ ...item })); watch(); applyElements(); seek(now); },
@@ -367,12 +464,21 @@
     for (const item of window.__motionwrightScene.unresolved()) report("lost_adjustment", item.label);
     seek(0);
   });
+  // The recorder asks for each moment three times: as it is, almost there and
+  // again. Other engines need it. Here it would only draw everything three times.
+  let shown = null;
+  const turn = (value, quiet) => {
+    if (quiet && shown !== null && Math.abs(value - shown) < 0.002) return;
+    seek(value);
+    shown = now;
+    queueMicrotask(() => { shown = null; });
+  };
   window.__timelines = window.__timelines || {};
   window.__timelines[config.composition] = {
     play() {}, pause() { return this; }, paused: () => true, kill() {},
     time(value) { if (value === undefined) return now; seek(value); return this; },
-    totalTime(value) { if (value === undefined) return now; seek(value); return this; },
-    seek(value) { seek(value); return this; },
+    totalTime(value, quiet) { if (value === undefined) return now; turn(value, quiet); return this; },
+    seek(value, quiet) { turn(value, quiet); return this; },
     progress(value) { if (value === undefined) return duration ? now / duration : 0; seek(value * duration); return this; },
     duration: () => duration, totalDuration: () => duration, timeScale: () => 1,
     getChildren: () => [], eventCallback() { return this; },

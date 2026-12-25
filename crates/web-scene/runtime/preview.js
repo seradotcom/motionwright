@@ -13,22 +13,37 @@
 
   /* ---- Video ---- */
   // The recorder places footage by itself. Here it follows the same attributes.
+  const { fps, duration } = window.__motionwright;
   const followClock = (time, playing) => {
     for (const video of document.querySelectorAll("video[data-start]")) {
-      const local = time - (Number(video.dataset.start) || 0);
-      const length = Number(video.dataset.duration) || Infinity;
+      const begins = Number(video.dataset.start) || 0, local = time - begins;
+      const length = Number(video.dataset.duration) || duration - begins;
       const showing = local >= 0 && local < length;
       video.style.visibility = showing ? "" : "hidden";
       video.muted = true;
-      const rate = Number(video.dataset.playbackRate) || 1;
-      const at = (Number(video.dataset.mediaStart) || 0) + Math.max(0, local) * rate;
+      const rate = Number(video.dataset.playbackRate) || 1, first = Number(video.dataset.mediaStart) || 0;
+      const frame = rate / fps, end = Math.min(first + length * rate, video.duration || Infinity), now = first + Math.max(0, local) * rate;
+      // It stops on its last picture, because the file may go on with other
+      // footage. A little before it, because a video takes a moment to stop.
+      const rest = end - frame / 2, last = Math.max(first, end - 1.25 * frame);
       if (showing && playing) {
-        if (Math.abs(video.currentTime - at) > 0.15) video.currentTime = at;
-        video.playbackRate = rate;
+        if (Math.abs(now - video.currentTime) > 0.15) video.currentTime = Math.min(now, last);
+        if (now >= last || video.currentTime >= last - 0.001) {
+          if (!video.paused) video.pause();
+          if (Math.abs(video.currentTime - rest) > 0.001) video.currentTime = rest;
+          continue;
+        }
+        const behind = now - video.currentTime;
+        // Going a little faster or slower is not seen, and jumping is.
+        const pace = rate * (1 + Math.max(-0.3, Math.min(0.3, behind * 5)));
+        if (Math.abs(video.playbackRate - pace) > 0.01) video.playbackRate = pace;
         if (video.paused) video.play().catch(() => {});
       } else {
+        // The middle of the picture, because a file can round where each one begins.
+        const at = Math.min(rest, now + frame / 2);
         if (!video.paused) video.pause();
-        if (showing && Math.abs(video.currentTime - at) > 0.001) video.currentTime = at;
+        // Already on its first picture when its turn comes.
+        if ((showing || (local < 0 && local > -2)) && Math.abs(video.currentTime - at) > 0.001) video.currentTime = at;
       }
     }
   };
@@ -230,8 +245,8 @@
   let clock = { time: 0, playing: false }, selected = null, pending = false, ready = false;
   const draw = () => {
     pending = false;
-    scene.seek(clock.time);
     followClock(clock.time, clock.playing);
+    scene.seek(clock.time);
     const element = selected?.kind === "element" ? scene.locate(selected.selector) : null;
     const world = selected?.kind === "object3d" ? scene.worlds.get(selected.scene) : null;
     const object = world && scene.findObject(world.scene, selected.path);
@@ -254,8 +269,9 @@
     if (type === "describe") send({ type: "answer", id, item: describe(event.data.target) });
     if (type === "layers") send({ type: "answer", id, items: layers() });
   });
-  // Footage shows its first picture only once it has loaded.
+  // Footage shows its picture some time after it is asked for one.
   addEventListener("loadeddata", request, true);
+  addEventListener("seeked", () => { if (ready && !pending) scene.refresh(); }, true);
   scene.listeners.problem.push(problem => { if (ready) send({ type: "problem", ...problem }); });
 
   scene.ready.then(async () => {

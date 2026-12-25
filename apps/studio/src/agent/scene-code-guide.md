@@ -9,20 +9,20 @@ A scene is a small web page that draws one shot of the film. Motionwright opens 
 - The body is already the size of the stage, without margins, with the brand background, text color and font. `Instrument Sans Variable` and `IBM Plex Mono` are available, plus the brand's own fonts by family name.
 - There is no network. Fonts, scripts and media from a URL do not load. Use the project's media through `assets`, or draw it.
 - Sound belongs to the film, not to the page.
-- `<video id="clip" src="media/clip.mp4" muted playsinline data-start="0" data-duration="6">` plays in step with the film: `data-start` is when it begins inside the scene, and `data-media-start` skips the beginning of the file. Never call `play()`.
+- `<video id="clip" src="media/clip.mp4" muted playsinline data-start="0" data-duration="6">` plays in step with the film: `data-start` is when it begins inside the scene, and `data-media-start` skips the beginning of the file. Never call `play()`. Several videos can use pieces of the same file. A canvas, a shader or a three.js `VideoTexture` can read a video too: add `crossorigin="anonymous"` to it, keep it in the page with its size, cover it if it should not be seen instead of hiding it with `display: none`, and copy it inside `mw.onFrame` or `render`. The code that copies it runs again when the picture arrives, so it has to give the same result twice.
 
 ## Time
 Everything follows one clock that can jump to any second, in any order. Real time does not exist: `setTimeout`, `setInterval`, `requestAnimationFrame`, `Date.now()` and `video.play()` do not move a scene.
 - CSS animations written with `@keyframes` follow the clock.
 - `mw.animate(target, keyframes, { at, duration, ease, stagger, repeat, alternate, composite })` animates any CSS property. Times are in seconds. `target` is a selector, an element or a list. `ease` is `linear`, `in`, `out`, `in-out`, `back`, `mw.spring(bounce)` or any CSS easing. `repeat` is a number or `"forever"`. Write an entrance and an exit as two calls.
 - `mw.split(target, "words" | "characters")` wraps the text and returns the pieces, ready for `mw.animate` with `stagger`.
-- `mw.onFrame(({ time, progress, frame }) => { ... })` draws one frame of a canvas, shader or 3D scene. Compute everything from `time`. Do not add to the previous frame.
+- `mw.onFrame(({ time, progress, frame }) => { ... })` draws one frame of a canvas, shader or 3D scene. Compute everything from `time`. Do not add to the previous frame, because a frame can be drawn more than once. All of them run in the order they were written, and then the 3D scenes are drawn. A 2D canvas can still copy a 3D one with `drawImage`: it is drawn again after it.
 - `mw.random(n)` returns a repeatable generator: `const next = mw.random(1); next()`. `Math.random` is also repeatable.
 - `mw.wait(promise)` holds the first frame until a model, texture or font is ready.
 - `mw.width`, `mw.height`, `mw.fps`, `mw.duration` describe the stage.
 
 ## 3D
-`import * as THREE from "three"` works without adding a file. Create the renderer with `{ antialias: true, preserveDrawingBuffer: true }`, name the objects, and expose the scene with `mw.scene3d("name", { scene, camera, render })`, where `render` draws one frame. Motionwright calls it for you, and the person can then move, turn, scale and recolor each object by its name. Move objects in `mw.onFrame`.
+`import * as THREE from "three"` works without adding a file. Create the renderer with `{ antialias: true, preserveDrawingBuffer: true }`, name the objects, and expose the scene with `mw.scene3d("name", { scene, camera, render })`, where `render` draws one frame. Motionwright calls it for you, and the person can then move, turn, scale and recolor each object by its name. Move objects in `mw.onFrame`, or inside `render` just before drawing. Videos are recorded without a graphics card, so 3D takes longer to make than to play: keep shadows, transparent layers and full-screen shaders to what the shot needs.
 
 ## What the person can change
 The person edits the picture afterwards, by clicking on it or with controls. Help them:
