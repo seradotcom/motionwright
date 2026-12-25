@@ -27,6 +27,10 @@ On Linux the preview shares a process with the Studio. Code that never returns c
 
 Motionwright records one clip per scene and joins the clips with transitions, voice, music and captions. A film has no fixed length and does not need a voice. Only the scenes that changed are recorded again. A long scene is recorded in segments and continues from the last finished one after an interruption.
 
+**The order of a frame.** The page first moves its animations, then runs every `mw.onFrame` in the order they were written, and then draws the 3D scenes. A drawing that copies a 3D scene or a video runs again once their picture is there, so it never shows the one before. The recorder does not play videos: it places each picture beside its `<video>`, and whatever reads that video gets the picture.
+
+**The preview and the video.** The preview plays footage with the browser's own player, which can be up to one picture away from the exact one while it plays. It is exact when it is stopped, and in the finished video. The preview uses the graphics card and the recorder does not, so the video does not depend on the card of the computer. Fine edges and shadows of a 3D scene can differ slightly between the two, and a heavy 3D scene takes longer to record than to play.
+
 ## Working with an agent
 
 An agent proposes code through the local connection. Nothing is saved until a person reviews the moving result and applies it.
