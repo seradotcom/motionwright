@@ -201,6 +201,8 @@ impl Fixture {
                 execution_provider: Some("driver:mlt-video".into()),
                 provider_generation: Some(2),
             }),
+            route_level: None,
+            fidelity: None,
         };
         let mut intent = json!({
             "mutation":true,"connection":self.coordinator.client.connection().identity().unwrap(),

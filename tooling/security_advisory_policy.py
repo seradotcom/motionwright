@@ -222,11 +222,11 @@ def verify_ttf_parser_review(lock: dict[str, Any], advisory: dict[str, Any]) -> 
         fail("Fontations exact registry source, version or checksum changed; review required")
     driver = [p for p in lock["package"] if p.get("name") == "semwright-driver-motion-canvas"]
     reviewed_sdk = (
-        "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-        "#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+        "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6"
+        "#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
     )
     if (len(driver) != 1
-            or driver[0].get("version") != "1.0.0"
+            or driver[0].get("version") != "1.1.0"
             or driver[0].get("source") != reviewed_sdk
             or "checksum" in driver[0]
             or advisory.get("reviewed_motion_canvas_lock_source") != reviewed_sdk):
@@ -260,7 +260,7 @@ def verify_ttf_parser_review(lock: dict[str, Any], advisory: dict[str, Any]) -> 
     direct = sorted(f"{name}@{version}" for name, version in reverse[source])
     expected_direct = [
         "motionwright-manim-profile@0.1.0",
-        "semwright-driver-motion-canvas@1.0.0",
+        "semwright-driver-motion-canvas@1.1.0",
     ]
     if direct != expected_direct or advisory.get("reviewed_direct_owners") != expected_direct:
         fail("Fontations direct owners changed; review required")
@@ -277,7 +277,7 @@ def verify_ttf_parser_review(lock: dict[str, Any], advisory: dict[str, Any]) -> 
         "motionwright-manim-profile@0.1.0",
         "motionwright-native@0.1.0",
         "motionwright-service@0.1.0",
-        "semwright-driver-motion-canvas@1.0.0",
+        "semwright-driver-motion-canvas@1.1.0",
     ]
     if actual != expected or advisory.get("reviewed_transitive_owners") != expected:
         fail("Fontations transitive owners changed; review required")

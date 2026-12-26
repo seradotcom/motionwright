@@ -59,7 +59,7 @@ class NativeSceneEvidenceTests(unittest.TestCase):
                    "revision": 9, "scene_id": SECRET}
         self.result = {f"native_{scene}_e2e": "PASS",
                        "motionwright_sha": SHA, "semwright_sha": PIN,
-                       "semwright_version": "1.0.0",
+                       "semwright_version": "1.1.0",
                        "capabilities_checked": sorted(config["commands"]),
                        "project": project, config["asset_key"]: asset}
         self.receipt = {f"native_{scene}_e2e": "PASS", **project,

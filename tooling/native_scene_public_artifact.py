@@ -95,7 +95,7 @@ def verified_private_scene(root: Path, source: str, pin: str, scene: str) -> byt
         and receipt.get(f"native_{scene}_e2e") == "PASS"
         and result.get("motionwright_sha") == source
         and result.get("semwright_sha") == pin
-        and result.get("semwright_version") == "1.0.0"
+        and result.get("semwright_version") == "1.1.0"
         and set(result.get("capabilities_checked", [])) == spec["commands"]
         and isinstance(project, dict)
         and all(isinstance(project.get(key), str) and project[key]
@@ -186,7 +186,7 @@ def verified_static_publication(root: Path, source_sha: str, semwright_sha: str,
     require(result.get("native_manim_e2e") == "PASS"
             and result.get("motionwright_sha") == source_sha
             and result.get("semwright_sha") == semwright_sha
-            and result.get("semwright_version") == "1.0.0"
+            and result.get("semwright_version") == "1.1.0"
             and result.get("manim_version") == "0.21.0"
             and type(result.get("native_effect_invocations")) is int
             and result["native_effect_invocations"] == 1
