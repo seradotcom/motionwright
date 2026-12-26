@@ -5,22 +5,31 @@
 //! and records review outcomes. Agents only ever reach the bridge folder
 //! through `motionwright-mcp`; nothing here lets an agent write a project.
 
-use crate::{AppState, desktop_owner, local_error::sanitized};
+use crate::{
+    AppState, desktop_owner,
+    effect_grants::{EffectKind, EffectScope},
+    local_error::sanitized,
+    scene_look, selected_connection_path,
+};
 use motionwright_agent_bridge::detect::{DetectedAgent, SystemEnv, detect};
+use motionwright_agent_bridge::look::{FrameAccess, LookAnswer, LookState};
 use motionwright_agent_bridge::proposal::ProposalKind;
+use motionwright_agent_bridge::scene_code;
 use motionwright_agent_bridge::store::{
     ActivityEntry, Connection, ContextNode, ContextScene, InboxEntry, ProjectContext,
     ProjectSource, ProposalStatus, ReadScope, RequestState, ReviewState, SharedRequest,
 };
 use motionwright_agent_bridge::{Bridge, BridgeError};
 use motionwright_domain::Project;
+use motionwright_native::production::{ProductionClient, ProductionConnection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
 use tauri::{Manager, State};
 use uuid::Uuid;
 
-const MAX_SHARED_REQUEST_BYTES: usize = 512 * 1024;
+/// A request can carry the code of the scenes it is about.
+const MAX_SHARED_REQUEST_BYTES: usize = 24 * 1024 * 1024;
 const MAX_CONTEXT_SCENES: usize = 400;
 
 fn bridge(app: &tauri::AppHandle) -> Result<Bridge, String> {
@@ -49,6 +58,7 @@ pub(crate) struct ConnectionView {
     client: String,
     read_scope: ReadScope,
     can_draft_projects: bool,
+    frames: FrameAccess,
     created_at_ms: u64,
     revoked_at_ms: Option<u64>,
     last_used_ms: Option<u64>,
@@ -92,6 +102,7 @@ fn view(bridge: &Bridge) -> Result<BridgeView, String> {
             client: connection.client,
             read_scope: connection.read_scope,
             can_draft_projects: connection.can_draft_projects,
+            frames: connection.frames,
             created_at_ms: connection.created_at_ms,
             revoked_at_ms: connection.revoked_at_ms,
         })
@@ -205,6 +216,167 @@ pub(crate) fn agent_bridge_revoke_connection(
     bridge.revoke_connection(request.id).map_err(bridge_error)?;
     forget_contexts_without_readers(&bridge)?;
     view(&bridge)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FrameAccessRequest {
+    id: Uuid,
+    frames: FrameAccess,
+}
+
+/// Whether an agent may see frames of the film while it writes scenes.
+#[tauri::command]
+pub(crate) fn agent_bridge_frame_access(
+    _owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+    request: FrameAccessRequest,
+) -> Result<BridgeView, String> {
+    let bridge = bridge(&app)?;
+    bridge
+        .set_frame_access(request.id, request.frames)
+        .map_err(bridge_error)?;
+    view(&bridge)
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct LookView {
+    look_id: Uuid,
+    connection_id: Uuid,
+    client: String,
+    /// Whether the person still has to decide about this agent.
+    asks: bool,
+}
+
+/// What agents want to see of one project. Tells each of them that the Studio
+/// noticed, so it does not take the app for closed.
+#[tauri::command]
+pub(crate) fn agent_bridge_looks(
+    _owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+    project_id: Uuid,
+) -> Result<Vec<LookView>, String> {
+    let bridge = bridge(&app)?;
+    let connections = bridge.connections().map_err(bridge_error)?;
+    let mut open = Vec::new();
+    for look in bridge.open_looks(project_id).map_err(bridge_error)? {
+        let access = connections
+            .iter()
+            .find(|connection| {
+                connection.id == look.connection_id && connection.revoked_at_ms.is_none()
+            })
+            .map(|connection| connection.frames);
+        let asks = match access {
+            Some(FrameAccess::Ask) => true,
+            Some(FrameAccess::Allowed) => false,
+            Some(FrameAccess::Refused) | None => {
+                bridge
+                    .answer_look(look.look_id, &LookAnswer::failed(scene_look::NOT_ALLOWED))
+                    .map_err(bridge_error)?;
+                continue;
+            }
+        };
+        let state = if asks {
+            LookState::Asking
+        } else {
+            LookState::Working
+        };
+        bridge
+            .notice_look(look.look_id, state)
+            .map_err(bridge_error)?;
+        open.push(LookView {
+            look_id: look.look_id,
+            connection_id: look.connection_id,
+            client: look.client,
+            asks,
+        });
+    }
+    Ok(open)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TakeLookRequest {
+    project_id: Uuid,
+    generation: Uuid,
+    revision: u64,
+    deliverable_id: Uuid,
+    look_id: Uuid,
+    effect_grant: Uuid,
+}
+
+/// Draws the scenes one agent asked about and leaves it the pictures. The agent
+/// is told about a failure, so this only fails when it cannot be told.
+#[tauri::command]
+pub(crate) async fn agent_bridge_take_look(
+    mut owner: desktop_owner::OwnerInvocation,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: TakeLookRequest,
+) -> Result<(), String> {
+    let bridge = bridge(&app)?;
+    let Some(look) = bridge
+        .look(request.look_id)
+        .map_err(bridge_error)?
+        .filter(|look| look.project_id == request.project_id)
+    else {
+        return Ok(());
+    };
+    let allowed = bridge
+        .connections()
+        .map_err(bridge_error)?
+        .iter()
+        .any(|connection| {
+            connection.id == look.connection_id
+                && connection.revoked_at_ms.is_none()
+                && connection.frames == FrameAccess::Allowed
+        });
+    if !allowed || !bridge.settings().map_err(bridge_error)?.enabled {
+        return bridge
+            .answer_look(look.look_id, &LookAnswer::failed(scene_look::NOT_ALLOWED))
+            .map_err(bridge_error);
+    }
+    owner.begin_phase()?;
+    state.effect_grants.consume(
+        request.effect_grant,
+        EffectKind::RenderLocal,
+        EffectScope::project(request.project_id, request.generation, request.revision),
+        &format!("scene-look:{}", request.look_id),
+    )?;
+    let path = selected_connection_path(&state, request.project_id)?;
+    let service = state.service.clone();
+    let worker = owner.worker_owner();
+    desktop_owner::spawn_blocking(owner.worker_owner(), move || {
+        let answer = match answer(&service, path, &request, &look, || {
+            // The agent asked for something else, or the app is closing.
+            worker.phase().is_err() || !matches!(bridge.look(look.look_id), Ok(Some(_)))
+        }) {
+            Ok(answer) => answer,
+            Err(message) => LookAnswer::failed(message),
+        };
+        bridge
+            .answer_look(look.look_id, &answer)
+            .map_err(bridge_error)
+    })
+    .await
+    .map_err(|_| "The pictures could not be taken.".to_string())?
+}
+
+fn answer(
+    service: &motionwright_service::StudioService,
+    path: Option<PathBuf>,
+    request: &TakeLookRequest,
+    look: &motionwright_agent_bridge::look::Look,
+    cancelled: impl Fn() -> bool,
+) -> Result<LookAnswer, String> {
+    let project = service.project(request.project_id).map_err(sanitized)?;
+    let subjects = scene_look::prepare(&project, request.deliverable_id, look)?;
+    let client = path
+        .and_then(|path| ProductionConnection::load(path).ok())
+        .filter(|connection| connection.resource == project.resource_key())
+        .and_then(|connection| ProductionClient::new(connection).ok())
+        .ok_or(scene_look::NO_ENGINE)?;
+    Ok(scene_look::take(&client, service, subjects, cancelled))
 }
 
 #[derive(Debug, Deserialize)]
@@ -338,7 +510,8 @@ pub(crate) struct PublishContextRequest {
 }
 
 /// The bounded context agents with Whole project access read. Names, text,
-/// objectives and geometry only; never media bytes, paths or comments.
+/// objectives, geometry, timing and scene code only; never media bytes, paths
+/// or comments.
 pub(crate) fn project_context(
     project: &Project,
     include_brand: bool,
@@ -353,6 +526,10 @@ pub(crate) fn project_context(
             id: scene.id.to_string(),
             name: scene.name.clone(),
             objective: scene.objective.clone(),
+            start_seconds: scene_code::timing(scene).0,
+            seconds: scene_code::timing(scene).1,
+            spoken: scene_code::spoken(project, scene),
+            code: project.free_scene(scene.id).map(scene_code::describe),
             nodes: scene
                 .nodes
                 .iter()
@@ -393,6 +570,7 @@ pub(crate) fn project_context(
         },
         title: project.title.clone(),
         published_at_ms: now_ms,
+        film: Some(scene_code::film(project)),
         scenes,
         brand_profile,
         assets,

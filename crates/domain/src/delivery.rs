@@ -85,6 +85,16 @@ pub struct VariantDependencyFingerprint {
 }
 
 impl DeliverableProfile {
+    /// The size web scenes are drawn at. A size in a page means the same in
+    /// 720p and 4K: the short side is always 1080 and the finished video is
+    /// scaled from there.
+    pub fn stage_size(&self) -> (u32, u32) {
+        let (width, height) = (f64::from(self.width), f64::from(self.height));
+        let scale = 1080.0 / width.min(height);
+        let even = |value: f64| ((value / 2.0).round() as u32).max(8) * 2;
+        (even(width * scale), even(height * scale))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if self.name.trim().is_empty() || self.name.len() > 160 {
             return Err(DomainError::Invalid(
@@ -868,6 +878,25 @@ pub fn variant_dependency_fingerprint(
         frame_inputs["capture_boards"] = serde_json::to_value(boards).map_err(|_| {
             DomainError::Invalid("capture board dependency serialization failed".into())
         })?;
+    }
+    // Earlier versions of the code do not change the picture.
+    let mut free_scenes = project
+        .production_design
+        .free_scenes
+        .iter()
+        .filter(|free| scenes.iter().any(|scene| scene.id == free.scene_id))
+        .map(|free| {
+            serde_json::json!({
+                "scene_id": free.scene_id,
+                "source": free.current.source,
+                "values": free.resolved_values(),
+                "adjustments": free.adjustments,
+            })
+        })
+        .collect::<Vec<_>>();
+    free_scenes.sort_by_key(|free| free["scene_id"].to_string());
+    if !free_scenes.is_empty() {
+        frame_inputs["free_scenes"] = free_scenes.into();
     }
     let frame_inputs_sha256 = digest_json(frame_inputs)?;
     let caption_inputs_sha256 = digest_json(serde_json::json!({

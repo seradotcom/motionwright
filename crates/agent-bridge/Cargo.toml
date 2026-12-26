@@ -13,6 +13,7 @@ name = "motionwright-mcp"
 path = "src/bin/motionwright-mcp.rs"
 
 [dependencies]
+motionwright-domain = { path = "../domain" }
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

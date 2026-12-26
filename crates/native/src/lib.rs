@@ -2474,7 +2474,7 @@ fn build_application_with_graph_store(
                     json!({
                         "ref": {"type":"string","maxLength":512},
                         "scene_id": {"type":"string","maxLength":64},
-                        "renderer": {"type":"string","enum":["motion-canvas","mlt","blender","manim-community","remotion","manim-gl"]}
+                        "renderer": {"type":"string","enum":["motion-canvas","mlt","blender","manim-community","remotion","manim-gl","web"]}
                     }),
                     &["ref", "scene_id", "renderer"],
                 ),

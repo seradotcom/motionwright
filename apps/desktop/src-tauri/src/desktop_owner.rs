@@ -4,6 +4,7 @@
 //! name, URL, request argument or effect grant. Each actual Store/effect phase
 //! must obtain a fresh permit. A closed owner is never rebound in this process.
 
+use crate::scene_preview;
 use std::{
     error::Error,
     fmt,
@@ -210,7 +211,12 @@ impl DesktopOwner {
         };
         match &state.lifetime {
             Lifetime::Installing(document) => document.is_bootstrap(target),
-            Lifetime::Active(binding) => binding.document.is_entry(target),
+            // Some platforms ask here about frames too. Scene pages open only in
+            // a frame: the answers they are made of have no origin and no
+            // scripts of the desktop, and commands still need the entry document.
+            Lifetime::Active(binding) => {
+                binding.document.is_entry(target) || scene_preview::is_scene_address(target)
+            }
             Lifetime::Unbound | Lifetime::Closed => false,
         }
     }

@@ -407,6 +407,10 @@ async function issueEffectGrant(
   });
 }
 
+/** One permission to make one video of this exact project version. */
+export const issueRenderGrant = (project: Pick<Project, "id" | "generation" | "revision">, subject: string) =>
+  issueEffectGrant("render_local", project, subject);
+
 export async function closeOriginalMltProject(
   project: Project, rootRequestId: string,
 ): Promise<import("./types").MltCloseDisposition> {
@@ -2122,6 +2126,12 @@ async function simulateChange(project: Project, change: Change, requestId: strin
     case "upsert_scene_boundary":
     case "remove_scene_boundary":
       throw new Error("Scene boundary saving requires the actual StudioService; browser previews cannot authorize a boundary.");
+    case "set_free_scene_source":
+    case "edit_free_scenes":
+    case "restore_free_scenes":
+    case "set_free_scene_value":
+    case "adjust_free_scene":
+      throw new Error("Scenes written in code need the desktop app, which runs them in isolation.");
     case "upsert_camera_reframe":
     case "detach_camera_reframe":
       applyCameraReframeChange(next,change);

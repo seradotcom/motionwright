@@ -5,6 +5,7 @@ on:
     paths:
       - 'crates/driver-hyperframes/**'
       - 'crates/hyperframes-profile/**'
+      - 'crates/web-scene/**'
       - 'native/hyperframes/**'
       - 'tooling/hyperframes/**'
       - '.github/workflows/hyperframes-windows-render.yml'
@@ -121,16 +122,19 @@ jobs:
           mkdir -p "$runtime/origin" "$runtime/tools"
           cp tooling/hyperframes/package.json "$runtime/package.json"
           cp native/hyperframes/semwright-hyperframes-runner.mjs "$runtime/semwright-hyperframes-runner.mjs"
+          cp native/hyperframes/motionwright-web-cut.mjs "$runtime/motionwright-web-cut.mjs"
           cp tooling/hyperframes/fixtures/hyperframes-0.8.181-original.json "$runtime/origin/hyperframes-0.8.181.json"
           # npm on Windows ignores --prefix for project commands, so run each one inside its folder.
           flags=(--ignore-scripts --bin-links=false --no-audit --no-fund --loglevel=error --registry=https://registry.npmjs.org)
           (cd "$runtime" && npm install --package-lock-only "${flags[@]}" && npm ci --omit=dev "${flags[@]}")
-          # FFmpeg and FFprobe come from npm packages pinned by integrity in a committed lock.
+          # FFmpeg comes from a wheel pinned by hash, FFprobe from an npm package pinned by integrity.
           media="$(cygpath -u "$RUNNER_TEMP")/hf-media-tools"
           mkdir -p "$media"
-          cp tooling/hyperframes/windows-live/media-tools/package.json tooling/hyperframes/windows-live/media-tools/package-lock.json "$media/"
+          cp tooling/hyperframes/windows-live/media-tools/package.json tooling/hyperframes/windows-live/media-tools/package-lock.json tooling/hyperframes/windows-live/media-tools/requirements.txt "$media/"
           (cd "$media" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error)
-          cp "$media/node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe" "$runtime/tools/ffmpeg.exe"
+          (cd "$media" && python -m pip download --quiet --disable-pip-version-check --no-deps --only-binary=:all: \
+            --require-hashes --requirement requirements.txt --dest wheel && python -m zipfile -e wheel/*.whl wheel)
+          cp "$media"/wheel/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-*.exe "$runtime/tools/ffmpeg.exe"
           cp "$media/node_modules/@ffprobe-installer/win32-x64/ffprobe.exe" "$runtime/tools/ffprobe.exe"
           # Chrome headless shell at the exact revision the installed Puppeteer pins.
           revision="$("$node_tool" -e "const p=require('node:path');const r=require('node:module').createRequire(p.join(process.argv[1],'package.json'));const e=r.resolve('puppeteer-core');process.stdout.write(r(p.join(p.dirname(e),'revisions.js')).PUPPETEER_REVISIONS['chrome-headless-shell'])" "$(cygpath -w "$runtime")")"
@@ -161,7 +165,7 @@ jobs:
           MOTIONWRIGHT_TEST_HYPERFRAMES_DRIVER="$(cygpath -w "$GITHUB_WORKSPACE/target/debug/semwright-hyperframes-driver.exe")" \
           MOTIONWRIGHT_TEST_HYPERFRAMES_EVIDENCE="$(cygpath -w "$GITHUB_WORKSPACE/verification/hyperframes-windows/artifacts")" \
             cargo test --locked --manifest-path tooling/hyperframes/windows-live/Cargo.toml \
-              --test windows_live -- --ignored --nocapture 2>&1 | tee verification/hyperframes-windows/render.log
+              --test windows_live -- --ignored --nocapture --test-threads=1 2>&1 | tee verification/hyperframes-windows/render.log
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: always()
         with:

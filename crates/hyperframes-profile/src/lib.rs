@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fmt::Write};
 
+pub mod web;
+
 pub const SCHEMA: &str = "semwright.hyperframes.composition/1";
 pub const COMPILER: &str = "semwright-hyperframes-rect-clips-v3";
 pub const HYPERFRAMES_VERSION: &str = "0.8.181";

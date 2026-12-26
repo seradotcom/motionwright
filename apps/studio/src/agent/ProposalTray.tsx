@@ -5,6 +5,7 @@ import type { Project, Scene } from "../types";
 import { boardActivity } from "../board/boardActivity";
 import { Button, IconButton } from "../ui";
 import { agentBridge, bridgeAvailable, relativeTime, useBridgeState, type InboxItem, type ProposalKind } from "./agentBridgeApi";
+import type { SceneLimits } from "./sceneCode";
 
 const POLL_MS = 4000;
 
@@ -38,9 +39,10 @@ const sourceOf = (item: InboxItem): Source => (item.proposal.source && typeof it
 /** Whether the proposal was made against the saved project the person has open now. */
 export function proposalCurrent(item: InboxItem, project: Pick<Project, "id" | "generation" | "active_branch" | "revision">) {
   const source = sourceOf(item);
-  // A board proposal only adds to the board, so a newer project revision leaves it current.
+  // A board proposal only adds to the board, and scenes written as code name the
+  // version of each scene, so a newer project revision leaves both current.
   return source.project_id === project.id && source.generation === project.generation
-    && source.branch_id === project.active_branch && (item.kind === "board" || source.revision === project.revision);
+    && source.branch_id === project.active_branch && (item.kind === "board" || item.kind === "scene-code" || source.revision === project.revision);
 }
 
 type RowState = { state: StatusState; label: string };
@@ -54,7 +56,7 @@ export function proposalRowState(item: InboxItem, current: boolean): RowState {
   }
 }
 
-export type ProposalReviewTarget = { kind: ProposalKind; raw: string; name: string; proposalId: string };
+export type ProposalReviewTarget = { kind: ProposalKind; raw: string; name: string; proposalId: string; limits?: SceneLimits };
 
 /**
  * The inbox button in the Agent header. "Review" hands the proposal to the
@@ -112,7 +114,7 @@ export default function ProposalTray({ project, scene, canReviewObjective, canRe
   };
   const review = (item: InboxItem, launcher: HTMLButtonElement) => {
     popup.current?.hidePopover();
-    onReview({ kind: item.kind, raw: JSON.stringify(item.proposal), name: "Proposal from " + item.client, proposalId: item.proposal_id }, launcher);
+    onReview({ kind: item.kind, raw: JSON.stringify(item.proposal), name: "Proposal from " + item.client, proposalId: item.proposal_id, limits: item.limits }, launcher);
   };
   const record = (item: InboxItem, state: "declined" | "stale") => {
     agentBridge.recordReview(item.proposal_id, state).then(refresh, reason => setNotice(reason instanceof Error ? reason.message : String(reason)));

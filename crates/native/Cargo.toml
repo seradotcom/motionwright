@@ -19,6 +19,7 @@ motionwright-storage = { path = "../storage" }
 motionwright-service = { path = "../service" }
 motionwright-manim-profile = { path = "../manim-profile" }
 motionwright-hyperframes-profile = { path = "../hyperframes-profile" }
+motionwright-web-scene = { path = "../web-scene" }
 semwright-native-sdk = { workspace = true, features = ["driver", "graph", "effects"] }
 semwright-platform-api.workspace = true
 semwright-platform-services.workspace = true

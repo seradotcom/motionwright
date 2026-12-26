@@ -2,9 +2,8 @@
   "name": "@motionwright/hyperframes-windows-media-tools",
   "version": "0.0.0",
   "private": true,
-  "description": "Pinned Windows FFmpeg and FFprobe executables for the HyperFrames Windows live check.",
+  "description": "Pinned Windows FFprobe executable for the HyperFrames Windows live check.",
   "dependencies": {
-    "@ffmpeg-installer/win32-x64": "4.1.0",
     "@ffprobe-installer/win32-x64": "5.1.0"
   }
 }

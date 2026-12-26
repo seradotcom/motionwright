@@ -6,10 +6,11 @@
 
 use motionwright_agent_bridge::mcp::Server;
 use motionwright_agent_bridge::store::default_root;
-use motionwright_agent_bridge::{Bridge, CONNECTION_ENV};
+use motionwright_agent_bridge::{Bridge, CONNECTION_ENV, MAX_SCENE_CODE_BYTES};
 use std::io::{BufRead, Write};
 
-const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// A proposal can arrive as escaped text inside the message, which doubles it at most.
+const MAX_LINE_BYTES: usize = 2 * MAX_SCENE_CODE_BYTES + 64 * 1024;
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--version") {

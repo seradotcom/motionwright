@@ -1,0 +1,159 @@
+{
+  "request": {
+    "schema": "motionwright.assistant-scene-code-request/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "intention": "Make the opening move",
+    "playhead_seconds": 0,
+    "scenes": [
+      {
+        "id": "0190f5a4-6c1e-7a00-8000-00000000000a",
+        "name": "Opening",
+        "objective": "Hook the viewer",
+        "start_seconds": 0,
+        "seconds": 4,
+        "code": {
+          "version": 3,
+          "engine": "html",
+          "entry": "index.html",
+          "files": [
+            {
+              "path": "index.html",
+              "text": "<h1 id=\"title\">Hello</h1>\n<script>const turns = 2;</script>"
+            }
+          ],
+          "controls": [
+            {
+              "id": "title",
+              "label": "Title",
+              "value": {
+                "kind": "text"
+              },
+              "default": "Hello"
+            }
+          ],
+          "note": "",
+          "values": {},
+          "adjustments": []
+        }
+      },
+      {
+        "id": "0190f5a4-6c1e-7a00-8000-00000000000b",
+        "name": "Close",
+        "objective": "Ask",
+        "start_seconds": 4,
+        "seconds": 3
+      }
+    ],
+    "asset_references": [
+      {
+        "id": "0190f5a4-6c1e-7a00-8000-0000000000f1",
+        "name": "photo.png",
+        "media_type": "image/png",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ],
+    "response_contract": {
+      "schema": "motionwright.assistant-scene-code-proposal/1"
+    },
+    "limits": {
+      "scenes": [
+        "0190f5a4-6c1e-7a00-8000-00000000000a"
+      ],
+      "new_scenes": "any"
+    }
+  },
+  "proposal": {
+    "schema": "motionwright.assistant-scene-code-proposal/1",
+    "source": {
+      "project_id": "0190f5a4-6c1e-7a00-8000-000000000001",
+      "generation": "0190f5a4-6c1e-7a00-8000-0000000000aa",
+      "branch_id": "main",
+      "revision": 7
+    },
+    "rationale": "Gives the opening a clear move.",
+    "scenes": [
+      {
+        "scene_id": "0190f5a4-6c1e-7a00-8000-00000000000a",
+        "version": 3,
+        "note": "One turn",
+        "code": {
+          "edits": [
+            {
+              "path": "index.html",
+              "find": "turns = 2",
+              "replace": "turns = 1"
+            }
+          ]
+        }
+      },
+      {
+        "scene_id": "0190f5a4-6c1e-7a00-8000-00000000000b",
+        "note": "First version",
+        "seconds": 3.5,
+        "code": {
+          "files": [
+            {
+              "path": "index.html",
+              "text": "<img id=\"photo\" src=\"media/photo.png\">"
+            }
+          ],
+          "assets": [
+            {
+              "path": "media/photo.png",
+              "asset_id": "0190f5a4-6c1e-7a00-8000-0000000000f1"
+            }
+          ],
+          "parts": [
+            {
+              "id": "photo",
+              "label": "Photo",
+              "target": {
+                "kind": "element",
+                "selector": "#photo"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "new": {
+          "name": "Proof",
+          "ref": "proof",
+          "after": "0190f5a4-6c1e-7a00-8000-00000000000a"
+        },
+        "seconds": 5,
+        "note": "New shot",
+        "code": {
+          "files": [
+            {
+              "path": "index.html",
+              "text": "<h1>Hi</h1>"
+            }
+          ]
+        }
+      },
+      {
+        "new": {
+          "name": "Detail",
+          "after": "proof"
+        },
+        "seconds": 2,
+        "note": "New shot",
+        "code": {
+          "files": [
+            {
+              "path": "index.html",
+              "text": "<h1>Hi</h1>"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "expect": "not one of the scenes that may change"
+}

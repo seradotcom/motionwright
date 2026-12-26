@@ -1125,6 +1125,13 @@ impl Store {
         verify_blob_digest(&path, digest)
     }
 
+    /// Opens one stored file of any size to be streamed. The path is checked
+    /// here, and whoever reads it compares the digest while copying.
+    pub fn open_blob(&self, digest: &str) -> Result<fs::File> {
+        let path = checked_existing_blob_path_from_root(&self.blob_root, digest)?;
+        file_import::open_regular_import_source(&path, u64::MAX)
+    }
+
     pub fn read_blob(&self, digest: &str, limit: u64) -> Result<Vec<u8>> {
         read_verified_blob_from_root(&self.blob_root, digest, limit)
     }

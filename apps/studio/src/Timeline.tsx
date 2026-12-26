@@ -373,6 +373,7 @@ function writeFoldMemory(key: string | undefined, folded: boolean) {
 export default function Timeline({
   cornerControls,
   hidden = false,
+  undoPaused = false,
   foldable = false,
   foldMemoryKey,
   focusFilmTiming = false,
@@ -409,6 +410,8 @@ export default function Timeline({
 }: {
   cornerControls?: React.RefObject<TimelineCornerControls | null>;
   hidden?: boolean;
+  /** Ctrl+Z waits while something else is being reviewed in the timeline's place. */
+  undoPaused?: boolean;
   foldable?: boolean;
   /** Remember the hidden state per workspace under this key. */
   foldMemoryKey?: string;
@@ -1041,9 +1044,12 @@ export default function Timeline({
     "cycle-snap": () => setView(current => ({ ...current, snap: current.snap === "frames" ? "cues" : current.snap === "cues" ? "off" : "frames" })),
     "toggle-timeline-size": () => setView(current => ({ ...current, expanded: !current.expanded, height: undefined })),
   };
-  if (!hidden && commitEdit) Object.assign(shortcutActions.current, {
+  // Undo also covers edits made on the picture, so it works while the timeline is closed.
+  if (!undoPaused && commitEdit) Object.assign(shortcutActions.current, {
     "timeline-undo": () => void stepHistory("undo"),
     "timeline-redo": () => void stepHistory("redo"),
+  });
+  if (!hidden && commitEdit) Object.assign(shortcutActions.current, {
     "split-at-playhead": () => splitAtPlayhead(),
     "timeline-copy": () => { copySelectedBeat(); },
     "timeline-paste": () => pasteAtPlayhead(),
@@ -1256,17 +1262,24 @@ export default function Timeline({
       setClipNotice(reason instanceof Error ? reason.message : String(reason));
     } finally { editBusy.current = false; }
   };
+  const [undoNotice, setUndoNotice] = useState("");
+  useEffect(() => {
+    if (!undoNotice) return;
+    const timer = window.setTimeout(() => setUndoNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [undoNotice]);
   const stepHistory = async (direction: "undo" | "redo") => {
+    const say = (text: string) => { setClipNotice(text); setUndoNotice(text); };
     if (!commitEdit || editBusy.current) return;
     const edit = direction === "undo" ? peekTimelineUndo(project) : peekTimelineRedo(project);
-    if (!edit) { setClipNotice(direction === "undo" ? "Nothing to undo on the timeline." : "Nothing to redo on the timeline."); return; }
+    if (!edit) { say(direction === "undo" ? "Nothing to undo." : "Nothing to redo."); return; }
     editBusy.current = true;
     try {
       await commitEdit(direction === "undo" ? edit.undo(project) : edit.redo(project));
       settleTimelineUndo(project, direction);
-      setClipNotice((direction === "undo" ? "Undid: " : "Redid: ") + edit.label);
+      say((direction === "undo" ? "Undid: " : "Redid: ") + edit.label);
     } catch (reason) {
-      setClipNotice("Could not " + direction + " " + edit.label.toLowerCase() + ". " + (reason instanceof Error ? reason.message : String(reason)));
+      say("Could not " + direction + " " + edit.label.toLowerCase() + ". " + (reason instanceof Error ? reason.message : String(reason)));
     } finally { editBusy.current = false; }
   };
   const playheadTime = () => exactPlayhead ?? timelineMarkerTime(playhead, rate);
@@ -1451,6 +1464,7 @@ export default function Timeline({
       aria-label="Timeline" data-scrubbing={scrubbing || undefined} data-crowded={crowded || undefined}
       data-playhead-outside={folded ? undefined : outsidePlayhead ?? undefined}
       style={folded ? undefined : { minHeight: minPanelHeight, maxHeight: maxPanelHeight, height: requestedHeight, flexBasis: requestedHeight }}>
+      {hidden && undoNotice && createPortal(<p className="undo-notice" role="status">{undoNotice}</p>, document.body)}
       <span className="sr-only timeline-scrub-status" role="status">{scrubbing ? timelineCopyEn.previewing : ""}</span>
       {!folded && <TimelineResizeHandle controls={timelineBodyId} height={panelHeight} min={minPanelHeight} max={maxPanelHeight}
         onPreview={setPreviewHeight} onResize={saveTimelineHeight} />}

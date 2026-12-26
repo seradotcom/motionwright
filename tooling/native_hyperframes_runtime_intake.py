@@ -162,6 +162,8 @@ def run(options):
     copy_original(actions.ROOT / "tooling/hyperframes/package.json", runtime / "package.json")
     copy_original(actions.ROOT / "native/hyperframes/semwright-hyperframes-runner.mjs",
                   runtime / "semwright-hyperframes-runner.mjs")
+    copy_original(actions.ROOT / "native/hyperframes/motionwright-web-cut.mjs",
+                  runtime / "motionwright-web-cut.mjs")
     (runtime / "origin").mkdir(mode=0o700)
     copy_original(actions.ROOT / "tooling/hyperframes/fixtures/hyperframes-0.8.181-original.json",
                   runtime / "origin/hyperframes-0.8.181.json")

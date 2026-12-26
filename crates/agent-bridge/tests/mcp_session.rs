@@ -1,6 +1,9 @@
 //! End-to-end sessions against the real `motionwright-mcp` binary.
 
 use motionwright_agent_bridge::Bridge;
+use motionwright_agent_bridge::look::{
+    FrameAccess, LookAnswer, LookState, Picture, SceneLook, SceneRef,
+};
 use motionwright_agent_bridge::proposal::ProposalKind;
 use motionwright_agent_bridge::store::{
     ContextNode, ContextScene, ProjectContext, ProjectSource, ProposalStatus, ReadScope,
@@ -46,14 +49,16 @@ fn context(revision: u64) -> ProjectContext {
                 name: "Opening".into(),
                 objective: "Hook the viewer".into(),
                 nodes: vec![node("title"), node("logo")],
+                ..Default::default()
             },
             ContextScene {
                 id: "scene-close".into(),
                 name: "Close".into(),
                 objective: "Ask".into(),
-                nodes: vec![],
+                ..Default::default()
             },
         ],
+        film: None,
         brand_profile: None,
         assets: vec![],
     }
@@ -161,7 +166,7 @@ fn an_agent_reads_a_shared_request_and_leaves_a_proposal_for_review() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 9);
+    assert_eq!(names.len(), 10);
     for forbidden in ["apply", "create", "write", "delete"] {
         assert!(
             !names.iter().any(|name| name.contains(forbidden)),
@@ -678,4 +683,134 @@ fn a_board_proposal_without_a_request_or_with_a_later_op_is_refused() {
     assert_eq!(error_code(&replies[1]), "invalid_proposal");
     assert_eq!(error_code(&replies[2]), "source_mismatch");
     assert!(setup.bridge.inbox(Some(project_id())).unwrap().is_empty());
+}
+
+#[test]
+fn limits_hold_for_the_answer_and_cannot_be_dropped_by_leaving_the_request_out() {
+    let setup = setup(ReadScope::WholeProject);
+    let case = fixture("scene-code-limit-scenes");
+    let request_id = Uuid::new_v4();
+    setup
+        .bridge
+        .publish_request(&SharedRequest {
+            request_id,
+            project_id: project_id(),
+            kind: ProposalKind::SceneCode,
+            intention: "Only the opening".into(),
+            created_at_ms: 20,
+            state: RequestState::Open,
+            request: case["request"].clone(),
+            for_connection: None,
+        })
+        .unwrap();
+    let mut inside = case["proposal"].clone();
+    inside["scenes"].as_array_mut().unwrap().truncate(1);
+    let send = |id: u64, mut arguments: Value| {
+        arguments["summary"] = json!("Livelier");
+        call(id, "submit_proposal", arguments)
+    };
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            send(
+                1,
+                json!({ "request_id": request_id, "proposal": case["proposal"] }),
+            ),
+            send(2, json!({ "proposal": inside })),
+            send(3, json!({ "request_id": request_id, "proposal": inside })),
+        ],
+    );
+    assert_eq!(error_code(&replies[0]), "not_allowed");
+    assert_eq!(error_code(&replies[1]), "not_allowed");
+    assert_eq!(content(&replies[2])["state"], "waiting_for_review");
+    let inbox = setup.bridge.inbox(Some(project_id())).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert!(inbox[0].limits.as_ref().unwrap().scenes.is_some());
+}
+
+#[test]
+fn an_agent_sees_its_scenes_before_proposing_them() {
+    let setup = setup(ReadScope::AttachedItems);
+    let case = fixture("scene-code-valid");
+    let request_id = Uuid::new_v4();
+    setup
+        .bridge
+        .publish_request(&SharedRequest {
+            request_id,
+            project_id: project_id(),
+            kind: ProposalKind::SceneCode,
+            intention: "A livelier opening".into(),
+            created_at_ms: 20,
+            state: RequestState::Open,
+            request: case["request"].clone(),
+            for_connection: None,
+        })
+        .unwrap();
+    // The Studio: notices the question, takes the pictures and answers.
+    let bridge = setup.bridge.clone();
+    let studio = std::thread::spawn(move || {
+        loop {
+            if let Some(look) = bridge.open_looks(project_id()).unwrap().pop() {
+                assert_eq!(look.shots[0].scene, SceneRef::Written(0));
+                assert_eq!(look.shots[0].seconds, [0.5]);
+                bridge
+                    .answer_look(look.look_id, &LookAnswer::state(LookState::Working))
+                    .unwrap();
+                let mut answer = LookAnswer::state(LookState::Ready);
+                answer.scenes.push(SceneLook {
+                    scene: SceneRef::Written(0),
+                    name: "Opening".into(),
+                    seconds: 4.0,
+                    pictures: vec![Picture {
+                        seconds: 0.5,
+                        jpeg: "cGljdHVyZQ==".into(),
+                    }],
+                    problems: vec!["title is not defined (line 3)".into()],
+                });
+                bridge.answer_look(look.look_id, &answer).unwrap();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    });
+    let ask = |id: u64, shots: Value| {
+        call(
+            id,
+            "look_at_scenes",
+            json!({ "request_id": request_id, "proposal": case["proposal"], "shots": shots }),
+        )
+    };
+    let replies = session(
+        &setup,
+        Some(&setup.key),
+        &[
+            ask(1, json!([{ "scene": 0, "seconds": [0.5] }])),
+            ask(2, json!([{ "scene": 99, "seconds": [0.5] }])),
+        ],
+    );
+    studio.join().unwrap();
+    let parts = replies[0]["result"]["content"].as_array().unwrap();
+    assert_eq!(parts[1]["text"], "Opening, at 0.5 of 4 seconds");
+    assert_eq!(parts[2]["type"], "image");
+    assert_eq!(parts[2]["data"], "cGljdHVyZQ==");
+    let seen = content(&replies[0]);
+    assert_eq!(
+        seen["scenes"][0]["problems"][0],
+        "title is not defined (line 3)"
+    );
+    assert!(!seen.to_string().contains("cGljdHVyZQ=="));
+    assert_eq!(error_code(&replies[1]), "invalid_input");
+    // Nothing stays behind, and nothing was proposed.
+    let left = std::fs::read_dir(setup.bridge.root().join("looks")).unwrap();
+    assert_eq!(left.count(), 0);
+    assert!(setup.bridge.inbox(None).unwrap().is_empty());
+
+    let connection = setup.bridge.connections().unwrap()[0].id;
+    setup
+        .bridge
+        .set_frame_access(connection, FrameAccess::Refused)
+        .unwrap();
+    let replies = session(&setup, Some(&setup.key), &[ask(1, Value::Null)]);
+    assert_eq!(error_code(&replies[0]), "not_allowed");
 }

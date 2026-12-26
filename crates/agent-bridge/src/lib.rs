@@ -9,8 +9,10 @@
 pub mod contract;
 pub mod detect;
 pub mod error;
+pub mod look;
 pub mod mcp;
 pub mod proposal;
+pub mod scene_code;
 pub mod store;
 
 pub use error::{BridgeError, ErrorCode};
@@ -20,6 +22,9 @@ pub use store::Bridge;
 pub const CONTRACT_VERSION: u32 = 1;
 /// Same limit as `MAX_ASSISTANT_PROPOSAL_BYTES` in the Studio.
 pub const MAX_PROPOSAL_BYTES: usize = 128 * 1024;
+/// Scene code is larger than any other proposal: a film can arrive in one.
+/// Same limit as `MAX_SCENE_CODE_PROPOSAL_BYTES` in the Studio.
+pub const MAX_SCENE_CODE_BYTES: usize = 8 * 1024 * 1024;
 /// Waiting proposals one connection may leave before it must wait for review.
 pub const MAX_PENDING_PER_CONNECTION: usize = 30;
 /// Environment variable that carries a connection key to `motionwright-mcp`.
