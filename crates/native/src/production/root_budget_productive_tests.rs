@@ -1923,7 +1923,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
             "long-mc-only-source",
             &Change::SetSceneDuration {
                 scene_id,
-                duration: motionwright_domain::RationalTime::new(30, 1).unwrap(),
+                duration: motionwright_domain::RationalTime::new(300, 1).unwrap(),
             },
         )
         .unwrap()
@@ -1934,7 +1934,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
         semwright_video_domain::native_observation::observation_budget(
             deliverable.width,
             deliverable.height,
-            900,
+            9_000,
         )
         .is_err()
     );
@@ -1948,7 +1948,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
     let root = service
         .root_operation_budget(project.id, scope.root_id)
         .unwrap();
-    assert_eq!(root.limits.render_frames, 900);
+    assert_eq!(root.limits.render_frames, 9_000);
     assert!(
         scope
             .units_for(

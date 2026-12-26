@@ -13,6 +13,7 @@ use super::*;
 use semwright_audio_domain::wav::WaveReader;
 use semwright_video_domain::native_observation::{
     CompleteObservation, ObservationProfile, PNG_LIMIT, REPORT_LIMIT, parse_complete_observation,
+    sampled_frame_indices,
 };
 use std::io::Cursor;
 use std::ops::Range;
@@ -716,15 +717,35 @@ fn complete_video_observation(
     for source in &staged {
         artifact(root, &source.descriptor(), &source.path, MEDIA_MAX_BYTES)?;
     }
+    verify_retained_pngs(root, &media.path, document, frame_count)?;
+    Ok(json!({"original_receipt":original_receipt,"document":document}))
+}
+
+/// A short film keeps one PNG for every frame. A long one keeps the digest of
+/// every frame and PNGs only for its fixed sample, listed on their own.
+fn verify_retained_pngs(
+    root: &Path,
+    media_path: &str,
+    document: &Value,
+    frame_count: u64,
+) -> NativeResult<()> {
     let frames = document
         .get("frames")
         .and_then(Value::as_array)
         .ok_or_else(|| backend("Original hybrid native color observation has no frame roster"))?;
     require(
-        frames.len() == frame_count as usize,
+        frames.len() as u64 == frame_count,
         "Original hybrid native frame roster is incomplete",
     )?;
-    for (index, frame) in frames.iter().enumerate() {
+    let (retained, indices) = match document.get("sampled_frames").and_then(Value::as_array) {
+        Some(sampled) => (sampled, sampled_frame_indices(frame_count)),
+        None => (frames, (0..frame_count).collect()),
+    };
+    require(
+        retained.len() == indices.len(),
+        "Original hybrid native PNG roster is incomplete",
+    )?;
+    for (frame, index) in retained.iter().zip(indices) {
         let file = format!("decoded-{index:06}.png");
         let png_sha = text_at(frame, "/png_sha256")?;
         let rgba_sha = text_at(frame, "/rgba_sha256")?;
@@ -741,7 +762,7 @@ fn complete_video_observation(
         )?;
         let png = read_verified_production_artifact(
             root,
-            &format!("{}.{}", media.path, file),
+            &format!("{media_path}.{file}"),
             &png_sha,
             PNG_MAX_BYTES,
         )?;
@@ -750,7 +771,7 @@ fn complete_video_observation(
             "Original hybrid native PNG bytes changed",
         )?;
     }
-    Ok(json!({"original_receipt":original_receipt,"document":document}))
+    Ok(())
 }
 
 /// These clocks are measured by the original Host from the final MP4. The
@@ -1816,6 +1837,56 @@ fn unconfirmed_render(error: Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_pngs_are_every_frame_of_a_short_film_and_the_sample_of_a_long_one() {
+        let png = b"\x89PNG\r\n\x1a\nretained".as_slice();
+        let png_sha256 = hex::encode(Sha256::digest(png));
+        let described = |index: u64| {
+            json!({"index":index,"file":format!("decoded-{index:06}.png"),
+                "png_sha256":png_sha256,"png_bytes":png.len(),"rgba_sha256":"a".repeat(64)})
+        };
+        for (count, sampled) in [(3u64, false), (500, true)] {
+            let root = tempfile::tempdir().unwrap();
+            let kept = if sampled {
+                sampled_frame_indices(count)
+            } else {
+                (0..count).collect()
+            };
+            assert_eq!(kept.len(), if sampled { 16 } else { 3 });
+            for index in &kept {
+                let name = format!("film.mkv.decoded-{index:06}.png");
+                std::fs::write(root.path().join(name), png).unwrap();
+            }
+            let roster = kept.iter().copied().map(described).collect::<Vec<_>>();
+            let document = if sampled {
+                let digests = (0..count)
+                    .map(|index| json!({"index":index,"rgba_sha256":"a".repeat(64)}))
+                    .collect::<Vec<_>>();
+                json!({"frames":digests,"sampled_frames":roster})
+            } else {
+                json!({"frames":roster})
+            };
+            let check =
+                |document: &Value| verify_retained_pngs(root.path(), "film.mkv", document, count);
+            check(&document).unwrap();
+            let list = if sampled { "sampled_frames" } else { "frames" };
+            for change in ["missing", "renamed", "digest"] {
+                let mut altered = document.clone();
+                let entries = altered[list].as_array_mut().unwrap();
+                match change {
+                    "missing" => drop(entries.pop()),
+                    "renamed" => entries[1]["file"] = json!("decoded-000000.png"),
+                    _ => entries[1]["png_sha256"] = json!("b".repeat(64)),
+                }
+                assert!(check(&altered).is_err(), "{list} {change}");
+            }
+            let last = format!("film.mkv.decoded-{:06}.png", count - 1);
+            std::fs::write(root.path().join(last), b"\x89PNG\r\n\x1a\nchanged!").unwrap();
+            assert!(check(&document).is_err());
+        }
+    }
+
     #[test]
     fn hybrid_native_master_binds_consumed_ffv1_and_keeps_visual_xml_binding() {
         let xml = Artifact {

@@ -607,7 +607,7 @@ dependencies = [
 [[package]]
 name = "semwright-backend-api"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "semwright-types",
@@ -619,7 +619,7 @@ dependencies = [
 [[package]]
 name = "semwright-driver-host"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "base64",
@@ -644,7 +644,7 @@ dependencies = [
 [[package]]
 name = "semwright-driver-sdk"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
@@ -663,7 +663,7 @@ dependencies = [
 [[package]]
 name = "semwright-media-time"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "schemars",
  "semwright-semantic-composition",
@@ -675,7 +675,7 @@ dependencies = [
 [[package]]
 name = "semwright-platform-api"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "semwright-backend-api",
@@ -688,7 +688,7 @@ dependencies = [
 [[package]]
 name = "semwright-platform-linux-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
@@ -705,7 +705,7 @@ dependencies = [
 [[package]]
 name = "semwright-platform-macos-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "libc",
@@ -719,7 +719,7 @@ dependencies = [
 [[package]]
 name = "semwright-platform-services"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "libc",
  "semwright-platform-api",
@@ -734,7 +734,7 @@ dependencies = [
 [[package]]
 name = "semwright-platform-windows-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
@@ -753,7 +753,7 @@ dependencies = [
 [[package]]
 name = "semwright-policy"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "semwright-platform-api",
@@ -768,7 +768,7 @@ dependencies = [
 [[package]]
 name = "semwright-protocol"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "libc",
  "semwright-platform-services",
@@ -782,7 +782,7 @@ dependencies = [
 [[package]]
 name = "semwright-screen-text"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "png",
  "semwright-types",
@@ -794,7 +794,7 @@ dependencies = [
 [[package]]
 name = "semwright-semantic-composition"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "schemars",
@@ -807,7 +807,7 @@ dependencies = [
 [[package]]
 name = "semwright-types"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "regex",
  "schemars",
@@ -820,7 +820,7 @@ dependencies = [
 [[package]]
 name = "semwright-video-domain"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=b45ecd27c200748d73266a994a64432426692c4a#b45ecd27c200748d73266a994a64432426692c4a"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "serde",

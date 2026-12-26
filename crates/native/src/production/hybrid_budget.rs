@@ -20,6 +20,8 @@ const MANIM_OBSERVATION_REPORT_MAX_BYTES: u64 = 16 * 1024 * 1024;
 // are existing writer caps, not permission to enlarge files or retry a job.
 const SDK_MEDIA_MAX_BYTES: u64 = 256 * 1024 * 1024;
 const SDK_PROCESS_PREFIX_BYTES: u64 = 16_384;
+// The digest of every decoded frame, listed once when a film keeps only a sample.
+const FRAME_DIGEST_LIST_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const SDK_PROCESS_METADATA_BYTES: u64 = 65_536;
 const SDK_HOST_STREAM_BYTES: u64 = 262_144;
 const SDK_INPUT_PROBE_BYTES: u64 = 2 * SDK_PROCESS_PREFIX_BYTES + 2 * SDK_PROCESS_METADATA_BYTES;
@@ -1033,7 +1035,10 @@ fn sdk_video_output_bytes(
         2,
     )?;
     let members = bounded_add(
-        bounded_add(frames, 3 + raw_inputs + 3 * stages + extra_members)?,
+        bounded_add(
+            observation.sampled_frames,
+            3 + raw_inputs + 3 * stages + extra_members,
+        )?,
         bounded_add(bounded_mul(probes, 4)?, bounded_mul(host_calls, 3)?)?,
     )?;
     let metadata = sdk_original_metadata_bytes(
@@ -1046,10 +1051,19 @@ fn sdk_video_output_bytes(
     // The sentinel PNG can survive an unsuccessful decode and raw retention.
     // Normal PNG publication reuses the raw slot, so there are exactly two
     // copies, not a third. Video has owned, raw and normal publication roles.
+    // A long film keeps PNGs only for its sample, plus one list of frame digests.
     let pngs = bounded_mul(
-        bounded_mul(bounded_add(frames, 1)?, observation.png_bytes_upper_bound)?,
+        bounded_mul(
+            bounded_add(observation.sampled_frames, 1)?,
+            observation.png_bytes_upper_bound,
+        )?,
         2,
     )?;
+    let digests = if native_observation::retains_every_frame(width, height, frames) {
+        0
+    } else {
+        FRAME_DIGEST_LIST_MAX_BYTES
+    };
     let host = match kind {
         SdkVideoOriginals::MotionFrames => SDK_HOST_OPERATION_BYTES,
         SdkVideoOriginals::HostNativeRender => native_host_custody_bytes()?,
@@ -1060,6 +1074,7 @@ fn sdk_video_output_bytes(
         2 * native_observation::MAX_VIDEO_ARTIFACT_BYTES,
         output_maximum,
         pngs,
+        digests,
         report,
         process,
         metadata,

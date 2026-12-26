@@ -16,7 +16,7 @@ defaults:
     shell: bash
 env:
   # The product's Semwright pin, for its Windows Node build recipe.
-  SEMWRIGHT_WINDOWS_SHA: b45ecd27c200748d73266a994a64432426692c4a
+  SEMWRIGHT_WINDOWS_SHA: 82a1938bd3007cfc3c695f0f6497239a3b305ce6
 
 jobs:
   windows-node:

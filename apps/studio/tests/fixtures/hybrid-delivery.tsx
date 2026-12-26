@@ -115,7 +115,7 @@ Object.assign(window,{__TAURI_INTERNALS__:{invoke:async(command:string,args:{req
     expected_version:"1.1.0",observed_version:compatibleRuntime?"1.1.0":null,
     executable_sha256:compatibleRuntime?"d".repeat(64):null,
     connection_identity:compatibleRuntime?"e".repeat(64):null,
-    pinned_revision:"b45ecd27c200748d73266a994a64432426692c4a",
+    pinned_revision:"82a1938bd3007cfc3c695f0f6497239a3b305ce6",
   };
   if(command==="native_hybrid_preflight")return {
     schema:"motionwright.hybrid-source-preflight/1",...scope(request),
