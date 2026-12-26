@@ -57,7 +57,20 @@ impl FirstWindow {
             window.decorations = false;
             window.center = true;
             window.background_color = Some(NIGHT);
+            if cfg!(windows) {
+                // There this shadow leaves a strip for resizing around the
+                // page, and it shows as a frame. `edge` gives the shadow back.
+                window.shadow = false;
+            }
         }
+    }
+
+    /// Rounds the small window, before it is shown.
+    pub fn dress(&self, window: &WebviewWindow) -> tauri::Result<()> {
+        if self.is_open() {
+            edge(window, true)?;
+        }
+        Ok(())
     }
 
     /// Does nothing once the Studio has its window.
@@ -77,6 +90,9 @@ impl FirstWindow {
                 window.set_resizable(usual.resizable)?;
                 window.set_maximizable(usual.maximizable)?;
                 window.set_decorations(usual.decorations)?;
+                #[cfg(windows)]
+                window.set_shadow(usual.shadow)?;
+                edge(window, false)?;
                 let size = LogicalSize::new(usual.width, usual.height);
                 window.set_size(size)?;
                 if let (Some(width), Some(height)) = (usual.min_width, usual.min_height) {
@@ -94,6 +110,43 @@ impl FirstWindow {
             }
         }
     }
+}
+
+/// Windows 11 draws round corners with a shadow and no line around them, or
+/// what it draws for any window. Earlier versions keep the corners square.
+#[cfg(windows)]
+fn edge(window: &WebviewWindow, round: bool) -> tauri::Result<()> {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DEFAULT, DWMWCP_ROUND, DwmSetWindowAttribute,
+    };
+    let handle = window.hwnd()?.0;
+    let (corner, line) = if round {
+        (DWMWCP_ROUND, DWMWA_COLOR_NONE)
+    } else {
+        (DWMWCP_DEFAULT, DWMWA_COLOR_DEFAULT)
+    };
+    for (attribute, value) in [
+        (DWMWA_WINDOW_CORNER_PREFERENCE, corner as u32),
+        (DWMWA_BORDER_COLOR, line),
+    ] {
+        // SAFETY: the window is alive while it is borrowed, and both
+        // attributes read four bytes from `value`, which outlives the call.
+        unsafe {
+            DwmSetWindowAttribute(
+                handle,
+                attribute as u32,
+                std::ptr::from_ref(&value).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn edge(_: &WebviewWindow, _: bool) -> tauri::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
@@ -115,6 +168,8 @@ mod tests {
         };
         assert_eq!(shaped(false), usual);
         assert_eq!((shaped(true).width, shaped(true).height), SIZE);
+        // With it, Windows leaves a painted strip around the page.
+        assert_eq!(shaped(true).shadow, !cfg!(windows));
         std::fs::write(&entered, []).unwrap();
         assert_eq!(shaped(true), usual);
     }

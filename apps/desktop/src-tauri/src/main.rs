@@ -6249,9 +6249,14 @@ fn main() {
                 semantic_sfx_audition: Default::default(),
             });
             desktop_owner::record_windows_startup("application-state-managed");
-            desktop_owner::install_owner_window(app, &owner, |window| {
-                app.state::<AppState>().first_window.shape(window);
-            })?;
+            let state = app.state::<AppState>();
+            let first = &state.first_window;
+            desktop_owner::install_owner_window(
+                app,
+                &owner,
+                |window| first.shape(window),
+                |window| first.dress(window),
+            )?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
