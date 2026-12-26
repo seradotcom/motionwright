@@ -124,6 +124,9 @@ jobs:
 
       - name: Build exact Semwright Broker and native providers
         working-directory: _semwright
+        env:
+          # The drivers verify every decoded frame; without optimisation that check dominates each render.
+          CARGO_PROFILE_DEV_OPT_LEVEL: "2"
         run: |
           set -euo pipefail
           cargo build --locked -p semwright-daemon -p semwright-cli --bins
