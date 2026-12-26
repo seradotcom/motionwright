@@ -395,8 +395,8 @@ dependencies = [
  "libc",
  "motionwright-hyperframes-profile",
  "schemars",
- "semwright-driver-sdk 1.0.0",
- "semwright-types 1.0.0",
+ "semwright-driver-sdk",
+ "semwright-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -410,7 +410,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "schemars",
- "semwright-types 1.0.0",
+ "semwright-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -424,11 +424,11 @@ dependencies = [
  "motionwright-domain",
  "motionwright-driver-hyperframes",
  "motionwright-web-scene",
- "semwright-backend-api 1.1.0",
+ "semwright-backend-api",
  "semwright-driver-host",
- "semwright-driver-sdk 1.1.0",
+ "semwright-driver-sdk",
  "semwright-policy",
- "semwright-types 1.1.0",
+ "semwright-types",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -606,23 +606,11 @@ dependencies = [
 
 [[package]]
 name = "semwright-backend-api"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "async-trait",
- "semwright-types 1.0.0",
- "serde_json",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "semwright-backend-api"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
- "semwright-types 1.1.0",
+ "semwright-types",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -631,19 +619,19 @@ dependencies = [
 [[package]]
 name = "semwright-driver-host"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "base64",
  "hex",
  "libc",
- "semwright-backend-api 1.1.0",
- "semwright-driver-sdk 1.1.0",
- "semwright-platform-api 1.1.0",
- "semwright-platform-services 1.1.0",
+ "semwright-backend-api",
+ "semwright-driver-sdk",
+ "semwright-platform-api",
+ "semwright-platform-services",
  "semwright-policy",
- "semwright-protocol 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-protocol",
+ "semwright-types",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -655,35 +643,16 @@ dependencies = [
 
 [[package]]
 name = "semwright-driver-sdk"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "async-trait",
- "hex",
- "libc",
- "schemars",
- "semwright-platform-api 1.0.0",
- "semwright-protocol 1.0.0",
- "semwright-types 1.0.0",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "semwright-driver-sdk"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
  "libc",
  "schemars",
- "semwright-platform-api 1.1.0",
- "semwright-protocol 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-api",
+ "semwright-protocol",
+ "semwright-types",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -693,8 +662,8 @@ dependencies = [
 
 [[package]]
 name = "semwright-media-time"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+version = "1.1.0"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "schemars",
  "semwright-semantic-composition",
@@ -705,25 +674,12 @@ dependencies = [
 
 [[package]]
 name = "semwright-platform-api"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "async-trait",
- "semwright-backend-api 1.0.0",
- "semwright-types 1.0.0",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "semwright-platform-api"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
- "semwright-backend-api 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-backend-api",
+ "semwright-types",
  "serde",
  "serde_json",
  "tokio",
@@ -731,32 +687,15 @@ dependencies = [
 
 [[package]]
 name = "semwright-platform-linux-sys"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "async-trait",
- "hex",
- "landlock",
- "libc",
- "semwright-platform-api 1.0.0",
- "semwright-types 1.0.0",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "semwright-platform-linux-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
  "landlock",
  "libc",
- "semwright-platform-api 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-api",
+ "semwright-types",
  "serde_json",
  "sha2 0.11.3",
  "tokio",
@@ -765,27 +704,13 @@ dependencies = [
 
 [[package]]
 name = "semwright-platform-macos-sys"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "hex",
- "libc",
- "semwright-platform-api 1.0.0",
- "semwright-types 1.0.0",
- "sha2 0.11.3",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "semwright-platform-macos-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "libc",
- "semwright-platform-api 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-api",
+ "semwright-types",
  "sha2 0.11.3",
  "tokio",
  "uuid",
@@ -793,63 +718,30 @@ dependencies = [
 
 [[package]]
 name = "semwright-platform-services"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "libc",
- "semwright-platform-api 1.0.0",
- "semwright-platform-linux-sys 1.0.0",
- "semwright-platform-macos-sys 1.0.0",
- "semwright-platform-windows-sys 1.0.0",
- "semwright-types 1.0.0",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "semwright-platform-services"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "libc",
- "semwright-platform-api 1.1.0",
- "semwright-platform-linux-sys 1.1.0",
- "semwright-platform-macos-sys 1.1.0",
- "semwright-platform-windows-sys 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-api",
+ "semwright-platform-linux-sys",
+ "semwright-platform-macos-sys",
+ "semwright-platform-windows-sys",
+ "semwright-types",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
 name = "semwright-platform-windows-sys"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "async-trait",
- "hex",
- "png",
- "semwright-platform-api 1.0.0",
- "semwright-types 1.0.0",
- "serde_json",
- "sha2 0.11.3",
- "tokio",
- "uuid",
- "windows",
- "windows-sys",
-]
-
-[[package]]
-name = "semwright-platform-windows-sys"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "async-trait",
  "hex",
  "png",
- "semwright-platform-api 1.1.0",
+ "semwright-platform-api",
  "semwright-screen-text",
- "semwright-types 1.1.0",
+ "semwright-types",
  "serde_json",
  "sha2 0.11.3",
  "tokio",
@@ -861,12 +753,12 @@ dependencies = [
 [[package]]
 name = "semwright-policy"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
- "semwright-platform-api 1.1.0",
- "semwright-platform-services 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-api",
+ "semwright-platform-services",
+ "semwright-types",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -875,26 +767,12 @@ dependencies = [
 
 [[package]]
 name = "semwright-protocol"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "libc",
- "semwright-platform-services 1.0.0",
- "semwright-types 1.0.0",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "semwright-protocol"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "libc",
- "semwright-platform-services 1.1.0",
- "semwright-types 1.1.0",
+ "semwright-platform-services",
+ "semwright-types",
  "serde",
  "serde_json",
  "tokio",
@@ -904,10 +782,10 @@ dependencies = [
 [[package]]
 name = "semwright-screen-text"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "png",
- "semwright-types 1.1.0",
+ "semwright-types",
  "serde",
  "serde_json",
  "tokio",
@@ -915,8 +793,8 @@ dependencies = [
 
 [[package]]
 name = "semwright-semantic-composition"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+version = "1.1.0"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "schemars",
@@ -928,21 +806,8 @@ dependencies = [
 
 [[package]]
 name = "semwright-types"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-dependencies = [
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "uuid",
-]
-
-[[package]]
-name = "semwright-types"
 version = "1.1.0"
-source = "git+https://github.com/seradotcom/semwright?rev=cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b#cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "regex",
  "schemars",
@@ -954,8 +819,8 @@ dependencies = [
 
 [[package]]
 name = "semwright-video-domain"
-version = "1.0.0"
-source = "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
+version = "1.1.0"
+source = "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6"
 dependencies = [
  "hex",
  "serde",

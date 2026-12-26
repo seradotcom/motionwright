@@ -91,6 +91,8 @@ fn connection(directory: &Path, resource: String) -> ProductionConnection {
                     execution_provider: Some(provider.into()),
                     provider_generation: Some(1),
                 }),
+                route_level: None,
+                fidelity: None,
             },
             warnings: vec![],
         };
@@ -439,6 +441,10 @@ fn sdk_owned_original_roles_are_reserved_even_with_one_byte_or_no_media_publicat
                 + native_observation::MAX_STAGED_SOURCE_BYTES
                 + 2 * 61 * observation.png_bytes_upper_bound
     );
+    // Eighteen seconds keep sixteen PNGs, so they need less than two seconds do.
+    let long = mlt_encode_output_bytes(1920, 1080, 540, "original.mkv", 1).unwrap();
+    assert!(long > 2 * 17 * observation.png_bytes_upper_bound);
+    assert!(long < one_byte);
     assert!(
         mlt_encode_output_bytes(
             1920,

@@ -203,6 +203,10 @@ pub(super) fn native_production_admission_blocker(
     // The start acknowledgement closes its transport request. For full Motion
     // Canvas it also retains the asynchronous job until the original terminal
     // observation is committed, including when Studio exits before its first poll.
+    // Recovery-stage claims are application markers, not provider effects: the
+    // native work they start is fenced by its own receipts, and an unfinished
+    // claim is fenced by `claim_recovery_stage`. Counting the claim here would
+    // block the very root its stage needs.
     Ok(query_receipts(
         conn,
         "SELECT r.receipt_id,r.project_id,r.generation,r.revision,r.request_id,
@@ -210,7 +214,11 @@ pub(super) fn native_production_admission_blocker(
          FROM production_receipts AS r
          JOIN production_receipt_order AS o ON o.receipt_id=r.receipt_id
          WHERE r.project_id=?1 AND (
-           (r.stage IN ('dispatching','outcome_unknown') AND NOT EXISTS(
+           (r.stage IN ('dispatching','outcome_unknown')
+             AND r.command NOT IN (
+               'motionwright.recovery.blender','motionwright.recovery.motion-canvas'
+             )
+             AND NOT EXISTS(
              SELECT 1 FROM production_receipts AS terminal
              JOIN production_receipt_order AS later ON later.receipt_id=terminal.receipt_id
              WHERE terminal.project_id=r.project_id

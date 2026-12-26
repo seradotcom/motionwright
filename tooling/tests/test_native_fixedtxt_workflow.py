@@ -1787,11 +1787,11 @@ class ReusedObserverBundleTests(unittest.TestCase):
             self.assertEqual(sources, before)
             self.assertIn("source-kit.original.zip", selected)
             self.assertIn("source/project/font.ttf", selected)
-            sdk = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534"
-            tree = "72edc521216131194d6d42322cc977a216fcf1b7"
+            sdk = "82a1938bd3007cfc3c695f0f6497239a3b305ce6"
+            tree = "1a41c173d335b85bd09d2774a56b0a7d32a507ee"
             current_pair = {
-                "RED": "ea1e87522ea8d0363a7213fbfb3454f20d4ab5b5e8124ca1e967973f2efcd482",
-                "GREEN": "19b3e19e050e21f8976e37dc7fcfad1c6c5bea74fa428a00e331b3364a86825f",
+                "RED": "8497e42504b446916ccbb13bf2d1315b7d4ef876d3762829b7f0a7635bb86973",
+                "GREEN": "5bb2b00b6598d9cb9c6a4075aeae77967ff2cec070f47f1a110bbc66e94a987b",
             }
 
             def plan(names, revision, source_tree, pair, descriptors):

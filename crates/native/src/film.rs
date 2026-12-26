@@ -1902,6 +1902,7 @@ fn subject(
                 BlendMode::Screen => SubjectBlendMode::Screen,
                 BlendMode::Add => SubjectBlendMode::Add,
             },
+            pixel_effects: Vec::new(),
         },
         constraints,
     ))
@@ -2213,6 +2214,7 @@ fn projected_shot(
                 initially_visible: true,
                 clip_intentional: false,
                 blend_mode: semwright_motion_authoring::SubjectBlendMode::Normal,
+                pixel_effects: Vec::new(),
             };
             subjects.push(image);
         }
@@ -2370,6 +2372,7 @@ fn attach_camera_detail_return(
             initially_visible: true,
             clip_intentional: false,
             blend_mode: SubjectBlendMode::Normal,
+            pixel_effects: Vec::new(),
         },
     );
     let zero = Point { x: 0.0, y: 0.0 };
@@ -2573,6 +2576,7 @@ fn attach_camera_reframe(
                 initially_visible: true,
                 clip_intentional: false,
                 blend_mode: semwright_motion_authoring::SubjectBlendMode::Normal,
+                pixel_effects: Vec::new(),
             },
         );
         shot.motion.push(Invocation {

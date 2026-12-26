@@ -84,10 +84,10 @@
       "status": "OPEN_SOURCE_REMOVED_RUNTIME_UNVERIFIED",
       "direct_dependency": false,
       "registry_checksum": "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31",
-      "reviewed_motion_canvas_lock_source": "git+https://github.com/seradotcom/semwright?rev=6ae69dbc0a655d1b036ebf0ee3f715aabd502534#6ae69dbc0a655d1b036ebf0ee3f715aabd502534",
+      "reviewed_motion_canvas_lock_source": "git+https://github.com/seradotcom/semwright?rev=82a1938bd3007cfc3c695f0f6497239a3b305ce6#82a1938bd3007cfc3c695f0f6497239a3b305ce6",
       "required_lock_context": {
         "motionwright-manim-profile": "0.1.0",
-        "semwright-driver-motion-canvas": "1.0.0",
+        "semwright-driver-motion-canvas": "1.1.0",
         "motionwright-service": "0.1.0",
         "read-fonts": "0.47.0",
         "font-types": "0.12.7",
@@ -95,7 +95,7 @@
       },
       "reviewed_direct_owners": [
         "motionwright-manim-profile@0.1.0",
-        "semwright-driver-motion-canvas@1.0.0"
+        "semwright-driver-motion-canvas@1.1.0"
       ],
       "reviewed_transitive_owners": [
         "motionwright-desktop@0.1.0",
@@ -104,7 +104,7 @@
         "motionwright-manim-profile@0.1.0",
         "motionwright-native@0.1.0",
         "motionwright-service@0.1.0",
-        "semwright-driver-motion-canvas@1.0.0"
+        "semwright-driver-motion-canvas@1.1.0"
       ],
       "forbidden_first_party_tokens": [
         "ttf_parser",

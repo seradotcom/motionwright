@@ -20,11 +20,9 @@ defaults:
   run:
     shell: bash
 env:
-  # The Semwright Windows runtime line: Driver Host sandbox and the Node build recipe.
-  SEMWRIGHT_WINDOWS_SHA: cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b
-  # The broker and its client that travel with the application: the same line with
-  # the larger tool workloads a browser needs.
-  SEMWRIGHT_PROGRAMS_SHA: b45ecd27c200748d73266a994a64432426692c4a
+  # The product's Semwright pin: its Windows Node build recipe, and the broker and
+  # its client that travel with the application.
+  SEMWRIGHT_WINDOWS_SHA: 82a1938bd3007cfc3c695f0f6497239a3b305ce6
 
 jobs:
   windows-node:
@@ -202,7 +200,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: seradotcom/semwright
-          ref: ${{ env.SEMWRIGHT_PROGRAMS_SHA }}
+          ref: ${{ env.SEMWRIGHT_WINDOWS_SHA }}
           path: _semwright
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067

@@ -220,6 +220,7 @@ pub(super) fn attach_native_caption_cues(
                             initially_visible: true,
                             clip_intentional: false,
                             blend_mode: semwright_motion_authoring::SubjectBlendMode::Normal,
+                            pixel_effects: Vec::new(),
                         });
                         shot.subjects.push(Subject {
                             id: subject_id.clone(),
@@ -250,6 +251,7 @@ pub(super) fn attach_native_caption_cues(
                             initially_visible: false,
                             clip_intentional: false,
                             blend_mode: semwright_motion_authoring::SubjectBlendMode::Normal,
+                            pixel_effects: Vec::new(),
                         });
                         shot.captions.push(Caption {
                             id: format!("mw-caption-{}", cue.id.simple()),

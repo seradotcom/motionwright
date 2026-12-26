@@ -288,7 +288,7 @@ def inspect_connection(
     require(isinstance(source_sha, str)
             and re.fullmatch(r"[0-9a-f]{40}", source_sha) is not None,
             "source_lock_invalid")
-    require(isinstance(expected_version, str) and expected_version == "1.0.0",
+    require(isinstance(expected_version, str) and expected_version == "1.1.0",
             "source_lock_invalid")
 
     origin = "explicit_file"

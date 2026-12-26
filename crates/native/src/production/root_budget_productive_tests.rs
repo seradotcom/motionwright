@@ -1923,7 +1923,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
             "long-mc-only-source",
             &Change::SetSceneDuration {
                 scene_id,
-                duration: motionwright_domain::RationalTime::new(30, 1).unwrap(),
+                duration: motionwright_domain::RationalTime::new(300, 1).unwrap(),
             },
         )
         .unwrap()
@@ -1934,7 +1934,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
         semwright_video_domain::native_observation::observation_budget(
             deliverable.width,
             deliverable.height,
-            900,
+            9_000,
         )
         .is_err()
     );
@@ -1948,7 +1948,7 @@ async fn mc_capture_keeps_its_root_when_optional_mlt_is_unsupported_but_explicit
     let root = service
         .root_operation_budget(project.id, scope.root_id)
         .unwrap();
-    assert_eq!(root.limits.render_frames, 900);
+    assert_eq!(root.limits.render_frames, 9_000);
     assert!(
         scope
             .units_for(
@@ -2155,4 +2155,72 @@ async fn productive_shared_custody_retains_only_original_store_and_connection() 
     );
     assert_eq!(service.project(project.id).unwrap(), project);
     assert_eq!(custody.motion_budget_roots.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_recovery_retry_in_a_new_process_renders_under_its_own_root() {
+    let (service, initial, temp) = fixture_service();
+    let project = motion_canvas_fixture(&service, initial);
+    let options = original_options(&project);
+    let scene_id = project.scenes[0].id;
+    let deliverable_id = project.deliverables[0].id;
+    let connection = fake_render_connection(&temp, project.resource_key());
+    let first = ProductionCoordinator::new(service.clone(), connection.clone()).unwrap();
+    let first_root = first
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .unwrap()
+        .active_motion_budget
+        .unwrap()
+        .root_id;
+    let original = service
+        .root_operation_budget(project.id, first_root)
+        .unwrap();
+    drop(first);
+
+    let reopened = StudioService::open(temp.path().join("motionwright.sqlite3")).unwrap();
+    let mut retry = ProductionCoordinator::new(reopened.clone(), connection.clone()).unwrap();
+    // A first attempt never gets a second root, even under a recovery scope.
+    retry.recovery_budget_attempt = Some(1);
+    let denied = retry
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .err()
+        .expect("the original root cannot be recreated");
+    assert_eq!(denied.code, ErrorCode::Conflict);
+    retry.recovery_budget_attempt = Some(2);
+    let retried = retry
+        .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+        .unwrap();
+    let retry_root = retried.active_motion_budget.as_ref().unwrap().root_id;
+    assert_ne!(retry_root, first_root);
+    // Every later lookup of the retained root (render output, continuation)
+    // uses the same attempt-scoped key.
+    let key = retried.motion_operation_key(&project, deliverable_id);
+    assert!(key.ends_with("/recovery-attempt-2"));
+    assert_eq!(
+        retried.motion_budget_roots.lock().unwrap()[&key]
+            .root
+            .root_id,
+        retry_root
+    );
+    let budget = reopened
+        .root_operation_budget(project.id, retry_root)
+        .unwrap();
+    assert_eq!(budget.limits, original.limits);
+    assert!(budget.operation_key.ends_with("/recovery-attempt-2"));
+    assert_eq!(
+        reopened
+            .root_operation_budget(project.id, first_root)
+            .unwrap(),
+        original
+    );
+    // The same attempt cannot mint a further root.
+    drop(retried);
+    let again = ProductionCoordinator::new(reopened, connection).unwrap();
+    let mut again = again;
+    again.recovery_budget_attempt = Some(2);
+    assert!(
+        again
+            .with_motion_scene_boundary_scope(&project, deliverable_id, &options, &[scene_id])
+            .is_err()
+    );
 }

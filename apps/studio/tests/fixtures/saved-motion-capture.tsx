@@ -50,7 +50,7 @@ const paint=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnim
       return Promise.resolve({ ...args?.request as object, blocked });
     }
     if (command === "production_runtime_status") return Promise.resolve({
-      status: "ready", reason: null, expected_version: "1.0.0", observed_version: "1.0.0",
+      status: "ready", reason: null, expected_version: "1.1.0", observed_version: "1.1.0",
       version_compatible: true, executable_sha256: "a".repeat(64),
       connection_identity: "b".repeat(64), pinned_revision: "c".repeat(40),
     });

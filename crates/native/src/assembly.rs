@@ -37,7 +37,7 @@ pub fn fits_mlt_observation_budget(
 
 /// Largest complete cut admitted by the same provider check used at dispatch.
 pub fn mlt_observation_frame_limit(width: u32, height: u32) -> Option<u64> {
-    // For fixed dimensions, the retained PNG and report bounds grow with frame count.
+    // Long cuts keep a fixed sample of PNGs; the report and probe bounds grow with frame count.
     let mut admitted = 0;
     let mut rejected = MAX_TOTAL_FRAMES + 1;
     while rejected - admitted > 1 {
@@ -618,13 +618,18 @@ mod tests {
 
     #[test]
     fn mlt_observation_budget_requires_both_source_encodes_and_complete_cut() {
-        assert_eq!(mlt_observation_frame_limit(1920, 1080), Some(204));
-        assert_eq!(mlt_observation_frame_limit(1080, 1920), Some(203));
-        assert_eq!(mlt_observation_frame_limit(320, 180), Some(480));
+        assert_eq!(mlt_observation_frame_limit(1920, 1080), Some(8_128));
+        assert_eq!(mlt_observation_frame_limit(1080, 1920), Some(8_128));
+        assert_eq!(mlt_observation_frame_limit(320, 180), Some(8_128));
         assert_eq!(mlt_observation_frame_limit(4097, 1080), None);
-        assert!(fits_mlt_observation_budget(1920, 1080, 204, [102, 102]));
-        assert!(!fits_mlt_observation_budget(1920, 1080, 205, [102, 103]));
-        assert!(!fits_mlt_observation_budget(1920, 1080, 1080, [240, 840]));
+        assert!(fits_mlt_observation_budget(1920, 1080, 1_080, [240, 840]));
+        assert!(!fits_mlt_observation_budget(
+            1920,
+            1080,
+            8_129,
+            [4_064, 4_065]
+        ));
+        assert!(!fits_mlt_observation_budget(1920, 1080, 120, [120, 8_129]));
         assert!(!fits_mlt_observation_budget(1920, 1080, 120, [0, 120]));
     }
 

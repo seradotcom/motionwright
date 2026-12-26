@@ -213,7 +213,7 @@ class TypedSourceContracts(unittest.TestCase):
 
 
         legacy = (44617, typed.FIXTURE_HELPER_SHA)
-        candidate = (44695, "e00805121f062abae5554a2419e26e53fde701f919b44b79c19a9a4eb6cd65c1")
+        candidate = (44734, "2286cb6b71822173a77e9a573dd26d46f50c2153bc4f5d963a7a19134851e605")
         old_revision = CONTEXT["semwright_sha"]
         for revision, tree, pair, helper in (
             (old_revision, "c" * 40, typed.OBSERVED, legacy),
