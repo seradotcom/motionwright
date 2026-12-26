@@ -367,6 +367,10 @@ pub(super) mod tests {
             let generation = Uuid::now_v7();
             let executable = root.join("semwright-fixture");
             let session = root.join("session-fixture.json");
+            // A Windows broker listens on a named pipe, which is not a file.
+            #[cfg(windows)]
+            let socket = PathBuf::from(format!(r"\\.\pipe\semwright-fixture-{project}"));
+            #[cfg(not(windows))]
             let socket = root.join("socket-fixture");
             let media = root.join("media");
             let output = root.join("output");
@@ -374,6 +378,7 @@ pub(super) mod tests {
             fs::create_dir(&output).unwrap();
             fs::write(&executable, b"inert fixture, never executed").unwrap();
             fs::write(&session, b"private fixture session, never copied").unwrap();
+            #[cfg(not(windows))]
             fs::write(&socket, b"inert socket placeholder").unwrap();
             let connection = ProductionConnection {
                 schema: "motionwright-semwright-connection/1".into(),
