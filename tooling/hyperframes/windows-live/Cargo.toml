@@ -1,6 +1,6 @@
 # Windows-only live check of the HyperFrames driver inside the Windows Driver Host
-# sandbox. It is its own workspace so the product keeps a single Semwright pin;
-# only this harness links the Semwright Windows runtime line.
+# sandbox. It is its own workspace so the product build never enables the Host's
+# test diagnostics. Its Semwright pin is the product's.
 [workspace]
 
 [package]
@@ -23,8 +23,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1", features = ["v7"] }
 
 [target.'cfg(windows)'.dev-dependencies]
-semwright-backend-api = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
-semwright-driver-host = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", features = ["tool-failure-diagnostics"] }
-semwright-driver-sdk-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-driver-sdk" }
-semwright-policy = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b" }
-semwright-types-windows = { git = "https://github.com/seradotcom/semwright", rev = "cda9cdae46b0e93fe4386fe3ab5cc1c3731cc20b", package = "semwright-types" }
+semwright-backend-api = { git = "https://github.com/seradotcom/semwright", rev = "82a1938bd3007cfc3c695f0f6497239a3b305ce6" }
+semwright-driver-host = { git = "https://github.com/seradotcom/semwright", rev = "82a1938bd3007cfc3c695f0f6497239a3b305ce6", features = ["tool-failure-diagnostics"] }
+semwright-driver-sdk = { git = "https://github.com/seradotcom/semwright", rev = "82a1938bd3007cfc3c695f0f6497239a3b305ce6" }
+semwright-policy = { git = "https://github.com/seradotcom/semwright", rev = "82a1938bd3007cfc3c695f0f6497239a3b305ce6" }
+semwright-types = { git = "https://github.com/seradotcom/semwright", rev = "82a1938bd3007cfc3c695f0f6497239a3b305ce6" }

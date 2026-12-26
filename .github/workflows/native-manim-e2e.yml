@@ -2790,7 +2790,7 @@ jobs:
               require(result.get("native_manim_e2e") == "PASS"
                       and result.get("motionwright_sha") == source
                       and result.get("semwright_sha") == PIN
-                      and result.get("semwright_version") == "1.0.0"
+                      and result.get("semwright_version") == "1.1.0"
                       and result.get("manim_version") == "0.21.0"
                       and type(result.get("native_effect_invocations")) is int
                       and result["native_effect_invocations"] == 1

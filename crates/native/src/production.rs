@@ -7674,6 +7674,8 @@ mod tests {
                 provider_generation: Some(1),
             }),
             dry_run: false,
+            route_level: None,
+            fidelity: None,
         };
         let envelope = Envelope {
             ok: true,
@@ -7738,6 +7740,8 @@ mod tests {
                 provider_generation: Some(2),
             }),
             dry_run: false,
+            route_level: None,
+            fidelity: None,
         };
         let execution_json = serde_json::to_string(&execution).unwrap();
         let script = r#"#!/bin/sh
@@ -8899,6 +8903,8 @@ printf '{"ok":true,"request_id":"broker-render-request","command":"%s","data":%s
                                 provider_generation: Some(if is_error { 2 } else { 3 }),
                             }),
                             dry_run: false,
+                            route_level: None,
+                            fidelity: None,
                         },
                         warnings: vec![],
                     };
@@ -9244,6 +9250,8 @@ printf '{"ok":true,"request_id":"broker-render-request","command":"%s","data":%s
                     provider_generation: Some(17),
                 }),
                 dry_run: false,
+                route_level: None,
+                fidelity: None,
             },
             warnings: vec![],
         }
