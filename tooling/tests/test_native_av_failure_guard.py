@@ -300,5 +300,72 @@ class NativeAVFailureRedactionTests(unittest.TestCase):
         self.assertFalse(report["provider_generation_inactive_observed"])
 
 
+class MotionFailureClassDiagnosticTests(unittest.TestCase):
+    def classify(self, message):
+        from native_av_failure_guard import classify_native_command_failure
+        envelope = {"error": {"code": "BackendFailed", "message": message, "outcome_known": True}, "receipts": []}
+        return classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1,
+        )
+
+    def test_allowlisted_motion_category_is_reported(self):
+        report = self.classify("Motion Canvas segment 2 render failed (category: browser_launch)")
+        self.assertEqual(report["reported_motion_failure_class"], "browser_launch")
+
+    def test_unknown_category_is_never_echoed(self):
+        report = self.classify("Motion Canvas segment 1 render failed (category: secret_path_x)")
+        self.assertEqual(report["reported_motion_failure_class"], "unclassified")
+
+    def test_free_text_messages_add_no_motion_category(self):
+        report = self.classify("Motion Canvas segment 1 render failed (category: browser_launch) /home/x")
+        self.assertNotIn("reported_motion_failure_class", report)
+        self.assertNotIn("reported_motion_failure_class", self.classify("anything else"))
+
+    def test_failure_message_names_only_closed_values(self):
+        from native_av_failure_guard import NativeCommandFailure
+        report = self.classify("Motion Canvas segment 1 render failed (category: vite_build)")
+        text = str(NativeCommandFailure(report))
+        self.assertIn("motion_failure_class=vite_build", text)
+        self.assertIn("error_code=BackendFailed", text)
+
+    def test_message_is_fingerprinted_never_echoed(self):
+        import hashlib
+        from native_av_failure_guard import NativeCommandFailure
+        report = self.classify("Stale revision 42 at /home/private/x")
+        self.assertEqual(report["reported_message_fingerprint"],
+                         hashlib.sha256(b"Stale revision 42 at /home/private/x").hexdigest()[:16])
+        self.assertEqual(report["reported_message_shape_fingerprint"],
+                         hashlib.sha256(b"Stale revision # at /home/private/x").hexdigest()[:16])
+        self.assertNotIn("private", str(NativeCommandFailure(report)))
+
+    def test_failed_protocol_steps_are_named_with_closed_codes_only(self):
+        from native_av_failure_guard import classify_native_command_failure
+        receipts = [
+            {"command": "driver.motion-canvas.render.start", "stage": "failed",
+             "payload": {"error": {"code": "Conflict", "message": "secret"}}},
+            {"command": "/home/x evil", "stage": "failed",
+             "payload": {"error": {"code": "Weird"}}},
+        ]
+        envelope = {"error": {"code": "Conflict", "message": "m", "outcome_known": True}, "receipts": receipts}
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertEqual(report["failed_receipt_commands"], ["driver.motion-canvas.render.start:Conflict"])
+
+    def test_upstream_fingerprints_are_forwarded_only_when_hex(self):
+        from native_av_failure_guard import classify_native_command_failure
+        prints = {"full": "0123456789abcdef", "shape": "fedcba9876543210",
+                  "prefixes": ["00112233aabbccdd"]}
+        envelope = {"error": {"code": "Conflict", "outcome_known": True,
+                              "message_fingerprints": prints}, "receipts": []}
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertEqual(report["reported_message_fingerprint"], "0123456789abcdef")
+        self.assertEqual(report["reported_message_prefix_fingerprints"], ["00112233aabbccdd"])
+        prints["shape"] = "/home/private"
+        report = classify_native_command_failure(
+            stdout=json.dumps(envelope).encode(), stderr=b"", exit_code=1)
+        self.assertNotIn("reported_message_fingerprint", report)
+
+
 if __name__ == "__main__":
     unittest.main()

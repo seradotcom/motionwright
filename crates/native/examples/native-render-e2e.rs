@@ -1100,6 +1100,31 @@ fn prepare_caption_source(
     Ok(())
 }
 
+/// One-way fingerprints of a native failure message: the whole text, the
+/// text with digits folded, and its first 2..=8 words. Maintainers match
+/// them against source literals; no message text leaves the process.
+fn message_fingerprints(message: &str) -> serde_json::Value {
+    use sha2::{Digest, Sha256};
+    let short = |text: &str| hex::encode(&Sha256::digest(text.as_bytes())[..8]);
+    let mut folded = String::with_capacity(message.len());
+    let mut in_digits = false;
+    for c in message.chars() {
+        let digit = c.is_ascii_digit();
+        if !digit {
+            folded.push(c);
+        } else if !in_digits {
+            folded.push('#');
+        }
+        in_digits = digit;
+    }
+    let words: Vec<&str> = message.split_whitespace().collect();
+    let prefixes: Vec<String> = (2..=8)
+        .filter(|count| *count <= words.len())
+        .map(|count| short(&words[..count].join(" ")))
+        .collect();
+    json!({ "full": short(message), "shape": short(&folded), "prefixes": prefixes })
+}
+
 /// One complete typed failure response for the existing AV consumer. Only the
 /// original SDK enum and outcome bit define the top-level error. Secondary
 /// journal observations never replace them, expose private text, or prove a job.
@@ -1113,6 +1138,9 @@ fn native_failure_envelope(
             let mut value = json!({ "code": code });
             if let Some(known) = known {
                 value["outcome_known"] = json!(known);
+            }
+            if !message.is_empty() {
+                value["message_fingerprints"] = message_fingerprints(message);
             }
             if message.contains("Provider capability generation is inactive") {
                 // Preserve only this closed category recognized by the existing
