@@ -1,0 +1,35 @@
+[package]
+name = "motionwright-local-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+license-file.workspace = true
+description = "Runs the render engine that comes with the application, private to each project"
+
+[dependencies]
+flate2 = "1.1"
+hex.workspace = true
+motionwright-native = { path = "../native" }
+semwright-platform-services.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar = { version = "0.4", default-features = false }
+thiserror.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["platform-verifier", "rustls-no-provider", "win-system-proxy"] }
+uuid.workspace = true
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[dev-dependencies]
+motionwright-domain = { path = "../domain" }
+motionwright-web-scene = { path = "../web-scene" }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["time"] }

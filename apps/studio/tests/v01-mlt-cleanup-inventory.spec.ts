@@ -39,6 +39,7 @@ test("installed Jobs can inspect MLT creation receipts without driver dispatch o
         local.__MLT_INSPECTION__.scopes.push(request);
         return structuredClone(inventory);
       }
+      if (command === "read_scene_engine") return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
       local.__MLT_INSPECTION__.forbidden.push(command);
       throw Error("An unexpected native command was attempted");
     }};

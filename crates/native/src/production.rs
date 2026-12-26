@@ -1007,6 +1007,41 @@ pub fn verified_native_media_path(
     verify_output_artifact(root, relative, expected_sha256, max_bytes)
 }
 
+/// The broker's client is a console program. Without this, every call would
+/// flash a console window over the application on Windows.
+fn client_command(executable: &Path) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(executable);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Linux and macOS brokers listen on a socket file. A Windows broker listens on
+/// a named pipe, which has a name but no file to inspect; the client checks who
+/// is behind it when it connects.
+#[cfg(not(windows))]
+fn broker_endpoint(endpoint: &Path) -> NativeResult<()> {
+    safe_metadata(endpoint).map(|_| ())
+}
+#[cfg(windows)]
+fn broker_endpoint(endpoint: &Path) -> NativeResult<()> {
+    endpoint
+        .to_str()
+        .and_then(|name| name.strip_prefix(r"\\.\pipe\semwright-"))
+        .filter(|name| {
+            (1..=200).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
+        .map(|_| ())
+        .ok_or_else(|| invalid("Semwright pipe name is invalid"))
+}
+
 impl ProductionConnection {
     pub fn load(path: impl AsRef<Path>) -> NativeResult<Self> {
         let path = path.as_ref();
@@ -1054,7 +1089,7 @@ impl ProductionConnection {
         if !output.is_dir() {
             return Err(invalid("Production output root must be a directory"));
         }
-        let _socket = safe_metadata(&self.socket)?;
+        broker_endpoint(&self.socket)?;
 
         if sha256_file(&self.executable)? != self.executable_sha256 {
             return Err(Error::new(
@@ -1069,6 +1104,30 @@ impl ProductionConnection {
         let bytes = serde_json::to_vec(self)
             .map_err(|_| invalid("Production connection could not be encoded"))?;
         Ok(hex::encode(Sha256::digest(bytes)))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod broker_endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_semwright_pipe_of_this_computer_is_an_endpoint() {
+        for name in [
+            r"\\.\pipe\semwright-motionwright-01a2",
+            r"\\.\pipe\semwright-S_1_5-broker",
+        ] {
+            broker_endpoint(Path::new(name)).unwrap();
+        }
+        for name in [
+            r"\\other\pipe\semwright-a",
+            r"\\.\pipe\semwright-",
+            r"\\.\pipe\semwright-a\b",
+            r"\\.\pipe\another-a",
+            r"C:\semwright-a",
+        ] {
+            assert!(broker_endpoint(Path::new(name)).is_err(), "{name}");
+        }
     }
 }
 
@@ -1303,7 +1362,7 @@ impl ProductionClient {
         self.connection.validate()?;
         let connection_identity = self.connection.identity()?;
 
-        let mut child = Command::new(&self.connection.executable);
+        let mut child = client_command(&self.connection.executable);
         child
             .arg("--version")
             .stdin(std::process::Stdio::null())
@@ -1439,7 +1498,7 @@ impl ProductionClient {
                 ));
             }
 
-            let mut child = Command::new(&self.connection.executable);
+            let mut child = client_command(&self.connection.executable);
             child
                 .arg("--socket")
                 .arg(&self.connection.socket)

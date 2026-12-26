@@ -12,6 +12,7 @@ mod desktop_owner;
 mod effect_authority;
 mod effect_grants;
 mod file_import;
+mod first_window;
 mod generation_journal;
 mod hyperframes_render;
 mod hyperframes_source;
@@ -26,6 +27,7 @@ mod project_library;
 mod project_projection;
 mod runtime_doctor;
 mod runtime_setup;
+mod scene_engine;
 mod scene_look;
 mod scene_preview;
 mod semantic_graph_context_failure;
@@ -134,6 +136,8 @@ struct AppState {
     runtime_connections: RuntimeConnectionRegistry,
     runtime_profiles: runtime_profiles::RuntimeProfiles,
     native_renders: hyperframes_render::RenderRegistry,
+    scene_engine: scene_engine::SceneEngine,
+    first_window: first_window::FirstWindow,
     web_videos: web_video::WebVideos,
     blender_cycle_plans: blender_product_run::CyclePlans,
     blender_lit_plans: blender_lit::LitPlans,
@@ -5656,6 +5660,58 @@ async fn open_scene_preview(
     .map_err(|_| "This scene could not be opened.".to_string())?
 }
 
+/// The engine, and whether the window is still the small one of the first opening.
+#[derive(Serialize)]
+struct Opening {
+    #[serde(flatten)]
+    engine: scene_engine::View,
+    first: bool,
+}
+
+/// How far the engine that records scenes is.
+#[tauri::command]
+fn read_scene_engine(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+) -> Opening {
+    Opening {
+        engine: state.scene_engine.view(),
+        first: state.first_window.is_open(),
+    }
+}
+
+/// Brings the engine in the background, or goes on where it was paused.
+#[tauri::command]
+fn prepare_scene_engine(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+) -> Opening {
+    Opening {
+        engine: state.scene_engine.prepare(),
+        first: state.first_window.is_open(),
+    }
+}
+
+/// What the controls of the first window do, and going into the Studio.
+#[tauri::command]
+fn first_window(
+    _owner: desktop_owner::OwnerInvocation,
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    act: first_window::Act,
+) -> Result<(), String> {
+    let usual = &window.config().app.windows[0];
+    state
+        .first_window
+        .act(act, &window, usual)
+        .map_err(|_| "The window could not change.".to_string())
+}
+
+#[tauri::command]
+fn pause_scene_engine(_owner: desktop_owner::OwnerInvocation, state: State<'_, AppState>) {
+    state.scene_engine.pause();
+}
+
 /// Starts making the whole video, whatever its scenes use, with or without
 /// sound. The answer comes at once; `read_web_video` tells how it is going.
 #[tauri::command]
@@ -5671,12 +5727,13 @@ async fn start_web_video(
     if project.generation != request.generation || project.revision != request.revision {
         return Err("The project changed. Make the video again.".into());
     }
-    let path = selected_connection_path(&state, project.id)?
-        .ok_or("Connect this project's render engine in Integrations first.")?;
+    let chosen = selected_connection_path(&state, project.id)?;
     let lease = state.native_renders.acquire(project.id)?;
-    let deliverable_id = request.deliverable_id;
+    let (deliverable_id, engine) = (request.deliverable_id, state.scene_engine.clone());
     let prepared = desktop_owner::spawn_blocking(owner.worker_owner(), move || {
-        let client = ProductionConnection::load(path)
+        let connected = scene_engine::Connected::new(&engine, &project, chosen)?
+            .ok_or("Connect this project's render engine in Integrations first.")?;
+        let client = ProductionConnection::load(&connected.path)
             .ok()
             .filter(|connection| connection.resource == project.resource_key())
             .and_then(|connection| ProductionClient::new(connection).ok())
@@ -5687,6 +5744,7 @@ async fn start_web_video(
             project,
             cut,
             client,
+            engine: connected.engine,
         })
     })
     .await
@@ -6158,6 +6216,15 @@ fn main() {
                     workspace_session,
                     &service,
                 )?;
+            let local_dir = app.path().app_local_data_dir()?;
+            let scene_engine = scene_engine::SceneEngine::new(
+                &app.path().resource_dir()?.join("engine"),
+                &local_dir.join("engine"),
+            );
+            let first_window = first_window::FirstWindow::new(
+                local_dir.join("studio-entered"),
+                scene_engine.view().phase == scene_engine::Phase::Missing,
+            );
             app.manage(AppState {
                 service,
                 workspace_session,
@@ -6172,6 +6239,8 @@ fn main() {
                 runtime_connections: RuntimeConnectionRegistry::new(&data_dir)?,
                 runtime_profiles: runtime_profiles::RuntimeProfiles::new(&data_dir),
                 native_renders: hyperframes_render::RenderRegistry::default(),
+                scene_engine,
+                first_window,
                 web_videos: web_video::WebVideos::default(),
                 blender_cycle_plans: blender_product_run::CyclePlans::default(),
                 blender_lit_plans: blender_lit::LitPlans::default(),
@@ -6180,7 +6249,14 @@ fn main() {
                 semantic_sfx_audition: Default::default(),
             });
             desktop_owner::record_windows_startup("application-state-managed");
-            desktop_owner::install_owner_window(app, &owner)?;
+            let state = app.state::<AppState>();
+            let first = &state.first_window;
+            desktop_owner::install_owner_window(
+                app,
+                &owner,
+                |window| first.shape(window),
+                |window| first.dress(window),
+            )?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -6299,6 +6375,10 @@ fn main() {
             native_hyperframes_source,
             render_hyperframes_source,
             open_scene_preview,
+            read_scene_engine,
+            prepare_scene_engine,
+            pause_scene_engine,
+            first_window,
             start_web_video,
             read_web_video,
             stop_web_video,
@@ -6343,6 +6423,9 @@ fn main() {
                 // do not depend on plugin callback ordering for the handoff.
                 if let Some(owner) = app.try_state::<desktop_owner::DesktopOwner>() {
                     owner.close();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.scene_engine.close();
                 }
                 // Only an admitted, completed diagnostic audition prepares a
                 // read-only Store handoff. An unmarked production build is inert.

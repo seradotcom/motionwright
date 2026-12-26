@@ -223,6 +223,7 @@ import { ariaKeyShortcuts, comboKeys, dispatchShortcut, shortcutHint, isTypingTa
 import { ShortcutKeys } from "./shortcuts/ShortcutSheet";
 import ShortcutSheetDialog from "./shortcuts/ShortcutSheetDialog";
 import SetupDialog, { setupProgress } from "./onboarding/SetupDialog";
+import { preferredTheme, THEME_STORAGE_KEY, type Theme } from "./settings/preferredTheme";
 import {
   DEFAULT_EDITOR_RATE,
   formatEditorTimecode as formatTime,
@@ -259,14 +260,12 @@ type Workspace =
   | "Review"
   | "Deliver";
 
-type Theme = "dark" | "light";
 type EditorialPosition = { sceneId: string | null; playhead: number; canvasNodeId: string | null; exactTime: RationalTime | null };
 type SavedPagesEditorOrigin = EditorialPosition & {
   projectId: string; generation: string; scope: string; profileId: string | null; mode: TimecodeMode;
 };
 type EditorTimebase = { profileId: string; mode: TimecodeMode };
 
-const THEME_STORAGE_KEY = "motionwright.theme";
 const DELIVERY_PROFILE_PREFERENCE_PREFIX = "motionwright.delivery-profile-selection.v1:";
 const EDITORIAL_POSITION_PREFIX = "motionwright.editorial-position.v1:";
 const EDITOR_TIMEBASE_PREFERENCE_PREFIX = "motionwright.editor-timebase.v1:";
@@ -314,17 +313,6 @@ function readEditorialPosition(project: Project, scope: string): EditorialPositi
   } catch {
     return fallback;
   }
-}
-
-function preferredTheme(): Theme {
-  if (typeof window === "undefined") return "dark";
-  try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === "dark" || stored === "light") return stored;
-  } catch {
-    // Local storage may be unavailable in hardened or private WebViews.
-  }
-  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
 const workspaces: Array<{ name: Workspace; icon: typeof Film }> = [

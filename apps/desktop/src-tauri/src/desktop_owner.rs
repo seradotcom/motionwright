@@ -13,8 +13,8 @@ use std::{
 };
 
 use tauri::{
-    Manager, Resource, ResourceId, ResourceTable, Url, Webview, WebviewUrl, WebviewWindowBuilder,
-    WindowEvent, Wry,
+    Manager, Resource, ResourceId, ResourceTable, Url, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, Wry,
     ipc::{CommandArg, CommandItem, InvokeError},
 };
 
@@ -529,6 +529,8 @@ pub(crate) fn record_windows_startup(checkpoint: &str) {
 pub(crate) fn install_owner_window(
     app: &tauri::App<Wry>,
     owner: &DesktopOwner,
+    shape: impl FnOnce(&mut tauri::utils::config::WindowConfig),
+    dress: impl FnOnce(&WebviewWindow) -> tauri::Result<()>,
 ) -> Result<(), Box<dyn Error>> {
     let result = (|| -> Result<(), Box<dyn Error>> {
         let document = trusted_configuration(app)?;
@@ -544,6 +546,7 @@ pub(crate) fn install_owner_window(
         // CORS origin fixed by Tauri at creation. about:blank would not do so.
         config.url = WebviewUrl::App(BOOTSTRAP_ASSET.into());
         config.visible = false;
+        shape(&mut config);
         // An opt-in local test build passes this through the WebView2 API.
         // The release executable and the ordinary development artifact omit it.
         #[cfg(all(windows, debug_assertions, feature = "windows-embedded-journeys"))]
@@ -581,6 +584,7 @@ pub(crate) fn install_owner_window(
             window.navigate(document.entry)?;
             record_windows_startup("document-navigation-requested");
             if should_show {
+                dress(&window)?;
                 window.show()?;
                 record_windows_startup("window-show-returned");
             }

@@ -43,6 +43,7 @@ test("v0.1 owner sees explicit UNKNOWN recovery path without any automatic retry
         if (command === "production_jobs_history") {
           return { items: [structuredClone(job)], total_jobs: 1, complete: true, next: null };
         }
+        if (command === "read_scene_engine") return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
         owner.__OWNER_RECOVERY__.forbidden.push(command);
         throw Error("Native operation was not authorized during local receipt inspection");
       },

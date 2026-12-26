@@ -56,6 +56,7 @@ test("local portable MP4 verification is explicit, read-only and supports an ind
             trusted_anchor_matched: Boolean(request.trusted_sha256),
           };
         }
+        if (command === "read_scene_engine") return { phase: "unavailable", stage: null, done: 0, total: 0, problem: null };
         runtime.__MEDIA_CHECK__.otherOperations.push(command);
         throw new Error("Synthetic verification must not dispatch " + command);
       },

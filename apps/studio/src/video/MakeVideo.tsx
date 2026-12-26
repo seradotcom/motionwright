@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { prepareVerifiedNativeAvReview } from "../api";
+import { prepareVerifiedNativeAvReview, readVerifiedNativeAvReview } from "../api";
+import { prepareSceneEngine, readSceneEngine, sceneEngineProgress, sceneEngineStatus, useSceneEngine } from "../engine/sceneEngine";
+import { MAX_BINARY_REVIEW_BYTES } from "../nativeAvMedia";
 import type { Project } from "../types";
 import { Button, DisclosureChevron } from "../ui";
 import {
@@ -24,7 +26,7 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"start" | "save" | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
-  const [player, setPlayer] = useState<{ token: string; url: string } | null>(null);
+  const [player, setPlayer] = useState<{ token: string; url: string; bytes: number; copied?: true; failed?: true } | null>(null);
   const project_id = project.id;
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -52,17 +54,34 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
     if (!token) { setPlayer(null); return; }
     let current = true;
     prepareVerifiedNativeAvReview(project, token, deliverableId).then(source => {
-      if (current && source.kind === "stream") setPlayer({ token, url: source.url });
+      if (current && source.kind === "stream") setPlayer({ token, url: source.url, bytes: source.sizeBytes });
     }).catch(() => { if (current) setPlayer(null); });
     return () => { current = false; };
   // The token already names the project version.
   }, [token, deliverableId]);
+
+  const copied = player?.copied ? player.url : null;
+  useEffect(() => copied ? () => URL.revokeObjectURL(copied) : undefined, [copied]);
+  // Some systems cannot play from the app's own address. A small video is read whole instead.
+  const playCopy = async () => {
+    if (!player || player.failed) return;
+    const refused = player;
+    const settle = (next: typeof player) => setPlayer(now => now === refused ? next : now);
+    if (refused.copied || refused.bytes > MAX_BINARY_REVIEW_BYTES) { settle({ ...refused, failed: true }); return; }
+    try {
+      const bytes = Uint8Array.from(await readVerifiedNativeAvReview(project, refused.token));
+      if (!alive.current) return;
+      settle({ ...refused, copied: true, url: URL.createObjectURL(new Blob([bytes.buffer], { type: "video/mp4" })) });
+    } catch { if (alive.current) settle({ ...refused, failed: true }); }
+  };
 
   const run = async (kind: "start" | "save", work: () => Promise<void>) => {
     if (busy) return;
     setBusy(kind);
     setError(null);
     try { await work(); } catch (reason) { if (alive.current) setError(message(reason)); }
+    // Starting also finds out whether the engine lost a file.
+    void readSceneEngine();
     if (alive.current) setBusy(null);
   };
   const start = () => run("start", async () => {
@@ -84,8 +103,11 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
   const problem = shown?.phase === "failed" && shown.problem ? shown.problem : null;
   const problemText = problem && webVideoProblemText(problem, sceneName(problem.scene_id));
   const progress = shown && isWebVideoActive(shown) ? webVideoProgress(shown) : null;
+  const engine = useSceneEngine();
+  const waiting = desktopMode && engine && engine.phase !== "ready" && engine.phase !== "unavailable" ? engine : null;
   const reason = !desktopMode ? "Open the desktop app to make it."
-    : !project.scenes.length ? "Add a scene to make the video." : blocked;
+    : !project.scenes.length ? "Add a scene to make the video."
+    : waiting ? "You can make it when the download finishes." : blocked;
   const upToDate = video?.current === true;
 
   return <section className="make-video" aria-label="Video">
@@ -109,6 +131,13 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
       </div>
     </header>
 
+    {waiting && project.scenes.length > 0 && <div className="make-video-progress">
+      <div className="make-video-status"><span role="status">{waiting.phase === "failed" ? waiting.problem : sceneEngineStatus(waiting)}</span>
+        {waiting.phase === "working" && <span>{Math.floor(sceneEngineProgress(waiting) * 100)}%</span>}</div>
+      {waiting.phase === "working" ? <progress max={1} value={sceneEngineProgress(waiting)} aria-label="Download progress" />
+        : <div className="make-video-actions"><Button size="compact" className="button compact" onClick={() => void prepareSceneEngine()}>
+          {waiting.phase === "failed" ? "Try again" : "Continue the download"}</Button></div>}
+    </div>}
     {elsewhere && <p className="make-video-note">Another format of this project is being made now.</p>}
     {video && !upToDate && <p className="make-video-note">The project changed after this video. Updating records only the scenes that changed.</p>}
 
@@ -123,7 +152,10 @@ export default function MakeVideo({ project, deliverableId, blocked, desktopMode
     </div>}
     {shown?.phase === "stopped" && <p className="make-video-note" role="status">{webVideoStatus(shown)}</p>}
 
-    {player && token === player.token && <video key={player.url} className="make-video-player" src={player.url} controls playsInline preload="metadata" />}
+    {player && token === player.token && (player.failed
+      ? <p className="make-video-note">This video cannot play here. Save it to watch it.</p>
+      : <video key={player.url} className="make-video-player" src={player.url} controls playsInline preload="metadata"
+        onError={() => void playCopy()} />)}
     {saved && <p className="make-video-note" role="status">Saved in {saved}</p>}
 
     {problem && problemText && <div className="make-video-problem" role="alert">

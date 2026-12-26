@@ -8,6 +8,7 @@ use crate::{
     hyperframes_render::RenderLease,
 };
 use motionwright_domain::Project;
+use motionwright_local_engine::Running;
 use motionwright_native::production::{
     ProductionClient, WebClipProgress, WebCutError, WebCutProgress, WebVideo, scenes_together,
 };
@@ -260,6 +261,8 @@ pub struct Prepared {
     pub project: Project,
     pub cut: Cut,
     pub client: ProductionClient,
+    /// Keeps the application's own engine running until the video is done.
+    pub engine: Option<Arc<Running>>,
 }
 
 /// Starts making the video and returns at once.
@@ -275,6 +278,7 @@ pub fn start(
         project,
         cut,
         client,
+        engine,
     } = prepared;
     let (view, stop) = videos.begin(
         &project,
@@ -287,6 +291,7 @@ pub fn start(
     // that answer the window.
     tauri::async_runtime::spawn_blocking(move || {
         let _lease = lease;
+        let _engine = engine;
         let made = tauri::async_runtime::block_on(client.make_web_cut(
             &cut,
             |digest| service.open_blob(digest).map_err(io::Error::other),

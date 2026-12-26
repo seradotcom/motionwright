@@ -3,10 +3,15 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'apps/desktop/src-tauri/src/scene_engine.rs'
+      - 'apps/studio/src/engine/**'
+      - 'apps/studio/tests/windows-engine-journey.mjs'
       - 'crates/driver-hyperframes/**'
       - 'crates/hyperframes-profile/**'
+      - 'crates/local-engine/**'
       - 'crates/web-scene/**'
       - 'native/hyperframes/**'
+      - 'tooling/engine-pack/**'
       - 'tooling/hyperframes/**'
       - '.github/workflows/hyperframes-windows-render.yml'
 permissions:
@@ -15,7 +20,8 @@ defaults:
   run:
     shell: bash
 env:
-  # The product's Semwright pin, for its Windows Node build recipe.
+  # The product's Semwright pin: its Windows Node build recipe, and the broker and
+  # its client that travel with the application.
   SEMWRIGHT_WINDOWS_SHA: 82a1938bd3007cfc3c695f0f6497239a3b305ce6
 
 jobs:
@@ -172,3 +178,171 @@ jobs:
           name: hyperframes-windows-render-evidence
           path: verification/hyperframes-windows
           if-no-files-found: warn
+
+  first-video:
+    # What a person gets after installing: a small set of files that downloads its
+    # own engine, checks it, starts it and makes an MP4.
+    needs: windows-node
+    runs-on: windows-2025
+    timeout-minutes: 90
+    concurrency:
+      group: hyperframes-windows-first-video-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: true
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+    steps:
+      - name: Keep repository line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: seradotcom/semwright
+          ref: ${{ env.SEMWRIGHT_WINDOWS_SHA }}
+          path: _semwright
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: hyperframes-windows-first-video
+          workspaces: |
+            .
+            _semwright
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.22.0'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: hyperframes-windows-node-x64
+          path: ${{ runner.temp }}/windows-node
+      - name: Build the programs
+        run: |
+          set -euo pipefail
+          (cd _semwright && cargo build --locked -p semwright-daemon --bin semwrightd -p semwright-cli --bin semwright)
+          cargo build --locked -p motionwright-driver-hyperframes --bin semwright-hyperframes-driver
+          cargo build --locked -p motionwright-local-engine --example make-a-video
+      - name: Build the engine pack
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          mkdir -p verification/first-video
+          python tooling/engine-pack/build.py --recipe tooling/engine-pack/scenes.windows-x86_64.json \
+            --node "$temp/windows-node/node.exe" --out "$temp/pack" --cache "$temp/pack-cache" \
+            | tee verification/first-video/pack.json
+          rm -rf "$temp/pack/engine" "$temp/pack-cache"
+      - name: Put together what the installer carries
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          python tooling/engine-pack/stage.py --pack "$temp/pack" --out "$temp/shipped" \
+            --programs _semwright/target/debug --programs target/debug
+      - name: Download the engine and make a video
+        run: |
+          set -euo pipefail
+          target/debug/examples/make-a-video.exe "$(cygpath -w "$RUNNER_TEMP")\\shipped" "$LOCALAPPDATA\\Motionwright check\\engine" \
+            2>&1 | tee verification/first-video/run.log
+      - name: Test how the engine is installed
+        if: always()
+        run: cargo test --locked -p motionwright-local-engine --lib
+      - name: Keep the video and what the broker said
+        if: always()
+        run: |
+          home="$(cygpath -u "$LOCALAPPDATA")/Motionwright check/engine"
+          find "$home/work" -name '*.mp4' -exec cp {} verification/first-video/video.mp4 \; || true
+          find "$home/sessions" -name broker.log -exec cat {} + > verification/first-video/broker.log || true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: first-video-evidence
+          path: verification/first-video
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: engine-windows-x86_64
+          path: ${{ runner.temp }}/shipped
+          if-no-files-found: error
+
+  first-video-in-the-app:
+    # The same, from the application's own window: open it, let it prepare its
+    # engine, press Make video and play the result.
+    needs: first-video
+    runs-on: windows-2025
+    timeout-minutes: 75
+    concurrency:
+      group: hyperframes-windows-app-${{ github.head_ref || github.ref_name }}
+      cancel-in-progress: true
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      MOTIONWRIGHT_WINDOWS_EMBEDDED_JOURNEYS: '1'
+    steps:
+      - name: Keep repository line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067
+        with:
+          toolchain: 1.98.1
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: hyperframes-windows-app
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.22.0'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: engine-windows-x86_64
+          path: ${{ runner.temp }}/shipped
+      - name: Build the application with its engine folder
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          printf '{"bundle":{"resources":{"%s/shipped/":"engine/"}}}\n' "$temp" > "$temp/engine.tauri.json"
+          npm --prefix apps/studio ci --no-audit --no-fund
+          cd apps/desktop
+          npm --prefix ../studio exec -- tauri build --debug --no-bundle --config "$temp/engine.tauri.json" \
+            --features windows-embedded-journeys -- --locked
+          ls -R ../../target/debug/engine
+      - name: Open it and make a video
+        shell: pwsh
+        run: |
+          $evidence = (New-Item -ItemType Directory -Force 'verification/app').FullName
+          $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'engine-webview-profile'
+          $binary = (Resolve-Path 'target/debug/motionwright-desktop.exe').Path
+          $process = Start-Process -FilePath $binary -WorkingDirectory (Split-Path $binary) -RedirectStandardError "$evidence/app.log" -RedirectStandardOutput "$evidence/app-output.log" -PassThru
+          try {
+            node apps/studio/tests/windows-engine-journey.mjs $evidence
+            if ($LASTEXITCODE -ne 0) { throw 'The application did not make the video.' }
+          } finally {
+            if (-not $process.HasExited) {
+              $null = $process.CloseMainWindow()
+              if (-not $process.WaitForExit(15000)) { $process.Kill() }
+            }
+            Get-ChildItem "$env:LOCALAPPDATA/com.seradotcom.motionwright/engine" -Recurse -Filter broker.log -ErrorAction SilentlyContinue |
+              Get-Content | Set-Content "$evidence/broker.log"
+            Get-Content "$evidence/broker.log" -Tail 60 -ErrorAction SilentlyContinue
+          }
+          $left = Get-Process semwrightd, semwright-hyperframes-driver -ErrorAction SilentlyContinue
+          if ($left) { throw 'The engine kept running after the application closed.' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: first-video-in-the-app-evidence
+          path: verification/app
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: motionwright-windows-with-engine
+          path: |
+            target/debug/motionwright-desktop.exe
+            target/debug/engine
+          retention-days: 7
+          if-no-files-found: error

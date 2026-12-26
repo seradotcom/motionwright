@@ -165,7 +165,7 @@ class SecurityAdvisoryPolicyTests(unittest.TestCase):
             "motionwright-manim-profile@0.1.0",
             "semwright-driver-motion-canvas@1.1.0",
         ])
-        self.assertEqual(len(row["transitive_owners"]), 6)
+        self.assertEqual(len(row["transitive_owners"]), 7)
 
     def test_fontations_registry_checksum_drift_fails_closed(self):
         lock = tomllib.loads((ROOT / "Cargo.lock").read_text())

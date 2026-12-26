@@ -1,0 +1,37 @@
+/* What the app brings after a small install, in a window of its own size: 480 by 528. */
+.first-screen { display: grid; place-items: center; min-block-size: 100dvh; background: var(--bg); color: var(--text); }
+.first-screen > section {
+  position: relative;
+  display: grid;
+  align-content: start;
+  inline-size: min(480px, 100%);
+  block-size: 528px;
+  overflow: hidden;
+}
+.first-picture { aspect-ratio: 480 / 300; background: var(--mw-graphite-1); }
+.opening-picture { display: block; inline-size: 100%; block-size: 100%; }
+/* The picture is always dark, so its controls are too. */
+.first-controls { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; display: flex; gap: 6px; }
+.first-controls .mw-icon-button { background: color-mix(in srgb, var(--mw-ink) 42%, transparent); color: var(--mw-white); }
+.first-controls .mw-icon-button:hover:not(:disabled) { background: color-mix(in srgb, var(--mw-ink) 72%, transparent); color: var(--mw-white); }
+.first-text { padding: 26px 32px 0; animation: first-in 420ms var(--mw-ease-out) both; }
+.first-text h1 { margin: 0; font-size: var(--mw-font-size-9); font-weight: var(--mw-weight-strong); letter-spacing: -0.02em; line-height: 1.15; }
+.first-text p { margin: 8px 0 0; color: var(--muted); font-size: var(--mw-font-size-6); line-height: 1.5; text-wrap: pretty; }
+/* The picture shows the progress. This says it to a screen reader. */
+.first-progress { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.first-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 18px;
+  padding: 16px 32px 0;
+  color: var(--muted);
+  font-size: var(--mw-font-size-4);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.first-status > span + span { color: var(--text); font-weight: var(--mw-weight-medium); }
+.first-status p { margin: 0; color: var(--danger); }
+.first-actions { position: absolute; inset-inline: 32px; inset-block-end: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@keyframes first-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .first-text { animation: none; } }

@@ -281,6 +281,12 @@ for path in iter_source_files(ROOT):
             # binary (CARGO_BIN_EXE) over stdio, no shell or external executable.
             "crates/agent-bridge/tests/mcp_session.rs":
                 "b9911686bb3274432a0bfc5fef13934df039a4f130a549ce2b5daa3316937065",
+            # Production: the private broker of the installed engine and its client.
+            # Both are the programs shipped with the application, copied to a
+            # private folder; fixed arguments, no shell, and the broker ends with
+            # the application. Projects never name a program.
+            "crates/local-engine/src/broker.rs":
+                "27270d7b8e8a43966c4175124f73a1a6ce3552e9e533afb37b52e9e163485d9d",
         }
         reviewed_process_fixture = (
             rel in reviewed_process_fixture_sources
@@ -302,7 +308,16 @@ for path in iter_source_files(ROOT):
             "hyper::" + "Client",
             "ureq::" + "Agent",
         ]
-        if any(token in text for token in direct_network_tokens):
+        # The only connection the application opens by itself: https downloads of
+        # the engine parts named in the pack it ships, each accepted by digest.
+        # Nothing about the person or the project is sent.
+        reviewed_network_sources = {
+            "crates/local-engine/src/download.rs":
+                "0265260e7712d7e0505776a21a1e8721dc378d93f0e43f7a5f98464e1070ce93",
+        }
+        reviewed_network = (rel in reviewed_network_sources
+            and hashlib.sha256(text.encode("utf-8")).hexdigest() == reviewed_network_sources[rel])
+        if any(token in text for token in direct_network_tokens) and not reviewed_network:
             errors.append(f"unreviewed first-party direct network primitive found: {rel}")
 
 license_text = (ROOT / "LICENSE").read_text()

@@ -273,6 +273,7 @@ def verify_ttf_parser_review(lock: dict[str, Any], advisory: dict[str, Any]) -> 
     actual = sorted(f"{name}@{version}" for name, version in closure if (name, version) != source)
     expected = [
         "motionwright-desktop@0.1.0",
+        "motionwright-local-engine@0.1.0",
         "motionwright-manim-community-driver@0.1.0",
         "motionwright-manim-profile@0.1.0",
         "motionwright-native@0.1.0",
