@@ -56,6 +56,9 @@ pub struct ProductionDesign {
     /// Optional original two-source layouts; legacy wire remains unchanged.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capture_boards: Vec<CaptureBoard>,
+    /// Scenes whose picture is authored as source code, one per scene.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub free_scenes: Vec<FreeScene>,
     /// Versioned, source-bound measured JSON/CSV tables (not live external feeds).
     #[serde(default)]
     pub measured_tables: Vec<MeasuredTable>,
@@ -441,6 +444,7 @@ impl ProductionDesign {
         audio: &AudioState,
     ) -> Result<()> {
         self.validate_scene_boundaries()?;
+        crate::free_scene::validate_free_scenes(&self.free_scenes, scenes, assets)?;
         crate::creative_revisions::validate_creative_patch_records(&self.patches)?;
         self.validate_font_portable_copy_declarations()?;
         if let Some(lock) = &self.narration_take_lock {

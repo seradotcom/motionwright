@@ -65,6 +65,7 @@ def create(sdk_runtime: Path, destination: Path):
     rows = []
     for relative, data, role in [
         ("semwright-hyperframes-runner.mjs", runner, "runner"),
+        ("motionwright-web-cut.mjs", (REPO / "native/hyperframes/motionwright-web-cut.mjs").read_bytes(), "dependency"),
         ("origin/hyperframes-0.8.181.json", metadata, "dependency"),
         ("package-lock.json", npm, "package-lock"),
         ("node_modules/hyperframes/package.json", package, "dependency"),

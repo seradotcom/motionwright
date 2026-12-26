@@ -16,7 +16,8 @@ from source_lock_admission import load_source_lock, verify_source_lock
 VERSION='0.8.181'
 COMMIT='ae02e5aceff4742e5d72c20f0859eb3e6b449035'
 METADATA_SHA='d3f1dd614e50191bd08391108fb17e521aded5c9a9aa0f30947672f8667ea673'
-RUNNER_SHA='8e354bfc6d73d1d2029d5f0789637b04c6c3522b775e93cf976c546751128758'
+RUNNER_SHA='1c537a549b5fe0e13562f5749859e21512cd8f7edced3f10eac36f6b0a085e2a'
+CUT_SHA='917ae06e43291605b4ec38436b6e1f5759864119fc9b8af0a082ba3a88e5d5c4'
 INTEGRITY='sha512-rBShZnCVW5xLe+6VViIv+SEAjYQ1Z9z8mt5M+XTCHoRj/eGRg5Z/yyvVNsWZZeuipoba5yhNfodOnwn94n4PPw=='
 RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz'
 ROLES={'runner','hyperframes-cli','package-lock','browser','ffmpeg','ffprobe'}
@@ -26,7 +27,9 @@ def require(value:bool,message:str)->None:
 def sha(data:bytes)->str:return hashlib.sha256(data).hexdigest()
 def is_digest(value)->bool:return isinstance(value,str) and re.fullmatch('[0-9a-f]{64}',value) is not None
 def relative(value)->bool:
- return isinstance(value,str) and 0<len(value)<=1024 and '\\' not in value and all(re.fullmatch('[A-Za-z0-9._@+-]+',p) and p not in ('.','..','.env','.npmrc','.netrc','.git','config','credentials','secrets') and not p.endswith(('.session','.pem','.key')) for p in value.split('/'))
+ return isinstance(value,str) and 0<len(value)<=1024 and '\\' not in value and all(re.fullmatch('[A-Za-z0-9._@+-]+',p) and p not in ('.','..','.env','.npmrc','.netrc','.git','credentials','secrets') and not p.endswith(('.session','.pem','.key'))
+  # Outside node_modules a config entry may hold credentials; inside it is locked package code.
+  and (p!='config' or 'node_modules' in value.split('/')[:i]) for i,p in enumerate(value.split('/')))
 def no_duplicates(pairs):
  result={}
  for key,val in pairs:
@@ -47,7 +50,7 @@ def absolute(raw:str,directory:bool)->Path:
  require(p.is_dir() if directory else p.is_file(),'required directory or regular file absent');return p
 def checked_bytes(p:Path,limit:int)->bytes:
  p=absolute(str(p),False);before=p.stat()
- require(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and 0<before.st_size<=limit,'file kind or budget')
+ require(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_size<=limit,'file kind or budget')
  with p.open('rb') as stream:
   observed=os.fstat(stream.fileno());raw=stream.read(limit+1);after=os.fstat(stream.fileno())
  key=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns,s.st_nlink)
@@ -62,12 +65,13 @@ def validate_lock(lock:dict)->dict:
  names=set();roles={};total=0
  for row in lock['files']:
   require(isinstance(row,dict) and set(row)=={'path','sha256','bytes','role'},'runtime file shape')
-  require(relative(row['path']) and row['path']!='runtime-lock.json' and row['path'] not in names and is_digest(row['sha256']) and type(row['bytes']) is int and 0<row['bytes']<=512*1024*1024 and row['role'] in ROLES|{'dependency'},'runtime file identity')
+  require(relative(row['path']) and row['path']!='runtime-lock.json' and row['path'] not in names and is_digest(row['sha256']) and type(row['bytes']) is int and (0 if row['role']=='dependency' else 1)<=row['bytes']<=512*1024*1024 and row['role'] in ROLES|{'dependency'},'runtime file identity')
   names.add(row['path']);total+=row['bytes']
   if row['role']!='dependency':
    require(row['role'] not in roles,'duplicate runtime role');roles[row['role']]=row
  require(set(roles)==ROLES and total<=2*1024*1024*1024,'runtime closure budget or roles')
  require(roles['runner']['path']=='semwright-hyperframes-runner.mjs' and roles['runner']['sha256']==RUNNER_SHA and roles['hyperframes-cli']['path']=='node_modules/hyperframes/bin/hyperframes.mjs' and roles['package-lock']['path']=='package-lock.json','runtime entrypoint')
+ require(any(x['path']=='motionwright-web-cut.mjs' and x['sha256']==CUT_SHA and x['role']=='dependency' for x in lock['files']),'reviewed cut entry')
  require(any(x['path']=='origin/hyperframes-0.8.181.json' and x['sha256']==METADATA_SHA and x['bytes']==3553 and x['role']=='dependency' for x in lock['files']),'original registry metadata')
  require(any(x['path']=='node_modules/hyperframes/package.json' and x['bytes']<=262144 and x['role']=='dependency' for x in lock['files']),'actual package entry')
  return roles
@@ -88,18 +92,24 @@ def validate_runtime(runtime:Path)->tuple:
  require(item.get('version')==VERSION and item.get('resolved')==RESOLVED and item.get('integrity')==INTEGRITY,'public distribution lock')
  require(pkg.get('name')=='hyperframes' and pkg.get('version')==VERSION,'actual CLI package version')
  return lock,roles,sha(raw)
+# A browser reserves address space it never uses, and a long video is one large file.
+# The Host still limits the memory each tool really takes.
+TOOL_WORKLOAD={'open_files':512,'processes':256,'cpu_seconds':86400,'address_space_bytes':274877906944,'file_size_bytes':68719476736}
 def check_host_profile(manifest:dict)->None:
  # Specific .181 compatibility guard; SDK deserialization/Host validation remain mandatory.
  require(manifest['protocol']==7 and manifest['resources']['operation_cpu_seconds']==0,'HyperFrames Linux Host tools require operation_cpu_seconds=0')
  require(manifest['network'] is False and manifest['loopback_port'] is None,'external network and proxy are not authorized')
  require(len(manifest['tools'])==1 and manifest['tools'][0]['name']=='hyperframes-node','fixed Node Host tool required')
- require(set(manifest['tools'][0])=={'root','name','sha256','mounts','system_config','dependencies'},'unsupported ToolMount fields')
+ require(set(manifest['tools'][0])=={'root','name','sha256','mounts','system_config','dependencies','resources'},'unsupported ToolMount fields')
+ require(manifest['tools'][0]['resources']==TOOL_WORKLOAD,'unexpected tool workload')
+ # The Host refuses a tool that asks for other file or process counts than its driver.
+ require(all(TOOL_WORKLOAD[key]==manifest['resources'][key] for key in ('open_files','processes')),'tool workload differs from its driver')
  require(manifest['tools'][0]['mounts']==['runtime','project','output'] and manifest['tools'][0]['dependencies']==[] and manifest['tools'][0]['system_config']==[],'unexpected tool authority')
 def build_manifest(paths:dict,driver_sha:str,node_sha:str)->dict:
  manifest={'manifest_version':1,'protocol':7,'id':'hyperframes','version':'0.1.0','publisher':'motionwright',
   'executable':str(paths['driver']),'sha256':driver_sha,'application':{'desktop_id':None,'process_names':['node'],'supported_versions':['HyperFrames 0.8.181 (owner installed)']},'transport':'stdio_v1',
   'mounts':[{'root':name,'read_only':name=='runtime','execute':name=='runtime'} for name in ('runtime','project','output')],
-  'system_config':[],'secrets':[],'tools':[{'root':'hyperframes-node-tool','name':'hyperframes-node','sha256':node_sha,'mounts':['runtime','project','output'],'system_config':[],'dependencies':[]}],
+  'system_config':[],'secrets':[],'tools':[{'root':'hyperframes-node-tool','name':'hyperframes-node','sha256':node_sha,'mounts':['runtime','project','output'],'system_config':[],'dependencies':[],'resources':dict(TOOL_WORKLOAD)}],
   'network':False,'nvidia_gpu':False,'loopback_port':None,
   'resources':{'open_files':512,'processes':256,'cpu_seconds':300,'operation_cpu_seconds':0,'address_space_bytes':4294967296,'file_size_bytes':1073741824},'request_timeout_ms':300000,
   'interfaces':{'dynamic_capabilities':False,'cooperative_cancellation':False,'events':False,'health':True,'progress':False,'artifacts':False,'native_refs':False,'host_tools':True}}

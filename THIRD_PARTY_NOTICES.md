@@ -10,6 +10,10 @@ Motionwright consumes the public Semwright source repository at an exact revisio
 
 Studio uses a subset of [Tabler Icons v3.55.0](https://github.com/tabler/tabler-icons/tree/v3.55.0), distributed under the MIT license. The [license notice](apps/studio/public/licenses/tabler-icons.txt) is included with the Studio frontend.
 
+## Three.js
+
+Free scenes can import [Three.js v0.188.0](https://github.com/mrdoob/three.js), distributed under the MIT license. The [license notice](apps/studio/public/licenses/three.txt) is included with the Studio frontend.
+
 ## Impeccable
 
 Development-only design guidance may use `pbakaus/impeccable` under its Apache-2.0 license. That tooling is not a Motionwright runtime dependency or part of the distributed application. Original third-party licensing remains applicable to any reused material.

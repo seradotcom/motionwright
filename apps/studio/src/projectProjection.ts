@@ -139,7 +139,7 @@ export async function readProjectionScenes(head: ProjectionHead, cursor: Project
     if (!record(item) || !keys(item, ["ordinal", "id", "name", "start", "duration", "renderer", "status", "beat_count", "node_count"])
         || item.ordinal !== start + index || !projectionUuid(item.id) || ids.has(item.id.toLowerCase())
         || typeof item.name !== "string" || !fraction(item.start) || !fraction(item.duration)
-        || item.duration.num === "0" || !["motion-canvas", "mlt", "blender", "manim-community", "remotion", "manim-gl"].includes(item.renderer as string)
+        || item.duration.num === "0" || !["motion-canvas", "mlt", "blender", "manim-community", "remotion", "manim-gl", "web"].includes(item.renderer as string)
         || !["draft", "review", "approved", "needs_work"].includes(item.status as string)
         || !count(item.beat_count) || !count(item.node_count)) rejectPage();
     ids.add(item.id.toLowerCase());

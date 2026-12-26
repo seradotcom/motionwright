@@ -4,7 +4,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {VERSION,COMMIT,NPM_INTEGRITY,sha,requireValue,relative,regular,validateLock,actualNodeIdentity,realpath}
   from '../../native/hyperframes/semwright-hyperframes-runner.mjs';
-export const REVIEWED_RUNNER_SHA256='8e354bfc6d73d1d2029d5f0789637b04c6c3522b775e93cf976c546751128758';
+export const REVIEWED_RUNNER_SHA256='1c537a549b5fe0e13562f5749859e21512cd8f7edced3f10eac36f6b0a085e2a';
+export const REVIEWED_CUT_SHA256='917ae06e43291605b4ec38436b6e1f5759864119fc9b8af0a082ba3a88e5d5c4';
+export const CUT_ENTRY='motionwright-web-cut.mjs';
 export const RESOLVED='https://registry.npmjs.org/hyperframes/-/hyperframes-0.8.181.tgz';
 const KEYS=['runtime','browser','ffmpeg','ffprobe','browser_version','ffmpeg_version','ffprobe_version'];
 export function argumentsFrom(argv){
@@ -44,11 +46,12 @@ export async function collectRuntime(options,node){
       requireValue(rows.length<30000&&(stat.size>0||role==='dependency')&&stat.size<=512*1024*1024&&total+stat.size<=2*1024*1024*1024,'runtime_closure_budget');
       const bytes=await regular(file,stat.size);total+=bytes.length;
       if(role==='runner')requireValue(sha(bytes)===REVIEWED_RUNNER_SHA256,'reviewed_runner_pin');
+      if(rel===CUT_ENTRY)requireValue(sha(bytes)===REVIEWED_CUT_SHA256,'reviewed_cut_pin');
       if(['browser','ffmpeg','ffprobe'].includes(role)&&process.platform==='linux')requireValue((stat.mode&0o111)!==0,'runtime_tool_not_executable');
       rows.push({path:rel,sha256:sha(bytes),bytes:bytes.length,role});
     }
   }
-  await visit(root);rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  await visit(root);requireValue(rows.some(row=>row.path===CUT_ENTRY),'reviewed_cut_pin');rows.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   validateDistribution(JSON.parse((await regular(path.join(root,'package-lock.json'),8*1024*1024)).toString('utf8')),
     JSON.parse((await regular(path.join(root,'node_modules','hyperframes','package.json'),262144)).toString('utf8')));
   return makeLock(rows,options,node);

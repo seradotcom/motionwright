@@ -12,6 +12,7 @@ const ROUTES: Array<{
   {kind:"mlt",driver:"driver:mlt-video",optional:null},
   {kind:"blender",driver:"driver:blender",optional:null},
   {kind:"manim-community",driver:"driver:manim-community",optional:null},
+  {kind:"web",driver:"driver:hyperframes",optional:null},
   {kind:"remotion",driver:null,optional:"remotion-renderer"},
   {kind:"manim-gl",driver:null,optional:"manim-gl-renderer"},
 ];

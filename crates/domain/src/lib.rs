@@ -19,6 +19,8 @@ mod delivery_family;
 mod delivery_recipe;
 mod extensions;
 mod font_portability;
+mod free_scene;
+mod free_scene_edits;
 mod hero;
 mod history;
 mod identity_origin;
@@ -70,6 +72,8 @@ pub use delivery_family::*;
 pub use delivery_recipe::*;
 pub use extensions::*;
 pub use font_portability::*;
+pub use free_scene::*;
+pub use free_scene_edits::*;
 pub use hero::*;
 pub use history::*;
 pub use identity_origin::*;
@@ -154,6 +158,8 @@ pub enum RendererKind {
     ManimCommunity,
     Remotion,
     ManimGl,
+    /// Pictures drawn by a web page: free scenes written as HTML.
+    Web,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1539,6 +1545,26 @@ impl Project {
             Change::RemoveCaptureBoard { scene_id, board_id } => {
                 self.remove_capture_board(*scene_id, *board_id)?
             }
+            Change::SetFreeSceneSource {
+                scene_id,
+                author,
+                note,
+                source,
+            } => self.set_free_scene_source(*scene_id, *author, note, source)?,
+            Change::EditFreeScenes { author, scenes } => {
+                self.edit_free_scenes(*author, scenes)?;
+            }
+            Change::RestoreFreeScenes { scenes } => self.restore_free_scenes(scenes)?,
+            Change::SetFreeSceneValue {
+                scene_id,
+                control_id,
+                value,
+            } => self.set_free_scene_value(*scene_id, control_id, value.as_ref())?,
+            Change::AdjustFreeScene {
+                scene_id,
+                set,
+                clear,
+            } => self.adjust_free_scene(*scene_id, set, clear)?,
             Change::UpsertProceduralField {
                 instance_id,
                 scene_id,
@@ -1892,6 +1918,14 @@ impl Project {
                 if !renderer_extension_enabled(renderer, &self.extensions) {
                     return Err(DomainError::Invalid(
                         "renderer requires an explicitly enabled project extension".into(),
+                    ));
+                }
+                if self
+                    .free_scene(*scene_id)
+                    .is_some_and(|free| free.current.source.engine.renderer() != *renderer)
+                {
+                    return Err(DomainError::Invalid(
+                        "this scene is drawn by its own code; remove the code before changing how it is drawn".into(),
                     ));
                 }
                 let scene = self
@@ -2636,6 +2670,7 @@ impl Project {
             }
             Change::RemoveAsset { asset_id } => {
                 self.ensure_unlocked(&self.resource_key(), &[LockKind::Content])?;
+                self.ensure_asset_unused_by_free_scenes(*asset_id)?;
                 if self
                     .production_design
                     .delivery_recipe_references_asset(*asset_id)
@@ -3221,6 +3256,40 @@ pub enum Change {
     RemoveCaptureBoard {
         scene_id: Uuid,
         board_id: Uuid,
+    },
+    /// Saves a new version of a scene's code. Chosen values and adjustments
+    /// made on the picture stay.
+    SetFreeSceneSource {
+        scene_id: Uuid,
+        author: FreeSceneAuthor,
+        note: String,
+        source: Box<FreeSceneSource>,
+    },
+    /// Writes new scenes and corrects saved ones, all of them or none.
+    EditFreeScenes {
+        author: FreeSceneAuthor,
+        scenes: Vec<FreeSceneEdit>,
+    },
+    /// Takes scenes back to an earlier version, to having no code, or out of
+    /// the film, all of them or none.
+    RestoreFreeScenes {
+        scenes: Vec<FreeSceneRestore>,
+    },
+    /// No value returns the control to its default.
+    SetFreeSceneValue {
+        scene_id: Uuid,
+        control_id: String,
+        #[serde(default)]
+        value: Option<FreeSceneValue>,
+    },
+    /// Changes made by hand on the picture, kept apart from the code. One that
+    /// leaves the picture as the scene draws it is taken away.
+    AdjustFreeScene {
+        scene_id: Uuid,
+        #[serde(default)]
+        set: Vec<FreeSceneAdjustment>,
+        #[serde(default)]
+        clear: Vec<FreeSceneAdjustmentKey>,
     },
     SetProductionPlan {
         plan: Option<ProductionPlan>,

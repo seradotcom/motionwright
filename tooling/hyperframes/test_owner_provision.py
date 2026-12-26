@@ -16,6 +16,7 @@ class OwnerProvisionTests(unittest.TestCase):
   self.paths={name:self.root/name for name in ('driver','node','project','output')};self.paths['runtime']=self.runtime
   self.files={
    'semwright-hyperframes-runner.mjs':('runner',(SOURCE/'native/hyperframes/semwright-hyperframes-runner.mjs').read_bytes()),
+   'motionwright-web-cut.mjs':('dependency',(SOURCE/'native/hyperframes/motionwright-web-cut.mjs').read_bytes()),
    'node_modules/hyperframes/bin/hyperframes.mjs':('hyperframes-cli',b'synthetic CLI never executed'),
    'node_modules/hyperframes/package.json':('dependency',json.dumps({'name':'hyperframes','version':p.VERSION}).encode()),
    'origin/hyperframes-0.8.181.json':('dependency',(Path(__file__).parent/'fixtures/hyperframes-0.8.181-original.json').read_bytes()),
@@ -40,6 +41,15 @@ class OwnerProvisionTests(unittest.TestCase):
   m=self.manifest();self.assertEqual(m['resources']['cpu_seconds'],300);self.assertEqual(m['resources']['address_space_bytes'],4294967296)
   m['resources']['operation_cpu_seconds']=240
   with self.assertRaisesRegex(ValueError,'operation_cpu_seconds=0'):p.check_host_profile(m)
+ def test_only_the_reviewed_tool_workload_is_admitted(self):
+  m=self.manifest();self.assertEqual(m['tools'][0]['resources'],p.TOOL_WORKLOAD)
+  m['tools'][0]['resources']['processes']=4096
+  with self.assertRaisesRegex(ValueError,'unexpected tool workload'):p.check_host_profile(m)
+ def test_tool_workload_keeps_the_file_and_process_counts_of_its_driver(self):
+  for key in ('open_files','processes'):
+   with self.subTest(key=key):
+    m=self.manifest();m['resources'][key]*=2
+    with self.assertRaisesRegex(ValueError,'tool workload differs'):p.check_host_profile(m)
  def test_historical_unknown_browser_sealed_field_is_rejected(self):
   m=self.manifest();m['tools'][0]['sealed_executable_profile']='linux_browser320_mib'
   with self.assertRaisesRegex(ValueError,'unsupported ToolMount'):p.check_host_profile(m)
@@ -82,12 +92,12 @@ class OwnerProvisionTests(unittest.TestCase):
  def test_no_boolean_or_zero_size_is_accepted_as_bytes(self):
   for value in (True,False,0):
    with self.subTest(value=value):
-    other=copy.deepcopy(self.lock);other['files'][0]['bytes']=value
+    other=copy.deepcopy(self.lock);next(x for x in other['files'] if x['role']=='hyperframes-cli')['bytes']=value
     with self.assertRaisesRegex(ValueError,'file identity'):p.validate_lock(other)
  def test_duplicate_role_and_traversal_paths_rejected(self):
   other=copy.deepcopy(self.lock);other['files'][-1]['path']='../outside'
   with self.assertRaisesRegex(ValueError,'file identity'):p.validate_lock(other)
-  other=copy.deepcopy(self.lock);other['files'].append({**other['files'][0],'path':'second-runner.mjs'})
+  other=copy.deepcopy(self.lock);other['files'].append({**next(x for x in other['files'] if x['role']=='runner'),'path':'second-runner.mjs'})
   with self.assertRaisesRegex(ValueError,'duplicate runtime role'):p.validate_lock(other)
  def test_wrong_distribution_does_not_become_valid_by_hashing_it(self):
   name='package-lock.json';value={'packages':{'node_modules/hyperframes':{'version':'0.8.167','resolved':p.RESOLVED,'integrity':p.INTEGRITY}}};raw=json.dumps(value).encode();self.put(name,raw)

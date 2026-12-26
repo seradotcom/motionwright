@@ -45,7 +45,7 @@ export type AssistantComposerPrefill = {
   /** "Ask the Agent": a board request, prepared with the panel closed. */
   boardRead?: { read: AssistantBoardRead; boardRevision: number };
 };
-type AssistantRequestContext = {
+export type AssistantRequestContext = {
   brand?: AssistantBrandReference; assets?: readonly AssistantAssetReference[]; board?: readonly AssistantBoardReference[];
   relations?: readonly AssistantBoardRelation[];
 };
@@ -99,13 +99,13 @@ export function resolveAssistantReference(project: Project, reference: Assistant
 }
 const transformFields = ["x", "y", "width", "height", "rotation_deg", "opacity"] as const;
 
-function projectSourceFor(project: Project) {
+export function projectSourceFor(project: Project) {
   return {
     project_id: project.id, generation: project.generation, branch_id: project.active_branch, revision: project.revision,
   };
 }
 
-function briefFor(project: Project) {
+export function briefFor(project: Project) {
   const { objective, audience, constraints, exclusions } = project.brief;
   const brief = {
     ...(objective.trim() ? { objective } : {}),
@@ -120,18 +120,18 @@ function sourceFor(project: Project, scene: Scene) {
   return { ...projectSourceFor(project), scene_id: scene.id };
 }
 
-function record(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
+export function record(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) {
     throw new Error(label + " contains unsupported fields.");
   }
   return value as Record<string, unknown>;
 }
 
-function byteLength(value: string) {
+export function byteLength(value: string) {
   return new TextEncoder().encode(value).byteLength;
 }
 
-function exchangeReferences(project: Project, references: readonly AssistantReference[], { brand, assets = [], board = [], relations = [] }: AssistantRequestContext) {
+export function exchangeReferences(project: Project, references: readonly AssistantReference[], { brand, assets = [], board = [], relations = [] }: AssistantRequestContext) {
   if (board.length > MAX_ASSISTANT_BOARD_ITEMS) throw new Error("Attach up to " + MAX_ASSISTANT_BOARD_ITEMS + " board items.");
   const boardItems = board.map(item => {
     const asset = item.asset_id ? project.assets.find(candidate => candidate.id === item.asset_id) : undefined;

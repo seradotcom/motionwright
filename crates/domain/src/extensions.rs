@@ -100,6 +100,7 @@ pub fn renderer_extension_enabled(
         RendererKind::MotionCanvas
         | RendererKind::Mlt
         | RendererKind::Blender
+        | RendererKind::Web
         | RendererKind::ManimCommunity => true,
         RendererKind::Remotion | RendererKind::ManimGl => extensions.iter().any(|extension| {
             extension.enabled

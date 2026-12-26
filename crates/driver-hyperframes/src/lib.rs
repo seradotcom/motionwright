@@ -2,6 +2,7 @@
 pub use motionwright_hyperframes_profile as model;
 pub mod driver;
 pub mod store;
+pub mod web;
 pub use semwright_types::{Error, ErrorCode, Result};
 
 #[cfg(test)]

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
+import type { Project } from "../types";
+import type { SceneLimits } from "./sceneCode";
 
 /**
  * The Studio side of the local agent bridge. Agents on this computer read what
@@ -8,13 +10,19 @@ import { useCallback, useEffect, useState } from "react";
  */
 export type ReadScope = "attached_items" | "whole_project";
 export type ReviewState = "waiting_for_review" | "applied" | "declined" | "stale" | "withdrawn";
-export type ProposalKind = "objects" | "objective" | "new-scene" | "scene-order" | "board";
+export type ProposalKind = "objects" | "objective" | "new-scene" | "scene-order" | "board" | "scene-code";
+
+/** Whether an agent may see still frames of the film. The Studio asks the first time. */
+export type FrameAccess = "ask" | "allowed" | "refused";
+/** Scenes an agent wants to see before it proposes them. */
+export type AgentLook = { look_id: string; connection_id: string; client: string; asks: boolean };
 
 export type BridgeConnection = {
   id: string;
   client: string;
   read_scope: ReadScope;
   can_draft_projects: boolean;
+  frames?: FrameAccess;
   created_at_ms: number;
   revoked_at_ms: number | null;
   last_used_ms: number | null;
@@ -38,6 +46,8 @@ export type InboxItem = {
   summary: string;
   created_at_ms: number;
   proposal: Record<string, unknown>;
+  /** What the request it answers asked to leave alone. */
+  limits?: SceneLimits;
   state: ReviewState;
   reviewed_at_ms: number | null;
 };
@@ -91,6 +101,18 @@ export const agentBridge = {
     announce();
     return state;
   },
+  setFrameAccess: async (id: string, frames: FrameAccess) => {
+    const state = await invoke<BridgeState>("agent_bridge_frame_access", { request: { id, frames } });
+    announce();
+    return state;
+  },
+  looks: (projectId: string) => invoke<AgentLook[]>("agent_bridge_looks", { projectId }),
+  /** Draws the scenes and leaves the pictures for the agent. */
+  takeLook: (project: Pick<Project, "id" | "generation" | "revision">, deliverableId: string, lookId: string, grant: string) =>
+    invoke<void>("agent_bridge_take_look", { request: {
+      project_id: project.id, generation: project.generation, revision: project.revision,
+      deliverable_id: deliverableId, look_id: lookId, effect_grant: grant,
+    } }),
   /** Shares a prepared request. With a connection, only that agent sees it. */
   shareRequest: (projectId: string, request: string, forConnection?: string) =>
     invoke<{ request_id: string }>("agent_bridge_share_request",

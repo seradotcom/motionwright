@@ -114,9 +114,13 @@ for raw_directive in csp.split(";"):
         directives[parts[0].lower()] = [token.lower() for token in parts[1:]]
 if directives.get("default-src") != ["'self'"]:
     errors.append("Tauri CSP default-src must be exactly 'self'")
-for directive in ("object-src", "frame-src", "base-uri", "form-action"):
+for directive in ("object-src", "base-uri", "form-action"):
     if directives.get(directive) != ["'none'"]:
         errors.append(f"Tauri CSP {directive} must be exactly 'none'")
+# Scene previews open in a frame without an origin, served from their own scheme.
+allowed_frames = {"motionwright-scene:", "http://motionwright-scene.localhost"}
+if set(directives.get("frame-src", [])) != allowed_frames:
+    errors.append("Tauri CSP frame-src must contain only the isolated scene previews")
 script_tokens = directives.get("script-src", directives.get("default-src", []))
 if script_tokens != ["'self'"]:
     errors.append("Tauri CSP script-src must be exactly 'self'")
@@ -276,7 +280,7 @@ for path in iter_source_files(ROOT):
             # Integration test: launches this crate's own motionwright-mcp test
             # binary (CARGO_BIN_EXE) over stdio, no shell or external executable.
             "crates/agent-bridge/tests/mcp_session.rs":
-                "312daaa9f5b63119411df74269a33a20eebb9e6decfd953da4c7574caaa02fea",
+                "b9911686bb3274432a0bfc5fef13934df039a4f130a549ce2b5daa3316937065",
         }
         reviewed_process_fixture = (
             rel in reviewed_process_fixture_sources

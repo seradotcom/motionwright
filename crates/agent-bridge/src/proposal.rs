@@ -6,12 +6,14 @@
 //! malformed or out-of-scope proposals out of the inbox and tells the agent
 //! exactly what to fix.
 
-use crate::MAX_PROPOSAL_BYTES;
 use crate::error::{BridgeError, ErrorCode, Result};
+use crate::scene_code::{self, KnownScene};
 use crate::store::{ProjectContext, ProjectSource};
+use crate::{MAX_PROPOSAL_BYTES, MAX_SCENE_CODE_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -21,15 +23,17 @@ pub enum ProposalKind {
     NewScene,
     SceneOrder,
     Board,
+    SceneCode,
 }
 
 impl ProposalKind {
-    pub const ALL: [ProposalKind; 5] = [
+    pub const ALL: [ProposalKind; 6] = [
         Self::Objects,
         Self::Objective,
         Self::NewScene,
         Self::SceneOrder,
         Self::Board,
+        Self::SceneCode,
     ];
 
     pub fn id(self) -> &'static str {
@@ -39,6 +43,7 @@ impl ProposalKind {
             Self::NewScene => "new-scene",
             Self::SceneOrder => "scene-order",
             Self::Board => "board",
+            Self::SceneCode => "scene-code",
         }
     }
 
@@ -53,6 +58,7 @@ impl ProposalKind {
             Self::NewScene => "motionwright.assistant-new-scene-request/1",
             Self::SceneOrder => "motionwright.assistant-scene-order-request/1",
             Self::Board => "motionwright.assistant-board-request/1",
+            Self::SceneCode => "motionwright.assistant-scene-code-request/1",
         }
     }
 
@@ -63,6 +69,7 @@ impl ProposalKind {
             Self::NewScene => "motionwright.assistant-new-scene-proposal/1",
             Self::SceneOrder => "motionwright.assistant-scene-order-proposal/1",
             Self::Board => "motionwright.assistant-board-proposal/1",
+            Self::SceneCode => "motionwright.assistant-scene-code-proposal/1",
         }
     }
 
@@ -84,9 +91,17 @@ impl ProposalKind {
     }
 
     /// Board proposals change only the planning board, which keeps its own
-    /// revision, so a newer project revision does not make them out of date.
+    /// revision, and scene code names the version of each scene it was written
+    /// from. A newer project revision does not make either out of date.
     pub fn follows_project_revision(self) -> bool {
-        self != Self::Board
+        !matches!(self, Self::Board | Self::SceneCode)
+    }
+
+    pub fn max_bytes(self) -> usize {
+        match self {
+            Self::SceneCode => MAX_SCENE_CODE_BYTES,
+            _ => MAX_PROPOSAL_BYTES,
+        }
     }
 
     /// Board proposals answer a request the person sent from the Board.
@@ -101,6 +116,7 @@ impl ProposalKind {
             Self::NewScene => ["schema", "source", "rationale", "name"],
             Self::SceneOrder => ["schema", "source", "rationale", "scene_ids"],
             Self::Board => ["schema", "source", "rationale", "ops"],
+            Self::SceneCode => ["schema", "source", "rationale", "scenes"],
         }
     }
 }
@@ -128,6 +144,11 @@ pub struct Target {
     pub board_kinds: Vec<(String, String)>,
     /// The frame pair each arrow the request showed joins, smaller id first.
     pub board_arrow_pairs: Vec<(String, (String, String))>,
+    /// Scenes and media the agent was told about (scene-code kind).
+    pub known_scenes: Vec<KnownScene>,
+    pub media_ids: Vec<Uuid>,
+    /// What the person asked to leave alone (scene-code kind).
+    pub limits: Option<scene_code::Limits>,
 }
 
 /// What the bridge learned about a valid proposal, for the inbox and the agent.
@@ -248,6 +269,20 @@ impl Target {
             board_other_ids,
             board_kinds,
             board_arrow_pairs,
+            known_scenes: if kind == ProposalKind::SceneCode {
+                scene_code::scenes_in_request(request)
+            } else {
+                Vec::new()
+            },
+            media_ids: scene_code::media_ids([
+                request.get("asset_references"),
+                request.get("assets"),
+            ]),
+            limits: if kind == ProposalKind::SceneCode {
+                scene_code::Limits::of(request)?
+            } else {
+                None
+            },
         })
     }
 
@@ -300,6 +335,17 @@ impl Target {
             board_pairs: Vec::new(),
             board_kinds: Vec::new(),
             board_arrow_pairs: Vec::new(),
+            known_scenes: if kind == ProposalKind::SceneCode {
+                scene_code::scenes_in_context(context)
+            } else {
+                Vec::new()
+            },
+            media_ids: context
+                .assets
+                .iter()
+                .filter_map(|asset| asset.get("id")?.as_str()?.parse().ok())
+                .collect(),
+            limits: None,
         })
     }
 }
@@ -346,13 +392,17 @@ fn transform(value: Option<&Value>) -> Result<()> {
 /// Checks a proposal against its target. `raw` may be the proposal object or
 /// a string holding its JSON.
 pub fn validate(raw: &Value, target: &Target) -> Result<(Value, ValidProposal)> {
+    let kind = target.kind;
+    let too_large = || {
+        BridgeError::new(
+            ErrorCode::TooLarge,
+            format!("The proposal exceeds {} KiB.", kind.max_bytes() / 1024),
+        )
+    };
     let proposal = match raw {
         Value::String(text) => {
-            if text.len() > MAX_PROPOSAL_BYTES {
-                return Err(BridgeError::new(
-                    ErrorCode::TooLarge,
-                    "The proposal exceeds 128 KiB.",
-                ));
+            if text.len() > kind.max_bytes() {
+                return Err(too_large());
             }
             serde_json::from_str::<Value>(text)
                 .map_err(|_| BridgeError::invalid("Use a complete proposal in valid JSON."))?
@@ -362,13 +412,9 @@ pub fn validate(raw: &Value, target: &Target) -> Result<(Value, ValidProposal)> 
     let size = serde_json::to_vec(&proposal)
         .map(|bytes| bytes.len())
         .unwrap_or(usize::MAX);
-    if size > MAX_PROPOSAL_BYTES {
-        return Err(BridgeError::new(
-            ErrorCode::TooLarge,
-            "The proposal exceeds 128 KiB.",
-        ));
+    if size > kind.max_bytes() {
+        return Err(too_large());
     }
-    let kind = target.kind;
     let map = record(&proposal, &kind.fields(), "Proposal")?;
     if map.get("schema").and_then(Value::as_str) != Some(kind.proposal_schema()) {
         return Err(BridgeError::invalid(format!(
@@ -383,11 +429,15 @@ pub fn validate(raw: &Value, target: &Target) -> Result<(Value, ValidProposal)> 
         &expected_keys,
         "Source",
     )?;
-    if target
-        .source
-        .iter()
-        .any(|(key, value)| source.get(key) != Some(value))
-    {
+    if target.source.iter().any(|(key, value)| {
+        // Each scene carries the version of its own code instead.
+        let any_revision = kind == ProposalKind::SceneCode && key == "revision";
+        if any_revision {
+            !source.get(key).is_some_and(Value::is_u64)
+        } else {
+            source.get(key) != Some(value)
+        }
+    }) {
         return Err(BridgeError::new(
             ErrorCode::SourceMismatch,
             "This proposal belongs to a different project, branch, scene or revision.",
@@ -455,6 +505,12 @@ pub fn validate(raw: &Value, target: &Target) -> Result<(Value, ValidProposal)> 
             1
         }
         ProposalKind::Board => validate_board_ops(map.get("ops"), target)?,
+        ProposalKind::SceneCode => scene_code::check(
+            map.get("scenes"),
+            &target.known_scenes,
+            &target.media_ids,
+            target.limits.as_ref(),
+        )?,
     };
     Ok((
         proposal.clone(),

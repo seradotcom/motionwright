@@ -36,10 +36,10 @@ describe("MW05-E15-02 creative runtime doctor: browser never invents native read
     expect(r.revision).toBe(p.revision);
     expect(r.outputs.map(x=>x.profile_id)).toEqual(p.deliverables.map(x=>x.id));
   });
-  it("projects all six supported renderer categories with bounded scene counts",()=>{
+  it("projects all seven supported renderer categories with bounded scene counts",()=>{
     const p=project();
     const r=browserCreativeDoctor(p,PIN);
-    expect(r.renderers).toHaveLength(6);
+    expect(r.renderers).toHaveLength(7);
     expect(r.renderers.reduce((count,item)=>count+item.scene_count,0)).toBe(p.scenes.length);
     const blender=r.renderers.find(x=>x.renderer==="blender")!;
     expect(blender.state).toBe("native_provider_not_tested");

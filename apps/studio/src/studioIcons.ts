@@ -824,6 +824,11 @@ export const Type = /* @__PURE__ */ icon("typography", [
   ["path",{"d":"M5 20l6 -16l2 0l7 16"}],
 ]);
 
+export const Undo2 = /* @__PURE__ */ icon("arrow-back-up", [
+  ["path",{"d":"M9 14l-4 -4l4 -4"}],
+  ["path",{"d":"M5 10h11a4 4 0 1 1 0 8h-1"}],
+]);
+
 export const Unlink = /* @__PURE__ */ icon("unlink", [
   ["path",{"d":"M17 22v-2"}],
   ["path",{"d":"M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"}],

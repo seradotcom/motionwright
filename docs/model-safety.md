@@ -33,3 +33,9 @@ The Alternatives workspace can build a local motionwright-model-preflight/1 mani
 Metadata and source classes are separate. Remote metadata inspection does not authorize text, frame/image bytes, audio bytes or source code. Source-class requests use immutable asset digests and verified local blob sizes where applicable. Unsupported class/resource pairs fail closed instead of broadening the context.
 
 The preflight always reports fallback_provider as null and network_dispatched as false. The Studio currently does not implement a built-in remote-model transport, so preflight is not represented as a completed provider call. Manual editing and external agents using the public Native SDK remain functional without any model subscription. A future remote transport must consume this boundary and add a user-controlled consent token before reading/sending source bytes; it may not infer that consent from metadata access.
+
+## Scene code and frames shared with a connected agent
+
+An agent connected on this computer can propose the code of a [free scene](free-scenes.md). The code is untrusted. It runs only in the render sandbox or in an isolated preview, and it becomes part of the project only when a person applies it. Optional limits of a request are enforced by the Studio when it reads the answer, not by the instructions given to the agent.
+
+The same agent can ask for still frames of its scenes. Frames can contain the person's media, and the agent may send what it reads to its own model provider. The Studio therefore asks before the first frame is shared with each agent, keeps the answer with that connection, and lets the person withdraw it. Requests and their pictures are removed after they are read or after 15 minutes.

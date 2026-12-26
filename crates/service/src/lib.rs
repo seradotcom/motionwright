@@ -791,6 +791,11 @@ impl StudioService {
         store.read_blob(digest, MAX_SFX_WAV_BYTES)
     }
 
+    /// Streams one stored file of any size. Whoever reads it compares the digest.
+    pub fn open_blob(&self, digest: &str) -> StorageResult<std::fs::File> {
+        self.store.lock().open_blob(digest)
+    }
+
     /// Original Project media only. Hash outside the Store mutex, then recheck
     /// the original stamp before admitting a retained, bounded source reader.
     pub fn verified_asset_media(

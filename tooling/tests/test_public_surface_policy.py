@@ -373,7 +373,8 @@ class SourcePolicyConsumerTests(GitFixtureTests):
             ),
             "apps/desktop/src-tauri/tauri.conf.json": json.dumps({
                 "app": {"security": {"csp": (
-                    "default-src 'self'; object-src 'none'; frame-src 'none'; "
+                    "default-src 'self'; object-src 'none'; "
+                    "frame-src motionwright-scene: http://motionwright-scene.localhost; "
                     "base-uri 'none'; form-action 'none'; script-src 'self'; "
                     "connect-src ipc: http://ipc.localhost"
                 )}},

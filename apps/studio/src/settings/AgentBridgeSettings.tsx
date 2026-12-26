@@ -73,7 +73,7 @@ export function ConsentBody({ client, scope, onScope, name }: {
       <SegmentedChoice name={name + "-scope"} value={scope} onChange={onScope}
         items={[{ value: "attached_items", label: "Attached items only" }, { value: "whole_project", label: "Whole project" }]} />
       <p>{scope === "whole_project"
-        ? "Scenes, objects, text, brand and media names. No images, audio or source files. The Studio keeps a copy of the saved project for the agent to read."
+        ? "Scenes, objects, text, brand and media names. No images, audio or source files, unless you also let it see still frames of its scenes. The Studio keeps a copy of the saved project for the agent to read."
         : "Only the requests you share, with what you attach to them."}</p>
     </fieldset>
     <p className="agent-consent-egress">{client} sends what it reads to its own provider. The Studio sends nothing itself.</p>
@@ -138,7 +138,7 @@ function ConnectionRow({ state, connection, detected }: { state: BridgeState; co
   const status = connectionStatus(state, connection, detected);
   const model = modelLabel(connection.reported_model);
   return <SettingsRow title={connection.client}
-    consequence={<>{accessLabel(connection)}{model && <span className="agent-connection-model">{model}</span>}
+    consequence={<>{accessLabel(connection)}{connection.frames === "allowed" && ", sees frames of its scenes"}{model && <span className="agent-connection-model">{model}</span>}
       {confirming && <span className="agent-connection-confirm">
         Revoke {connection.client}? It will stop reading and proposing. Proposals already received stay for review.</span>}
       {error && <span className="production-error" role="alert">{error}</span>}</>}
@@ -156,6 +156,9 @@ function ConnectionRow({ state, connection, detected }: { state: BridgeState; co
         if (other === "whole_project") { setWidening(true); return; }
         agentBridge.changeAccess(connection.id, other, connection.can_draft_projects).catch(reason => setError(message(reason)));
       }}>{other === "whole_project" ? "Allow whole project" : "Limit to attached items"}</Button>
+      {connection.frames && connection.frames !== "ask" && <Button size="compact" variant="ghost" className="button compact" onClick={() => {
+        agentBridge.setFrameAccess(connection.id, connection.frames === "allowed" ? "refused" : "allowed").catch(reason => setError(message(reason)));
+      }}>{connection.frames === "allowed" ? "Stop showing frames" : "Let it see frames"}</Button>}
       <Button size="compact" className="button compact" onClick={() => setConfirming(true)}>Revoke</Button>
       {widening && <ConsentDialog client={connection.client} initialScope="whole_project" onCancel={() => setWidening(false)}
         onAllow={scope => {
@@ -172,6 +175,7 @@ const activityLabels: Record<string, string> = {
   get_request: "Read a request",
   get_project_context: "Read project context",
   get_proposal_contract: "Read the proposal format",
+  look_at_scenes: "Looked at its scenes",
   submit_proposal: "Submitted a proposal",
   get_proposal_status: "Checked a proposal",
   withdraw_proposal: "Withdrew a proposal",

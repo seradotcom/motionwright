@@ -414,6 +414,7 @@ impl Project {
             || design.capsules.iter().any(|item| item.scene_id == scene_id)
             || design.stages.iter().any(|item| item.scene_id == scene_id)
             || design.procedural_fields.iter().any(|item| item.scene_id == scene_id)
+            || design.free_scenes.iter().any(|item| item.scene_id == scene_id)
             || design.camera_reframes.iter().any(|item| item.scene_id == scene_id)
             || design.semantic_graphs.iter().any(|item| item.scene_id == scene_id)
             || design.measured_bindings.iter().any(|item| item.scene_id == scene_id)

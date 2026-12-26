@@ -9,7 +9,7 @@ use motionwright_domain::{Project, RevisionStamp};
 use motionwright_native::production::{
     AudioAnalysisLane, MltAvMasterEvidence, MltMultisegmentAvMasterEvidence, ProductionConnection,
     ProductionCoordinator, ProductionReceiptCustody, VerifiedDeliveryAudioQcReport,
-    VerifiedOriginalMixAudioMeasurements, read_verified_production_artifact,
+    VerifiedOriginalMixAudioMeasurements, WebVideo, read_verified_production_artifact,
     verified_native_media_path,
 };
 use motionwright_service::StudioService;
@@ -25,7 +25,8 @@ use std::{
 };
 use uuid::Uuid;
 
-const MAX_MASTER_BYTES: u64 = 1024 * 1024 * 1024;
+/// The largest file the render sandbox can write.
+const MAX_MASTER_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 /// Small-file review only. Long masters are delivered via streaming disk copy,
 /// never piped wholesale through WebView IPC.
 pub const MAX_BROWSER_REVIEW_BYTES: u64 = 16 * 1024 * 1024;
@@ -716,6 +717,43 @@ impl NativeMasterDeliveryRegistry {
             entries.pop_front();
         }
         entries.push_back(entry);
+        Some(token)
+    }
+
+    /// A finished video whose file was just verified. It is played and saved in
+    /// the project's present version, also after later edits.
+    pub fn register_web(
+        &self,
+        owner_root: &Path,
+        project: &Project,
+        deliverable_id: Uuid,
+        video: &WebVideo,
+    ) -> Option<Uuid> {
+        project
+            .deliverables
+            .iter()
+            .find(|profile| profile.id == deliverable_id)?;
+        let token = Uuid::new_v4();
+        let mut entries = self.entries.lock().ok()?;
+        if entries.len() >= MAX_DELIVERY_HANDLES {
+            entries.pop_front();
+        }
+        entries.push_back(DeliveryHandle {
+            token,
+            project_id: project.id,
+            generation: project.generation,
+            revision: project.revision,
+            deliverable_id,
+            frame_rate_num: video.fps_num,
+            frame_rate_den: video.fps_den,
+            frame_count: video.frames,
+            owner_root: owner_root.to_path_buf(),
+            relative_path: video.path.clone(),
+            sha256: video.sha256.clone(),
+            review_only: false,
+            historical_source: false,
+            audio_analysis: None,
+        });
         Some(token)
     }
 

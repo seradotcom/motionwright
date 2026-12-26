@@ -1,0 +1,65 @@
+/* The one place that turns the project into a video. */
+.make-video {
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  padding: 16px;
+  border-radius: var(--card-radius);
+  background: var(--surface-1);
+  box-shadow: var(--island-edge);
+}
+.make-video-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.make-video-head > div:first-child { flex: 1 1 240px; min-inline-size: 0; }
+.make-video h4 { margin: 0; font-size: var(--mw-font-size-7); font-weight: 600; line-height: 22px; }
+.make-video p { margin: 0; }
+.make-video-head p, .make-video-note { color: var(--muted); font-size: var(--mw-font-size-5); line-height: 18px; overflow-wrap: anywhere; }
+.make-video-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.make-video-actions:empty { display: none; }
+.make-video-progress { display: grid; gap: 10px; }
+.make-video-status {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--mw-font-size-5);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.make-video progress {
+  appearance: none;
+  inline-size: 100%;
+  block-size: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border-soft);
+}
+.make-video progress::-webkit-progress-bar { background: var(--border-soft); }
+.make-video progress::-webkit-progress-value { border-radius: 3px; background: var(--accent); transition: inline-size 400ms linear; }
+.make-video progress::-moz-progress-bar { border-radius: 3px; background: var(--accent); }
+.make-video-progress ol { display: grid; margin: 0; padding: 0; list-style: none; max-block-size: 240px; overflow-y: auto; }
+.make-video-progress li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--border-soft);
+  font-size: var(--mw-font-size-5);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.make-video-progress li:last-child { border-block-end: 0; }
+.make-video-progress li > span:first-child { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.make-video-progress li > span:last-child { color: var(--muted); }
+.make-video-progress li[data-state="recording"] > span:last-child { color: inherit; }
+.make-video-player { display: block; inline-size: 100%; max-block-size: 60vh; border-radius: 8px; background: black; }
+.make-video-problem { display: grid; gap: 8px; font-size: var(--mw-font-size-5); line-height: 18px; }
+p.make-video-problem, .make-video-problem > strong { color: var(--danger); }
+.make-video-problem > strong { font-size: var(--mw-font-size-6); font-weight: 600; }
+.make-video-problem pre { margin: 8px 0 0; max-block-size: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--mw-font-size-4); }
+@media (prefers-reduced-motion: reduce) { .make-video progress::-webkit-progress-value { transition: none; } }

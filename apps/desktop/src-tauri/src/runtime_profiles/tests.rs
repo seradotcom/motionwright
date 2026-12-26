@@ -7,7 +7,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::symlink},
     path::PathBuf,
 };
-const PIN: &str = "00ef6d6bb7d842827e8a5dcf00a417199aa72188";
+const PIN: &str = "6ae69dbc0a655d1b036ebf0ee3f715aabd502534";
 fn executable_header() -> Vec<u8> {
     let mut bytes = vec![0_u8; 128];
     #[cfg(target_os = "linux")]
