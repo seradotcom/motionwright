@@ -1787,8 +1787,8 @@ class ReusedObserverBundleTests(unittest.TestCase):
             self.assertEqual(sources, before)
             self.assertIn("source-kit.original.zip", selected)
             self.assertIn("source/project/font.ttf", selected)
-            sdk = "b45ecd27c200748d73266a994a64432426692c4a"
-            tree = "2ddcd7a59d1ee9317a62df78fabb28b7e11decfb"
+            sdk = "82a1938bd3007cfc3c695f0f6497239a3b305ce6"
+            tree = "1a41c173d335b85bd09d2774a56b0a7d32a507ee"
             current_pair = {
                 "RED": "8497e42504b446916ccbb13bf2d1315b7d4ef876d3762829b7f0a7635bb86973",
                 "GREEN": "5bb2b00b6598d9cb9c6a4075aeae77967ff2cec070f47f1a110bbc66e94a987b",

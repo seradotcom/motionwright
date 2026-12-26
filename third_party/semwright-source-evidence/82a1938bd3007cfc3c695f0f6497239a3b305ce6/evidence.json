@@ -3,28 +3,28 @@
     {
       "bytes": 8018,
       "git_blob_sha1": "10d687953e303ca603241e6c3107b886405c8221",
-      "path": "third_party/semwright-source-evidence/b45ecd27c200748d73266a994a64432426692c4a/Cargo.toml",
+      "path": "third_party/semwright-source-evidence/82a1938bd3007cfc3c695f0f6497239a3b305ce6/Cargo.toml",
       "sha256": "4a8194f6fc6c39e7c5e3465e1a4a03671c479f3a65b1926b47bacdaee435ad6b",
       "upstream_path": "Cargo.toml"
     },
     {
       "bytes": 1079,
       "git_blob_sha1": "0f7bced0f3b3e3176ed81072c7bf13388d459f60",
-      "path": "third_party/semwright-source-evidence/b45ecd27c200748d73266a994a64432426692c4a/LICENSE-MIT",
+      "path": "third_party/semwright-source-evidence/82a1938bd3007cfc3c695f0f6497239a3b305ce6/LICENSE-MIT",
       "sha256": "ad56b5c3e274c6d82e1424447211bfb4e5b2c22c86e6cf8aa8120458aa7347ef",
       "upstream_path": "LICENSE-MIT"
     },
     {
       "bytes": 11358,
       "git_blob_sha1": "d645695673349e3947e8e5ae42332d0ac3164cd7",
-      "path": "third_party/semwright-source-evidence/b45ecd27c200748d73266a994a64432426692c4a/LICENSE-APACHE",
+      "path": "third_party/semwright-source-evidence/82a1938bd3007cfc3c695f0f6497239a3b305ce6/LICENSE-APACHE",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "upstream_path": "LICENSE-APACHE"
     }
   ],
   "license_expression": "MIT OR Apache-2.0",
   "repository": "https://github.com/seradotcom/semwright",
-  "revision": "b45ecd27c200748d73266a994a64432426692c4a",
+  "revision": "82a1938bd3007cfc3c695f0f6497239a3b305ce6",
   "schema": "motionwright.source-evidence/1",
   "version": "1.1.0"
 }
