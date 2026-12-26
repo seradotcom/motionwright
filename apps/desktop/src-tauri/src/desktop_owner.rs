@@ -13,8 +13,8 @@ use std::{
 };
 
 use tauri::{
-    Manager, Resource, ResourceId, ResourceTable, Url, Webview, WebviewUrl, WebviewWindowBuilder,
-    WindowEvent, Wry,
+    Manager, Resource, ResourceId, ResourceTable, Url, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent, Wry,
     ipc::{CommandArg, CommandItem, InvokeError},
 };
 
@@ -530,6 +530,7 @@ pub(crate) fn install_owner_window(
     app: &tauri::App<Wry>,
     owner: &DesktopOwner,
     shape: impl FnOnce(&mut tauri::utils::config::WindowConfig),
+    dress: impl FnOnce(&WebviewWindow) -> tauri::Result<()>,
 ) -> Result<(), Box<dyn Error>> {
     let result = (|| -> Result<(), Box<dyn Error>> {
         let document = trusted_configuration(app)?;
@@ -583,6 +584,7 @@ pub(crate) fn install_owner_window(
             window.navigate(document.entry)?;
             record_windows_startup("document-navigation-requested");
             if should_show {
+                dress(&window)?;
                 window.show()?;
                 record_windows_startup("window-show-returned");
             }
