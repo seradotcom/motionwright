@@ -25,6 +25,27 @@ Primary sources:
 - https://github.com/vitejs/launch-editor/security/advisories/GHSA-r825-w8mm-5pxw
 - https://github.com/vitejs/vite/releases/tag/v7.3.7
 
+## Development server exposure
+
+GHSA-p4f5-76q4-ffq7 / CVE-2026-140097 identifies Vite 7.0.0 through 7.3.7 as
+affected and 7.3.8 as patched. A request to a development server that is open
+to the network could run code on the computer that serves it. Studio started
+that server on every network interface, so both parts change:
+
+- The allowed minimum becomes Vite ^7.3.8 and the exact lock resolves 7.3.8.
+  No other dependency entry changes. The bundled launch-editor stays covered
+  by the probe below.
+- The dev and preview scripts listen on 127.0.0.1. Opening either one to other
+  computers is now an explicit choice made on the command line.
+
+apps/studio/src/devServer.test.ts loads both affected virtual modules from the
+installed Vite and checks that the requested name stays text. It fails on 7.3.7
+and passes on 7.3.8. Installed applications serve built files and never start
+this server.
+
+- https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7
+- https://github.com/vitejs/vite/releases/tag/v7.3.8
+
 ## Causal before/after regression
 
 The existing escapeCmdArgs implementation does not change. The fixed
