@@ -1483,6 +1483,8 @@ mod tests {
                     execution_provider: Some("driver:blender".into()),
                     provider_generation: Some(17),
                 }),
+                route_level: None,
+                fidelity: None,
             },
         }
     }

@@ -2206,31 +2206,82 @@ fn retryable_motion_status_error(error: &Error) -> bool {
 pub fn preserve_motion_terminal_outcome(error: Error, data: &Value) -> Error {
     // A terminal state alone does not establish the Host's original certainty.
     // Legacy, malformed and contradictory diagnostics stay unknown.
-    let outcome_known = data.get("state").and_then(Value::as_str) == Some("failed")
-        && data.get("artifact").is_some_and(Value::is_null)
-        && data.get("failure_class").is_none_or(Value::is_null)
+    let failed_without_artifact = data.get("state").and_then(Value::as_str) == Some("failed")
+        && data.get("artifact").is_some_and(Value::is_null);
+    // The driver reports a renderer failure class only after the renderer
+    // process ran to completion and its own output was read, so that failure
+    // is observed, not inferred. It never comes with Host failure metadata;
+    // both together, or an unlisted class, stay unknown.
+    let classified_renderer_failure = failed_without_artifact
+        && data.get("host_failure").is_none_or(Value::is_null)
         && data
-            .get("host_failure")
-            .and_then(Value::as_object)
-            .is_some_and(|failure| {
-                failure.len() == 2
-                    && matches!(
-                        failure.get("kind").and_then(Value::as_str),
-                        Some(
-                            "timeout"
-                                | "resource_exhausted"
-                                | "access_denied"
-                                | "unavailable"
-                                | "protocol_failure"
-                                | "other"
+            .get("failure_class")
+            .and_then(Value::as_str)
+            .is_some_and(|class| class != "unclassified" && motion_failure_class(data) == class);
+    let outcome_known = classified_renderer_failure
+        || (failed_without_artifact
+            && data.get("failure_class").is_none_or(Value::is_null)
+            && data
+                .get("host_failure")
+                .and_then(Value::as_object)
+                .is_some_and(|failure| {
+                    failure.len() == 2
+                        && matches!(
+                            failure.get("kind").and_then(Value::as_str),
+                            Some(
+                                "timeout"
+                                    | "resource_exhausted"
+                                    | "access_denied"
+                                    | "unavailable"
+                                    | "protocol_failure"
+                                    | "other"
+                            )
                         )
-                    )
-                    && failure.get("outcome_known").and_then(Value::as_bool) == Some(true)
-            });
+                        && failure.get("outcome_known").and_then(Value::as_bool) == Some(true)
+                }));
     if outcome_known {
         error
     } else {
         error.uncertain()
+    }
+}
+
+#[cfg(test)]
+mod motion_terminal_outcome_tests {
+    use super::*;
+
+    fn failed(data: Value) -> bool {
+        preserve_motion_terminal_outcome(backend("render failed"), &data).outcome_known
+    }
+
+    #[test]
+    fn a_classified_renderer_failure_is_a_known_outcome() {
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":"font_evidence"
+        })));
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":"font_evidence","host_failure":null
+        })));
+    }
+
+    #[test]
+    fn unlisted_or_contradictory_classes_stay_unknown() {
+        let host = json!({"kind":"timeout","outcome_known":true});
+        for data in [
+            json!({"state":"failed","artifact":null,"failure_class":"invented"}),
+            json!({"state":"failed","artifact":null,"failure_class":"unclassified"}),
+            json!({"state":"failed","artifact":null,"failure_class":7}),
+            json!({"state":"failed","artifact":null,"failure_class":"font_evidence","host_failure":host}),
+            json!({"state":"failed","failure_class":"font_evidence"}),
+            json!({"state":"failed","artifact":{"frame_count":1},"failure_class":"font_evidence"}),
+            json!({"state":"cancelled","artifact":null,"failure_class":"font_evidence"}),
+            json!({"state":"failed","artifact":null,"failure_class":null}),
+        ] {
+            assert!(!failed(data.clone()), "{data}");
+        }
+        assert!(failed(json!({
+            "state":"failed","artifact":null,"failure_class":null,"host_failure":host
+        })));
     }
 }
 
@@ -3229,6 +3280,10 @@ pub struct ProductionCoordinator {
     // Observation of the existing CI owner's project grant. This adds no
     // filesystem grant or arbitrary project path to ProductionConnection.
     hybrid_project_grant: Option<std::sync::Arc<hybrid_budget::HybridProjectGrant>>,
+    // Durable attempt number of a retried cross-app recovery stage, assigned
+    // by storage only after the previous attempt failed with a known,
+    // retryable outcome. A retry renders under its own accounting root.
+    recovery_budget_attempt: Option<u64>,
     #[cfg(test)]
     before_dispatch_admission: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
     #[cfg(all(test, unix))]
@@ -3267,6 +3322,7 @@ impl ProductionCoordinator {
             resumed_motion_fonts: None,
             active_hybrid_budget: None,
             hybrid_project_grant: None,
+            recovery_budget_attempt: None,
             #[cfg(test)]
             before_dispatch_admission: None,
             #[cfg(all(test, unix))]
@@ -3300,6 +3356,26 @@ impl ProductionCoordinator {
             },
             || self.service.production_receipt_watermark(project_id),
         )
+    }
+
+    /// Durable key of the Motion Canvas accounting root for this revision.
+    /// It deliberately excludes per-stage and caller request IDs. A recovery
+    /// retry is not a caller label: its attempt number is assigned durably by
+    /// storage after a known, retryable failure, and storage bounds the number
+    /// of attempts, so a retried stage renders under its own root.
+    fn motion_operation_key(
+        &self,
+        project: &motionwright_domain::Project,
+        deliverable_id: Uuid,
+    ) -> String {
+        let mut key = format!(
+            "motion-canvas/{}/{}/{}/{}",
+            project.id, project.generation, project.revision, deliverable_id
+        );
+        if let Some(attempt) = self.recovery_budget_attempt.filter(|attempt| *attempt > 1) {
+            key.push_str(&format!("/recovery-attempt-{attempt}"));
+        }
+        key
     }
 
     fn with_motion_scene_boundary_scope(
@@ -3551,10 +3627,7 @@ impl ProductionCoordinator {
         }
         // The operation key deliberately excludes per-stage and caller request
         // IDs: changing a retry label cannot mint a new root for this revision.
-        let operation_key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
+        let operation_key = self.motion_operation_key(project, deliverable_id);
         // Do not vary the durable root key with input options: different
         // options must not mint fresh budget for the same project revision.
         let source_digest = request_digest("motion-canvas.original-film-options", &json!(options))?;
@@ -3691,10 +3764,7 @@ impl ProductionCoordinator {
         if let Some(hybrid) = &self.active_hybrid_budget {
             return hybrid.verify_motion_output(self, project, deliverable_id, rendered);
         }
-        let key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
+        let key = self.motion_operation_key(project, deliverable_id);
         let digest = request_digest("motion-canvas.original-render", &json!(rendered))?;
         let mut cache = self
             .motion_budget_roots
@@ -3736,10 +3806,7 @@ impl ProductionCoordinator {
                 "MLT continuation does not identify the original native project",
             ));
         }
-        let key = format!(
-            "motion-canvas/{}/{}/{}/{}",
-            project.id, project.generation, project.revision, deliverable_id
-        );
+        let key = self.motion_operation_key(project, deliverable_id);
         let digest = request_digest("motion-canvas.original-render", &json!(rendered))?;
         let cache = self
             .motion_budget_roots
@@ -4818,10 +4885,7 @@ impl ProductionCoordinator {
         // boundary only from the same original root whose rendered evidence
         // was checked above; do not reconstruct authority from client JSON.
         let original_scene_scope = {
-            let key = format!(
-                "motion-canvas/{}/{}/{}/{}",
-                project.id, project.generation, project.revision, deliverable_id
-            );
+            let key = self.motion_operation_key(&project, deliverable_id);
             let cache = self
                 .motion_budget_roots
                 .lock()
@@ -6804,8 +6868,29 @@ fn storage_error(error: motionwright_storage::StorageError) -> Error {
             ErrorCode::Conflict,
             "Production request id was reused with different input",
         ),
-        _ => backend("Motionwright production receipt storage failed"),
+        // Diagnostic only: validation reasons are fixed source literals and the
+        // e2e harness forwards just a one-way fingerprint of this text.
+        motionwright_storage::StorageError::Domain(motionwright_domain::DomainError::Invalid(
+            reason,
+        )) => backend(reason.chars().take(200).collect::<String>()),
+        other => backend(format!(
+            "Motionwright production receipt storage failed: {}",
+            storage_error_tag(&other)
+        )),
     }
+}
+
+/// Closed variant names only (no payload text), so a failing lane can say
+/// which storage path failed without leaking paths or SQL.
+fn storage_error_tag(error: &motionwright_storage::StorageError) -> String {
+    let debug = format!("{error:?}");
+    let head = debug.split('"').next().unwrap_or_default();
+    head.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .filter(|token| token.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .filter(|token| !matches!(*token, "Error" | "Some" | "None"))
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -7648,6 +7733,8 @@ mod tests {
                 provider_generation: Some(1),
             }),
             dry_run: false,
+            route_level: None,
+            fidelity: None,
         };
         let envelope = Envelope {
             ok: true,
@@ -7712,6 +7799,8 @@ mod tests {
                 provider_generation: Some(2),
             }),
             dry_run: false,
+            route_level: None,
+            fidelity: None,
         };
         let execution_json = serde_json::to_string(&execution).unwrap();
         let script = r#"#!/bin/sh
@@ -8873,6 +8962,8 @@ printf '{"ok":true,"request_id":"broker-render-request","command":"%s","data":%s
                                 provider_generation: Some(if is_error { 2 } else { 3 }),
                             }),
                             dry_run: false,
+                            route_level: None,
+                            fidelity: None,
                         },
                         warnings: vec![],
                     };
@@ -9218,6 +9309,8 @@ printf '{"ok":true,"request_id":"broker-render-request","command":"%s","data":%s
                     provider_generation: Some(17),
                 }),
                 dry_run: false,
+                route_level: None,
+                fidelity: None,
             },
             warnings: vec![],
         }

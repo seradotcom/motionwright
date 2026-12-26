@@ -18,7 +18,7 @@ use motionwright_driver_hyperframes::{
 use motionwright_web_scene::{Moments, compile_cut, compile_look};
 use semwright_backend_api::{Context, ProvidedCapability, Provider};
 use semwright_driver_host::DriverProvider;
-use semwright_driver_sdk_windows::Manifest;
+use semwright_driver_sdk::Manifest;
 use semwright_policy::FilesystemGrant;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -78,7 +78,8 @@ fn manifest(executable: &Path, node_sha256: &str) -> Manifest {
         "system_config":[],"secrets":[],
         "tools":[{"root":"hyperframes-node-tool","name":"hyperframes-node",
             "sha256":node_sha256,"mounts":["runtime","project","output"],
-            "system_config":[],"dependencies":["hyperframes-node-child"]},
+            "system_config":[],"dependencies":["hyperframes-node-child"],
+            "windows_lpac":["registry_read","com_activation"]},
             {"root":"hyperframes-node-child-tool","name":"hyperframes-node-child",
             "sha256":node_sha256,"mounts":[],"system_config":[],"dependencies":[]}],
         "network":false,"nvidia_gpu":false,"loopback_port":null,
@@ -97,7 +98,7 @@ async fn call(
     caps: &[ProvidedCapability],
     name: &str,
     args: Value,
-) -> semwright_types_windows::Result<Value> {
+) -> semwright_types::Result<Value> {
     let capability = caps
         .iter()
         .find(|cap| cap.descriptor.name == name)
@@ -106,7 +107,7 @@ async fn call(
         provider,
         &Context {
             session: "hyperframes-windows-live".into(),
-            request_id: semwright_types_windows::unique_id(),
+            request_id: semwright_types::unique_id(),
             cancellation: CancellationToken::new(),
         },
         &capability.descriptor,

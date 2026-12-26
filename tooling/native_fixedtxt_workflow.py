@@ -50,7 +50,7 @@ PAIR = {
 }
 FIXTURE_HELPER = "crates/driver-motion-canvas/examples/support/fixed_text_fixtures_v4.rs"
 FIXTURE_HELPER_SHA256 = "372b1aab1412fa61b7003b897729f9ac2e6152f3cc5334890256ba025a1984f6"
-CURRENT_FIXTURE_HELPER_SHA256 = "e00805121f062abae5554a2419e26e53fde701f919b44b79c19a9a4eb6cd65c1"
+CURRENT_FIXTURE_HELPER_SHA256 = "2286cb6b71822173a77e9a573dd26d46f50c2153bc4f5d963a7a19134851e605"
 CALIBRATION_KEYS = ("fixed-multirun-control", "fixed-multirun", "fixed-camera-scene")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 RUN = re.compile(r"[1-9][0-9]*\Z")
